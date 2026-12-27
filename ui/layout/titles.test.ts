@@ -1,0 +1,41 @@
+import { expect, test } from 'vitest'
+import { showIconsOnly, titleColumnWidth } from './titles.ts'
+
+const text = (textWidth: number) => ({ hasIcon: false, textWidth })
+
+test('橫向名稱欄_依最長的名稱決定寬度', () => {
+  expect(titleColumnWidth([text(42), text(58)], false)).toBe(59)
+})
+
+test.each([
+  ['總覽只有文字', false, false, 70],
+  ['單一輸出只有文字', true, false, 96],
+  ['單一輸出有圖示', true, true, 119],
+])('%s且名稱很長_停在上限', (_case, single, hasIcon, width) => {
+  expect(titleColumnWidth([{ hasIcon, textWidth: 300 }], single)).toBe(width)
+})
+
+test('名稱有圖示_寬度包含圖示與間距', () => {
+  expect(titleColumnWidth([{ hasIcon: true, textWidth: 40 }], false)).toBe(64)
+})
+
+test.each([
+  ['窄推桿的名稱被截斷', 70, true, true],
+  ['窄推桿的名稱放得下', 70, false, false],
+  ['寬推桿的名稱被截斷', 108, true, false],
+])('直向%s_是否只留圖示：%s', (_case, width, truncated, expected) => {
+  const strips = [
+    { width: 108, truncated: false },
+    { width, truncated },
+  ]
+  expect(showIconsOnly({ layout: 'strips', strips })).toBe(expected)
+})
+
+test.each([
+  ['單行推桿太短', true, 139, 400, false, true],
+  ['單行推桿夠長但名稱被截斷', true, 140, 400, true, false],
+  ['兩行排列、很窄且名稱被截斷', false, 90, 199, true, true],
+  ['兩行排列、夠寬', false, 90, 200, true, false],
+])('橫向%s_是否只留圖示正確', (_case, oneLine, faderWidth, rowWidth, truncated, expected) => {
+  expect(showIconsOnly({ layout: 'rows', oneLine, faderWidth, rowWidth, truncated })).toBe(expected)
+})
