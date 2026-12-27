@@ -1,0 +1,443 @@
+//! 版面：新增與刪除推桿、群組、隱藏、順序、復原與系統裝置。
+#![allow(non_snake_case)]
+
+mod support;
+
+use std::collections::BTreeSet;
+
+use sf_core::{Effect, Error, Event, FaderPatch, Key, Mode, RouteRequest, RouteSpec};
+use sf_protocol::{Choice, Db, Direction, Scope, SystemDevice, Value};
+use support::*;
+
+fn hide(desk: &mut Desk, id: &str, hidden: bool) {
+    let patch = FaderPatch {
+        hidden: Some(hidden),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, id, patch).unwrap();
+    desk.run();
+}
+
+#[test]
+fn 新增還沒接通的路由_由軟體建立並保持靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let chat = desk.add("chat", "main");
+
+    let sent = desk.sent(MIXER);
+    assert!(sent.iter().all(|item| item.create));
+    assert_eq!(sent[0].id, "chat>main.mute");
+    assert_eq!(sent[0].value, on(true));
+    assert_eq!(desk.shown(&chat), Some(0.0));
+    assert!(desk.muted(&chat));
+}
+
+#[test]
+fn 外部連線新建的路由_只能在本機視窗解除靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let chat = desk.try_add(REMOTE, "chat", "main").unwrap();
+
+    assert_eq!(
+        desk.core.set_mute(REMOTE, &chat, false),
+        Err(Error::LocalOnly)
+    );
+    let unmute = sf_core::Action::Mute {
+        target: faders(&[&chat]),
+        value: sf_core::Switching::Off,
+    };
+    let pad = desk.pad(Mode::Tap, vec![unmute]);
+    assert_eq!(
+        desk.core.press_pad(REMOTE, &pad, desk.now),
+        Err(Error::LocalOnly)
+    );
+
+    desk.mute(&chat, false);
+    desk.mute(&chat, true);
+    assert_eq!(desk.core.set_mute(REMOTE, &chat, false), Ok(()));
+}
+
+#[test]
+fn 外部連線加入已經接通的路由_可以自己解除靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let web = desk.try_add(REMOTE, "web", "main").unwrap();
+    assert_eq!(desk.core.set_mute(REMOTE, &web, false), Ok(()));
+}
+
+#[test]
+fn 重新連線後路由已不在軟體裡_不自動建立() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software.values.retain(|id, _| !id.starts_with("mic>main"));
+    desk.forget_sent();
+
+    desk.connect(MIXER);
+    assert!(desk.sent(MIXER).is_empty());
+    assert!(!desk.core.strip(&mic).ready);
+}
+
+#[test]
+fn 路由已經有推桿_拒絕重複新增() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    assert_eq!(desk.try_add(ME, "mic", "main"), Err(Error::Conflict(mic)));
+}
+
+#[test]
+fn 查詢路由_回報是否接通與使用中的推桿() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let main = desk.group(MIXER, "main");
+    let routes = ["mic", "chat"].map(|source| RouteRequest {
+        group: main.clone(),
+        source: Key::new(MIXER, source),
+        channels: Vec::new(),
+    });
+    desk.forget_sent();
+
+    desk.core.probe(7, &routes);
+    desk.run();
+
+    let [Event::Probed { ticket: 7, results }] = desk.events.as_slice() else {
+        panic!("{:?}", desk.events);
+    };
+    assert_eq!(results[0].exists, Some(true));
+    assert_eq!(results[0].used_by, Some(mic));
+    assert_eq!(results[1].exists, Some(false));
+    assert!(desk.sent(MIXER).is_empty());
+}
+
+#[test]
+fn 一支推桿綁兩個來源_一起移動() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let routes = ["mic", "music"]
+        .map(|source| RouteSpec {
+            source: Key::new(MIXER, source),
+            channels: Vec::new(),
+        })
+        .to_vec();
+    let patch = FaderPatch {
+        routes: Some(routes),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &mic, patch).unwrap();
+    desk.run();
+    assert_eq!(desk.shown(&mic), Some(-6.0));
+
+    desk.volume(&mic, 0.0);
+    assert_eq!(*desk.value(MIXER, "music>main.left"), db(0.0));
+    assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-6.0));
+}
+
+#[test]
+fn 刪除被獨奏排除的推桿_恢復原本的靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    desk.solo(&mic, true);
+
+    desk.core.remove_fader(&music).unwrap();
+    desk.run();
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+    assert_eq!(desk.session.restore, []);
+}
+
+#[test]
+fn 復原刪除的推桿_回到原位並保留名稱與音量() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    let main = desk.group(MIXER, "main");
+    let patch = FaderPatch {
+        name: Some(Some("主麥".to_owned())),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &mic, patch).unwrap();
+    desk.volume(&mic, -20.0);
+    let before = desk.core.layout().clone();
+    let order = desk.core.strip_order(&main);
+
+    desk.core.remove_fader(&mic).unwrap();
+    desk.run();
+    desk.core.replace_layout(before).unwrap();
+    desk.run();
+
+    assert_eq!(desk.core.strip_order(&main), order);
+    assert_eq!(
+        desk.core.layout().faders[&mic].look.name.as_deref(),
+        Some("主麥")
+    );
+    assert_eq!(desk.shown(&mic), Some(-20.0));
+    assert!(desk.core.strip(&mic).ready);
+}
+
+#[test]
+fn 自動列出的推桿_不能刪除只能隱藏() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    assert!(matches!(
+        desk.core.remove_fader(&browser),
+        Err(Error::Unsupported(_))
+    ));
+}
+
+#[test]
+fn 隱藏程式_其他裝置與之後出現的同一程式都隱藏() {
+    let mut desk = Desk::new();
+    let twin = |id: &str, group: &str| sf_protocol::Fader {
+        identity: Some("steam".to_owned()),
+        ..app(id, group)
+    };
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders.push(twin("steam-1", "speakers"));
+    software.catalog.faders.push(twin("steam-2", "headset"));
+    desk.connect(APPS);
+    let first = desk.listed("steam-1");
+    hide(&mut desk, &first, true);
+    assert!(desk.core.hidden(&desk.listed("steam-2")));
+
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders.push(twin("steam-3", "headset"));
+    desk.relist(APPS);
+    let third = desk.listed("steam-3");
+    assert!(desk.core.hidden(&third));
+    hide(&mut desk, &third, false);
+    assert!(!desk.core.hidden(&first));
+}
+
+#[test]
+fn 插件預設隱藏_使用者選擇顯示後以使用者為準() {
+    let mut desk = Desk::new();
+    desk.software.get_mut(APPS).unwrap().catalog.faders[1].hidden = true;
+    desk.connect(APPS);
+    let game = desk.listed("game");
+    assert!(desk.core.hidden(&game));
+    hide(&mut desk, &game, false);
+    desk.relist(APPS);
+    assert!(!desk.core.hidden(&game));
+}
+
+#[test]
+fn 隱藏的推桿_排在最後且重新顯示後回到原位() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    let main = desk.group(MIXER, "main");
+
+    hide(&mut desk, &mic, true);
+    assert_eq!(
+        desk.core.strip_order(&main),
+        [music.clone(), main.clone(), mic.clone()]
+    );
+    hide(&mut desk, &mic, false);
+    assert_eq!(desk.core.strip_order(&main), [mic, music, main]);
+}
+
+#[test]
+fn 鎖定的推桿_其他推桿重新排序時留在同一格() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    let web = desk.add("web", "main");
+    let main = desk.group(MIXER, "main");
+    let patch = FaderPatch {
+        locked: Some(true),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &music, patch).unwrap();
+
+    desk.core
+        .order_faders(&main, &[web.clone(), mic.clone()])
+        .unwrap();
+    assert_eq!(desk.core.strip_order(&main), [web, music, mic, main]);
+}
+
+#[test]
+fn 調整順序時有隱藏的推桿_隱藏的留在原位() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    let web = desk.add("web", "main");
+    let main = desk.group(MIXER, "main");
+    hide(&mut desk, &music, true);
+
+    desk.core
+        .order_faders(&main, &[web.clone(), mic.clone()])
+        .unwrap();
+    hide(&mut desk, &music, false);
+    assert_eq!(desk.core.strip_order(&main), [web, music, mic, main]);
+}
+
+#[test]
+fn 推桿換到別的群組_保留設定並解除獨奏() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    let patch = FaderPatch {
+        name: Some(Some("上網".to_owned())),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &browser, patch).unwrap();
+    desk.volume(&browser, -8.0);
+    desk.solo(&browser, true);
+
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders[0].group = "headset".to_owned();
+    desk.relist(APPS);
+
+    let headset = desk.group(APPS, "headset");
+    assert_eq!(
+        desk.core.strip_order(&headset),
+        std::slice::from_ref(&browser)
+    );
+    assert_eq!(
+        desk.core.layout().faders[&browser].look.name.as_deref(),
+        Some("上網")
+    );
+    assert_eq!(desk.shown(&browser), Some(-8.0));
+    assert!(!desk.core.strip(&browser).solo);
+    assert_eq!(*desk.value(APPS, "game.mute"), on(false));
+}
+
+#[test]
+fn 裝置移除後接回_群組回到原位並保留名稱() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let speakers = desk.group(APPS, "speakers");
+    desk.core
+        .update_group(&speakers, Some(Some("喇叭".to_owned())), None)
+        .unwrap();
+    let catalog = desk.software[APPS].catalog.clone();
+    let order = desk.core.layout().group_order.clone();
+
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.groups.remove(0);
+    software.catalog.faders.clear();
+    desk.relist(APPS);
+    desk.software.get_mut(APPS).unwrap().catalog = catalog;
+    desk.relist(APPS);
+
+    assert_eq!(desk.core.layout().group_order, order);
+    assert_eq!(
+        desk.core.layout().groups[&speakers].name.as_deref(),
+        Some("喇叭")
+    );
+    assert!(desk.core.strip(&desk.listed("browser")).ready);
+}
+
+#[test]
+fn 選項屬於系統裝置_其他插件對應同一裝置的群組也有() {
+    let mut desk = Desk::new();
+    let device = SystemDevice {
+        id: "device-1".to_owned(),
+        direction: Direction::Playback,
+    };
+    desk.software.get_mut(MIXER).unwrap().catalog.groups[1].system_device = Some(device);
+    let option = Choice {
+        id: "spatial".to_owned(),
+        scope: Scope::SystemDevice {
+            id: "device-1".to_owned(),
+        },
+        ..Choice::default()
+    };
+    desk.connect(MIXER);
+    desk.connect(APPS);
+    assert_eq!(
+        desk.core.scope_strips(APPS, &option.scope),
+        [desk.group(MIXER, "phones")]
+    );
+}
+
+#[test]
+fn 訂閱電平改變_只向插件要求訂閱的項目() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    desk.core
+        .watch_meters(BTreeSet::from([Key::new(APPS, "browser.left")]));
+    let effects = desk.core.take_effects();
+    let [Effect::Watch { plugin, request }] = effects.as_slice() else {
+        panic!("{effects:?}");
+    };
+    assert_eq!(plugin, APPS);
+    assert_eq!(request.meters, ["browser.left"]);
+}
+
+#[test]
+fn 按鈕重疊或超出範圍_拒絕且對調可以一次完成() {
+    let mut desk = Desk::new();
+    let first = desk.pad(Mode::Tap, Vec::new());
+    let second = desk.pad(Mode::Tap, Vec::new());
+    let place = |id: &str, x: u8| sf_core::PadPlace {
+        id: id.to_owned(),
+        x,
+        y: 0,
+        w: None,
+        h: None,
+    };
+
+    assert_eq!(
+        desk.core.place_pads(&[place(&first, 1)]),
+        Err(Error::Conflict(second.clone()))
+    );
+    assert!(matches!(
+        desk.core.place_pads(&[place(&first, 8)]),
+        Err(Error::Invalid(_))
+    ));
+    assert_eq!(
+        desk.core.place_pads(&[place(&first, 1), place(&second, 0)]),
+        Ok(())
+    );
+    assert_eq!(desk.core.layout().pads[&first].x, 1);
+}
+
+#[test]
+fn 版面存檔後讀回_內容不變() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    desk.connect(APPS);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    let effect = sf_core::Action::Option {
+        option: Key::new(APPS, "effect"),
+        item: "hall".to_owned(),
+    };
+    let pad = desk.pad(
+        Mode::Toggle,
+        vec![
+            mute_action(&[&mic]),
+            level_action(&mic, f64::NEG_INFINITY),
+            effect,
+        ],
+    );
+    desk.press(&pad);
+    desk.core.add_scene("日常".to_owned()).unwrap();
+
+    let layout = serde_json::to_string(desk.core.layout()).unwrap();
+    let session = serde_json::to_string(&desk.session).unwrap();
+    assert_eq!(
+        serde_json::from_str::<sf_core::Layout>(&layout).unwrap(),
+        *desk.core.layout()
+    );
+    assert_eq!(
+        serde_json::from_str::<sf_core::Session>(&session).unwrap(),
+        desk.session
+    );
+    assert_eq!(desk.session.levels[&mic].db, Some(Db(-12.0)));
+    assert_eq!(
+        desk.session.values[&Key::new(APPS, "effect")],
+        Value::Choice("off".to_owned())
+    );
+}

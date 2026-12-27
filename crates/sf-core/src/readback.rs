@@ -1,0 +1,714 @@
+//! 處理插件送來的事件，以及把讀回的值算到推桿上。
+
+use std::collections::BTreeMap;
+
+use sf_protocol::{Connection, Db, SetResult, State, Status, Text, Value};
+
+use crate::Key;
+use crate::core::{Core, Effect, Event, Failed, Failure};
+use crate::layout::Id;
+use crate::level::{add, same, same_value, subtract};
+use crate::operate::By;
+use crate::pad::{Change, Mode, Prop, PropKind, Shift};
+use crate::plugin::{Item, Kind, News, NewsFrom, Phase, PluginEvent};
+
+/// 一筆讀回值；`last` 代表不再等待，直接以它或最後讀到的值為準。
+struct Reading {
+    id: String,
+    value: Option<Value>,
+    reason: Option<Text>,
+    last: bool,
+}
+
+struct Missed {
+    pad: Option<Id>,
+    change: Option<Change>,
+    /// 建立新路由時失敗
+    creating: Option<Id>,
+    option: Option<Key>,
+    reason: Option<Text>,
+}
+
+impl Core {
+    /// 登記已安裝的插件；沒有登記的插件送來的事件會被忽略。
+    pub fn add_plugin(&mut self, id: &str) {
+        self.plugins.entry(id.to_owned()).or_default();
+    }
+
+    /// 移除插件；版面仍保留，重新加入時恢復。
+    pub fn remove_plugin(&mut self, id: &str) {
+        self.lose(id);
+        self.plugins.remove(id);
+    }
+
+    pub fn phase(&self, plugin: &str) -> Phase {
+        self.plugins
+            .get(plugin)
+            .map(|plugin| plugin.phase)
+            .unwrap_or_default()
+    }
+
+    /// 離線的原因、取樣率與緩衝。
+    pub fn status(&self, plugin: &str) -> (Option<&Text>, Option<u32>, Option<u32>) {
+        self.plugins
+            .get(plugin)
+            .map_or((None, None, None), |plugin| {
+                (
+                    plugin.reason.as_ref(),
+                    plugin.sample_rate,
+                    plugin.buffer_size,
+                )
+            })
+    }
+
+    pub fn notices(&self, plugin: &str) -> impl Iterator<Item = &sf_protocol::Notice> {
+        self.plugins
+            .get(plugin)
+            .into_iter()
+            .flat_map(|plugin| plugin.notices.values())
+    }
+
+    pub fn plugin_event(&mut self, name: &str, event: PluginEvent, now: u64) {
+        let Some(plugin) = self.plugins.get_mut(name) else {
+            return;
+        };
+        match event {
+            PluginEvent::Starting => self.enter(name, Phase::Starting),
+            PluginEvent::Restarting => self.enter(name, Phase::Restarting),
+            PluginEvent::Stopped(phase) => self.enter(name, phase),
+            // 被卡住的插件恢復後可能一次執行累積的要求，所以不再送出，等使用者重新啟動
+            PluginEvent::Unresponsive => {
+                self.lose(name);
+                self.set_phase(name, Phase::Unresponsive);
+            }
+            PluginEvent::Status(status) => self.connection(name, status),
+            PluginEvent::Changed => {
+                if plugin.connected() {
+                    self.effects.push(Effect::List {
+                        plugin: name.to_owned(),
+                    });
+                }
+            }
+            PluginEvent::Notice(notice) => {
+                plugin.notices.insert(notice.id.clone(), notice);
+            }
+            PluginEvent::Withdraw(withdraw) => {
+                plugin.notices.remove(&withdraw.id);
+            }
+            PluginEvent::State(state) => self.state(name, state),
+            PluginEvent::Listed(result) => match result {
+                Ok(catalog) if plugin.connected() => self.merge(name, catalog),
+                Ok(_) => {}
+                Err(reason) => {
+                    self.lose(name);
+                    self.set_phase(name, Phase::Unresponsive);
+                    if let Some(plugin) = self.plugins.get_mut(name) {
+                        plugin.reason = reason;
+                    }
+                }
+            },
+            PluginEvent::Resolved { tag, result } => self.resolved(tag, result),
+            PluginEvent::SetDone { batch, result } => self.set_done(name, batch, result, now),
+            PluginEvent::RunDone { batch, result } => self.run_done(name, batch, result),
+        }
+    }
+
+    fn set_phase(&mut self, name: &str, phase: Phase) {
+        if let Some(plugin) = self.plugins.get_mut(name) {
+            plugin.phase = phase;
+            plugin.reason = None;
+        }
+    }
+
+    /// 插件程序的狀態改變：先前的狀態與提醒都失效。
+    fn enter(&mut self, name: &str, phase: Phase) {
+        self.lose(name);
+        self.set_phase(name, phase);
+        if let Some(plugin) = self.plugins.get_mut(name) {
+            plugin.notices.clear();
+            plugin.sample_rate = None;
+            plugin.buffer_size = None;
+        }
+    }
+
+    fn connection(&mut self, name: &str, status: Status) {
+        let phase = match status.connection {
+            Connection::Connected => Phase::Connected,
+            Connection::Offline => Phase::Offline,
+            Connection::Restarting => Phase::Restarting,
+        };
+        let Some(plugin) = self.plugins.get(name) else {
+            return;
+        };
+        if matches!(
+            plugin.phase,
+            Phase::Disabled | Phase::Unresponsive | Phase::Failed | Phase::Incompatible
+        ) {
+            return;
+        }
+        let connecting = phase == Phase::Connected && !plugin.connected();
+        if phase != Phase::Connected {
+            self.lose(name);
+        }
+        if let Some(plugin) = self.plugins.get_mut(name) {
+            plugin.phase = phase;
+            plugin.reason = status.reason;
+            plugin.sample_rate = status.sample_rate;
+            plugin.buffer_size = status.buffer_size;
+        }
+        if connecting {
+            self.effects.push(Effect::List {
+                plugin: name.to_owned(),
+            });
+        }
+    }
+
+    /// 失去連線：丟掉還沒送出的操作，不會在恢復後補送。
+    ///
+    /// 獨奏與「按住」一併解除，用還原紀錄在恢復連線後還原。
+    fn lose(&mut self, name: &str) {
+        self.drop_unconfirmed(name);
+        let strips: Vec<Id> = self
+            .layout
+            .faders
+            .iter()
+            .filter(|(_, fader)| fader.plugin == name)
+            .map(|(id, _)| id)
+            .chain(
+                self.layout
+                    .groups
+                    .iter()
+                    .filter(|(_, group)| group.plugin == name)
+                    .map(|(id, _)| id),
+            )
+            .cloned()
+            .collect();
+        for strip in &strips {
+            self.release_strip(strip);
+        }
+        self.drop_temporary(|prop| {
+            prop.kind == PropKind::Value
+                && Key::parse(&prop.id).is_some_and(|key| key.plugin == name)
+        });
+        self.forget_requests(name);
+        let Some(plugin) = self.plugins.get_mut(name) else {
+            return;
+        };
+        plugin.queue.clear();
+        plugin.in_flight = None;
+        plugin.listed = false;
+        plugin.watch = None;
+        plugin.items.retain(|_, item| {
+            item.forget();
+            item.kind == Kind::Free || item.strip.is_some()
+        });
+        // 按鈕開啟期間的選項，恢復連線後仍要知道原本的值
+        for (id, item) in &mut plugin.items {
+            if let Some(base) = item.base.take() {
+                self.saved_values.insert(Key::new(name, id), base);
+            }
+        }
+    }
+
+    /// 「切換」按鈕剛按下、還沒確認就斷線：當作沒按，恢復連線後才不會突然生效。
+    fn drop_unconfirmed(&mut self, name: &str) {
+        let Some(plugin) = self.plugins.remove(name) else {
+            return;
+        };
+        let waiting = |prop: &Prop| {
+            plugin
+                .items
+                .iter()
+                .any(|(id, item)| item.pending.is_some() && item.belongs(prop, name, id))
+        };
+        for engaged in &mut self.engaged {
+            engaged.changes.retain(|change| !waiting(&change.prop));
+        }
+        self.engaged.retain(|engaged| !engaged.changes.is_empty());
+        for (id, item) in &plugin.items {
+            if item.pending.is_some()
+                && let Some(original) = self.target(name, id, item, false)
+                && let Some(written) = self.restore.get_mut(&Key::new(name, id))
+            {
+                written.original = original;
+            }
+        }
+        self.plugins.insert(name.to_owned(), plugin);
+    }
+
+    fn state(&mut self, name: &str, state: State) {
+        for item in &state.groups {
+            let found = self
+                .layout
+                .groups
+                .iter_mut()
+                .find(|(_, group)| group.plugin == name && group.last.id == item.id);
+            if let Some((_, group)) = found {
+                group.last.availability = item.availability;
+                self.layout_changed = true;
+            }
+        }
+        let changed: Vec<_> = state
+            .faders
+            .iter()
+            .filter(|item| self.set_availability(name, item))
+            .collect();
+        if !changed.is_empty() {
+            self.rebind(name, false);
+        }
+        self.read(
+            name,
+            state.items.into_iter().map(|item| Reading {
+                id: item.id,
+                value: Some(item.value),
+                reason: item.reason,
+                last: false,
+            }),
+        );
+    }
+
+    /// 不再等待：以最後讀到的值為準。
+    pub(crate) fn give_up(
+        &mut self,
+        name: &str,
+        ids: impl Iterator<Item = (String, Option<Text>)>,
+    ) {
+        self.read(
+            name,
+            ids.map(|(id, reason)| Reading {
+                id,
+                value: None,
+                reason,
+                last: true,
+            }),
+        );
+    }
+
+    fn read(&mut self, name: &str, readings: impl Iterator<Item = Reading>) {
+        let Some(mut plugin) = self.plugins.remove(name) else {
+            return;
+        };
+        let mut changed: Vec<Prop> = Vec::new();
+        let mut missed = Vec::new();
+        for reading in readings {
+            let Some(item) = plugin.items.get_mut(&reading.id) else {
+                continue;
+            };
+            let id = reading.id;
+            if reading
+                .value
+                .as_ref()
+                .is_some_and(|value| !item.accepts(value))
+            {
+                continue;
+            }
+            if self.is_held(item) && item.actual.is_some() && !reading.last {
+                let arrived = |other: &Option<Value>| {
+                    other
+                        .as_ref()
+                        .zip(reading.value.as_ref())
+                        .is_some_and(|(a, b)| same_value(a, b))
+                };
+                if arrived(&item.target) {
+                    if item
+                        .pending
+                        .as_ref()
+                        .is_some_and(|pending| pending.batch.is_some())
+                    {
+                        item.pending = None;
+                    }
+                    item.actual = reading.value;
+                    item.latest = None;
+                } else {
+                    item.latest = reading.value;
+                }
+                continue;
+            }
+            if let Some(pending) = &item.pending {
+                let arrived = reading
+                    .value
+                    .as_ref()
+                    .is_some_and(|value| same_value(value, &pending.value));
+                if arrived {
+                    item.pending = None;
+                    item.latest = None;
+                    item.create = false;
+                    item.actual = reading.value;
+                    continue;
+                }
+                // 沒有說明原因時，可能只是送出前的舊值，先記著
+                if !reading.last && reading.reason.is_none() {
+                    item.latest = reading.value;
+                    continue;
+                }
+                let shift = self.intended(item, &pending.value);
+                let prop = item.prop(name, &id);
+                missed.push(Missed {
+                    pad: pending.pad.clone(),
+                    change: prop.zip(shift).map(|(prop, shift)| Change {
+                        prop,
+                        shift,
+                        detached: false,
+                    }),
+                    creating: item.create.then(|| item.strip.clone()).flatten(),
+                    option: (item.kind == Kind::Free).then(|| Key::new(name, &id)),
+                    reason: reading.reason,
+                });
+                item.pending = None;
+                item.create = false;
+            }
+            let latest = item.latest.take();
+            let Some(value) = reading.value.or(latest).or_else(|| item.actual.clone()) else {
+                item.target = None;
+                continue;
+            };
+            let first = item.actual.is_none();
+            item.actual = Some(value.clone());
+            if item.kind != Kind::Free && item.strip.is_none() {
+                continue;
+            }
+            let news = if first {
+                let restore = self
+                    .restore
+                    .remove(&Key::new(name, &id))
+                    .filter(|written| written.includes(&value));
+                let returning = item
+                    .strip
+                    .as_ref()
+                    .is_some_and(|strip| self.returning.contains(strip));
+                let permanent = self.target(name, &id, item, false);
+                let matches = |value: &Value| {
+                    permanent
+                        .as_ref()
+                        .is_some_and(|permanent| same_value(permanent, value))
+                };
+                if let Some(written) = restore {
+                    let original = written.original.clone();
+                    let known = matches(&original);
+                    // 確認還原前先留著，中途又結束時才能再試一次
+                    self.restore.insert(Key::new(name, &id), written);
+                    if known {
+                        item.target = None;
+                        continue;
+                    }
+                    News {
+                        value: original,
+                        from: NewsFrom::Recovered,
+                    }
+                } else if returning && permanent.is_some() {
+                    item.target = None;
+                    continue;
+                } else if matches(&value) {
+                    item.target = permanent;
+                    continue;
+                } else {
+                    News {
+                        value,
+                        from: NewsFrom::First,
+                    }
+                }
+            } else {
+                let target = self.target(name, &id, item, true);
+                if target
+                    .as_ref()
+                    .is_some_and(|target| same_value(target, &value))
+                {
+                    item.target = target;
+                    continue;
+                }
+                News {
+                    value,
+                    from: NewsFrom::Outside,
+                }
+            };
+            item.news = Some(news);
+            if let Some(prop) = item.prop(name, &id)
+                && !changed.contains(&prop)
+            {
+                changed.push(prop);
+            }
+        }
+        self.plugins.insert(name.to_owned(), plugin);
+        for prop in changed {
+            self.adopt(name, &prop);
+        }
+        let mut returning = std::mem::take(&mut self.returning);
+        returning.retain(|strip| !self.ready(strip));
+        self.returning = returning;
+        self.report(name, missed);
+    }
+
+    /// 把和預期不同的值算到推桿上，總推桿不動。
+    fn adopt(&mut self, name: &str, prop: &Prop) {
+        let Some(mut plugin) = self.plugins.remove(name) else {
+            return;
+        };
+        match prop.kind {
+            PropKind::Volume => self.adopt_volume(&prop.id, &plugin.items),
+            PropKind::Mute => self.adopt_mute(&prop.id, &plugin.items),
+            PropKind::Value => {
+                for item in plugin.items.values_mut() {
+                    if item.kind == Kind::Free
+                        && let Some(news) = &item.news
+                    {
+                        item.base = Some(news.value.clone());
+                    }
+                }
+            }
+        }
+        self.detach(prop);
+        for (id, item) in &mut plugin.items {
+            if !item.belongs(prop, name, id) {
+                continue;
+            }
+            let from = item.news.take().map(|news| news.from);
+            item.target = match from {
+                // 還原：和實際值不同，接著會送出
+                Some(NewsFrom::Recovered) => None,
+                // 只補上獨奏等暫時效果；總靜音等設定不會在啟動時送出
+                Some(NewsFrom::First) => self.target(name, id, item, false),
+                _ if item.actual.is_none() => None,
+                _ => self.target(name, id, item, true),
+            };
+        }
+        self.plugins.insert(name.to_owned(), plugin);
+    }
+
+    fn adopt_volume(&mut self, strip: &str, items: &BTreeMap<String, Item>) {
+        let host = self.host_volume(strip, true);
+        let current = self.volume(strip, true);
+        let mut own = Vec::new();
+        for id in self.volumes(strip) {
+            let news = items.get(id).and_then(|item| item.news.as_ref());
+            let db = match news.map(|news| &news.value) {
+                Some(Value::Level(db)) => match subtract(*db, host) {
+                    Some(db) => db,
+                    // 總推桿在最底時算不出推桿的位置，只顯示原本的設定
+                    None => return,
+                },
+                // 沒變的項目沿用自己的設定，不從被上限截掉的值倒推
+                _ => match current {
+                    Some(current) => add(current, self.offset(strip, id)),
+                    None => continue,
+                },
+            };
+            own.push((id.to_owned(), db));
+        }
+        let Some(loudest) = own
+            .iter()
+            .map(|(_, db)| *db)
+            .reduce(|a, b| if a.0 >= b.0 { a } else { b })
+        else {
+            return;
+        };
+        let Some(level) = self.level_mut(strip) else {
+            return;
+        };
+        level.db = Some(loudest);
+        if loudest == Db::SILENCE {
+            // 看不出差距，保留原本的；只有單邊沒聲音的差距不留，否則拉回後那一邊會一直沒聲音
+            level.offsets.retain(|_, db| *db != Db::SILENCE);
+        } else {
+            level.offsets = own
+                .into_iter()
+                .filter(|(_, db)| !same(*db, loudest))
+                .map(|(id, db)| (id, Db(db.0 - loudest.0)))
+                .collect();
+        }
+    }
+
+    fn adopt_mute(&mut self, strip: &str, items: &BTreeMap<String, Item>) {
+        let mut muted = Vec::new();
+        let mut all = true;
+        for id in self.mutes(strip) {
+            let news = items.get(id).and_then(|item| item.news.as_ref());
+            let on = match news.map(|news| &news.value) {
+                Some(Value::Switch(on)) => *on,
+                // 沒變的項目沿用自己的設定，獨奏與總靜音造成的靜音不算
+                _ => match self.item_mute(strip, id, true) {
+                    Some(on) => on,
+                    None => continue,
+                },
+            };
+            all &= on;
+            if on {
+                muted.push(id.to_owned());
+            }
+        }
+        if let Some(level) = self.level_mut(strip) {
+            level.mute = Some(all);
+            level.muted = if all {
+                Default::default()
+            } else {
+                muted.into_iter().collect()
+            };
+        }
+        if !all && let Some(fader) = self.layout.faders.get_mut(strip) {
+            fader.guarded = false;
+        }
+    }
+
+    fn report(&mut self, name: &str, missed: Vec<Missed>) {
+        for missed in missed {
+            if let Some(fader) = missed.creating {
+                let event = Event::FaderFailed {
+                    fader,
+                    plugin: name.to_owned(),
+                    reason: missed.reason,
+                };
+                self.push_once(event);
+            } else if let Some(pad) = missed.pad {
+                if let Some(change) = missed.change {
+                    self.pad_failed(pad, Failed::Change(change), missed.reason);
+                }
+            } else if let Some(option) = missed.option {
+                self.push_once(Event::OptionFailed {
+                    option,
+                    reason: missed.reason,
+                });
+            }
+        }
+    }
+
+    fn push_once(&mut self, event: Event) {
+        let effect = Effect::Event(event);
+        if !self.effects.contains(&effect) {
+            self.effects.push(effect);
+        }
+    }
+
+    /// 同一次的失敗合併成一則，左右聲道也只算一項。
+    fn pad_failed(&mut self, pad: Id, what: Failed, reason: Option<Text>) {
+        let failure = Failure { what, reason };
+        for effect in &mut self.effects {
+            if let Effect::Event(Event::PadFailed {
+                pad: same,
+                failures,
+            }) = effect
+                && *same == pad
+            {
+                if !failures.iter().any(|other| other.what == failure.what) {
+                    failures.push(failure);
+                }
+                return;
+            }
+        }
+        self.effects.push(Effect::Event(Event::PadFailed {
+            pad,
+            failures: vec![failure],
+        }));
+    }
+
+    fn set_done(
+        &mut self,
+        name: &str,
+        batch: u64,
+        result: Result<SetResult, Option<Text>>,
+        now: u64,
+    ) {
+        let Some(plugin) = self.plugins.get_mut(name) else {
+            return;
+        };
+        if plugin
+            .in_flight
+            .as_ref()
+            .is_none_or(|sent| sent.batch != batch)
+        {
+            return;
+        }
+        plugin.in_flight = None;
+        let mut failed = Vec::new();
+        for (id, item) in &mut plugin.items {
+            let Some(pending) = item
+                .pending
+                .as_mut()
+                .filter(|pending| pending.batch == Some(batch))
+            else {
+                continue;
+            };
+            let failure = match &result {
+                Ok(result) => result
+                    .failed
+                    .iter()
+                    .find(|failure| failure.id == *id)
+                    .map(|failure| failure.reason.clone()),
+                Err(reason) => Some(reason.clone()),
+            };
+            match failure {
+                Some(reason) => failed.push((id.clone(), reason)),
+                None => pending.deadline = Some(now + Self::settle_time(item.kind)),
+            }
+        }
+        self.give_up(name, failed.into_iter());
+    }
+
+    fn run_done(&mut self, name: &str, batch: u64, result: Result<(), Option<Text>>) {
+        let Some(plugin) = self.plugins.get_mut(name) else {
+            return;
+        };
+        let Some(sent) = plugin.in_flight.take_if(|sent| sent.batch == batch) else {
+            return;
+        };
+        if let (Some((command, pad)), Err(reason)) = (sent.command, result) {
+            match pad {
+                Some(pad) => self.pad_failed(pad, Failed::Command(command), reason),
+                None => self
+                    .effects
+                    .push(Effect::Event(Event::CommandFailed { command, reason })),
+            }
+        }
+    }
+
+    /// 重試按鈕失敗的項目；「切換」按鈕會重新疊加，關閉時仍能恢復。
+    pub fn retry_pad(&mut self, by: By, pad: &str, failures: &[Failure]) {
+        let toggles = self
+            .layout
+            .pads
+            .get(pad)
+            .is_some_and(|pad| pad.mode == Mode::Toggle);
+        let changes: Vec<(Prop, Shift)> = failures
+            .iter()
+            .filter_map(|failure| match &failure.what {
+                Failed::Change(change) => Some((change.prop.clone(), change.shift.clone())),
+                Failed::Command(_) => None,
+            })
+            .filter(|(prop, _)| self.ready_prop(prop) && !self.held_by_other(prop, by))
+            .collect();
+        if toggles {
+            self.attach(pad, changes);
+        } else {
+            self.cause = Some(pad.to_owned());
+            for (prop, shift) in changes {
+                self.apply(&prop, &shift);
+            }
+            self.refresh();
+            self.cause = None;
+        }
+    }
+
+    /// 放開拖曳後，恢復接受讀回值。
+    pub(crate) fn settle_held(&mut self, strip: &str, now: u64) {
+        let Some(name) = self.plugin_of(strip).map(str::to_owned) else {
+            return;
+        };
+        let Some(plugin) = self.plugins.get_mut(&name) else {
+            return;
+        };
+        let mut settled = Vec::new();
+        for (id, item) in &mut plugin.items {
+            if item.kind != Kind::Volume || item.strip.as_deref() != Some(strip) {
+                continue;
+            }
+            match &mut item.pending {
+                Some(pending) => {
+                    if let Some(deadline) = &mut pending.deadline {
+                        *deadline = now + Self::settle_time(Kind::Volume);
+                    }
+                }
+                None if item.latest.is_some() => settled.push((id.clone(), None)),
+                None => {}
+            }
+        }
+        self.give_up(&name, settled.into_iter());
+    }
+}

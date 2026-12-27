@@ -1,0 +1,555 @@
+//! 推桿：音量計算、讀回、獨奏與還原。
+#![allow(non_snake_case)]
+
+mod support;
+
+use sf_core::{Error, FaderPatch};
+use sf_protocol::{Availability, AvailabilityItem, Db, State, Value, WhenAbsent};
+use support::*;
+
+#[test]
+fn 推桿加總推桿超過上限_停在12dB且總推桿拉下後恢復() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let master = desk.group(MIXER, "main");
+
+    desk.volume(&mic, 6.0);
+    desk.volume(&master, 10.0);
+    assert_eq!(*desk.value(MIXER, "mic>main.left"), db(12.0));
+    assert_eq!(desk.shown(&mic), Some(6.0));
+
+    desk.volume(&master, -4.0);
+    assert_eq!(*desk.value(MIXER, "mic>main.left"), db(2.0));
+}
+
+#[test]
+fn 左右聲道音量不同_一起移動並保留差距() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let music = desk.add("music", "main");
+    assert_eq!(desk.shown(&music), Some(-6.0));
+
+    desk.volume(&music, 0.0);
+    assert_eq!(*desk.value(MIXER, "music>main.left"), db(0.0));
+    assert_eq!(*desk.value(MIXER, "music>main.right"), db(-3.0));
+}
+
+#[test]
+fn 音量拉到最底再拉回_左右差距不變() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let music = desk.add("music", "main");
+
+    desk.volume(&music, -60.0);
+    assert_eq!(
+        *desk.value(MIXER, "music>main.left"),
+        Value::Level(Db::SILENCE)
+    );
+    desk.volume(&music, -10.0);
+    assert_eq!(*desk.value(MIXER, "music>main.right"), db(-13.0));
+}
+
+#[test]
+fn 在軟體裡把音量拉到最底後由面板拉回_左右差距不變() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let music = desk.add("music", "main");
+    let both = ["music>main.left", "music>main.right"];
+    desk.change_all(MIXER, &both, Value::Level(Db::SILENCE));
+    assert_eq!(desk.shown(&music), Some(f64::NEG_INFINITY));
+
+    desk.volume(&music, -10.0);
+    assert_eq!(*desk.value(MIXER, "music>main.right"), db(-13.0));
+}
+
+#[test]
+fn 左右聲道先後在軟體裡拉到最底_由面板拉回後兩邊都有聲音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let music = desk.add("music", "main");
+    for id in ["music>main.left", "music>main.right"] {
+        desk.change(MIXER, id, Value::Level(Db::SILENCE));
+    }
+
+    desk.volume(&music, -10.0);
+    assert_eq!(*desk.value(MIXER, "music>main.left"), db(-10.0));
+}
+
+#[test]
+fn 在軟體裡改音量_算到來源推桿且總推桿不動() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let master = desk.group(MIXER, "main");
+    desk.volume(&master, -10.0);
+    desk.forget_sent();
+
+    desk.change(MIXER, "mic>main.left", db(-15.0));
+    desk.change(MIXER, "mic>main.right", db(-15.0));
+
+    assert_eq!(desk.shown(&mic), Some(-5.0));
+    assert_eq!(desk.shown(&master), Some(-10.0));
+    assert!(desk.sent(MIXER).is_empty());
+}
+
+#[test]
+fn 送出後收到較舊的讀回值_推桿不跳動() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.pause(MIXER);
+
+    desk.volume(&mic, -3.0);
+    desk.reads(MIXER, "mic>main.left", db(-12.0));
+    desk.reads(MIXER, "mic>main.right", db(-12.0));
+    assert_eq!(desk.shown(&mic), Some(-3.0));
+
+    desk.resume(MIXER);
+    desk.wait(1_000);
+    assert_eq!(desk.shown(&mic), Some(-3.0));
+}
+
+#[test]
+fn 軟體沒有照設定改變_等候後推桿回到實際位置() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software.stuck.insert("mic>main.left".to_owned());
+    software.stuck.insert("mic>main.right".to_owned());
+
+    desk.volume(&mic, -3.0);
+    assert_eq!(desk.shown(&mic), Some(-3.0));
+    desk.wait(499);
+    assert_eq!(desk.shown(&mic), Some(-3.0));
+    desk.wait(1);
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+}
+
+#[test]
+fn 等待回覆期間連續調整_只補送最後一筆() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.forget_sent();
+    desk.pause(MIXER);
+
+    for value in [-11.0, -10.0, -9.0, -8.0] {
+        desk.volume(&mic, value);
+    }
+    desk.resume(MIXER);
+
+    let left: Vec<_> = desk
+        .sent(MIXER)
+        .iter()
+        .filter(|item| item.id == "mic>main.left")
+        .map(|item| item.value.clone())
+        .collect();
+    assert_eq!(left, [db(-11.0), db(-8.0)]);
+}
+
+#[test]
+fn 重新開啟_採用軟體目前的值且不送出設定() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let master = desk.group(MIXER, "main");
+    desk.volume(&master, -10.0);
+    desk.mute(&master, true);
+
+    let mut desk = desk.reopen();
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software
+        .values
+        .insert("mic>main.left".to_owned(), db(-30.0));
+    software
+        .values
+        .insert("mic>main.right".to_owned(), db(-30.0));
+    software
+        .values
+        .insert("mic>main.mute".to_owned(), on(false));
+    desk.connect(MIXER);
+
+    assert!(desk.sent(MIXER).is_empty());
+    assert_eq!(desk.shown(&mic), Some(-20.0));
+    assert!(!desk.core.strip(&mic).silent);
+}
+
+#[test]
+fn 被上限截掉的音量重新開啟_仍記得推桿位置() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let master = desk.group(MIXER, "main");
+    desk.volume(&mic, 6.0);
+    desk.volume(&master, 10.0);
+
+    let mut desk = desk.reopen();
+    desk.connect(MIXER);
+    assert_eq!(desk.shown(&mic), Some(6.0));
+}
+
+#[test]
+fn 拖曳期間在軟體裡改音量_放開後才採用() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.core.hold_fader(ME, &mic, true, desk.now).unwrap();
+    desk.volume(&mic, -5.0);
+
+    desk.change(MIXER, "mic>main.left", db(-20.0));
+    desk.change(MIXER, "mic>main.right", db(-20.0));
+    assert_eq!(desk.shown(&mic), Some(-5.0));
+
+    desk.core.hold_fader(ME, &mic, false, desk.now).unwrap();
+    desk.run();
+    assert_eq!(desk.shown(&mic), Some(-20.0));
+}
+
+#[test]
+fn 拖曳期間其他連線調整同一支推桿_拒絕() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.core.hold_fader(ME, &mic, true, desk.now).unwrap();
+
+    let result = desk.core.set_volume(REMOTE, &mic, Db(0.0));
+    assert_eq!(result, Err(Error::Held(mic.clone())));
+
+    desk.core.release_actor(ME.actor, desk.now);
+    assert!(desk.core.set_volume(REMOTE, &mic, Db(0.0)).is_ok());
+}
+
+#[test]
+fn 獨奏_同組其他推桿靜音且解除後恢復原本的靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    let web = desk.add("web", "main");
+    desk.add("mic", "phones");
+
+    desk.solo(&mic, true);
+    assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(false));
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(true));
+    assert_eq!(*desk.value(MIXER, "mic>phones.mute"), on(false));
+    assert!(!desk.muted(&music));
+    assert!(desk.core.strip(&music).silent);
+
+    desk.solo(&mic, false);
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+    assert_eq!(*desk.value(MIXER, "web>main.mute"), on(true));
+    assert!(desk.muted(&web));
+}
+
+#[test]
+fn 獨奏的推桿自己靜音_保持靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let web = desk.add("web", "main");
+    desk.solo(&web, true);
+    assert_eq!(*desk.value(MIXER, "web>main.mute"), on(true));
+}
+
+#[test]
+fn 獨奏期間在軟體裡解除靜音_顯示實際狀態且不搶回() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    desk.solo(&mic, true);
+    desk.forget_sent();
+
+    desk.change(MIXER, "music>main.mute", on(false));
+    desk.volume(&mic, -1.0);
+
+    assert!(!desk.core.strip(&music).silent);
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+    assert_eq!(desk.session.restore, []);
+}
+
+#[test]
+fn 獨奏_送出靜音前先存還原紀錄() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    desk.forget_sent();
+
+    desk.solo(&mic, true);
+
+    let restore = &desk.saved_before_set[0].restore;
+    assert_eq!(restore.len(), 1);
+    assert_eq!(restore[0].item.id, "music>main.mute");
+    assert_eq!(restore[0].original, on(false));
+}
+
+#[test]
+fn 獨奏期間異常結束_重新開啟後恢復原本的靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    desk.solo(&mic, true);
+
+    let mut desk = desk.reopen();
+    desk.connect(MIXER);
+
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+    assert!(!desk.muted(&music));
+    assert_eq!(desk.session.restore, []);
+}
+
+#[test]
+fn 解除獨奏的指令送出前異常結束_重新開啟後仍恢復() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    desk.solo(&mic, true);
+    desk.pause(MIXER);
+    desk.solo(&mic, false);
+
+    let mut desk = desk.reopen();
+    desk.software.get_mut(MIXER).unwrap().paused = false;
+    desk.connect(MIXER);
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+}
+
+#[test]
+fn 隱藏正在獨奏的推桿_解除獨奏() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    desk.solo(&mic, true);
+
+    let patch = FaderPatch {
+        hidden: Some(true),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &mic, patch).unwrap();
+    desk.run();
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+}
+
+#[test]
+fn 隱藏群組_解除組內的獨奏() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    let group = desk.group(MIXER, "main");
+    desk.solo(&mic, true);
+
+    desk.core.update_group(&group, None, Some(true)).unwrap();
+    desk.run();
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+}
+
+#[test]
+fn 總靜音_整組靜音且解除後恢復各自的靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    desk.add("mic", "main");
+    desk.add("web", "main");
+    let master = desk.group(MIXER, "main");
+
+    desk.mute(&master, true);
+    assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(true));
+    desk.mute(&master, false);
+    assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(false));
+    assert_eq!(*desk.value(MIXER, "web>main.mute"), on(true));
+}
+
+#[test]
+fn 軟體有自己的總音量_只改總音量不動各推桿() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let master = desk.group(APPS, "speakers");
+    assert_eq!(desk.shown(&master), Some(-10.0));
+
+    desk.volume(&master, -20.0);
+    assert_eq!(*desk.value(APPS, "speakers.volume"), db(-20.0));
+    assert_eq!(*desk.value(APPS, "browser.volume"), db(-3.0));
+}
+
+#[test]
+fn 推桿上限是0dB_超過時套用上限() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    let applied = desk.core.set_volume(ME, &browser, Db(6.0)).unwrap();
+    assert_eq!(applied, Db(0.0));
+}
+
+#[test]
+fn 群組沒有總音量_沒有總推桿() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let group = desk.group(APPS, "headset");
+    assert!(!desk.core.strip_order(&group).contains(&group));
+    assert_eq!(
+        desk.core.set_volume(ME, &group, Db(0.0)),
+        Err(Error::NotFound(group))
+    );
+}
+
+#[test]
+fn 一個插件離線_只鎖住自己的推桿() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    desk.connect(APPS);
+    let mic = desk.add("mic", "main");
+    let browser = desk.listed("browser");
+
+    desk.status(MIXER, sf_protocol::Connection::Offline);
+
+    let result = desk.core.set_volume(ME, &mic, Db(0.0));
+    assert_eq!(result, Err(Error::Offline(mic.clone())));
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+    desk.volume(&browser, -20.0);
+    assert_eq!(*desk.value(APPS, "browser.volume"), db(-20.0));
+}
+
+#[test]
+fn 送出前斷線_恢復連線後不補送並採用軟體的值() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.pause(MIXER);
+    desk.volume(&mic, 0.0);
+    desk.status(MIXER, sf_protocol::Connection::Offline);
+    desk.software.get_mut(MIXER).unwrap().paused = false;
+    desk.forget_sent();
+
+    desk.status(MIXER, sf_protocol::Connection::Connected);
+    assert!(desk.sent(MIXER).is_empty());
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+}
+
+#[test]
+fn 獨奏期間斷線_恢復連線後解除獨奏並還原靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.add("music", "main");
+    desk.solo(&mic, true);
+
+    desk.status(MIXER, sf_protocol::Connection::Offline);
+    assert!(!desk.core.strip(&mic).solo);
+    desk.status(MIXER, sf_protocol::Connection::Connected);
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+}
+
+#[test]
+fn 插件沒有回覆_鎖住推桿直到重新啟動() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+
+    desk.event(MIXER, sf_core::PluginEvent::Unresponsive);
+    desk.status(MIXER, sf_protocol::Connection::Connected);
+    assert_eq!(desk.phase(MIXER), sf_core::Phase::Unresponsive);
+    assert!(!desk.core.strip(&mic).ready);
+
+    desk.connect(MIXER);
+    assert!(desk.core.strip(&mic).ready);
+}
+
+#[test]
+fn 程式關閉後重新出現_套用上次的音量與靜音() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    desk.volume(&browser, -20.0);
+    desk.mute(&browser, true);
+    let catalog = desk.software[APPS].catalog.clone();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software
+        .catalog
+        .faders
+        .retain(|fader| fader.id != "browser");
+    desk.relist(APPS);
+    assert_eq!(desk.core.strip(&browser).availability, Availability::Absent);
+
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog = catalog;
+    software.values.insert("browser.volume".to_owned(), db(0.0));
+    software.values.insert("browser.mute".to_owned(), on(false));
+    desk.relist(APPS);
+
+    assert_eq!(*desk.value(APPS, "browser.volume"), db(-20.0));
+    assert_eq!(*desk.value(APPS, "browser.mute"), on(true));
+}
+
+#[test]
+fn 重新開啟時程式的音量已經不同_採用軟體目前的值() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    desk.volume(&browser, -20.0);
+
+    let mut desk = desk.reopen();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software
+        .values
+        .insert("browser.volume".to_owned(), db(-1.0));
+    desk.connect(APPS);
+    assert!(desk.sent(APPS).is_empty());
+    assert_eq!(desk.shown(&browser), Some(-1.0));
+}
+
+#[test]
+fn 獨奏期間出現新的程式_一起靜音() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    desk.solo(&browser, true);
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders.push(app("music", "speakers"));
+    software.values.insert("music.volume".to_owned(), db(0.0));
+    software.values.insert("music.mute".to_owned(), on(false));
+
+    desk.relist(APPS);
+    assert_eq!(*desk.value(APPS, "music.mute"), on(true));
+    desk.solo(&browser, false);
+    assert_eq!(*desk.value(APPS, "music.mute"), on(false));
+}
+
+#[test]
+fn 程式閒置_仍可調整() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    let state = State {
+        faders: vec![AvailabilityItem {
+            id: "browser".to_owned(),
+            availability: Availability::Idle,
+        }],
+        ..State::default()
+    };
+    desk.event(APPS, sf_core::PluginEvent::State(state));
+
+    assert_eq!(desk.core.strip(&browser).availability, Availability::Idle);
+    assert!(desk.core.set_volume(ME, &browser, Db(-9.0)).is_ok());
+}
+
+#[test]
+fn 不存在的推桿_依插件指定決定是否列出() {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders[1].when_absent = WhenAbsent::Unlisted;
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    let game = desk.listed("game");
+    let group = desk.group(APPS, "speakers");
+
+    desk.software.get_mut(APPS).unwrap().catalog.faders.clear();
+    desk.relist(APPS);
+
+    let shown = desk.core.strip_order(&group);
+    assert!(shown.contains(&browser));
+    assert!(!shown.contains(&game));
+}

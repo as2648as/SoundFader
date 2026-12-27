@@ -1,0 +1,642 @@
+//! 核心本體：保存狀態、決定要送出什麼，以及先存檔再送出的順序。
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+
+use serde::{Deserialize, Serialize};
+use sf_protocol::{Resolve, Run, Set, SetItem, Text, Value, Watch};
+
+use crate::Key;
+use crate::catalog::{Lacking, Resolving};
+use crate::layout::{Id, Layout, Level};
+use crate::level::same_value;
+use crate::pad::{Change, Prop, PropKind, Shift};
+use crate::plugin::{InFlight, Item, Kind, Outgoing, Pending, Plugin};
+
+/// 音量與靜音送出後，等這麼久仍不相符就以實際狀態為準。
+const SETTLE_MS: u64 = 500;
+/// 選項可能要切換裝置，需要比較久。
+const SETTLE_OPTION_MS: u64 = 3_000;
+
+/// 要做的事，必須依序執行。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    /// **寫入完成後才能處理後面的項目**。異常結束時靠它還原
+    Save(Session),
+    /// 版面有變，稍後存檔即可
+    LayoutChanged,
+    List {
+        plugin: String,
+    },
+    Resolve {
+        plugin: String,
+        tag: u64,
+        request: Resolve,
+    },
+    Watch {
+        plugin: String,
+        request: Watch,
+    },
+    Set {
+        plugin: String,
+        batch: u64,
+        request: Set,
+    },
+    Run {
+        plugin: String,
+        batch: u64,
+        request: Run,
+    },
+    Event(Event),
+}
+
+/// 需要讓使用者或其他連線知道的事。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    PadFailed {
+        pad: Id,
+        failures: Vec<Failure>,
+    },
+    OptionFailed {
+        option: Key,
+        reason: Option<Text>,
+    },
+    CommandFailed {
+        command: Key,
+        reason: Option<Text>,
+    },
+    /// 新增的路由無法建立或取得
+    FaderFailed {
+        fader: Id,
+        plugin: String,
+        reason: Option<Text>,
+    },
+    Probed {
+        ticket: u64,
+        results: Vec<ProbeResult>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub what: Failed,
+    pub reason: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failed {
+    /// 可以用 [`Core::retry_pad`] 重試
+    Change(Change),
+    Command(Key),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProbeResult {
+    /// 軟體裡是否已經有這條路由；查不到時是 `None`
+    pub exists: Option<bool>,
+    /// 已經使用它的推桿
+    pub used_by: Option<Id>,
+}
+
+/// 還原需要的資料，寫入完成後才能送出指令。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    /// 開啟中的「切換」按鈕，重開後仍能關閉並恢復
+    pub engaged: Vec<EngagedPad>,
+    /// 受這些按鈕影響的推桿原本的值，只有受影響的部分
+    pub levels: BTreeMap<Id, Level>,
+    /// 受這些按鈕影響的選項與開關原本的值
+    pub values: BTreeMap<Key, Value>,
+    pub restore: Vec<Restore>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EngagedPad {
+    pub pad: Id,
+    pub changes: Vec<Change>,
+}
+
+/// 獨奏與按鈕改過的項目。下次啟動時，值仍是我們寫的才還原。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Restore {
+    pub item: Key,
+    /// 可能留在軟體裡的值；指令還沒確認時不知道軟體收到了哪一個
+    pub wrote: Vec<Value>,
+    pub original: Value,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Written {
+    pub wrote: Vec<Value>,
+    pub original: Value,
+}
+
+impl Written {
+    fn new(original: Value) -> Self {
+        Self {
+            wrote: Vec::new(),
+            original,
+        }
+    }
+
+    pub fn includes(&self, value: &Value) -> bool {
+        self.wrote.iter().any(|wrote| same_value(wrote, value))
+    }
+
+    fn add(&mut self, value: Option<&Value>) {
+        if let Some(value) = value
+            && !self.includes(value)
+        {
+            self.wrote.push(value.clone());
+        }
+    }
+}
+
+/// 開啟中的按鈕。
+#[derive(Clone, Debug)]
+pub(crate) struct Engaged {
+    pub pad: Id,
+    /// 「按住」：放開、離線或結束程式時解除
+    pub temporary: bool,
+    pub holders: Vec<u64>,
+    pub changes: Vec<Change>,
+}
+
+/// 等待再按一次確認。
+#[derive(Clone, Debug)]
+pub(crate) struct Arm {
+    pub actor: u64,
+    pub what: String,
+    pub until: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Core {
+    pub(crate) layout: Layout,
+    pub(crate) layout_changed: bool,
+    pub(crate) plugins: BTreeMap<String, Plugin>,
+    /// 目前不在軟體裡的推桿與群組
+    pub(crate) missing: BTreeSet<Id>,
+    /// 剛新增、還沒取得路由的推桿；值代表是否由外部連線新增
+    pub(crate) fresh: BTreeMap<Id, bool>,
+    pub(crate) lacking: BTreeMap<Id, Lacking>,
+    /// 重新出現的推桿，要套用記住的音量，不採用軟體目前的值
+    pub(crate) returning: BTreeSet<Id>,
+    pub(crate) solo: BTreeSet<Id>,
+    pub(crate) engaged: Vec<Engaged>,
+    pub(crate) held: BTreeMap<Id, u64>,
+    pub(crate) arms: Vec<Arm>,
+    /// 多選項按鈕剛選的項目
+    pub(crate) chosen: BTreeMap<Id, usize>,
+    /// 選項與開關在按鈕開啟前的值，等插件連線後使用
+    pub(crate) saved_values: BTreeMap<Key, Value>,
+    pub(crate) restore: BTreeMap<Key, Written>,
+    /// 使用者或按鈕剛指定的項目；即使目標值沒變，實際值不同時也要再送一次
+    pub(crate) touched: Vec<Prop>,
+    /// 正在執行的按鈕，失敗時才知道要通知誰
+    pub(crate) cause: Option<Id>,
+    /// 正在疊加或解除按鈕的效果，送出前要記下還原紀錄
+    pub(crate) stacking: bool,
+    pub(crate) meters: BTreeSet<Key>,
+    pub(crate) resolving: BTreeMap<u64, Resolving>,
+    pub(crate) probes: BTreeMap<u64, Vec<ProbeResult>>,
+    saved: Session,
+    last_number: u64,
+    pub(crate) effects: Vec<Effect>,
+}
+
+impl Core {
+    pub fn new(layout: Layout, session: Session) -> Self {
+        let mut core = Self {
+            saved: session.clone(),
+            layout,
+            ..Self::default()
+        };
+        core.missing = core
+            .layout
+            .faders
+            .keys()
+            .chain(core.layout.groups.keys())
+            .cloned()
+            .collect();
+        for (id, level) in session.levels {
+            if let Some(own) = core.level_mut(&id) {
+                if level.db.is_some() {
+                    own.db = level.db;
+                    own.offsets = level.offsets;
+                }
+                if level.mute.is_some() {
+                    own.mute = level.mute;
+                    own.muted = level.muted;
+                }
+            }
+        }
+        core.engaged = session
+            .engaged
+            .into_iter()
+            .filter(|engaged| core.layout.pads.contains_key(&engaged.pad))
+            .map(|engaged| Engaged {
+                pad: engaged.pad,
+                temporary: false,
+                holders: Vec::new(),
+                changes: engaged.changes,
+            })
+            .collect();
+        core.saved_values = session.values;
+        core.restore = session
+            .restore
+            .into_iter()
+            .map(|entry| {
+                let written = Written {
+                    wrote: entry.wrote,
+                    original: entry.original,
+                };
+                (entry.item, written)
+            })
+            .collect();
+        core
+    }
+
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    pub(crate) fn number(&mut self) -> u64 {
+        self.last_number += 1;
+        self.last_number
+    }
+
+    /// 取出要做的事。每次操作或收到訊息後都要呼叫。
+    pub fn take_effects(&mut self) -> Vec<Effect> {
+        self.refresh();
+        let session = self.session();
+        if session != self.saved {
+            self.saved.clone_from(&session);
+            self.effects.push(Effect::Save(session));
+        }
+        self.send();
+        if mem::take(&mut self.layout_changed) {
+            self.effects.push(Effect::LayoutChanged);
+        }
+        mem::take(&mut self.effects)
+    }
+
+    /// 重算所有項目，把有變的排入送出。
+    pub(crate) fn refresh(&mut self) {
+        let touched = mem::take(&mut self.touched);
+        let mut plugins = mem::take(&mut self.plugins);
+        for (name, plugin) in &mut plugins {
+            if !plugin.connected() {
+                continue;
+            }
+            let mut queue = Vec::new();
+            for (id, item) in &mut plugin.items {
+                // 還沒讀到目前的值就不能送，否則啟動時會改變軟體的設定
+                if item.actual.is_none() && !item.create {
+                    continue;
+                }
+                let Some(value) = self.target(name, id, item, true) else {
+                    continue;
+                };
+                let unchanged = item
+                    .target
+                    .as_ref()
+                    .is_some_and(|target| same_value(target, &value));
+                if unchanged && !touched.iter().any(|prop| item.belongs(prop, name, id)) {
+                    continue;
+                }
+                let same =
+                    |other: Option<&Value>| other.is_some_and(|other| same_value(other, &value));
+                let arrived = match &item.pending {
+                    Some(pending) => same(Some(&pending.value)),
+                    None => same(item.actual.as_ref()),
+                };
+                if !arrived {
+                    // 直接設定的不用記：沒送到就以軟體的值為準，也不必每次拖曳都先存檔
+                    let key = Key::new(name, id);
+                    if self.stacking || self.restore.contains_key(&key) {
+                        self.remember(key, item, &value);
+                    }
+                    item.pending = Some(Pending {
+                        value: value.clone(),
+                        batch: None,
+                        deadline: None,
+                        pad: self.cause.clone(),
+                    });
+                    queue.push(id.clone());
+                }
+                item.latest = None;
+                item.target = Some(value);
+            }
+            for id in queue {
+                plugin.enqueue(&id);
+            }
+        }
+        self.plugins = plugins;
+        self.update_restore();
+    }
+
+    /// 記下暫時效果改過的項目與解除後的值。
+    ///
+    /// 已經解除但還沒確認的也要留著，避免送出前就異常結束。
+    fn update_restore(&mut self) {
+        let mut restore = mem::take(&mut self.restore);
+        restore.retain(|key, written| {
+            let Some(plugin) = self.plugins.get(&key.plugin) else {
+                return true;
+            };
+            let Some(item) = plugin.items.get(&key.id).filter(|_| plugin.connected()) else {
+                return true;
+            };
+            let Some(target) = &item.target else {
+                return true;
+            };
+            written.original.clone_from(target);
+            item.pending.is_some()
+        });
+        if !self.solo.is_empty() || self.engaged.iter().any(|engaged| engaged.temporary) {
+            for (name, plugin) in &self.plugins {
+                if !plugin.connected() {
+                    continue;
+                }
+                for (id, item) in &plugin.items {
+                    let Some(wrote) = &item.target else { continue };
+                    // 已經在軟體裡另外改掉的，不算是我們寫的
+                    let ours = item.pending.is_some()
+                        || item
+                            .actual
+                            .as_ref()
+                            .is_some_and(|actual| same_value(actual, wrote));
+                    if !ours {
+                        continue;
+                    }
+                    if let Some(original) = self.target(name, id, item, false)
+                        && !same_value(wrote, &original)
+                    {
+                        let written = restore
+                            .entry(Key::new(name, id))
+                            .or_insert_with(|| Written::new(original.clone()));
+                        written.original = original;
+                        if item.pending.is_some() {
+                            written.add(item.actual.as_ref());
+                        } else {
+                            written.wrote.clear();
+                        }
+                        written.add(Some(wrote));
+                    }
+                }
+            }
+        }
+        self.restore = restore;
+    }
+
+    /// 送出前記下軟體裡可能的值；確認前就異常結束時，下次啟動仍認得是我們寫的。
+    pub(crate) fn remember(&mut self, key: Key, item: &Item, value: &Value) {
+        let written = self
+            .restore
+            .entry(key)
+            .or_insert_with(|| Written::new(value.clone()));
+        written.original.clone_from(value);
+        written.add(item.actual.as_ref());
+        written.add(item.pending.as_ref().map(|pending| &pending.value));
+        written.add(Some(value));
+    }
+
+    fn session(&self) -> Session {
+        let engaged: Vec<_> = self
+            .engaged
+            .iter()
+            .filter(|engaged| !engaged.temporary)
+            .map(|engaged| EngagedPad {
+                pad: engaged.pad.clone(),
+                changes: engaged.changes.clone(),
+            })
+            .collect();
+        let mut levels: BTreeMap<Id, Level> = BTreeMap::new();
+        let mut values = BTreeMap::new();
+        for change in engaged.iter().flat_map(|engaged| &engaged.changes) {
+            if change.detached {
+                continue;
+            }
+            let id = &change.prop.id;
+            match (change.prop.kind, self.level(id)) {
+                // 只記受影響的部分；否則按鈕開啟期間，每次拖曳其他部分都要先存檔
+                (PropKind::Volume, Some(level)) => {
+                    let saved = levels.entry(id.clone()).or_default();
+                    saved.db = level.db;
+                    saved.offsets.clone_from(&level.offsets);
+                }
+                (PropKind::Mute, Some(level)) => {
+                    let saved = levels.entry(id.clone()).or_default();
+                    saved.mute = level.mute;
+                    saved.muted.clone_from(&level.muted);
+                }
+                (PropKind::Value, _) => {
+                    if let Some(key) = Key::parse(id) {
+                        let base = self
+                            .item(&key)
+                            .and_then(|item| item.base.as_ref())
+                            .or(self.saved_values.get(&key));
+                        values.extend(base.map(|base| (key, base.clone())));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Session {
+            engaged,
+            levels,
+            values,
+            restore: self
+                .restore
+                .iter()
+                .map(|(item, written)| Restore {
+                    item: item.clone(),
+                    wrote: written.wrote.clone(),
+                    original: written.original.clone(),
+                })
+                .collect(),
+        }
+    }
+
+    fn send(&mut self) {
+        let mut plugins = mem::take(&mut self.plugins);
+        for (name, plugin) in &mut plugins {
+            if !plugin.connected() {
+                continue;
+            }
+            while plugin.in_flight.is_none() {
+                let Some(outgoing) = plugin.queue.pop_front() else {
+                    break;
+                };
+                let batch = self.number();
+                match outgoing {
+                    Outgoing::Set(ids) => {
+                        let mut items = Vec::with_capacity(ids.len());
+                        for (id, fixed) in ids {
+                            let Some(item) = plugin.items.get_mut(&id) else {
+                                continue;
+                            };
+                            let Some(pending) = &mut item.pending else {
+                                continue;
+                            };
+                            let value = fixed.unwrap_or_else(|| pending.value.clone());
+                            if same_value(&value, &pending.value) {
+                                pending.batch = Some(batch);
+                            }
+                            items.push(SetItem {
+                                id,
+                                value,
+                                create: item.create,
+                            });
+                        }
+                        if items.is_empty() {
+                            continue;
+                        }
+                        // 先靜音、最後才解除，調整音量的過程才不會突然變大聲
+                        items.sort_by_key(|item| match item.value {
+                            Value::Switch(true) => 0,
+                            Value::Switch(false) => 2,
+                            _ => 1,
+                        });
+                        plugin.in_flight = Some(InFlight {
+                            batch,
+                            command: None,
+                        });
+                        self.effects.push(Effect::Set {
+                            plugin: name.clone(),
+                            batch,
+                            request: Set { items },
+                        });
+                    }
+                    Outgoing::Run { command, pad } => {
+                        plugin.in_flight = Some(InFlight {
+                            batch,
+                            command: Some((Key::new(name, &command), pad)),
+                        });
+                        self.effects.push(Effect::Run {
+                            plugin: name.clone(),
+                            batch,
+                            request: Run { command },
+                        });
+                    }
+                }
+            }
+        }
+        self.plugins = plugins;
+    }
+
+    /// 下一個需要呼叫 [`Core::tick`] 的時間。
+    pub fn next_deadline(&self) -> Option<u64> {
+        let settling = self
+            .plugins
+            .values()
+            .flat_map(|plugin| plugin.items.values())
+            .filter(|item| !self.is_held(item))
+            .filter_map(|item| item.pending.as_ref()?.deadline);
+        self.arms.iter().map(|arm| arm.until).chain(settling).min()
+    }
+
+    /// 處理到期的確認與讀回。
+    pub fn tick(&mut self, now: u64) {
+        self.arms.retain(|arm| arm.until > now);
+        let mut late = Vec::new();
+        for (name, plugin) in &self.plugins {
+            let expired = |item: &Item| {
+                !self.is_held(item)
+                    && item
+                        .pending
+                        .as_ref()
+                        .and_then(|pending| pending.deadline)
+                        .is_some_and(|deadline| deadline <= now)
+            };
+            let ids: Vec<String> = plugin
+                .items
+                .iter()
+                .filter(|(_, item)| expired(item))
+                .map(|(id, _)| id.clone())
+                .collect();
+            if !ids.is_empty() {
+                late.push((name.clone(), ids));
+            }
+        }
+        for (name, ids) in late {
+            self.give_up(&name, ids.into_iter().map(|id| (id, None)));
+        }
+    }
+
+    /// 拖曳中的推桿以手的位置為準，暫時不管讀回值。
+    pub(crate) fn is_held(&self, item: &Item) -> bool {
+        item.kind == Kind::Volume
+            && item
+                .strip
+                .as_ref()
+                .is_some_and(|strip| self.held.contains_key(strip))
+    }
+
+    /// 使用者自己動過之後，這一項不再受任何按鈕影響。
+    pub(crate) fn detach(&mut self, prop: &Prop) {
+        for engaged in &mut self.engaged {
+            for change in &mut engaged.changes {
+                change.detached |= change.prop == *prop;
+            }
+        }
+        self.engaged
+            .retain(|engaged| engaged.changes.iter().any(|change| !change.detached));
+    }
+
+    pub(crate) fn settle_time(kind: Kind) -> u64 {
+        match kind {
+            Kind::Volume | Kind::Mute => SETTLE_MS,
+            Kind::Free => SETTLE_OPTION_MS,
+        }
+    }
+
+    /// 推桿不再可用：解除它的獨奏、「按住」與拖曳。還原紀錄留著，回來時才能恢復。
+    pub(crate) fn release_strip(&mut self, strip: &str) {
+        self.solo.remove(strip);
+        self.held.remove(strip);
+        self.returning.remove(strip);
+        self.drop_temporary(|prop| prop.kind != PropKind::Value && prop.id == strip);
+    }
+
+    pub(crate) fn drop_temporary(&mut self, belongs: impl Fn(&Prop) -> bool) {
+        for engaged in &mut self.engaged {
+            if engaged.temporary {
+                engaged.changes.retain(|change| !belongs(&change.prop));
+            }
+        }
+        self.engaged.retain(|engaged| !engaged.changes.is_empty());
+    }
+
+    /// 目前的值，用在失敗後重試。
+    pub(crate) fn intended(&self, item: &Item, value: &Value) -> Option<Shift> {
+        match (item.kind, &item.strip) {
+            (Kind::Volume, Some(strip)) => self.shown_volume(strip).map(Shift::Level),
+            (Kind::Mute, Some(strip)) => self.mute(strip, true).map(Shift::Mute),
+            (Kind::Free, _) => Some(Shift::Value(value.clone())),
+            _ => None,
+        }
+    }
+}
+
+impl Item {
+    pub(crate) fn belongs(&self, prop: &Prop, plugin: &str, id: &str) -> bool {
+        match (self.kind, &self.strip) {
+            (Kind::Volume, Some(strip)) => prop.kind == PropKind::Volume && prop.id == *strip,
+            (Kind::Mute, Some(strip)) => prop.kind == PropKind::Mute && prop.id == *strip,
+            (Kind::Free, _) => prop.is_value(plugin, id),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn prop(&self, plugin: &str, id: &str) -> Option<Prop> {
+        match (self.kind, &self.strip) {
+            (Kind::Volume, Some(strip)) => Some(Prop::volume(strip)),
+            (Kind::Mute, Some(strip)) => Some(Prop::mute(strip)),
+            (Kind::Free, _) => Some(Prop::value(&Key::new(plugin, id))),
+            _ => None,
+        }
+    }
+}

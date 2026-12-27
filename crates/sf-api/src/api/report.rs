@@ -1,0 +1,216 @@
+//! 把核心的事件與插件的狀況轉成訊息。
+
+use std::collections::BTreeMap;
+
+use serde_json::{Value as Json, json};
+use sf_core::{Core, Event, Failed, Failure, Key, Phase};
+use sf_protocol::{Scope, Text};
+
+use super::{Api, Time};
+use crate::Say;
+use crate::changes::{command_name, option_name, pad_name, strip_name};
+use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
+
+impl Api {
+    /// 目前還成立的狀況，解除時訊息會自動移除。
+    pub(super) fn conditions(&self) -> BTreeMap<String, Message> {
+        let mut conditions = BTreeMap::new();
+        for (id, info) in &self.plugins {
+            if !self.enabled.contains(id) {
+                continue;
+            }
+            let core = &self.state.core;
+            let reason = core.status(id).0.map(|reason| Say::plugin_text(id, reason));
+            let kind = match core.phase(id) {
+                Phase::Offline => Some("plugin.offline"),
+                Phase::Unresponsive => Some("plugin.unresponsive"),
+                Phase::Failed => Some("plugin.failed"),
+                Phase::Incompatible => Some("plugin.incompatible"),
+                _ => None,
+            };
+            if let Some(kind) = kind {
+                let title = Say::key(kind).with("plugin", info.name.clone());
+                let mut message = Message::new(kind, title);
+                message.level = MessageLevel::Warning;
+                message.target = Some(Jump::new(JumpKind::Plugin, id));
+                message.body = Some(reason.unwrap_or_else(|| {
+                    Say::key(format!("{kind}.body")).with("plugin", info.name.clone())
+                }));
+                if matches!(kind, "plugin.unresponsive" | "plugin.failed") {
+                    message = message.button("restart", true);
+                }
+                conditions.insert(format!("{kind}:{id}"), message);
+            }
+            for notice in core.notices(id) {
+                let key = Key::new(id, &notice.id);
+                conditions.insert(format!("{NOTICE}{key}"), self.notice(id, notice));
+            }
+        }
+        conditions
+    }
+
+    pub(super) fn notice(&self, plugin: &str, notice: &sf_protocol::Notice) -> Message {
+        let say = |text: &Text| Say::plugin_text(plugin, text);
+        let mut message = Message::new("plugin.notice", say(&notice.title));
+        if notice.level == sf_protocol::Level::Warning {
+            message.level = MessageLevel::Warning;
+        }
+        message.body = notice.body.as_ref().map(say);
+        message.items = notice
+            .items
+            .iter()
+            .map(|item| MessageItem {
+                title: say(&item.title),
+                body: item.body.iter().map(say).collect(),
+                target: item
+                    .target
+                    .as_ref()
+                    .and_then(|scope| self.jump(plugin, scope)),
+            })
+            .collect();
+        message.target = self.jump(plugin, &notice.scope);
+        message.buttons = notice
+            .buttons
+            .iter()
+            .enumerate()
+            .map(|(index, button)| Button {
+                id: index.to_string(),
+                label: say(&button.label),
+                primary: button.primary,
+            })
+            .collect();
+        message
+    }
+
+    pub(super) fn jump(&self, plugin: &str, scope: &Scope) -> Option<Jump> {
+        let kind = match scope {
+            Scope::Plugin => return Some(Jump::new(JumpKind::Plugin, plugin)),
+            Scope::Fader { .. } => JumpKind::Fader,
+            Scope::Group { .. } | Scope::SystemDevice { .. } => JumpKind::Group,
+        };
+        let strips = self.state.core.scope_strips(plugin, scope);
+        strips.into_iter().next().map(|id| Jump::new(kind, id))
+    }
+
+    pub(super) fn event(&mut self, event: Event, time: Time) {
+        let core = &self.state.core;
+        let failed = |kind: &str, arg: &str, name: Say, reason: Say| {
+            let mut message = Message::new(kind, Say::key(kind).with(arg, name));
+            message.level = MessageLevel::Warning;
+            message.attention = true;
+            message.body = Some(reason);
+            message
+        };
+        let explain =
+            |plugin: Option<&str>, reason: Option<&Text>, fallback: &str| match (plugin, reason) {
+                (Some(plugin), Some(reason)) => Say::plugin_text(plugin, reason),
+                _ => Say::key(fallback),
+            };
+        match event {
+            Event::Probed { ticket, results } => {
+                let results: Vec<Json> = results
+                    .into_iter()
+                    .map(|result| json!({ "exists": result.exists, "usedBy": result.used_by }))
+                    .collect();
+                self.reply_later(ticket, Ok(json!({ "results": results })));
+            }
+            Event::PadFailed { pad, failures } => {
+                let Some(settings) = core.layout().pads.get(&pad) else {
+                    return;
+                };
+                let title = Say::key("pad.failed").with("pad", pad_name(settings));
+                let mut message = Message::new("pad.failed", title);
+                message.level = MessageLevel::Warning;
+                message.attention = true;
+                message.target = Some(Jump::new(JumpKind::Pad, &pad));
+                message.items = failures
+                    .iter()
+                    .map(|failure| failed_item(core, failure))
+                    .collect();
+                let retry = failures
+                    .iter()
+                    .any(|failure| matches!(failure.what, Failed::Change(_)));
+                if retry {
+                    message = message.button("retry", true);
+                }
+                self.retire_failures(&pad);
+                let id = self.messages.post(message, time.utc);
+                if retry {
+                    self.failures.insert(id, (pad, failures));
+                }
+            }
+            Event::OptionFailed { option, reason } => {
+                let reason = explain(Some(&option.plugin), reason.as_ref(), "reason.notApplied");
+                let name = option_name(core, &option);
+                let message = failed("option.failed", "option", name, reason);
+                self.messages.post(message, time.utc);
+            }
+            Event::CommandFailed { command, reason } => {
+                let reason = explain(Some(&command.plugin), reason.as_ref(), "reason.noReply");
+                let name = command_name(core, &command);
+                let message = failed("command.failed", "command", name, reason);
+                self.messages.post(message, time.utc);
+            }
+            Event::FaderFailed {
+                fader,
+                plugin,
+                reason,
+            } => {
+                let reason = explain(Some(&plugin), reason.as_ref(), "reason.notApplied");
+                let name = strip_name(core, &fader);
+                let mut message = failed("fader.failed", "fader", name, reason);
+                if core.layout().faders.contains_key(&fader) {
+                    message.target = Some(Jump::new(JumpKind::Fader, &fader));
+                }
+                self.messages.post(message, time.utc);
+            }
+        }
+    }
+
+    pub(super) fn retire_failures(&mut self, pad: &str) {
+        let target = Jump::new(JumpKind::Pad, pad);
+        for id in self.messages.retire("pad.failed", &target) {
+            self.failures.remove(&id);
+        }
+    }
+}
+
+/// 插件說明的原因；沒有說明時用 SoundFader 的文字。
+fn explain(plugin: Option<&str>, reason: Option<&Text>, fallback: &str) -> Say {
+    match (plugin, reason) {
+        (Some(plugin), Some(reason)) => Say::plugin_text(plugin, reason),
+        _ => Say::key(fallback),
+    }
+}
+
+fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
+    let reason = failure.reason.as_ref();
+    match &failure.what {
+        Failed::Command(key) => MessageItem {
+            title: command_name(core, key),
+            body: vec![explain(Some(&key.plugin), reason, "reason.noReply")],
+            target: None,
+        },
+        Failed::Change(change) => {
+            if let Some(key) = Key::parse(&change.prop.id) {
+                return MessageItem {
+                    title: option_name(core, &key),
+                    body: vec![explain(Some(&key.plugin), reason, "reason.notApplied")],
+                    target: None,
+                };
+            }
+            let layout = core.layout();
+            let id = &change.prop.id;
+            let plugin = layout
+                .faders
+                .get(id)
+                .map(|fader| fader.plugin.as_str())
+                .or_else(|| Some(layout.groups.get(id)?.plugin.as_str()));
+            MessageItem {
+                title: strip_name(core, id),
+                body: vec![explain(plugin, reason, "reason.notApplied")],
+                target: Some(Jump::new(JumpKind::Fader, id)),
+            }
+        }
+    }
+}
