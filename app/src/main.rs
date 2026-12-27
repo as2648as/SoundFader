@@ -4,13 +4,16 @@
 
 mod bridge;
 mod desktop;
+mod dialogs;
 mod instance;
+mod scenery;
 mod tray;
 mod window_frame;
 
 use std::error::Error;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use sf_host::Timing;
 use soundfader_app::hub::{Config, Hub, RECHECK};
@@ -20,7 +23,9 @@ use tauri::{App, Manager, WebviewWindowBuilder, WindowEvent};
 
 use crate::bridge::Bridge;
 use crate::desktop::Desktop;
+use crate::dialogs::SystemPicker;
 use crate::instance::Instance;
+use crate::scenery::Scenery;
 
 fn main() -> ExitCode {
     let options = match read_options() {
@@ -44,6 +49,10 @@ fn main() -> ExitCode {
             bridge::send,
             desktop::window_events,
             desktop::leave,
+            desktop::page_ready,
+            scenery::wallpaper_screens,
+            scenery::wallpaper_frame,
+            scenery::image_frame,
         ])
         .setup(move |app| open(app, options, instance))
         .on_window_event(|window, event| match event {
@@ -77,17 +86,20 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     } else {
         Some(std::env::current_exe()?)
     };
+    app.manage(Scenery::new(&options.data));
+    let picker = Arc::new(SystemPicker(app.handle().clone()));
     let hub = tauri::async_runtime::block_on(async {
         Hub::start(Config {
             plugins: plugins::builtin(&options.plugins, options.matrix_port),
             data: options.data,
             timing: Timing::default(),
             recheck: RECHECK,
+            picker,
         })
     })?;
     let place = hub.window();
     app.manage(Bridge::new(hub));
-    app.manage(Desktop::default());
+    app.manage(Desktop::new(!options.starts_in_tray));
 
     let config = app
         .config()
@@ -109,11 +121,7 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     if options.starts_in_tray {
         window.as_ref().hide()?;
     } else {
-        // 外框設定好才顯示，避免先看到直角
-        window.show()?;
-        if place.is_some_and(|place| place.maximized) {
-            window.maximize()?;
-        }
+        desktop::show_when_ready(app.handle(), place.is_some_and(|place| place.maximized));
     }
 
     let handle = app.handle().clone();

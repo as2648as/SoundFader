@@ -467,6 +467,38 @@ export const SCENES: Scene[] = [
     ours: () => window.panel.updateSettings({ language: 'en' }),
   },
   {
+    name: 'settings-appearance',
+    width: 900,
+    height: 1040,
+    levels: LEVELS,
+    mockup: () => {
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'look' })
+      // 「輸出位置」由輸出清單提供，合併後再一起比對
+      document.head.append(Object.assign(document.createElement('style'), { textContent: 'h3:has(+ .npl), .npl { display: none }' }))
+    },
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+    },
+  },
+  {
+    name: 'settings-appearance-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => {
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'look' })
+      // 「輸出位置」由輸出清單提供，合併後再一起比對
+      document.head.append(Object.assign(document.createElement('style'), { textContent: 'h3:has(+ .npl), .npl { display: none }' }))
+    },
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+    },
+  },
+  {
     name: 'settings-general',
     width: 900,
     height: 700,

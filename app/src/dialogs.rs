@@ -1,0 +1,67 @@
+//! Windows 的選檔視窗。
+
+use std::path::PathBuf;
+
+use soundfader_app::pick::Picker;
+use tauri::{AppHandle, Manager};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+    CoTaskMemFree, CoUninitialize,
+};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{
+    FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+};
+use windows::core::{Result, w};
+
+use crate::desktop::MAIN;
+
+pub struct SystemPicker(pub AppHandle);
+
+impl Picker for SystemPicker {
+    fn image(&self) -> Option<PathBuf> {
+        self.pick(FILEOPENDIALOGOPTIONS(0), |dialog| {
+            let pictures = COMDLG_FILTERSPEC {
+                pszName: w!("*.jpg; *.png; *.webp; *.heic; …"),
+                pszSpec: w!(
+                    "*.jpg;*.jpeg;*.jpe;*.jfif;*.png;*.bmp;*.gif;*.webp;*.heic;*.heif;*.avif;*.tif;*.tiff;*.jxl"
+                ),
+            };
+            // SAFETY: 內容都是常數，在呼叫期間有效。
+            unsafe { dialog.SetFileTypes(&[pictures]) }
+        })
+    }
+}
+
+impl SystemPicker {
+    /// 在另外的執行緒開啟，主視窗仍會繼續更新。
+    fn pick(
+        &self,
+        options: FILEOPENDIALOGOPTIONS,
+        prepare: fn(&IFileOpenDialog) -> Result<()>,
+    ) -> Option<PathBuf> {
+        let owner = self.0.get_webview_window(MAIN)?.hwnd().ok()?.0 as usize;
+        // 選檔視窗需要單執行緒的 COM，不能和共用的執行緒混用
+        let picking = std::thread::spawn(move || {
+            // SAFETY: COM 在這個執行緒啟動與結束；系統配置的路徑讀完後才釋放。
+            unsafe {
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+                let pick = || -> Result<PathBuf> {
+                    let dialog: IFileOpenDialog =
+                        CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+                    dialog.SetOptions(dialog.GetOptions()? | FOS_FORCEFILESYSTEM | options)?;
+                    prepare(&dialog)?;
+                    dialog.Show(Some(windows::Win32::Foundation::HWND(owner as _)))?;
+                    let path = dialog.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+                    let chosen = path.to_hstring().to_os_string().into();
+                    CoTaskMemFree(Some(path.0.cast()));
+                    Ok(chosen)
+                };
+                let chosen = pick();
+                CoUninitialize();
+                chosen
+            }
+        });
+        picking.join().ok()?.ok()
+    }
+}

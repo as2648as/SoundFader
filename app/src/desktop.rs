@@ -2,14 +2,19 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sf_api::{Request, Settings};
+use sf_api::{Background, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
+use soundfader_app::backdrop;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window};
+use tokio::sync::Notify;
+use tokio::time::timeout;
 
 use crate::bridge::Bridge;
 use crate::instance::Instance;
@@ -24,14 +29,31 @@ pub const MAIN: &str = "main";
 pub enum WindowEvent {
     /// 第一次按下關閉，要先說明會留在系統匣
     Closing,
+    /// 視窗內容左上角在桌面上的位置
+    Moved { x: i32, y: i32 },
+    /// 桌布或螢幕可能改變了
+    Wallpaper,
 }
 
-#[derive(Default)]
+/// 網頁一直沒有準備好時，最多等多久就先顯示視窗。
+const SHOW_LIMIT: Duration = Duration::from_secs(3);
+
 pub struct Desktop {
     events: Mutex<Option<Channel<WindowEvent>>>,
+    ready: Notify,
+    /// 開啟時要不要顯示視窗；使用者已經叫出過就不必再顯示
+    is_opening: AtomicBool,
 }
 
 impl Desktop {
+    pub fn new(is_opening: bool) -> Self {
+        Self {
+            events: Mutex::default(),
+            ready: Notify::new(),
+            is_opening: AtomicBool::new(is_opening),
+        }
+    }
+
     /// 畫面還沒載入時回傳 false。
     fn notify(&self, event: WindowEvent) -> bool {
         let events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
@@ -49,6 +71,30 @@ pub fn window_events(desktop: State<'_, Desktop>, channel: Channel<WindowEvent>)
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     *events = Some(channel);
+}
+
+/// 畫面與背景都畫好了。
+#[tauri::command]
+pub fn page_ready(desktop: State<'_, Desktop>) {
+    desktop.ready.notify_one();
+}
+
+/// 透明視窗在網頁畫好之前會閃一下，所以等畫面準備好才顯示。
+pub fn show_when_ready(app: &AppHandle, maximized: bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let desktop = app.state::<Desktop>();
+        let _ = timeout(SHOW_LIMIT, desktop.ready.notified()).await;
+        if !desktop.is_opening.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        if let Some(window) = app.get_webview_window(MAIN) {
+            let _ = window.show();
+            if maximized {
+                let _ = window.maximize();
+            }
+        }
+    });
 }
 
 #[derive(Deserialize)]
@@ -76,7 +122,15 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
         program.map(|program| Autostart::new(UserStartup, program, current.start_with_windows));
     if let Some(window) = app.get_webview_window(MAIN) {
         window.set_always_on_top(current.always_on_top)?;
+        window_frame::set_acrylic(&window, current.background == Background::Acrylic)?;
     }
+    let notify = |app: AppHandle| {
+        move || {
+            app.state::<Desktop>().notify(WindowEvent::Wallpaper);
+        }
+    };
+    window_frame::on_display_change(notify(app.clone()));
+    backdrop::watch(notify(app.clone()));
 
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
@@ -85,10 +139,14 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
             if next.language != current.language {
                 let _ = tray.set_language(next.language);
             }
-            if next.always_on_top != current.always_on_top
-                && let Some(window) = app.get_webview_window(MAIN)
-            {
-                let _ = window.set_always_on_top(next.always_on_top);
+            if let Some(window) = app.get_webview_window(MAIN) {
+                if next.always_on_top != current.always_on_top {
+                    let _ = window.set_always_on_top(next.always_on_top);
+                }
+                if next.background != current.background {
+                    let is_acrylic = next.background == Background::Acrylic;
+                    let _ = window_frame::set_acrylic(&window, is_acrylic);
+                }
             }
             if let Some(autostart) = &mut autostart
                 && let Err(error) = autostart.set(next.start_with_windows)
@@ -121,6 +179,9 @@ pub fn open(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
+    app.state::<Desktop>()
+        .is_opening
+        .store(false, Ordering::Release);
     let _ = window.show();
     let _ = window.unminimize();
     let webview: &Webview = window.as_ref();
@@ -169,12 +230,19 @@ pub fn moved_or_resized(window: &Window) {
     } else {
         webview.hide()
     };
-    if is_shown
-        && let Ok(hwnd) = window.hwnd()
-        && let Ok(place) = window_frame::place(hwnd)
-        && let Some(bridge) = app.try_state::<Bridge>()
-    {
+    if !is_shown {
+        return;
+    }
+    let (Ok(hwnd), Some(bridge)) = (window.hwnd(), app.try_state::<Bridge>()) else {
+        return;
+    };
+    if let Ok(place) = window_frame::place(hwnd) {
         bridge.hub.window_moved(place);
+    }
+    // 只有背景要對齊桌布時才需要位置
+    if bridge.hub.settings().borrow().background == Background::Mica {
+        let (x, y) = window_frame::origin(hwnd);
+        app.state::<Desktop>().notify(WindowEvent::Moved { x, y });
     }
 }
 

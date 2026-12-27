@@ -24,7 +24,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
+use crate::backdrop;
 use crate::listing::{Found, Pair, Progress, connected_routes};
+use crate::pick::Picker;
 use crate::plugins::{Arrived, Installed, Keeper, ask, load_failure, translate};
 use crate::storage::{Storage, VERSION, WindowPlace};
 use crate::texts;
@@ -52,6 +54,7 @@ pub struct Config {
     pub timing: Timing,
     /// 平常是 [`RECHECK`]
     pub recheck: Duration,
+    pub picker: Arc<dyn Picker>,
 }
 
 /// 一條連線的另一端，例如視窗。內容會依序送達。
@@ -78,6 +81,8 @@ enum Input {
     /// 這些組合全部列完
     ListingDone(String, u64, Vec<Pair>),
     WindowMoved(WindowPlace),
+    /// 選好背景圖片；`None` 是取消
+    ImageChosen(u64, io::Result<Option<String>>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -178,6 +183,8 @@ struct Worker {
     keeper: Keeper,
     arrived: mpsc::Receiver<(String, Arrived)>,
     inputs: mpsc::UnboundedSender<Input>,
+    picker: Arc<dyn Picker>,
+    data: PathBuf,
     unsaved: Vec<File>,
     settings: watch::Sender<Settings>,
     window: Option<WindowPlace>,
@@ -247,6 +254,8 @@ impl Worker {
             keeper,
             arrived,
             inputs,
+            picker: config.picker,
+            data: config.data,
             unsaved: Vec::new(),
             settings,
             window: loaded.window,
@@ -397,6 +406,19 @@ impl Worker {
                 self.window = Some(place);
                 self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
                 return;
+            }
+            Input::ImageChosen(ticket, chosen) => {
+                let result = match chosen {
+                    Ok(name) => {
+                        if let Some(name) = &name {
+                            let outputs = self.api.set_image(name.clone(), time);
+                            self.run_outputs(outputs).await;
+                        }
+                        Ok(json!({ "name": name }))
+                    }
+                    Err(error) => Err(ApiError::new(ErrorCode::Failed, error.to_string())),
+                };
+                self.api.finish(ticket, result, time)
             }
             // 結束由 `run` 處理
             Input::Shutdown(_) => return,
@@ -549,13 +571,22 @@ impl Worker {
                 self.fetch_icon(ticket, &plugin, icon);
                 return Vec::new();
             }
-            AppAction::AddPlugin
-            | AppAction::RemovePlugin(_)
-            | AppAction::CheckPlugin(_)
-            | AppAction::ChooseImage => Err(ApiError::new(
-                ErrorCode::Unsupported,
-                "這一版還沒有這個功能",
-            )),
+            AppAction::ChooseImage => {
+                let (picker, data) = (self.picker.clone(), self.data.clone());
+                let inputs = self.inputs.clone();
+                // 等使用者選擇時，推桿仍要能操作
+                tokio::task::spawn_blocking(move || {
+                    let chosen = picker
+                        .image()
+                        .map(|path| backdrop::adopt_image(&data, &path))
+                        .transpose();
+                    let _ = inputs.send(Input::ImageChosen(ticket, chosen));
+                });
+                return Vec::new();
+            }
+            AppAction::AddPlugin | AppAction::RemovePlugin(_) | AppAction::CheckPlugin(_) => Err(
+                ApiError::new(ErrorCode::Unsupported, "這一版還沒有這個功能"),
+            ),
         };
         self.api.finish(ticket, result, time)
     }

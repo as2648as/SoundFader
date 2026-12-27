@@ -316,6 +316,7 @@ export interface Methods {
   'message.clear': [params: Nothing, result: Nothing]
   'message.act': [params: ById & { button: string }, result: Pressed]
   'settings.update': [params: SettingsChange, result: Nothing]
+  'image.choose': [params: Nothing, result: { name: string | null }]
   'scene.apply': [params: ById, result: Nothing]
   'scene.update': [params: ById & { name: string }, result: Nothing]
   'scene.remove': [params: ById, result: { undo: string }]

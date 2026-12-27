@@ -10,7 +10,9 @@
   import SwitchRow from '../../components/base/SwitchRow.svelte'
   import type { Settings } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
+  import { Scenery } from '../scenery.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
+  import { FakeScenery } from './scenery.ts'
 
   const bare = new URLSearchParams(location.search).has('bare')
   const core = new FakeCore(navigator.languages)
@@ -24,7 +26,11 @@
   if (window.stillLevels) core.holdLevels(window.stillLevels)
   onDestroy(panel.start())
 
+  const source = new FakeScenery()
+  const scenery = new Scenery(source)
+
   // 測試直接操作假核心
+  window.fakeScenery = source
   window.fakeCore = core
   window.panel = panel
 
@@ -99,7 +105,7 @@
 </script>
 
 {#if bare}
-  <Main {panel} {controls} />
+  <Main {panel} {scenery} {controls} />
 {:else}
   <div class="page">
     <div class="scenarios">
@@ -123,6 +129,7 @@
     <div class="window">
       <App
         {panel}
+        {scenery}
         {controls}
         onedit={() => (note = '編輯版面是步驟 7 的範圍，還沒做')}
       />

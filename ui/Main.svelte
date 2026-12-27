@@ -5,9 +5,11 @@
   import TrayNotice from './components/TrayNotice.svelte'
   import { t } from './i18n/index.svelte.ts'
   import type { Panel } from './state/panel.svelte.ts'
+  import type { Scenery } from './state/scenery.svelte.ts'
 
   interface Props {
     panel: Panel
+    scenery: Scenery
     controls: ComponentProps<typeof App>['controls'] & {
       /** 第一次關閉，要先說明會留在系統匣。 */
       closing: boolean
@@ -15,7 +17,7 @@
     }
   }
 
-  let { panel, controls = $bindable() }: Props = $props()
+  let { panel, scenery, controls = $bindable() }: Props = $props()
 
   /** 編輯版面還沒完成，按下時要說明，不能沒有反應。 */
   let notice = $state(false)
@@ -33,7 +35,7 @@
   )
 </script>
 
-<App {panel} {controls} onedit={() => (notice = true)} />
+<App {panel} {scenery} {controls} onedit={() => (notice = true)} />
 {#if controls.closing}
   <TrayNotice ontray={() => answer('tray')} onquit={() => answer('quit')} oncancel={() => (controls.closing = false)} />
 {/if}

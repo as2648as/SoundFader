@@ -116,6 +116,7 @@ export const settingsJa = {
   hiddenGroup: 'グループ',
   version: 'バージョン',
   notRunning: '未起動',
+  backgroundFailed: '背景を読み込めません',
   trayNoticeTitle: 'SoundFader はトレイに残ります',
   trayNotice: 'ウィンドウを閉じても動作を続けます。トレイのアイコンから再び開けます。「設定 → 一般」で変更できます。',
   quitInstead: '終了するようにする',

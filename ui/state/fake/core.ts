@@ -79,6 +79,8 @@ export class FakeCore implements Connection {
   #meterVersion = 0
   /** 按下後還沒恢復的按鈕，記住原本的值。 */
   #engaged = new Map<string, { from: Plan; to: Plan }>()
+  /** 選檔視窗的答案：檔名、取消，或打不開。 */
+  chosenImage: string | null | Error = null
   #captured = new Map<string, Plan>()
   /** 刪除後可以復原的內容。 */
   #undos = new Map<string, () => void>()
@@ -736,6 +738,12 @@ export class FakeCore implements Connection {
       const message = this.#state.messages[id]
       if (!message) throw new ApiError('notFound', id)
       return this.#act(message, button)
+    },
+    'image.choose': () => {
+      const { chosenImage: name } = this
+      if (name instanceof Error) throw new ApiError('failed', name.message)
+      if (name !== null) this.#state.settings.image = { ...structuredClone(DEFAULT_SETTINGS.image), name }
+      return { name }
     },
     'scene.apply': ({ id }) => {
       this.#assign(this.#captured.get(id)!)

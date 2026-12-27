@@ -5,9 +5,11 @@
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import type { Settings, SettingsChange } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import type { Scenery } from '../state/scenery.svelte.ts'
+  import Background from './Background.svelte'
   import FaderPreview from './FaderPreview.svelte'
 
-  let { panel }: { panel: Panel } = $props()
+  let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
   const settings = $derived(panel.settings)
   const update = (change: SettingsChange) => panel.updateSettings(change)
@@ -38,6 +40,7 @@
   />
 {/snippet}
 
+<Background {panel} {scenery} />
 <!-- 「輸出位置」的設定放在這裡，由輸出清單提供 -->
 <h3>{t('accent')}</h3>
 <ColorPicker

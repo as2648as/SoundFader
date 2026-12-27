@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import Backdrop from './components/Backdrop.svelte'
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
   import HeightPopover from './components/HeightPopover.svelte'
@@ -14,10 +15,12 @@
   import SettingsView from './settings/SettingsView.svelte'
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
+  import type { Scenery } from './state/scenery.svelte.ts'
 
   interface Props {
     /** 還沒連到核心時沒有，只顯示標題列。 */
     panel?: Panel
+    scenery: Scenery
     controls: {
       maximized: boolean
       minimize: () => void
@@ -28,7 +31,7 @@
     onedit?: (channelId?: string) => void
   }
 
-  let { panel, controls, onedit }: Props = $props()
+  let { panel, scenery, controls, onedit }: Props = $props()
 
   type Popup =
     | { kind: 'channel'; id: string; x: number; y: number }
@@ -61,6 +64,12 @@
   const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id))
   const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
   const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
+
+  // 面板的顏色在根元素計算，所以不透明度也要設在那裡
+  $effect(() => {
+    const alpha = settings && settings.background !== 'solid' ? '0.7' : '1'
+    document.documentElement.style.setProperty('--panel-alpha', alpha)
+  })
 
   /** 放在輔助色上的文字，依亮度選深色或白色。 */
   const onAccent = $derived.by(() => {
@@ -147,6 +156,7 @@
   bind:this={root}
   {@attach highlightScrollbars}
 >
+  {#if settings}<Backdrop {scenery} {settings} />{/if}
   <TitleBar
     maximized={controls.maximized}
     onminimize={controls.minimize}
@@ -155,7 +165,7 @@
   />
   {#if panel && settings}
     {#if inSettings}
-      <SettingsView {panel} onback={toggleSettings} />
+      <SettingsView {panel} {scenery} onback={toggleSettings} />
     {:else}
       <MainView
         {panel}
@@ -247,7 +257,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--bg);
+    isolation: isolate;
     font-variant-numeric: tabular-nums;
     overflow: clip;
   }

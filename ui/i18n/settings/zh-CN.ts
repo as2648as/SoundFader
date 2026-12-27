@@ -116,6 +116,7 @@ export const settingsZhCN = {
   hiddenGroup: '群组',
   version: '版本',
   notRunning: '未运行',
+  backgroundFailed: '无法读取背景',
   trayNoticeTitle: 'SoundFader 会留在系统托盘',
   trayNotice: '关闭窗口后仍会继续运行，点击系统托盘的图标就能再打开。之后可以到“设置 → 常规”更改。',
   quitInstead: '改成退出程序',

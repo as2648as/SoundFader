@@ -277,3 +277,94 @@ test.describe('關閉視窗', () => {
     expect((await settingsOf(page)).trayNoticeShown).toBe(false)
   })
 })
+
+test.describe('背景', () => {
+  /** 視窗上某一點的顏色；先隱藏面板，只看背景。 */
+  async function colorAt(page: Page, x: number, y: number) {
+    await page.locator('.app').evaluate((app) => {
+      for (const child of app.children) if (!child.matches('.backdrop')) (child as HTMLElement).style.opacity = '0'
+    })
+    const image = await page.screenshot({ clip: { x, y, width: 1, height: 1 } })
+    await page.locator('.app').evaluate((app) => {
+      for (const child of app.children) (child as HTMLElement).style.opacity = ''
+    })
+    return page.evaluate(async (data) => {
+      const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const context = new OffscreenCanvas(1, 1).getContext('2d')!
+      context.drawImage(bitmap, 0, 0)
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3)
+    }, image.toString('base64'))
+  }
+
+  test('選擇圖片_調整回到預設值，打不開時保留原本的圖片並提示', async ({ page }) => {
+    await openSettings(page, '外觀')
+    await page.getByRole('button', { name: '圖片', exact: true }).click()
+    await expect(page.getByText('還沒選擇圖片')).toBeVisible()
+    await page.evaluate(() => (window.fakeCore.chosenImage = '海邊.jpg'))
+    await page.getByRole('button', { name: '選擇圖片…' }).click()
+    await expect(page.getByText('海邊.jpg')).toBeVisible()
+    await page.getByLabel(/^縮放/).fill('150')
+    await expect(page.getByText('縮放 150%')).toBeVisible()
+
+    await page.evaluate(() => (window.fakeCore.chosenImage = new Error('壞檔')))
+    await page.getByRole('button', { name: '選擇圖片…' }).click()
+    await expect(page.getByRole('alert')).toHaveText('無法開啟這張圖片。')
+    expect((await settingsOf(page)).image).toMatchObject({ name: '海邊.jpg', zoom: 150 })
+
+    await page.evaluate(() => (window.fakeCore.chosenImage = '山.jpg'))
+    await page.getByRole('button', { name: '選擇圖片…' }).click()
+    await expect(page.getByText('縮放 100%')).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('放大後拖曳預覽與按方向鍵_背景跟著移動，還原後回到中央', async ({ page }) => {
+    await page.evaluate(() => (window.fakeCore.chosenImage = '海邊.jpg'))
+    await openSettings(page, '外觀')
+    await page.getByRole('button', { name: '圖片', exact: true }).click()
+    await page.getByRole('button', { name: '選擇圖片…' }).click()
+    // 左上的顏色是 (190, 70, 60)，壓暗 60%
+    expect(await colorAt(page, 5, 5)).toEqual([84, 38, 38])
+    await page.getByLabel(/^縮放/).fill('300')
+    const position = page.getByRole('group', { name: '背景圖片位置' })
+    const box = (await position.boundingBox())!
+    await page.mouse.move(box.x + 150, box.y + 100)
+    await page.mouse.down()
+    // 往左上拖，看到右下的部分
+    await page.mouse.move(box.x + 30, box.y + 20, { steps: 4 })
+    await page.mouse.up()
+    const moved = (await settingsOf(page)).image
+    expect(moved.x).toBeGreaterThan(60)
+    expect(moved.y).toBeGreaterThan(60)
+    await position.press('ArrowRight')
+    expect((await settingsOf(page)).image.x).toBeLessThan(moved.x)
+    await page.getByRole('button', { name: '還原圖片調整' }).click()
+    expect((await settingsOf(page)).image).toMatchObject({ name: '海邊.jpg', zoom: 100, x: 50, y: 50 })
+  })
+
+  test('使用 Mica_桌布對齊視窗在桌面上的位置', async ({ page }) => {
+    await page.evaluate(() => window.panel.updateSettings({ background: 'mica' }))
+    await expect(page.locator('.backdrop canvas')).toHaveCount(1)
+    // 桌面 1920 × 1080 的中央是四種顏色的交界，視窗在 (100, 80)，所以交界在 (860, 460)
+    await expect.poll(() => colorAt(page, 850, 450)).toEqual([51, 29, 34])
+    expect(await colorAt(page, 870, 450)).toEqual([25, 39, 60])
+    expect(await colorAt(page, 850, 470)).toEqual([27, 47, 40])
+  })
+
+  test('沒有桌布時使用 Mica_說明看起來和純色相近', async ({ page }) => {
+    await page.evaluate(() => (window.fakeScenery.hasWallpaper = false))
+    await openSettings(page, '外觀')
+    await page.getByRole('button', { name: 'Mica' }).click()
+    await expect(page.getByText('目前沒有桌布')).toBeVisible()
+  })
+
+  test('使用壓克力_網頁露出後面的系統效果，透明度可調', async ({ page }) => {
+    await openSettings(page, '外觀')
+    await page.getByRole('button', { name: '壓克力' }).click()
+    await page.getByLabel(/^背景透明度/).fill('60')
+    await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.4)')
+    for (const under of ['html', 'body', '.app']) {
+      await expect(page.locator(under)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    }
+  })
+})

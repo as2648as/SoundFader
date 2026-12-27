@@ -2,6 +2,7 @@
   import type { Component } from 'svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import type { Scenery } from '../state/scenery.svelte.ts'
   import About from './About.svelte'
   import Appearance from './Appearance.svelte'
   import Connections from './Connections.svelte'
@@ -11,18 +12,19 @@
 
   interface Props {
     panel: Panel
+    scenery: Scenery
     onback: () => void
   }
 
-  let { panel, onback }: Props = $props()
+  let { panel, scenery, onback }: Props = $props()
 
-  type PageComponent = Component<{ panel: Panel }>
+  type PageComponent = Component<{ panel: Panel; scenery: Scenery }>
   const PAGES = {
-    general: General,
+    general: General as PageComponent,
     appearance: Appearance,
-    operation: Operation,
-    scenes: Scenes,
-    connections: Connections,
+    operation: Operation as PageComponent,
+    scenes: Scenes as PageComponent,
+    connections: Connections as PageComponent,
     about: About as PageComponent,
   } satisfies Partial<Record<MessageKey, PageComponent>>
   type Page = keyof typeof PAGES
@@ -60,7 +62,7 @@
     <div class="pane scroll" role="tabpanel" aria-label={t(page)}>
       <div class={['content', { wide: page === 'appearance' }]}>
         <h2>{t(page)}</h2>
-        <Current {panel} />
+        <Current {panel} {scenery} />
       </div>
     </div>
   {/key}

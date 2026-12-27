@@ -116,6 +116,7 @@ export const settingsEn = {
   hiddenGroup: 'Group',
   version: 'Version',
   notRunning: 'Not running',
+  backgroundFailed: 'The background could not be loaded',
   trayNoticeTitle: 'SoundFader stays in the tray',
   trayNotice: 'It keeps running after you close the window. Click the tray icon to open it again. You can change this in Settings → General.',
   quitInstead: 'Quit instead',
