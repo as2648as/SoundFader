@@ -5,9 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
-use sf_protocol::{
-    Availability, ChannelPair, ChoiceItem, Db, Label, Range, Source, SystemDevice, Value,
-};
+use sf_protocol::{Availability, ChannelPair, Db, Label, Range, SystemDevice, Value};
 
 use crate::api::PluginInfo;
 use crate::message::Message;
@@ -247,20 +245,6 @@ pub struct SourceView {
     pub meters: usize,
 }
 
-/// 來源的電平代號，每個聲道一個。
-///
-/// 協定的 `Source` 加上 `meters` 後，改成 `&source.meters` 即可；訂閱與對照表都已經接好。
-pub(crate) fn source_meters(_source: &Source) -> &[String] {
-    &[]
-}
-
-/// 選項的項目對應的系統裝置。
-///
-/// 協定的 `ChoiceItem` 加上 `systemDevice` 後，改成 `item.system_device.clone()` 即可。
-fn item_device(_item: &ChoiceItem) -> Option<String> {
-    None
-}
-
 pub(crate) struct Inputs<'a> {
     pub core: &'a Core,
     pub plugins: &'a BTreeMap<String, PluginInfo>,
@@ -416,7 +400,7 @@ impl Snapshot {
                         .map(|item| OptionItemView {
                             id: item.id.clone(),
                             name: Say::label(plugin, &item.name),
-                            system_device: item_device(item),
+                            system_device: item.system_device.clone(),
                         })
                         .collect(),
                     value: match tuning.value {
@@ -472,7 +456,7 @@ impl Snapshot {
                     plugin: plugin.to_owned(),
                     name: Say::label(plugin, &source.name),
                     channels: channels(plugin, &source.channels),
-                    meters: source_meters(source).len(),
+                    meters: source.meters.len(),
                 }));
         }
         snapshot

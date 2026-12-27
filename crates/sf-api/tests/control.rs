@@ -353,6 +353,40 @@ fn 推桿的電平改變_送出新的對照表且版本增加() {
 }
 
 #[test]
+fn 來源有電平時開啟新增推桿_送出來源的電平() {
+    let mut rig = Rig::new();
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.catalog.sources[0].meters = vec!["mic.l".to_owned(), "mic.r".to_owned()];
+    rig.start(MIXER);
+    let state = rig.state();
+    assert_eq!(state["sources"][0]["meters"], 2);
+    assert_eq!(state["sources"][1]["meters"], 0);
+
+    let mic = format!("{MIXER}/mic");
+    let table = rig.run(
+        "meters.subscribe",
+        json!({ "faders": [], "sources": [mic, format!("{MIXER}/music")], "format": "binary" }),
+    );
+    assert_eq!(
+        table["columns"],
+        json!([{ "id": mic, "channel": 0 }, { "id": mic, "channel": 1 }])
+    );
+    meter(&mut rig, MIXER, &[("mic.l", -20.0), ("mic.r", -12.0)]);
+    assert_eq!(frame(&rig).1, [-20.0, -12.0]);
+}
+
+#[test]
+fn 選項的項目對應系統裝置_介面取得裝置識別碼() {
+    let mut rig = Rig::new();
+    let software = rig.software.get_mut(APPS).unwrap();
+    software.catalog.options[0].items[1].system_device = Some("{hall}".to_owned());
+    rig.start(APPS);
+    let items = &rig.state()["options"][format!("{APPS}/effect")]["items"];
+    assert_eq!(items[0]["systemDevice"], Json::Null);
+    assert_eq!(items[1]["systemDevice"], "{hall}");
+}
+
+#[test]
 fn 查詢路由_插件回覆後才回答() {
     let mut rig = Rig::new();
     rig.start(MIXER);

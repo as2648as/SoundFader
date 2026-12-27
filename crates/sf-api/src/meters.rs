@@ -7,7 +7,6 @@ use sf_core::{Core, Id, Key};
 use sf_protocol::{Db, Meter};
 
 use crate::ConnectionId;
-use crate::view::source_meters;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -146,7 +145,8 @@ impl Meters {
                     .catalog(&key.plugin)
                     .and_then(|catalog| catalog.sources.iter().find(|source| source.id == key.id));
                 if let Some(source) = source {
-                    let channels = source_meters(source)
+                    let channels = source
+                        .meters
                         .iter()
                         .map(|meter| vec![meter.as_str()])
                         .collect();
