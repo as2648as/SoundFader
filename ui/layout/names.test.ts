@@ -3,7 +3,7 @@ import { shortName } from './names.ts'
 
 test.each([
   ['喇叭 (Realtek(R) Audio)', '喇叭'],
-  ['VBMatrix In 1 (VB-Audio Matrix VAIO)', 'VBMatrix In 1'],
+  ['Line 1 (USB Audio Device)', 'Line 1'],
   ['耳機', '耳機'],
   ['(只有括號)', '(只有括號)'],
   ['喇叭 (A) 2', '喇叭 (A) 2'],
