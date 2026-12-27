@@ -1,0 +1,546 @@
+use std::collections::{BTreeMap, VecDeque};
+use std::ops::RangeInclusive;
+use std::time::Duration;
+
+use crate::{HEADER_BYTES, MAX_TEXT_BYTES};
+
+const NO_GAIN: f64 = f64::NEG_INFINITY;
+
+/// 插槽選用的裝置。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Device {
+    /// VAIO、VBAN 這類沒有裝置的插槽
+    Unsupported,
+    /// 可以選裝置，但還沒選
+    Empty,
+    Selected {
+        kind: &'static str,
+        name: String,
+    },
+}
+
+/// 一個插槽。Windows 插槽的輸入與輸出是兩個獨立的插槽，例如 `WIN1.OUT`。
+#[derive(Clone, Debug)]
+pub struct Slot {
+    pub inputs: usize,
+    pub outputs: usize,
+    pub max: usize,
+    pub device: Device,
+}
+
+impl Slot {
+    pub fn virtual_device(channels: usize) -> Self {
+        Self {
+            inputs: channels,
+            outputs: channels,
+            max: 8,
+            device: Device::Unsupported,
+        }
+    }
+
+    pub fn asio(inputs: usize, outputs: usize, max: usize, name: &str) -> Self {
+        Self {
+            inputs,
+            outputs,
+            max,
+            device: Device::Selected {
+                kind: "ASIO",
+                name: name.to_owned(),
+            },
+        }
+    }
+
+    pub fn windows_output(channels: usize, name: &str) -> Self {
+        Self {
+            inputs: 0,
+            outputs: channels,
+            max: 8,
+            device: Device::Selected {
+                kind: "WDM",
+                name: name.to_owned(),
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Point {
+    gain: f64,
+    muted: bool,
+}
+
+/// 還沒接通的路由。
+const NO_POINT: Point = Point {
+    gain: NO_GAIN,
+    muted: false,
+};
+
+/// 假的 Matrix。欄位可以直接改，用來做出各種狀況。
+#[derive(Debug)]
+pub struct Matrix {
+    pub slots: BTreeMap<String, Slot>,
+    /// 使用者在 Matrix 取的名稱，例如 `VAIO1.IN[1]`
+    pub names: BTreeMap<String, String>,
+    /// 目前的電平，例如 `VAIO1.IN[1]`；沒有寫的是 −100 dB
+    pub levels: BTreeMap<String, f64>,
+    pub version: [u32; 4],
+    /// 音訊引擎是否在執行
+    pub running: bool,
+    /// 選單的「Limit Remote Gain to 0dBfs」
+    pub limited: bool,
+    /// 完全不回應
+    pub offline: bool,
+    /// 收到指令後多久才回覆
+    pub delay: Duration,
+    /// 接下來幾個回覆封包會遺失
+    pub lose_replies: usize,
+    /// 回覆超過這個長度就拆成多個封包
+    pub max_reply_bytes: usize,
+    /// 只能用方法改變的部分。公開是為了能寫 `..Matrix::default()`
+    pub inner: Inner,
+}
+
+#[derive(Debug, Default)]
+pub struct Inner {
+    points: BTreeMap<(String, String), Point>,
+    received: Vec<String>,
+    replies: VecDeque<(Duration, Vec<u8>)>,
+    restarting_until: Option<Duration>,
+}
+
+impl Default for Matrix {
+    /// 常見的配置：一個 ASIO 輸出、一個麥克風輸入、一個 Windows 輸出、三個虛擬裝置與一個網路插槽。
+    fn default() -> Self {
+        let empty = |inputs, outputs, max, device| Slot {
+            inputs,
+            outputs,
+            max,
+            device,
+        };
+        let slots = [
+            ("ASIO128", empty(0, 0, 128, Device::Empty)),
+            ("ASIO64A", Slot::asio(2, 2, 64, "Desk Microphone ASIO")),
+            ("ASIO64B", empty(0, 0, 64, Device::Empty)),
+            ("ASIO32", Slot::asio(0, 2, 32, "Studio DAC ASIO")),
+            ("WIN1.IN", empty(0, 0, 8, Device::Empty)),
+            (
+                "WIN1.OUT",
+                Slot::windows_output(2, "Monitor (Display Audio)"),
+            ),
+            ("WIN2.OUT", empty(0, 0, 8, Device::Empty)),
+            ("VAIO1", Slot::virtual_device(8)),
+            ("VAIO2", Slot::virtual_device(8)),
+            ("VAIO3", Slot::virtual_device(8)),
+            ("VAIO4", Slot::virtual_device(0)),
+            ("VBAN1", Slot::virtual_device(8)),
+        ];
+        let mut matrix = Self {
+            slots: slots
+                .into_iter()
+                .map(|(id, slot)| (id.to_owned(), slot))
+                .collect(),
+            names: BTreeMap::new(),
+            levels: BTreeMap::new(),
+            version: [2, 0, 3, 0],
+            running: true,
+            limited: false,
+            offline: false,
+            delay: Duration::ZERO,
+            lose_replies: 0,
+            max_reply_bytes: MAX_TEXT_BYTES,
+            inner: Inner::default(),
+        };
+        for (input, output, gain) in [
+            ("VAIO1.IN[1]", "ASIO32.OUT[1]", 0.0),
+            ("VAIO1.IN[2]", "ASIO32.OUT[2]", 0.0),
+            ("VAIO2.IN[1]", "ASIO32.OUT[1]", -6.0),
+            ("VAIO2.IN[2]", "ASIO32.OUT[2]", -8.0),
+        ] {
+            matrix.set_point(input, output, gain, false);
+        }
+        matrix
+    }
+}
+
+impl Matrix {
+    /// 模擬使用者直接在 Matrix 改路由。
+    pub fn set_point(&mut self, input: &str, output: &str, gain: f64, muted: bool) {
+        self.inner
+            .points
+            .insert((input.to_owned(), output.to_owned()), Point { gain, muted });
+    }
+
+    /// 路由目前的音量與靜音；還沒接通時是負無限大。
+    pub fn point(&self, input: &str, output: &str) -> (f64, bool) {
+        let point = self
+            .inner
+            .points
+            .get(&(input.to_owned(), output.to_owned()))
+            .unwrap_or(&NO_POINT);
+        (point.gain, point.muted)
+    }
+
+    /// 取出到目前為止收到的指令，查詢不算在內。
+    pub fn take_commands(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.inner.received)
+    }
+
+    /// 收到一個封包。
+    pub fn receive(&mut self, now: Duration, datagram: &[u8]) {
+        if self.offline || datagram.len() < HEADER_BYTES || !datagram.starts_with(b"VBAN") {
+            return;
+        }
+        if self
+            .inner
+            .restarting_until
+            .is_some_and(|until| now >= until)
+        {
+            self.inner.restarting_until = None;
+            self.running = true;
+        }
+        let mut reply = String::new();
+        let text = String::from_utf8_lossy(&datagram[HEADER_BYTES..]).into_owned();
+        for statement in text.split([';', '\n']).map(str::trim) {
+            let Some((target, value)) = statement.split_once('=') else {
+                continue;
+            };
+            let (target, value) = (target.trim(), value.trim());
+            if value == "?" {
+                reply += &self.answer(target);
+            } else {
+                self.inner.received.push(format!("{target} = {value};"));
+                self.command(now, target, value);
+            }
+        }
+        for part in reply.as_bytes().chunks(self.max_reply_bytes) {
+            if self.lose_replies > 0 {
+                self.lose_replies -= 1;
+                continue;
+            }
+            let mut packet = b"VBAN\x60\x80\x02\x10Request Reply\0\0\0".to_vec();
+            packet.extend_from_slice(&datagram[HEADER_BYTES - 4..HEADER_BYTES]);
+            packet.extend_from_slice(part);
+            self.inner.replies.push_back((now + self.delay, packet));
+        }
+    }
+
+    /// 取出一個已經到時間的回覆封包。
+    pub fn reply(&mut self, now: Duration) -> Option<Vec<u8>> {
+        if self.next_reply()? > now {
+            return None;
+        }
+        self.inner.replies.pop_front().map(|(_, packet)| packet)
+    }
+
+    /// 下一個回覆的時間。
+    pub fn next_reply(&self) -> Option<Duration> {
+        self.inner.replies.front().map(|(at, _)| *at)
+    }
+
+    fn command(&mut self, now: Duration, target: &str, value: &str) {
+        if target == "Command.Restart" {
+            self.running = false;
+            self.inner.restarting_until = Some(now + Duration::from_millis(500));
+            return;
+        }
+        let Some((input, output, property)) = parse_point(target) else {
+            return;
+        };
+        if self.channel_state(&input) != Channel::Active
+            || self.channel_state(&output) != Channel::Active
+        {
+            return;
+        }
+        let point = self.inner.points.entry((input, output)).or_insert(NO_POINT);
+        match (property, value.parse::<f64>()) {
+            ("dBGain", Ok(gain)) => {
+                let max = if self.limited { 0.0 } else { 12.0 };
+                point.gain = (gain.clamp(-100.0, max) * 10.0).round() / 10.0;
+            }
+            ("Mute", Ok(muted)) => point.muted = muted != 0.0,
+            _ => {}
+        }
+    }
+
+    fn answer(&self, target: &str) -> String {
+        // 只有裝置的回覆會在名稱後面加上種類，等號前也只有一個空格
+        let slot = target
+            .strip_prefix("Slot(")
+            .and_then(|target| target.strip_suffix(").Device"))
+            .and_then(|id| self.slots.get(id));
+        match slot.map(|slot| &slot.device) {
+            Some(Device::Empty) => format!("{target} = \"\";"),
+            Some(Device::Selected { kind, name }) => format!("{target}.{kind} = \"{name}\";"),
+            _ => format!("{target}  = {};", self.query(target)),
+        }
+    }
+
+    fn query(&self, target: &str) -> String {
+        const ERROR: &str = " Err";
+        let [major, minor, patch, build] = self.version;
+        if target == "Command.Version" {
+            return format!(
+                "\"VB-Audio Matrix (Version: {major}.{minor}.{patch}.{build} 64 Bits)\""
+            );
+        }
+        if target == "Command.Engine" {
+            return if self.running {
+                "1 (Running / master:ASIO32 / SR:48000 Hz / buffer: 64 smp)".to_owned()
+            } else {
+                "0 (Stopped)".to_owned()
+            };
+        }
+        if let Some((input, output, property)) = parse_point(target) {
+            return match (self.channel_state(&input), self.channel_state(&output)) {
+                (Channel::Active, Channel::Active) => {
+                    let (gain, muted) = self.point(&input, &output);
+                    match property {
+                        "dBGain" => format_gain(gain),
+                        "Mute" => u8::from(muted).to_string(),
+                        _ => ERROR.to_owned(),
+                    }
+                }
+                // 插槽在使用中，但沒有這個聲道時，真的 Matrix 回覆空白
+                (Channel::Active | Channel::Inactive, Channel::Active | Channel::Inactive) => {
+                    String::new()
+                }
+                _ => ERROR.to_owned(),
+            };
+        }
+        let Some((kind, inner, property)) = parse_target(target) else {
+            return ERROR.to_owned();
+        };
+        match (kind, property) {
+            ("Slot", "Info") => match self.slots.get(inner) {
+                None => ERROR.to_owned(),
+                Some(slot) => {
+                    let max_in = if inner.ends_with(".OUT") { 0 } else { slot.max };
+                    let max_out = if inner.ends_with(".IN") { 0 } else { slot.max };
+                    format!(
+                        "\"In:{}, Out:{}, MaxIn:{max_in}, MaxOut:{max_out}\"",
+                        slot.inputs, slot.outputs
+                    )
+                }
+            },
+            ("Input" | "Output", "Name") => match self.channel_state(inner) {
+                Channel::Unknown => ERROR.to_owned(),
+                _ => format!(
+                    "\"{}\"",
+                    self.names.get(inner).map(String::as_str).unwrap_or("")
+                ),
+            },
+            ("Input" | "Output", "Level") if self.version[1..] >= [0, 2, 7][..] => {
+                let Some((slot, channels)) = parse_range(inner) else {
+                    return ERROR.to_owned();
+                };
+                let levels: Vec<String> = channels
+                    .map(|channel| format!("{slot}[{channel}]"))
+                    .filter(|id| self.channel_state(id) == Channel::Active)
+                    .map(|id| format!("\"{:.1}\"", self.levels.get(&id).unwrap_or(&-100.0)))
+                    .collect();
+                if levels.is_empty() {
+                    ERROR.to_owned()
+                } else {
+                    levels.join(" ,")
+                }
+            }
+            _ => ERROR.to_owned(),
+        }
+    }
+
+    /// `VAIO1.IN[1]` 這個聲道能不能用。
+    fn channel_state(&self, id: &str) -> Channel {
+        let Some((side, channels)) = parse_range(id) else {
+            return Channel::Unknown;
+        };
+        let Some((slot, direction)) = side.split_once('.') else {
+            return Channel::Unknown;
+        };
+        // Windows 插槽的輸入與輸出分開
+        let Some(slot) = self.slots.get(side).or_else(|| self.slots.get(slot)) else {
+            return Channel::Unknown;
+        };
+        let count = if direction == "IN" {
+            slot.inputs
+        } else {
+            slot.outputs
+        };
+        match *channels.start() {
+            _ if count == 0 => Channel::Unknown,
+            channel if channel <= count => Channel::Active,
+            _ => Channel::Inactive,
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum Channel {
+    Active,
+    Inactive,
+    Unknown,
+}
+
+fn format_gain(gain: f64) -> String {
+    if gain == NO_GAIN {
+        "-inf".to_owned()
+    } else {
+        format!("{gain:.1}")
+    }
+}
+
+/// 把 `Slot(ASIO32).Info` 拆成種類、括號內容與屬性。
+fn parse_target(target: &str) -> Option<(&str, &str, &str)> {
+    let (kind, rest) = target.split_once('(')?;
+    let (inner, property) = rest.split_once(").")?;
+    Some((kind, inner, property))
+}
+
+fn parse_point(target: &str) -> Option<(String, String, &str)> {
+    let ("Point", inner, property) = parse_target(target)? else {
+        return None;
+    };
+    let (input, output) = inner.split_once(',')?;
+    Some((input.trim().to_owned(), output.trim().to_owned(), property))
+}
+
+/// `VAIO1.IN[1]` 或 `VAIO1.IN[1..8]`。
+fn parse_range(id: &str) -> Option<(&str, RangeInclusive<usize>)> {
+    let (slot, channels) = id.strip_suffix(']')?.split_once('[')?;
+    let (first, last) = channels.split_once("..").unwrap_or((channels, channels));
+    Some((slot, first.parse().ok()?..=last.parse().ok()?))
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+
+    fn packet(text: &str) -> Vec<u8> {
+        let mut packet = b"VBAN\x52\0\0\x10Command1\0\0\0\0\0\0\0\0\x07\0\0\0".to_vec();
+        packet.extend_from_slice(text.as_bytes());
+        packet
+    }
+
+    /// 送出一個封包，取得每個回覆封包的文字。
+    fn ask(matrix: &mut Matrix, text: &str) -> Vec<String> {
+        matrix.receive(Duration::ZERO, &packet(text));
+        std::iter::from_fn(|| matrix.reply(Duration::ZERO))
+            .map(|reply| String::from_utf8(reply[HEADER_BYTES..].to_vec()).unwrap())
+            .collect()
+    }
+
+    /// 格式抄自真的 Matrix 2.0.3.0 的回覆。
+    #[test]
+    fn 查詢各種狀態_回覆和真的Matrix相同的格式() {
+        let mut matrix = Matrix::default();
+        matrix.levels.insert("VAIO1.IN[1]".into(), -25.9);
+        let cases = [
+            (
+                "Command.Engine = ?;",
+                "Command.Engine  = 1 (Running / master:ASIO32 / SR:48000 Hz / buffer: 64 smp);",
+            ),
+            (
+                "Slot(ASIO32).Info = ?;",
+                r#"Slot(ASIO32).Info  = "In:0, Out:2, MaxIn:32, MaxOut:32";"#,
+            ),
+            ("Slot(WIN1).Info = ?;", "Slot(WIN1).Info  =  Err;"),
+            ("Slot(VAIO1).Device = ?;", "Slot(VAIO1).Device  =  Err;"),
+            (
+                "Slot(ASIO32).Device = ?;",
+                r#"Slot(ASIO32).Device.ASIO = "Studio DAC ASIO";"#,
+            ),
+            ("Slot(WIN1.IN).Device = ?;", r#"Slot(WIN1.IN).Device = "";"#),
+            (
+                "Input(VAIO1.IN[1]).Name = ?;",
+                r#"Input(VAIO1.IN[1]).Name  = "";"#,
+            ),
+            (
+                "Input(VAIO1.IN[1..2]).Level = ?;",
+                r#"Input(VAIO1.IN[1..2]).Level  = "-25.9" ,"-100.0";"#,
+            ),
+            (
+                "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain = ?;",
+                "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain  = 0.0;",
+            ),
+            (
+                "Point(VAIO1.IN[3],ASIO32.OUT[1]).dBGain = ?;",
+                "Point(VAIO1.IN[3],ASIO32.OUT[1]).dBGain  = -inf;",
+            ),
+            (
+                "Point(VAIO1.IN[1],WIN1.OUT[3]).Mute = ?;",
+                "Point(VAIO1.IN[1],WIN1.OUT[3]).Mute  = ;",
+            ),
+            (
+                "Point(VAIO1.IN[1],WIN2.OUT[1]).Mute = ?;",
+                "Point(VAIO1.IN[1],WIN2.OUT[1]).Mute  =  Err;",
+            ),
+        ];
+        for (query, reply) in cases {
+            assert_eq!(ask(&mut matrix, query), [reply]);
+        }
+    }
+
+    #[test]
+    fn 未接通的路由先靜音_仍沒有音量() {
+        let mut matrix = Matrix::default();
+        ask(&mut matrix, "Point(VAIO3.IN[1],ASIO32.OUT[1]).Mute = 1;");
+        assert_eq!(
+            matrix.point("VAIO3.IN[1]", "ASIO32.OUT[1]"),
+            (f64::NEG_INFINITY, true)
+        );
+    }
+
+    #[test]
+    fn 限制遠端增益_超過0dB的音量停在0() {
+        let mut matrix = Matrix {
+            limited: true,
+            ..Matrix::default()
+        };
+        ask(
+            &mut matrix,
+            "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain = 6.0;",
+        );
+        assert_eq!(matrix.point("VAIO1.IN[1]", "ASIO32.OUT[1]"), (0.0, false));
+    }
+
+    #[test]
+    fn 回覆超過一個封包_拆成多個且內容完整() {
+        let query = "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain = ?;".repeat(40);
+        let replies = ask(&mut Matrix::default(), &query);
+        assert_eq!(replies.len(), 2);
+        assert_eq!(
+            replies.concat(),
+            "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain  = 0.0;".repeat(40)
+        );
+    }
+
+    #[test]
+    fn 沒有電平查詢的舊版本_電平回覆錯誤() {
+        let mut matrix = Matrix {
+            version: [2, 0, 2, 6],
+            ..Matrix::default()
+        };
+        assert_eq!(
+            ask(&mut matrix, "Output(ASIO32.OUT[1..2]).Level = ?;"),
+            ["Output(ASIO32.OUT[1..2]).Level  =  Err;"]
+        );
+    }
+
+    #[test]
+    fn 延遲_遺失與離線_依設定影響回覆() {
+        let query = packet("Command.Engine = ?;");
+        let mut matrix = Matrix {
+            delay: Duration::from_millis(20),
+            lose_replies: 1,
+            ..Matrix::default()
+        };
+        matrix.receive(Duration::ZERO, &query);
+        assert_eq!(matrix.next_reply(), None);
+        matrix.receive(Duration::ZERO, &query);
+        assert_eq!(matrix.reply(Duration::from_millis(19)), None);
+        assert!(matrix.reply(Duration::from_millis(20)).is_some());
+        matrix.offline = true;
+        matrix.receive(Duration::ZERO, &query);
+        assert_eq!(matrix.next_reply(), None);
+    }
+}

@@ -6,6 +6,7 @@ members = [
   "crates/sf-protocol",
   "crates/sf-host",
   "plugins/demo",
+  "tools/matrix-sim",
   "tools/plugin-check",
   "app",
 ]
