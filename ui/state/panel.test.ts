@@ -213,6 +213,22 @@ test('跟著預設的選項_相同時標題只顯示預設，不同時用短名�
   expect(panel.groups.find((group) => group.id === 'ws2')!.badges[0].note).toContain('另一個預設輸出')
 })
 
+test('隱藏的項目不列在選單，重新顯示後回到原位', async () => {
+  connection.core.setWindows(true)
+  await settle()
+  const choices = () => panel.menuFor('ws')!.sections.flatMap(({ items }) => items.filter(({ kind }) => kind === 'radio'))
+  const before = choices().map(({ id }) => id)
+  const hidden = choices().find(({ checked }) => !checked)!.id
+  const [, id, item] = hidden.split('\n')
+  const update = async (hide: boolean) => {
+    await connection.request('option.item.update', { id, item, hidden: hide })
+    await settle()
+    return choices().map((choice) => choice.id)
+  }
+  expect(await update(true)).toEqual(before.filter((choice) => choice !== hidden))
+  expect(await update(false)).toEqual(before)
+})
+
 test('設定為英文_共用文字與插件文字一起改變', async () => {
   connection.core.setWindows(true)
   panel.updateSettings({ language: 'en' })

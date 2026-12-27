@@ -146,6 +146,7 @@ impl SpatialDevice {
 
     /// 開始切換，完成時送出通知。
     pub fn start_change(&self, format: Option<&str>) -> Result<()> {
+        let requested = format.map(str::to_owned);
         let format = HSTRING::from(format.unwrap_or(OFF));
         let (id, signals) = (self.id.clone(), self.signals.clone());
         self.device
@@ -160,7 +161,7 @@ impl SpatialDevice {
                     Ok(Status::NotSupportedOnAudioEndpoint) => Err(SpatialError::Unsupported),
                     Ok(_) | Err(_) => Err(SpatialError::Failed),
                 };
-                signals.send(Signal::SpatialFinished(id, result));
+                signals.send(Signal::SpatialFinished(id, requested, result));
             })
     }
 }

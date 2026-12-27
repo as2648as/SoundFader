@@ -1219,6 +1219,13 @@
             "$ref": "#/definitions/StateItem"
           },
           "type": "array"
+        },
+        "unusable": {
+          "description": "剛才嘗試後才知道在這裡不能用的項目，例如沒有授權",
+          "items": {
+            "$ref": "#/definitions/UnusableItem"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -1340,6 +1347,22 @@
       },
       "required": [
         "key"
+      ],
+      "type": "object"
+    },
+    "UnusableItem": {
+      "description": "選項的一個項目在這裡不能用。SoundFader 會把它從清單隱藏，使用者可以重新顯示。",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "option"
       ],
       "type": "object"
     },

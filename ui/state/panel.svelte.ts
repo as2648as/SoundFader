@@ -410,7 +410,7 @@ export class Panel {
     if (!group.systemDevice) return []
     const device = group.systemDevice.id
     return Object.values(this.#data.options).flatMap((option) => {
-      const item = option.items.find(({ systemDevice }) => systemDevice === device)
+      const item = option.items.find(({ systemDevice, hidden }) => systemDevice === device && !hidden)
       return item ? [{ option, item }] : []
     })
   }
@@ -445,7 +445,7 @@ export class Panel {
     for (const option of this.#optionsOf(id)) {
       sections.push({
         heading: { text: this.#texts.say(option.name), source: this.#data.plugins[option.plugin]?.name ?? '' },
-        items: option.items.map(({ id: itemId, name }) =>
+        items: option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name }) =>
           item(
             'radio',
             `${MENU.option}\n${option.id}\n${itemId}`,

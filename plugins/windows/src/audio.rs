@@ -104,7 +104,8 @@ pub enum Event {
     SessionChanged(SessionId),
     SpatialChanged(String),
     /// [`Audio::set_spatial`] 完成
-    SpatialFinished(String, Result<(), SpatialError>),
+    /// 切換這個裝置的格式 (`None` 是關閉) 有結果了
+    SpatialFinished(String, Option<String>, Result<(), SpatialError>),
 }
 
 pub trait Audio {

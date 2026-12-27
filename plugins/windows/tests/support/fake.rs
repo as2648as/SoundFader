@@ -391,8 +391,11 @@ impl Audio for FakeAudio {
         {
             spatial.current = format.map(str::to_owned);
         }
-        self.signals
-            .send(Event::SpatialFinished(id.to_owned(), result));
+        self.signals.send(Event::SpatialFinished(
+            id.to_owned(),
+            format.map(str::to_owned),
+            result,
+        ));
     }
 
     fn icon(&self, _: &Path) -> Option<Vec<u8>> {

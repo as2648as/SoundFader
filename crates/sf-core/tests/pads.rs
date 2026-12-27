@@ -4,9 +4,10 @@
 mod support;
 
 use sf_core::{
-    Action, Error, Event, Failed, Key, Lamp, Mode, Pad, PadChoice, Pick, Pressed, Switching, Target,
+    Action, Error, Event, Failed, Key, Lamp, Layout, Mode, Pad, PadChoice, Pick, PluginEvent,
+    Pressed, Switching, Target,
 };
-use sf_protocol::{Connection, Text, Value};
+use sf_protocol::{Connection, State, StateItem, Text, UnusableItem, Value};
 use support::*;
 
 fn lamp(desk: &Desk, pad: &str) -> Lamp {
@@ -674,7 +675,96 @@ fn 選項沒有照設定改變_恢復原本的顯示並回報原因() {
         desk.events,
         [Event::OptionFailed {
             option,
-            reason: Some(Text::new("error.refused"))
+            reason: Some(Text::new("error.refused")),
+            hidden: None,
         }]
     );
+}
+
+fn unusable_hall() -> (Desk, Key) {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.unusable.insert("hall".to_owned());
+    (desk, Key::new(APPS, "effect"))
+}
+
+#[test]
+fn 選了不能用的項目_隱藏並回報_存檔重開後仍隱藏() {
+    let (mut desk, option) = unusable_hall();
+    desk.core.set_option(ME, &option, "hall", desk.now).unwrap();
+    desk.run();
+    assert_eq!(
+        desk.events,
+        [Event::OptionFailed {
+            option: option.clone(),
+            reason: Some(Text::new("error.license")),
+            hidden: Some("hall".into()),
+        }]
+    );
+    let saved = serde_json::to_string(desk.core.layout()).unwrap();
+    let layout: Layout = serde_json::from_str(&saved).unwrap();
+    assert!(layout.is_item_hidden(&option, "hall"));
+    assert!(!layout.is_item_hidden(&option, "room"));
+}
+
+#[test]
+fn 隱藏的項目仍可嘗試_成功或在別處選用就取消隱藏() {
+    let (mut desk, option) = unusable_hall();
+    let choose = |desk: &mut Desk| {
+        desk.core.set_option(ME, &option, "hall", desk.now).unwrap();
+        desk.run();
+    };
+    choose(&mut desk);
+    choose(&mut desk);
+    assert!(desk.core.layout().is_item_hidden(&option, "hall"));
+    desk.software.get_mut(APPS).unwrap().unusable.clear();
+    choose(&mut desk);
+    assert!(!desk.core.layout().is_item_hidden(&option, "hall"));
+
+    let (mut desk, _) = unusable_hall();
+    choose(&mut desk);
+    let state = State {
+        items: vec![StateItem {
+            id: "effect".into(),
+            value: Value::Choice("hall".into()),
+            reason: None,
+        }],
+        ..State::default()
+    };
+    desk.core
+        .plugin_event(APPS, PluginEvent::State(state), desk.now);
+    assert!(!desk.core.layout().is_item_hidden(&option, "hall"));
+}
+
+#[test]
+fn 改選別的之後才知道前一個不能用_只隱藏前一個() {
+    let (mut desk, option) = unusable_hall();
+    desk.software.get_mut(APPS).unwrap().paused = true;
+    desk.core.set_option(ME, &option, "room", desk.now).unwrap();
+    desk.run();
+    let state = State {
+        unusable: vec![UnusableItem {
+            option: "effect".into(),
+            item: "hall".into(),
+        }],
+        ..State::default()
+    };
+    desk.core
+        .plugin_event(APPS, PluginEvent::State(state), desk.now);
+    let layout = desk.core.layout();
+    assert!(layout.is_item_hidden(&option, "hall") && !layout.is_item_hidden(&option, "room"));
+    assert_eq!(
+        desk.core.tuning(&option).value,
+        Some(Value::Choice("room".into()))
+    );
+}
+
+#[test]
+fn 使用中與不存在的項目不能隱藏() {
+    let (mut desk, option) = unusable_hall();
+    let mut hide = |item: &str| desk.core.update_option_item(&option, item, true);
+    assert!(hide("off").is_err());
+    assert!(hide("missing").is_err());
+    assert!(hide("room").is_ok());
 }

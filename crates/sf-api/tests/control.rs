@@ -416,6 +416,53 @@ fn 選項的項目有短名稱與關閉_介面取得文字與標記() {
 }
 
 #[test]
+fn 不能用的項目隱藏後_按訊息的按鈕重新顯示() {
+    let mut rig = Rig::new();
+    rig.start(APPS);
+    let software = rig.software.get_mut(APPS).unwrap();
+    software.unusable.insert("hall".to_owned());
+    let id = format!("{APPS}/effect");
+    let hidden = |rig: &mut Rig| rig.state()["options"][&id]["items"][1]["hidden"].clone();
+    rig.run("option.set", json!({ "id": id, "item": "hall" }));
+    assert_eq!(hidden(&mut rig), true);
+    let message = rig.messages("option.failed").remove(0);
+    assert_eq!(
+        message["items"][0]["title"],
+        json!({ "key": "option.item.hidden", "args": { "item": "hall" } })
+    );
+    let show = json!({ "id": message["id"], "button": "show" });
+    let ai = rig.ai();
+    let error = rig.call(ai, "message.act", show.clone()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOnly);
+    assert_eq!(hidden(&mut rig), true);
+    rig.run("message.act", show);
+    assert_eq!(hidden(&mut rig), false);
+    assert_eq!(rig.messages("option.failed")[0]["outcome"], "shown");
+}
+
+#[test]
+fn 按鈕選了不能用的項目_同一則訊息可以重新顯示() {
+    let mut rig = Rig::new();
+    rig.start(APPS);
+    let software = rig.software.get_mut(APPS).unwrap();
+    software.unusable.insert("hall".to_owned());
+    let option = format!("{APPS}/effect");
+    let pad = rig.run(
+        "pad.add",
+        json!({
+            "x": 0, "y": 0, "w": 1, "h": 1, "text": "音效", "mode": "tap",
+            "actions": [{ "type": "option", "option": option, "item": "hall" }],
+        }),
+    );
+    rig.run("pad.press", json!({ "id": pad["id"] }));
+    let message = rig.messages("pad.failed").remove(0);
+    assert_eq!(message["items"][0]["body"][1]["key"], "option.item.hidden");
+    let show = json!({ "id": message["id"], "button": "show" });
+    rig.run("message.act", show);
+    assert_eq!(rig.state()["options"][&option]["items"][1]["hidden"], false);
+}
+
+#[test]
 fn 選項的項目對應系統裝置_介面取得裝置識別碼() {
     let mut rig = Rig::new();
     let software = rig.software.get_mut(APPS).unwrap();

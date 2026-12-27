@@ -85,6 +85,8 @@ pub enum Outcome {
     Kept,
     Undone,
     Retried,
+    /// 隱藏的項目已經重新顯示
+    Shown,
 }
 
 /// `messages.json` 的內容。

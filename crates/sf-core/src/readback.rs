@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use sf_protocol::{Connection, Db, SetResult, State, Status, Text, Value};
+use sf_protocol::{Connection, Db, SetResult, State, Status, Text, UnusableItem, Value};
 
 use crate::Key;
 use crate::core::{Core, Effect, Event, Failed, Failure};
@@ -27,6 +27,7 @@ struct Missed {
     creating: Option<Id>,
     option: Option<Key>,
     reason: Option<Text>,
+    hidden: Option<String>,
 }
 
 impl Core {
@@ -264,7 +265,40 @@ impl Core {
                 reason: item.reason,
                 last: false,
             }),
+            &state.unusable,
         );
+        for UnusableItem { option, item } in state.unusable {
+            let option = Key::new(name, &option);
+            // 已經改選別的才失敗時，剛才的讀取沒有回報，另外通知
+            if self.hide_unusable(&option, &item) {
+                self.push_once(Event::OptionFailed {
+                    option,
+                    reason: None,
+                    hidden: Some(item),
+                });
+            }
+        }
+    }
+
+    /// 不能用的項目從清單隱藏；使用中的一律顯示。回傳是不是剛隱藏的。
+    fn hide_unusable(&mut self, option: &Key, item: &str) -> bool {
+        let in_use = self.item(option).and_then(|state| {
+            let value = state.latest.as_ref().or(state.actual.as_ref())?;
+            Some(*value == Value::Choice(item.to_owned()))
+        });
+        if in_use != Some(false)
+            || !self.has_item(option, item)
+            || self.layout.is_item_hidden(option, item)
+        {
+            return false;
+        }
+        self.layout
+            .hidden_items
+            .entry(option.clone())
+            .or_default()
+            .insert(item.to_owned());
+        self.layout_changed = true;
+        true
     }
 
     /// 不再等待：以最後讀到的值為準。
@@ -281,10 +315,16 @@ impl Core {
                 reason,
                 last: true,
             }),
+            &[],
         );
     }
 
-    fn read(&mut self, name: &str, readings: impl Iterator<Item = Reading>) {
+    fn read(
+        &mut self,
+        name: &str,
+        readings: impl Iterator<Item = Reading>,
+        unusable: &[UnusableItem],
+    ) {
         let Some(mut plugin) = self.plugins.remove(name) else {
             return;
         };
@@ -301,6 +341,9 @@ impl Core {
                 .is_some_and(|value| !item.accepts(value))
             {
                 continue;
+            }
+            if let Some(Value::Choice(choice)) = &reading.value {
+                self.show_item(&Key::new(name, &id), choice);
             }
             if self.is_held(item) && item.actual.is_some() && !reading.last {
                 let arrived = |other: &Option<Value>| {
@@ -341,6 +384,16 @@ impl Core {
                     item.latest = reading.value;
                     continue;
                 }
+                let hidden = unusable.iter().find(|other| {
+                    other.option == id && pending.value == Value::Choice(other.item.clone())
+                });
+                let hidden = hidden
+                    .map(|other| other.item.clone())
+                    .filter(|_| item.kind == Kind::Free);
+                if let Some(choice) = &hidden {
+                    let items = self.layout.hidden_items.entry(Key::new(name, &id));
+                    self.layout_changed |= items.or_default().insert(choice.clone());
+                }
                 let shift = self.intended(item, &pending.value);
                 let prop = item.prop(name, &id);
                 missed.push(Missed {
@@ -353,6 +406,7 @@ impl Core {
                     creating: item.create.then(|| item.strip.clone()).flatten(),
                     option: (item.kind == Kind::Free).then(|| Key::new(name, &id)),
                     reason: reading.reason,
+                    hidden,
                 });
                 item.pending = None;
                 item.create = false;
@@ -559,12 +613,13 @@ impl Core {
                 self.push_once(event);
             } else if let Some(pad) = missed.pad {
                 if let Some(change) = missed.change {
-                    self.pad_failed(pad, Failed::Change(change), missed.reason);
+                    self.pad_failed(pad, Failed::Change(change), missed.reason, missed.hidden);
                 }
             } else if let Some(option) = missed.option {
                 self.push_once(Event::OptionFailed {
                     option,
                     reason: missed.reason,
+                    hidden: missed.hidden,
                 });
             }
         }
@@ -578,8 +633,12 @@ impl Core {
     }
 
     /// 同一次的失敗合併成一則，左右聲道也只算一項。
-    fn pad_failed(&mut self, pad: Id, what: Failed, reason: Option<Text>) {
-        let failure = Failure { what, reason };
+    fn pad_failed(&mut self, pad: Id, what: Failed, reason: Option<Text>, hidden: Option<String>) {
+        let failure = Failure {
+            what,
+            reason,
+            hidden,
+        };
         for effect in &mut self.effects {
             if let Effect::Event(Event::PadFailed {
                 pad: same,
@@ -651,7 +710,7 @@ impl Core {
         };
         if let (Some((command, pad)), Err(reason)) = (sent.command, result) {
             match pad {
-                Some(pad) => self.pad_failed(pad, Failed::Command(command), reason),
+                Some(pad) => self.pad_failed(pad, Failed::Command(command), reason, None),
                 None => self
                     .effects
                     .push(Effect::Event(Event::CommandFailed { command, reason })),

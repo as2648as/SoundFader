@@ -8,7 +8,7 @@ use sf_protocol::{Scope, Text};
 
 use super::{Api, Time};
 use crate::Say;
-use crate::changes::{command_name, option_name, pad_name, strip_name};
+use crate::changes::{command_name, item_name, option_name, pad_name, strip_name};
 use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
 
 impl Api {
@@ -130,20 +130,42 @@ impl Api {
                 let retry = failures
                     .iter()
                     .any(|failure| matches!(failure.what, Failed::Change(_)));
+                let hidden: Vec<_> = failures.iter().filter_map(hidden_item).collect();
+                if !hidden.is_empty() {
+                    message = message.button("show", false);
+                }
                 if retry {
                     message = message.button("retry", true);
                 }
                 self.retire_failures(&pad);
                 let id = self.messages.post(message, time.utc);
+                if !hidden.is_empty() {
+                    self.hidden_items.insert(id.clone(), hidden);
+                }
                 if retry {
                     self.failures.insert(id, (pad, failures));
                 }
             }
-            Event::OptionFailed { option, reason } => {
+            Event::OptionFailed {
+                option,
+                reason,
+                hidden,
+            } => {
                 let reason = explain(Some(&option.plugin), reason.as_ref(), "reason.notApplied");
                 let name = option_name(core, &option);
-                let message = failed("option.failed", "option", name, reason);
-                self.messages.post(message, time.utc);
+                let mut message = failed("option.failed", "option", name, reason);
+                if let Some(item) = &hidden {
+                    message.items.push(MessageItem {
+                        title: say_hidden(core, &option, item),
+                        body: Vec::new(),
+                        target: None,
+                    });
+                    message = message.button("show", false);
+                }
+                let id = self.messages.post(message, time.utc);
+                if let Some(item) = hidden {
+                    self.hidden_items.insert(id, vec![(option, item)]);
+                }
             }
             Event::CommandFailed { command, reason } => {
                 let reason = explain(Some(&command.plugin), reason.as_ref(), "reason.noReply");
@@ -184,6 +206,7 @@ impl Api {
         let target = Jump::new(JumpKind::Pad, pad);
         for id in self.messages.retire("pad.failed", &target) {
             self.failures.remove(&id);
+            self.hidden_items.remove(&id);
         }
     }
 }
@@ -196,6 +219,17 @@ fn explain(plugin: Option<&str>, reason: Option<&Text>, fallback: &str) -> Say {
     }
 }
 
+fn say_hidden(core: &Core, option: &Key, item: &str) -> Say {
+    Say::key("option.item.hidden").with("item", item_name(core, option, item))
+}
+
+fn hidden_item(failure: &Failure) -> Option<(Key, String)> {
+    let Failed::Change(change) = &failure.what else {
+        return None;
+    };
+    Some((Key::parse(&change.prop.id)?, failure.hidden.clone()?))
+}
+
 fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
     let reason = failure.reason.as_ref();
     match &failure.what {
@@ -206,9 +240,12 @@ fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
         },
         Failed::Change(change) => {
             if let Some(key) = Key::parse(&change.prop.id) {
+                let reason = explain(Some(&key.plugin), reason, "reason.notApplied");
+                let hidden = failure.hidden.as_ref();
+                let hidden = hidden.map(|item| say_hidden(core, &key, item));
                 return MessageItem {
                     title: option_name(core, &key),
-                    body: vec![explain(Some(&key.plugin), reason, "reason.notApplied")],
+                    body: [reason].into_iter().chain(hidden).collect(),
                     target: None,
                 };
             }

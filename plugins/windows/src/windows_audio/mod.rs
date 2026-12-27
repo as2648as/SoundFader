@@ -50,7 +50,11 @@ pub enum Signal {
     SessionChanged(SessionId),
     SessionEnded(SessionId),
     SpatialChanged(String),
-    SpatialFinished(String, std::result::Result<(), SpatialError>),
+    SpatialFinished(
+        String,
+        Option<String>,
+        std::result::Result<(), SpatialError>,
+    ),
 }
 
 pub struct WindowsAudio {
@@ -354,7 +358,9 @@ impl Audio for WindowsAudio {
             // 這條連線可能已經換成重建後的新介面，所以結束與否由之後的讀取判斷
             Signal::SessionChanged(id) | Signal::SessionEnded(id) => Event::SessionChanged(id),
             Signal::SpatialChanged(id) => Event::SpatialChanged(id),
-            Signal::SpatialFinished(id, result) => Event::SpatialFinished(id, result),
+            Signal::SpatialFinished(id, format, result) => {
+                Event::SpatialFinished(id, format, result)
+            }
         })
     }
 
@@ -532,6 +538,7 @@ impl Audio for WindowsAudio {
         if !started {
             self.signals.send(Signal::SpatialFinished(
                 device.to_owned(),
+                format.map(str::to_owned),
                 Err(SpatialError::Failed),
             ));
         }

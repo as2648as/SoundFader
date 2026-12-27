@@ -214,6 +214,8 @@ pub struct OptionItemView {
     pub name: Say,
     pub short_name: Option<Say>,
     pub off: bool,
+    /// 不列在選單；使用中的一律是 `false`
+    pub hidden: bool,
     pub system_device: Option<String>,
 }
 
@@ -410,6 +412,8 @@ impl Snapshot {
                                 .as_ref()
                                 .map(|name| Say::label(plugin, name)),
                             off: item.off,
+                            hidden: layout.is_item_hidden(&key, &item.id)
+                                && !matches!(&tuning.value, Some(Value::Choice(value)) if *value == item.id),
                             system_device: item.system_device.clone(),
                         })
                         .collect(),

@@ -83,8 +83,8 @@ export interface Option {
   id: string
   plugin: string
   name: Say
-  /** `shortName` 顯示在群組標題；`off` 代表關閉 */
-  items: { id: string; name: Say; shortName: Say | null; off: boolean; systemDevice: string | null }[]
+  /** `shortName` 顯示在群組標題；`off` 代表關閉；`hidden` 不列在選單 */
+  items: { id: string; name: Say; shortName: Say | null; off: boolean; hidden: boolean; systemDevice: string | null }[]
   value: string | null
   pending: boolean
   targets: string[]
@@ -173,7 +173,7 @@ export interface Message {
   target: Jump | null
   read: boolean
   attention: boolean
-  outcome: 'kept' | 'undone' | 'retried' | null
+  outcome: 'kept' | 'undone' | 'retried' | 'shown' | null
 }
 
 export interface Source {
@@ -308,6 +308,7 @@ export interface Methods {
   'pad.press': [params: ById, result: Pressed]
   'pad.release': [params: ById, result: Nothing]
   'pad.choose': [params: ById & { option: number }, result: Pressed]
+  'option.item.update': [params: ById & { item: string; hidden: boolean }, result: Nothing]
   'option.set': [params: ById & { item: string }, result: Pressed]
   'message.read': [params: { ids?: string[] }, result: Nothing]
   'message.dismiss': [params: ById, result: Nothing]

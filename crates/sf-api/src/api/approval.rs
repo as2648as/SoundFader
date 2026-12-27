@@ -175,6 +175,7 @@ impl Api {
         }
         self.keep(id);
         self.failures.remove(id);
+        self.hidden_items.remove(id);
         self.messages.dismiss(id);
         Ok(())
     }
@@ -229,6 +230,22 @@ impl Api {
                     .ok_or_else(|| ApiError::not_found(id))?;
                 self.messages.finish(id, Outcome::Retried);
                 self.state.core.retry_pad(by, &pad, &failures);
+            }
+            "show" => {
+                if !by.local {
+                    return Err(ApiError::local_only());
+                }
+                let items = self
+                    .hidden_items
+                    .remove(id)
+                    .ok_or_else(|| ApiError::not_found(id))?;
+                for (option, item) in items {
+                    // 可能已經從別處重新顯示
+                    if self.state.core.layout().is_item_hidden(&option, &item) {
+                        self.state.core.update_option_item(&option, &item, false)?;
+                    }
+                }
+                self.messages.finish(id, Outcome::Shown);
             }
             "restart" => {
                 let plugin = target

@@ -695,6 +695,12 @@ export class FakeCore implements Connection {
       this.#assign(this.#plan(this.#pad(id).options[option].actions))
       return { status: 'done' }
     },
+    'option.item.update': ({ id, item, hidden }) => {
+      const entry = this.#state.options[id]?.items.find((entry) => entry.id === item)
+      if (!entry) throw new ApiError('notFound', id)
+      entry.hidden = hidden
+      return {}
+    },
     'option.set': ({ id, item }) => {
       const option = this.#state.options[id]
       if (!option) throw new ApiError('notFound', id)

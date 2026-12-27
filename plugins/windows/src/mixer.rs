@@ -8,7 +8,7 @@ use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Connection, Db,
     Direction, Fader, Group, Icon, Level, Master, Meter, MeterItem, Notice, NoticeAction,
     NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State, StateItem, Status,
-    SystemDevice, Text, Value, Watch, WhenAbsent, Withdraw,
+    SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
 };
 
 use crate::audio::{
@@ -54,7 +54,10 @@ pub struct Mixer<A> {
     /// 每個程式被指定到哪裡；沒有的代表這個功能不能用
     assigned: BTreeMap<String, Assigned>,
     moves: BTreeMap<String, Move>,
-    spatial_deadlines: BTreeMap<String, Duration>,
+    /// 每個裝置正在切換的虛擬音效
+    spatial_changes: BTreeMap<String, SpatialChange>,
+    /// 下次回報時一起送出
+    unusable: Vec<UnusableItem>,
     /// 音訊正在重建的裝置
     rebuilding: BTreeMap<String, Rebuild>,
     /// 連線已經結束，但仍被指定到某個裝置的程式
@@ -164,7 +167,8 @@ impl<A: Audio> Mixer<A> {
             communications_pinned: None,
             assigned: BTreeMap::new(),
             moves: BTreeMap::new(),
-            spatial_deadlines: BTreeMap::new(),
+            spatial_changes: BTreeMap::new(),
+            unusable: Vec::new(),
             rebuilding: BTreeMap::new(),
             stranded: BTreeMap::new(),
             next_stranded_check: Duration::ZERO,
@@ -337,8 +341,11 @@ impl<A: Audio> Mixer<A> {
                 let rebuild = Rebuild { done: 0, due: None };
                 self.rebuilding.insert(device.clone(), rebuild);
                 self.audio.set_spatial(device, format);
-                self.spatial_deadlines
-                    .insert(device.clone(), now + SPATIAL_TIMEOUT);
+                let change = SpatialChange {
+                    deadline: now + SPATIAL_TIMEOUT,
+                    item,
+                };
+                self.spatial_changes.insert(device.clone(), change);
                 return Ok(Applied::Pending);
             }
             _ => return Err(Text::new("error.value")),
@@ -399,9 +406,22 @@ impl<A: Audio> Mixer<A> {
                 self.start_rebuild(now, &id);
                 self.refresh_spatial(&id);
             }
-            Event::SpatialFinished(id, result) => {
-                if self.spatial_deadlines.remove(&id).is_some() {
+            Event::SpatialFinished(id, format, result) => {
+                let item = format.unwrap_or_else(|| SPATIAL_OFF.to_owned());
+                // 已經改選別的格式時，這個結果不代表後來選的
+                let is_current = |change: &SpatialChange| change.item == item;
+                if self.spatial_changes.get(&id).is_some_and(is_current) {
+                    self.spatial_changes.remove(&id);
                     reports.push((spatial_id(&id), result.err().map(spatial_reason)));
+                }
+                // 只有這兩種不是暫時的，再試也一樣
+                if let Err(SpatialError::License | SpatialError::Unsupported) = result
+                    && item != SPATIAL_OFF
+                {
+                    self.unusable.push(UnusableItem {
+                        option: spatial_id(&id),
+                        item,
+                    });
                 }
                 self.start_rebuild(now, &id);
                 self.refresh_spatial(&id);
@@ -430,7 +450,7 @@ impl<A: Audio> Mixer<A> {
                 !pending.accepted || !self.playing_devices(program).is_empty()
             })
             .map(|(_, pending)| pending.deadline)
-            .chain(self.spatial_deadlines.values().copied())
+            .chain(self.spatial_changes.values().map(|change| change.deadline))
             .chain(self.rebuilding.values().filter_map(|rebuild| rebuild.due))
             .chain(ghosts)
             .chain(self.waiting_sessions().map(|(_, until)| until))
@@ -447,8 +467,8 @@ impl<A: Audio> Mixer<A> {
             }
         }
         let expired: Vec<String> = self
-            .spatial_deadlines
-            .extract_if(.., |_, deadline| now >= *deadline)
+            .spatial_changes
+            .extract_if(.., |_, change| now >= change.deadline)
             .map(|(device, _)| device)
             .collect();
         for device in expired {
@@ -541,7 +561,7 @@ impl<A: Audio> Mixer<A> {
     /// 裝置的格式改變，原本的介面會失效：從頭開始重新取得。
     fn start_rebuild(&mut self, now: Duration, id: &str) {
         // 切換還沒完成時，等完成後再開始
-        if self.device(id).is_none() || self.spatial_deadlines.contains_key(id) {
+        if self.device(id).is_none() || self.spatial_changes.contains_key(id) {
             return;
         }
         // 一次重建會收到很多通知，已經排好的時間不往後延
@@ -1032,9 +1052,11 @@ impl<A: Audio> Mixer<A> {
                 });
             }
         }
-        if !items.is_empty() {
+        let unusable = std::mem::take(&mut self.unusable);
+        if !items.is_empty() || !unusable.is_empty() {
             self.notifier.send(&State {
                 items,
+                unusable,
                 ..State::default()
             });
         }
@@ -1413,6 +1435,11 @@ impl<A: Audio> Mixer<A> {
             ..Choice::default()
         });
     }
+}
+
+struct SpatialChange {
+    item: String,
+    deadline: Duration,
 }
 
 enum Applied {

@@ -1196,6 +1196,54 @@ fn 虛擬音效切換失敗_維持原本的格式並說明原因() {
 }
 
 #[test]
+fn 沒有授權或裝置不支援的格式_才回報這一項不能用() {
+    let unusable = json!([{"option":spatial(SPEAKERS),"item":SONIC}]);
+    for (result, expected) in [
+        (Err(SpatialError::License), Some(&unusable)),
+        (Err(SpatialError::Unsupported), Some(&unusable)),
+        (Err(SpatialError::Denied), None),
+        (Err(SpatialError::Failed), None),
+        (Ok(()), None),
+    ] {
+        let mut world = World::new(FakeWindows {
+            spatial_result: Some(result),
+            ..FakeWindows::default()
+        });
+        world.messages();
+        world.choose(&spatial(SPEAKERS), SONIC);
+        world.run(1);
+        let states = world.notifications("state");
+        assert_eq!(states[0].get("unusable"), expected, "{result:?}");
+    }
+}
+
+#[test]
+fn 改選別的才收到前一個格式的結果_只標示前一個且繼續等後來選的() {
+    let mut world = World::new(FakeWindows {
+        spatial_result: None,
+        ..FakeWindows::default()
+    });
+    world.choose(&spatial(SPEAKERS), SONIC);
+    world.choose(&spatial(SPEAKERS), "off");
+    world.messages();
+    let failed = Err(SpatialError::License);
+    world.signal(Event::SpatialFinished(
+        SPEAKERS.into(),
+        Some(SONIC.into()),
+        failed,
+    ));
+    assert_eq!(
+        world.notifications("state"),
+        [json!({"unusable":[{"option":spatial(SPEAKERS),"item":SONIC}]})]
+    );
+    world.signal(Event::SpatialFinished(SPEAKERS.into(), None, Ok(())));
+    assert_eq!(
+        world.reported(),
+        [json!({"id":spatial(SPEAKERS),"value":"off"})]
+    );
+}
+
+#[test]
 fn 不認得的Windows版本_只停用移動與切換預設裝置() {
     let mut world = World::new(FakeWindows {
         is_unknown_version: true,

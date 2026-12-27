@@ -261,6 +261,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     name,
     shortName: null,
     off: false,
+    hidden: false,
     systemDevice,
   })
   const devices = groups.map((group) => item(group.id, group.defaultName))

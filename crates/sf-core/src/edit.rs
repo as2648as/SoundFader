@@ -418,6 +418,49 @@ impl Core {
         Ok(())
     }
 
+    /// 隱藏或重新顯示選項的一個項目；使用中的不能隱藏。
+    pub fn update_option_item(
+        &mut self,
+        option: &Key,
+        item: &str,
+        hidden: bool,
+    ) -> Result<(), Error> {
+        // 裝置不在時沒有這個選項，仍要能重新顯示
+        if !self.has_item(option, item) && !self.layout.is_item_hidden(option, item) {
+            return Err(Error::NotFound(format!("{option}#{item}")));
+        }
+        if !hidden {
+            self.show_item(option, item);
+            return Ok(());
+        }
+        if self.tuning(option).value == Some(Value::Choice(item.to_owned())) {
+            return Err(Error::Invalid("使用中的項目不能隱藏"));
+        }
+        let items = self.layout.hidden_items.entry(option.clone());
+        self.layout_changed |= items.or_default().insert(item.to_owned());
+        Ok(())
+    }
+
+    pub(crate) fn show_item(&mut self, option: &Key, item: &str) {
+        let Some(items) = self.layout.hidden_items.get_mut(option) else {
+            return;
+        };
+        if items.remove(item) {
+            self.layout_changed = true;
+            if items.is_empty() {
+                self.layout.hidden_items.remove(option);
+            }
+        }
+    }
+
+    pub(crate) fn has_item(&self, key: &Key, item: &str) -> bool {
+        self.catalog(&key.plugin).is_some_and(|catalog| {
+            catalog.options.iter().any(|option| {
+                option.id == key.id && option.items.iter().any(|entry| entry.id == item)
+            })
+        })
+    }
+
     pub fn add_pad(&mut self, pad: Pad) -> Result<Id, Error> {
         self.check_pad(&pad, None)?;
         let id = self.layout.new_id('p');
