@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { findMatrixNames } from './check-core-names.ts'
+import { findMatrixNames, isChecked } from './check-core-names.ts'
 
 test.each([
   ['軟體名稱', 'struct MatrixClient;'],
@@ -15,4 +15,10 @@ test.each([
 
 test('核心只有通用名稱_不回報', () => {
   expect(findMatrixNames('struct Fader { input: Slot, output: Vec<Channel> }\nlet x = slots.iter();')).toEqual([])
+})
+
+test('介面要檢查_只有假資料排除', () => {
+  expect(isChecked('ui/components/Fader.svelte')).toBe(true)
+  expect(isChecked('ui/state/panel.svelte.ts')).toBe(true)
+  expect(isChecked('ui/state/fake/data.ts')).toBe(false)
 })
