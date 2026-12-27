@@ -27,6 +27,8 @@ pub struct FakeSession {
     pub peaks: Vec<f32>,
 }
 
+pub type OnWrite = Box<dyn FnMut(&str) + Send>;
+
 /// 可以直接修改，用來做出各種狀況。
 pub struct FakeWindows {
     pub devices: Vec<FakeDevice>,
@@ -43,6 +45,10 @@ pub struct FakeWindows {
     /// 這個版本的 Windows 沒有未公開的介面
     pub is_unknown_version: bool,
     pub next_session: SessionId,
+    /// 收到的每一次寫入，欄位以 tab 分隔
+    pub writes: Vec<String>,
+    /// 收到寫入時通知，用來另外保存
+    pub on_write: Option<OnWrite>,
 }
 
 impl Default for FakeWindows {
@@ -60,6 +66,8 @@ impl Default for FakeWindows {
             spatial_result: Some(Ok(())),
             is_unknown_version: false,
             next_session: 1,
+            writes: Vec::new(),
+            on_write: None,
         };
         windows.add_device(SPEAKERS, "Speakers");
         windows.add_device(HEADPHONES, "Headphones");
@@ -127,6 +135,14 @@ impl FakeWindows {
         session
     }
 
+    fn record(&mut self, fields: &[&str]) {
+        let line = fields.join("\t");
+        if let Some(notify) = &mut self.on_write {
+            notify(&line);
+        }
+        self.writes.push(line);
+    }
+
     pub fn device(&mut self, id: &str) -> &mut FakeDevice {
         self.devices
             .iter_mut()
@@ -191,19 +207,24 @@ impl Audio for FakeAudio {
     }
 
     fn set_device_volume(&mut self, id: &str, volume: f64) -> Result<(), String> {
-        self.lock().device(id).status.volume = volume;
+        let mut windows = self.lock();
+        windows.record(&["device-volume", id, &volume.to_string()]);
+        windows.device(id).status.volume = volume;
         self.signals.send(Event::DeviceChanged(id.to_owned()));
         Ok(())
     }
 
     fn set_device_mute(&mut self, id: &str, muted: bool) -> Result<(), String> {
-        self.lock().device(id).status.muted = muted;
+        let mut windows = self.lock();
+        windows.record(&["device-mute", id, &muted.to_string()]);
+        windows.device(id).status.muted = muted;
         self.signals.send(Event::DeviceChanged(id.to_owned()));
         Ok(())
     }
 
     fn set_session_volume(&mut self, id: SessionId, volume: f32) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.record(&["session-volume", &id.to_string(), &volume.to_string()]);
         windows
             .sessions
             .get_mut(&id)
@@ -216,6 +237,7 @@ impl Audio for FakeAudio {
 
     fn set_session_mute(&mut self, id: SessionId, muted: bool) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.record(&["session-mute", &id.to_string(), &muted.to_string()]);
         windows
             .sessions
             .get_mut(&id)
@@ -240,6 +262,7 @@ impl Audio for FakeAudio {
 
     fn set_default_device(&mut self, id: &str) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.record(&["default-device", id]);
         if !windows.ignores_default {
             windows.default = Some(id.to_owned());
             self.signals.send(Event::DevicesChanged);
@@ -256,6 +279,11 @@ impl Audio for FakeAudio {
     /// 播放中的程式會離開原本的裝置，並在新裝置建立連線；舊連線留在原處但不再播放。
     fn assign_device(&mut self, process_id: u32, assigned: &Assigned) -> Result<(), String> {
         let mut windows = self.lock();
+        let target = match assigned {
+            Assigned::Default => "default",
+            Assigned::Device(id) => id,
+        };
+        windows.record(&["assign", &process_id.to_string(), target]);
         if windows.protected.contains(&process_id) {
             return Err("拒絕存取".to_owned());
         }
@@ -296,6 +324,7 @@ impl Audio for FakeAudio {
 
     fn set_spatial(&mut self, id: &str, format: Option<&str>) {
         let mut windows = self.lock();
+        windows.record(&["spatial", id, format.unwrap_or("off")]);
         let Some(result) = windows.spatial_result else {
             return;
         };

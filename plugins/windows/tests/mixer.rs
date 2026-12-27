@@ -448,14 +448,125 @@ fn 在別處改音量_收到通知就回報有顯示的項目() {
 }
 
 #[test]
-fn 靜音中的程式新增聲音_沿用靜音() {
+fn 靜音中的程式新增聲音_只把新的聲音靜音() {
     let mut world = World::new(FakeWindows::default());
+    world.watch(&[BROWSER_MUTE], &[]);
     world.set(BROWSER_MUTE, Value::Switch(true));
+    world.windows().writes.clear();
+    world.messages();
+
     world.start_program(SPEAKERS, 11, "browser.exe", true);
     assert!(world.windows().session(11, SPEAKERS).status.muted);
     // 其他程式不受影響
     world.start_program(SPEAKERS, 30, "game.exe", true);
-    assert!(!world.windows().session(30, SPEAKERS).status.muted);
+    assert_eq!(world.windows().writes, ["session-mute\t3\ttrue"]);
+    // 推桿一直顯示靜音，沒有變成沒靜音再變回來
+    assert_eq!(world.reported(), Vec::<Json>::new());
+
+    // 解除後，之後新增的就不再靜音
+    world.set(BROWSER_MUTE, Value::Switch(false));
+    world.windows().writes.clear();
+    world.start_program(SPEAKERS, 12, "browser.exe", true);
+    assert_eq!(world.windows().writes, [""; 0]);
+}
+
+#[test]
+fn 新增的聲音原本就靜音_不寫入() {
+    let mut world = World::new(FakeWindows::default());
+    world.set(BROWSER_MUTE, Value::Switch(true));
+    world.windows().writes.clear();
+    let session = world
+        .windows()
+        .add_session(SPEAKERS, 11, "browser.exe", true);
+    world.windows().session(11, SPEAKERS).status.muted = true;
+    world.signal(Event::SessionAdded(session));
+    assert_eq!(world.windows().writes, [""; 0]);
+}
+
+/// 解除靜音與新增聲音可能同時發生，這時解除的通知還沒處理到。
+#[test]
+fn 在Windows解除靜音後新增聲音_不再靜音() {
+    for is_notified in [true, false] {
+        let mut world = World::new(FakeWindows::default());
+        world.set(BROWSER_MUTE, Value::Switch(true));
+        world.deliver();
+        world.windows().writes.clear();
+        let id = {
+            let mut windows = world.windows();
+            let session = windows.session(10, SPEAKERS);
+            session.status.muted = false;
+            session.session.id
+        };
+        if is_notified {
+            world.signal(Event::SessionChanged(id));
+        }
+        world.start_program(SPEAKERS, 11, "browser.exe", true);
+        assert_eq!(world.windows().writes, [""; 0]);
+    }
+}
+
+#[test]
+fn 靜音中的程式全部關閉後重新開啟_以Windows的值為準() {
+    for is_notified in [true, false] {
+        let mut world = World::new(FakeWindows::default());
+        world.set(BROWSER_MUTE, Value::Switch(true));
+        world.deliver();
+        world.windows().writes.clear();
+        let id = world.windows().session(10, SPEAKERS).session.id;
+        world.windows().sessions.remove(&id);
+        if is_notified {
+            world.signal(Event::SessionChanged(id));
+        }
+        world.start_program(SPEAKERS, 11, "browser.exe", true);
+        assert_eq!(world.windows().writes, [""; 0]);
+        assert!(world.fader("app:browser.exe").is_some());
+    }
+}
+
+/// 移動後的聲音是新建立的，仍是同一支推桿。
+#[test]
+fn 移動靜音中的程式_在新裝置維持靜音() {
+    let mut world = World::new(FakeWindows::default());
+    world.watch(&[BROWSER_MUTE], &[]);
+    world.set(BROWSER_MUTE, Value::Switch(true));
+    world.messages();
+    world.choose(BROWSER_OUTPUT, HEADPHONES);
+    world.run(50);
+    assert_eq!(world.places()[0], place("app:browser.exe", HEADPHONES));
+    assert!(world.windows().session(10, HEADPHONES).status.muted);
+    let values = world.reported();
+    assert!(
+        values.iter().all(|item| item["id"] != BROWSER_MUTE),
+        "{values:?}"
+    );
+}
+
+#[test]
+fn 同一程式在兩個裝置只靜音一個_各自沿用() {
+    let mut windows = FakeWindows::default();
+    windows.add_session(HEADPHONES, 10, "browser.exe", true);
+    let mut world = World::new(windows);
+    world.set(BROWSER_MUTE, Value::Switch(true));
+    world.windows().writes.clear();
+    world.start_program(HEADPHONES, 11, "browser.exe", true);
+    assert_eq!(world.windows().writes, [""; 0]);
+    world.start_program(SPEAKERS, 12, "browser.exe", true);
+    assert!(world.windows().session(12, SPEAKERS).status.muted);
+}
+
+#[test]
+fn 裝置接上時已經有的聲音_不更改靜音() {
+    let mut world = World::new(FakeWindows::default());
+    world.set(BROWSER_MUTE, Value::Switch(true));
+    world.windows().writes.clear();
+    {
+        let mut windows = world.windows();
+        windows.add_device("usb", "USB");
+        windows.add_session("usb", 11, "browser.exe", true);
+    }
+    world.signal(Event::DevicesChanged);
+    assert_eq!(world.list().groups.len(), 3);
+    assert_eq!(world.windows().writes, [""; 0]);
 }
 
 #[test]
@@ -464,7 +575,7 @@ fn 啟動時同一程式只有部分靜音_不更改任何設定() {
     windows.session(10, SPEAKERS).status.muted = true;
     windows.add_session(SPEAKERS, 11, "browser.exe", true);
     let world = World::new(windows);
-    assert!(!world.windows().session(11, SPEAKERS).status.muted);
+    assert_eq!(world.windows().writes, [""; 0]);
 }
 
 #[test]

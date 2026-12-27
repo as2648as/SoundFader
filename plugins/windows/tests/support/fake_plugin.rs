@@ -1,16 +1,134 @@
-//! 接上假 Windows 音效的插件，給檢查工具執行。
+//! 接上假 Windows 音效的插件，給檢查工具與主程式的測試執行。
+//!
+//! 加上 `--journal <檔案>` 時，收到的每一次寫入都記在檔案裡，並在下次啟動時沿用，
+//! 就像真的 Windows 不會因為插件重新啟動而忘記音量。測試也可以在檔案後面加上事件：
+//!
+//! ```text
+//! event<tab>start<tab>裝置<tab>程序編號<tab>執行檔
+//! event<tab>end<tab>程序編號
+//! ```
 
 mod fake;
 
-use std::sync::{Arc, Mutex};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
 
 use fake::{FakeAudio, FakeWindows};
+use sf_plugin_windows::audio::{Assigned, Event};
 
 fn main() -> std::io::Result<()> {
+    let mut journal = None;
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--journal" => journal = arguments.next().map(PathBuf::from),
+            _ => panic!("不認得的參數 {argument}"),
+        }
+    }
     sf_plugin_windows::worker::serve(|signals| {
+        let windows = Arc::new(Mutex::new(FakeWindows::default()));
+        let signals = Arc::new(signals);
+        if let Some(path) = journal {
+            let mut read = replay(&path, 0, &windows, |_| {});
+            windows.lock().unwrap().on_write = Some(Box::new({
+                let path = path.clone();
+                move |line| append(&path, line)
+            }));
+            let (windows, signals) = (windows.clone(), signals.clone());
+            thread::spawn(move || {
+                loop {
+                    thread::sleep(Duration::from_millis(5));
+                    read = replay(&path, read, &windows, |event| signals.send(event));
+                }
+            });
+        }
         Ok(FakeAudio {
-            windows: Arc::new(Mutex::new(FakeWindows::default())),
-            signals,
+            windows,
+            signals: sf_plugin_windows::worker::Signals::new(move |event| signals.send(event)),
         })
     })
+}
+
+fn append(path: &Path, line: &str) {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .unwrap();
+    file.write_all(format!("write\t{line}\n").as_bytes())
+        .unwrap();
+}
+
+/// 套用檔案裡從 `from` 開始的內容，回傳讀到哪裡。啟動後只處理測試加上的事件。
+fn replay(
+    path: &Path,
+    from: usize,
+    windows: &Mutex<FakeWindows>,
+    mut signal: impl FnMut(Event),
+) -> usize {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let new = &text[from..];
+    // 最後一行可能還沒寫完
+    let end = new.rfind('\n').map_or(0, |at| at + 1);
+    for line in new[..end].lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        match fields[..] {
+            ["event", "start", device, process, program] => {
+                let process = process.parse().unwrap();
+                let session = lock(windows).add_session(device, process, program, true);
+                signal(Event::SessionAdded(session));
+            }
+            ["event", "end", process] => {
+                let process: u32 = process.parse().unwrap();
+                let mut state = lock(windows);
+                let ended = state
+                    .sessions
+                    .extract_if(.., |_, session| session.session.process_id == process);
+                let ended: Vec<_> = ended.map(|(id, _)| id).collect();
+                state.ended.insert(process);
+                drop(state);
+                for id in ended {
+                    signal(Event::SessionChanged(id));
+                }
+            }
+            ["write", ref fields @ ..] if from == 0 => apply(&mut lock(windows), fields),
+            _ => {}
+        }
+    }
+    from + end
+}
+
+/// 沿用上次留下的值。
+fn apply(windows: &mut FakeWindows, fields: &[&str]) {
+    match *fields {
+        ["device-volume", id, value] => windows.device(id).status.volume = value.parse().unwrap(),
+        ["device-mute", id, value] => windows.device(id).status.muted = value == "true",
+        ["session-volume", id, value] => {
+            if let Some(session) = windows.sessions.get_mut(&id.parse().unwrap()) {
+                session.status.volume = value.parse().unwrap();
+            }
+        }
+        ["session-mute", id, value] => {
+            if let Some(session) = windows.sessions.get_mut(&id.parse().unwrap()) {
+                session.status.muted = value == "true";
+            }
+        }
+        ["default-device", id] => windows.default = Some(id.to_owned()),
+        ["assign", process, target] => {
+            let assigned = match target {
+                "default" => Assigned::Default,
+                device => Assigned::Device(device.to_owned()),
+            };
+            windows.assigned.insert(process.parse().unwrap(), assigned);
+        }
+        _ => {}
+    }
+}
+
+fn lock(windows: &Mutex<FakeWindows>) -> MutexGuard<'_, FakeWindows> {
+    windows.lock().unwrap()
 }

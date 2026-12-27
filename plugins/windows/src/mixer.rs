@@ -309,7 +309,7 @@ impl<A: Audio> Mixer<A> {
             Event::DevicesChanged => self.refresh_devices(),
             Event::DeviceChanged(id) => self.refresh_device(&id),
             Event::SessionAdded(session) => {
-                self.keep_muted(&session);
+                self.mute_like_others(&session);
                 self.add_session(session);
             }
             Event::SessionChanged(id) => self.refresh_session(id),
@@ -439,23 +439,46 @@ impl<A: Audio> Mixer<A> {
         }
     }
 
-    /// 靜音中的程式新增聲音時沿用靜音，才不會突然出聲。啟動時列出的既有聲音不處理。
-    fn keep_muted(&mut self, session: &Session) {
-        let is_known = self.sessions().any(|state| state.session.id == session.id);
-        let place = Place {
-            program: session.program.id.clone(),
-            device: session.device.clone(),
-        };
-        let others: Vec<bool> = self
-            .visible(&place)
-            .map(|state| state.status.muted)
+    /// 靜音中的程式新增聲音時，讓新的聲音也靜音，才不會突然出聲，直到使用者解除。
+    ///
+    /// 只有這裡會在使用者沒有操作時寫入。啟動或裝置接上時已經有的聲音不處理。
+    fn mute_like_others(&mut self, new: &Session) {
+        let program = &new.program.id;
+        let others: Vec<SessionId> = self
+            .sessions()
+            .filter(|state| state.session.program.id == *program)
+            .map(|state| state.session.id)
             .collect();
-        let is_muted = !others.is_empty() && !others.contains(&false);
-        if !is_known
-            && is_muted
-            && let Err(error) = self.audio.set_session_mute(session.id, true)
+        if others.contains(&new.id) {
+            return;
+        }
+        // 使用者剛在 Windows 解除靜音，或舊的聲音剛結束時，通知可能還沒處理到
+        for id in others {
+            self.refresh_session(id);
+        }
+        let is_muted = |device: Option<&str>| {
+            let mut others = self
+                .sessions()
+                .filter(|state| {
+                    state.session.program.id == *program
+                        && state.ghost.is_none()
+                        && device.is_none_or(|device| state.session.device == device)
+                })
+                .map(|state| state.status.muted)
+                .peekable();
+            others.peek()?;
+            Some(others.all(|muted| muted))
+        };
+        // 每個裝置的推桿各自靜音；第一次用到這個裝置時，例如移動輸出，看其他裝置上的
+        let is_muted = is_muted(Some(&new.device)).or_else(|| is_muted(None));
+        if is_muted != Some(true) {
+            return;
+        }
+        let is_audible = |status: SessionStatus| !status.muted;
+        if self.audio.session_status(new.id).is_some_and(is_audible)
+            && let Err(error) = self.audio.set_session_mute(new.id, true)
         {
-            eprintln!("無法讓 {} 新增的聲音保持靜音：{error}", place.program);
+            eprintln!("無法讓 {program} 新增的聲音保持靜音：{error}");
         }
     }
 
