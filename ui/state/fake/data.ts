@@ -1,0 +1,395 @@
+/** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
+import { ICONS, type IconName } from '../../components/base/icons.ts'
+import type { Locale } from '../../i18n/index.svelte.ts'
+import type { Action, ApiIcon, Fader, Group, Option, Pad, Plugin, Say, Settings } from '../api.ts'
+
+export type PluginId = 'matrix' | 'windows'
+export type SourceId = 'mic' | 'sys' | 'chat' | 'web'
+
+/** 依序是繁中、簡中、日文、英文，模擬插件自己提供的翻譯。 */
+type Localized = readonly [string, string, string, string]
+
+const ORDER: readonly Locale[] = ['zh-TW', 'zh-CN', 'ja', 'en']
+
+const TEXTS: Record<PluginId, Record<string, Localized>> = {
+  matrix: {
+    restart: ['重啟 Matrix 音訊', '重启 Matrix 音频', 'Matrix 音声を再起動', 'Restart Matrix audio'],
+    'limit.title': [
+      'Matrix 限制了遠端增益',
+      'Matrix 限制了远程增益',
+      'Matrix がリモートゲインを制限中',
+      'Matrix is limiting remote gain',
+    ],
+    'limit.body': [
+      'Matrix 開啟了「Limit Remote Gain to 0dBfs」，所以推桿無法超過 0 dB。 要超過 0 dB，請到 Matrix 的選單關閉這個選項。',
+      'Matrix 开启了「Limit Remote Gain to 0dBfs」，所以推子无法超过 0 dB。 要超过 0 dB，请到 Matrix 的菜单关闭这个选项。',
+      'Matrix の「Limit Remote Gain to 0dBfs」が有効なため、0 dB を超えられません。 0 dB を超えるには、Matrix のメニューでオフにしてください。',
+      '“Limit Remote Gain to 0dBfs” is on in Matrix, so faders cannot go above 0 dB. To go higher, turn this option off in the Matrix menu.',
+    ],
+    offline: [
+      '開啟 VB-Audio Matrix 後會自動連線，設定都會保留。',
+      '打开 VB-Audio Matrix 后会自动连接，设置都会保留。',
+      'VB-Audio Matrix を起動すると自動で接続します。設定は保持されます。',
+      'Open VB-Audio Matrix and it connects automatically. Your faders are kept.',
+    ],
+    unlimit: ['解除限制', '解除限制', '制限を解除', 'Remove limit'],
+    noReply: ['Matrix 沒有回應', 'Matrix 没有响应', 'Matrix の応答なし', 'No reply from Matrix'],
+  },
+  windows: {
+    speakers: ['喇叭', '扬声器', 'スピーカー', 'Speakers'],
+    headphones: ['耳機', '耳机', 'ヘッドホン', 'Headphones'],
+    spatial: ['虛擬音效', '虚拟音效', '立体音響', 'Spatial sound'],
+    off: ['關閉', '关闭', 'オフ', 'Off'],
+    default: ['Windows 預設', 'Windows 默认', 'Windows 既定', 'Windows default'],
+    output: ['輸出到', '输出到', '出力先', 'Play on'],
+    follow: ['跟隨 Windows 預設', '跟随 Windows 默认', 'Windows の既定に従う', 'Follow Windows default'],
+    ownOutput: [
+      '「{app}」自行指定了輸出裝置，Windows 無法移動它。請到該程式的音訊設定更改。',
+      '“{app}”自行指定了输出设备，Windows 无法移动它。请到该程序的音频设置更改。',
+      '「{app}」は出力先を自分で指定しているため、Windows では移動できません。アプリの音声設定で変更してください。',
+      '“{app}” picks its own output, so Windows cannot move it. Change it in that app’s audio settings.',
+    ],
+  },
+}
+
+export const say = (plugin: PluginId, key: string, args?: Record<string, string>): Say => ({ key, plugin, args })
+
+export function pluginTexts(plugin: string, language: string): Record<string, string> {
+  const index = Math.max(0, ORDER.indexOf(language as Locale))
+  return Object.fromEntries(Object.entries(TEXTS[plugin as PluginId]).map(([key, texts]) => [key, texts[index]]))
+}
+
+/** 來源的顏色、圖示，以及安靜與大聲時的電平。 */
+export const SOURCES: Record<
+  SourceId,
+  { name: string; color: string; icon: string; stereo: boolean; low: number; high: number }
+> = {
+  mic: { name: '麥克風', color: '#35e0c2', icon: 'microphone', stereo: false, low: -46, high: -12 },
+  sys: { name: 'System', color: '#58a6ff', icon: 'monitor', stereo: true, low: -30, high: -14 },
+  chat: { name: 'Chat', color: '#ffb454', icon: 'forum', stereo: true, low: -50, high: -13 },
+  web: { name: 'Browser', color: '#ff7ad9', icon: 'web', stereo: true, low: -27, high: -11 },
+}
+
+export const plugin = (id: PluginId): Plugin => ({
+  id,
+  name: id === 'matrix' ? 'Matrix' : 'Windows',
+  version: '0.1.0',
+  builtin: true,
+  enabled: true,
+  state: 'connected',
+  reason: null,
+  warning: false,
+  sampleRate: id === 'matrix' ? 48000 : null,
+  bufferSize: id === 'matrix' ? 64 : null,
+})
+
+const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0 }
+
+export const fader = (
+  id: string,
+  group: string,
+  plugin: PluginId,
+  source: SourceId,
+  db: number,
+  change: Partial<Fader> = {},
+): Fader => ({
+  id,
+  group,
+  plugin,
+  master: false,
+  name: null,
+  defaultNames: [SOURCES[source].name],
+  color: SOURCES[source].color,
+  icon: { builtin: SOURCES[source].icon },
+  title: null,
+  db,
+  range: { min: '-inf', max: MAX_DB[plugin] },
+  mute: false,
+  solo: false,
+  silent: false,
+  enabled: true,
+  availability: 'active',
+  hidden: false,
+  listed: true,
+  slot: null,
+  identity: null,
+  removable: plugin === 'matrix',
+  routes: [{ source, channels: [] }],
+  bound: true,
+  channels: 2,
+  heldBy: null,
+  guarded: false,
+  path: 'direct',
+  effects: [],
+  ...change,
+})
+
+interface Section {
+  groups: Group[]
+  faders: Fader[]
+}
+
+type GroupRow = [id: string, name: Say, icon: string, db: number]
+
+function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section {
+  const masters = groups.map(([id, , icon, db]) =>
+    fader(id, id, plugin, 'mic', db, {
+      master: true,
+      defaultNames: [],
+      color: '#dfe6f2',
+      icon: { builtin: icon },
+      removable: false,
+      routes: [],
+    }),
+  )
+  return {
+    groups: groups.map(([id, name, icon]) => ({
+      id,
+      plugin,
+      name: null,
+      defaultName: name,
+      icon: { builtin: icon },
+      hidden: false,
+      listed: true,
+      availability: 'active',
+      online: true,
+      faders: [...faders.filter((f) => f.group === id).map((f) => f.id), id],
+      channels: [],
+      systemDevice: plugin === 'windows' ? { id: `device-${id}`, direction: 'playback' } : null,
+    })),
+    faders: [...faders, ...masters],
+  }
+}
+
+export function matrixSection(): Section {
+  const routes: [group: string, source: SourceId, db: number][] = [
+    ['dac', 'mic', -12],
+    ['dac', 'sys', -6],
+    ['dac', 'chat', 0],
+    ['dac', 'web', -9],
+    ['win', 'mic', -14],
+    ['win', 'sys', -8],
+    ['win', 'chat', -3],
+    ['win', 'web', -10],
+    ['vmic', 'mic', 3],
+    ['vmic', 'sys', -20],
+    ['phone', 'sys', -6],
+    ['phone', 'chat', -2],
+    ['phone', 'web', -8],
+  ]
+  return section(
+    'matrix',
+    [
+      ['dac', 'Topping DAC', 'volume-high', 0],
+      ['win', '螢幕', 'volume-high', -6],
+      ['vmic', '虛擬麥克風', 'volume-high', 0],
+      ['phone', '手機', 'volume-high', -3],
+    ],
+    routes.map(([group, source, db], index) =>
+      fader(`f${index + 1}`, group, 'matrix', source, db, { mute: group === 'vmic' && source === 'sys' }),
+    ),
+  )
+}
+
+const APPS: Record<string, [color: string, icon: IconName]> = {
+  Chrome: ['#3b82f6', 'web'],
+  Spotify: ['#1fa855', 'music'],
+  Steam: ['#2b4a78', 'desktop-classic'],
+  OBS: ['#565d6b', 'record-circle'],
+  Discord: ['#6b6cf0', 'forum'],
+  Game: ['#d9532f', 'gamepad-variant'],
+}
+
+/** 示範用的程式圖示；正式程式由插件讀取程式本身的圖示。 */
+export function appIcon(name: string) {
+  const [color, icon] = APPS[name]
+  const background = `<rect width="32" height="32" rx="8" fill="${color}"/>`
+  const symbol = `<path transform="translate(5.2 5.2) scale(.9)" fill="#fff" d="${ICONS[icon]}"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${background}${symbol}</svg>`
+}
+
+export function windowsSection(): Section {
+  const apps: [id: string, group: string, source: SourceId, name: string, db: number, change?: Partial<Fader>][] = [
+    ['w1', 'ws', 'web', 'Chrome', -6],
+    ['w2', 'ws', 'sys', 'Spotify', -10],
+    ['w3', 'ws', 'web', 'Steam', 0, { availability: 'idle' }],
+    ['w4', 'ws', 'sys', 'OBS', -2, { hidden: true }],
+    ['w5', 'ws2', 'chat', 'Discord', -3],
+    ['w6', 'ws2', 'sys', 'Game', -4, { availability: 'idle' }],
+    ['w7', 'ws2', 'web', 'Steam', 0, { availability: 'idle' }],
+    ['w8', 'ws3', 'web', 'Steam', 0, { availability: 'idle' }],
+  ]
+  return section(
+    'windows',
+    [
+      ['ws', say('windows', 'speakers'), 'volume-high', -4],
+      ['ws2', say('windows', 'headphones'), 'headphones', -8],
+      ['ws3', 'VBMatrix In 1', 'volume-high', -4],
+    ],
+    apps.map(([id, group, source, name, db, change]) => {
+      const icon: ApiIcon = { plugin: 'windows', id: name }
+      return fader(id, group, 'windows', source, db, { defaultNames: [name], identity: name, icon, ...change })
+    }),
+  )
+}
+
+export function windowsOptions({ groups, faders }: Section): Option[] {
+  const option = (
+    id: string,
+    name: string,
+    targets: string[],
+    items: Option['items'],
+    change: Partial<Option>,
+  ): Option => ({
+    id: `windows/${id}`,
+    plugin: 'windows',
+    name: say('windows', name),
+    items,
+    value: null,
+    pending: false,
+    targets,
+    inTitle: false,
+    moves: false,
+    risky: false,
+    enabled: true,
+    ...change,
+  })
+  const item = (id: string, name: Say, systemDevice: string | null = null) => ({ id, name, systemDevice })
+  const devices = groups.map((group) => item(group.id, group.defaultName))
+  return [
+    ...groups.map((group) =>
+      option(
+        `spatial-${group.id}`,
+        'spatial',
+        [group.id],
+        [item('off', say('windows', 'off')), item('sonic', 'Windows Sonic'), item('dolby', 'Dolby Atmos')],
+        { value: 'off', inTitle: true },
+      ),
+    ),
+    option(
+      'default',
+      'default',
+      [],
+      groups.map((group) => item(group.id, group.defaultName, group.systemDevice!.id)),
+      { value: 'ws' },
+    ),
+    ...faders
+      .filter((app) => !app.master)
+      .map((app) =>
+        option(`output-${app.id}`, 'output', [app.id], [item('follow', say('windows', 'follow')), ...devices], {
+          value: app.group === 'ws' ? 'follow' : app.group,
+          moves: true,
+        }),
+      ),
+  ]
+}
+
+const mute = (value: 'on' | 'off', target: Extract<Action, { type: 'mute' }>['target']): Action => ({
+  type: 'mute',
+  target,
+  value,
+})
+
+const PAD_TEXTS: Record<string, Localized> = {
+  micall: ['麥克風全部靜音', '麦克风全部静音', 'マイクを全ミュート', 'Mute all mics'],
+  outall: ['所有輸出靜音', '所有输出静音', '全出力をミュート', 'Mute all outputs'],
+  restart: TEXTS.matrix.restart,
+  listen: ['聆聽模式', '聆听模式', 'リスニング', 'Listening mode'],
+  talk: ['按住說話', '按住说话', '押して話す', 'Push to talk'],
+  meeting: ['開會模式', '会议模式', '会議モード', 'Meeting'],
+}
+
+const MODES: [name: Localized, db: number, muted: boolean][] = [
+  [['日常', '日常', 'ふだん', 'Everyday'], 0, false],
+  [['會議', '会议', '会議', 'Meeting'], 0, true],
+  [['夜間', '夜间', '夜間', 'Night'], -20, false],
+]
+
+/** 使用者取的名稱不會翻譯；按鈕文字依語言換，只為了和模擬頁各語言的畫面相同。 */
+export const padText = (id: string, locale: Locale) => PAD_TEXTS[id][ORDER.indexOf(locale)]
+
+export const pad = (id: string, x: number, y: number, locale: Locale, change: Partial<Pad>): Pad => ({
+  id,
+  x,
+  y,
+  w: 2,
+  h: 1,
+  text: padText(id, locale),
+  style: { size: 14, bold: false, italic: false, align: 'center', color: null, background: null },
+  mode: 'tap',
+  confirm: false,
+  actions: [],
+  pick: 'menu',
+  options: [],
+  lamp: 'none',
+  current: null,
+  armed: false,
+  enabled: true,
+  risky: false,
+  broken: [],
+  ...change,
+})
+
+export const defaultPads = (locale: Locale): Pad[] => [
+  pad('micall', 0, 0, locale, { mode: 'toggle', actions: [mute('on', { type: 'source', id: 'mic' })] }),
+  pad('outall', 2, 0, locale, { mode: 'toggle', actions: [mute('on', { type: 'masters' })] }),
+  pad('restart', 4, 0, locale, {
+    confirm: true,
+    risky: true,
+    actions: [{ type: 'command', command: 'matrix/restart' }],
+  }),
+  pad('listen', 6, 0, locale, {
+    mode: 'multi',
+    options: MODES.map(([name, db, muted]) => ({
+      name: name[ORDER.indexOf(locale)],
+      actions: [
+        { type: 'volume', target: { type: 'faders', ids: ['dac'] }, db },
+        mute(muted ? 'on' : 'off', { type: 'faders', ids: ['f4'] }),
+      ],
+    })),
+  }),
+]
+
+export const talkPad = (locale: Locale) =>
+  pad('talk', 0, 1, locale, { mode: 'hold', actions: [mute('off', { type: 'faders', ids: ['f9'] })] })
+
+export const meetingPad = (locale: Locale) =>
+  pad('meeting', 2, 1, locale, {
+    mode: 'toggle',
+    actions: [
+      mute('on', { type: 'faders', ids: ['f4'] }),
+      { type: 'volume', target: { type: 'faders', ids: ['f2'] }, db: -20 },
+    ],
+  })
+
+export const DEFAULT_SETTINGS: Settings = {
+  firstRun: false,
+  language: 'system',
+  startWithWindows: false,
+  closeToTray: true,
+  alwaysOnTop: false,
+  popup: 'needed',
+  aiMark: 'flash',
+  view: 'single',
+  directions: { single: 'vertical', overview: 'horizontal' },
+  columns: null,
+  heights: { vertical: null, horizontal: null },
+  align: 'center',
+  padsOpen: true,
+  engineInfo: 'off',
+  background: 'solid',
+  micaBlur: 60,
+  acrylicTransparency: 35,
+  image: { name: null, fit: 'fill', zoom: 100, x: 50, y: 50, blur: 0, dim: 60, saturation: 100 },
+  accent: '#35e0c2',
+  effects: 'full',
+  title: null,
+  faderStyle: 'meterInside',
+  knob: 'glass',
+  meterChannels: 'merged',
+  ticks: true,
+  soloButton: true,
+  previewOpen: true,
+  step: 1,
+  fineStep: 0.5,
+}

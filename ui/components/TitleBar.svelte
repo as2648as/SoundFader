@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte.ts'
+
   interface Props {
     maximized: boolean
     onminimize: () => void
@@ -7,28 +9,34 @@
   }
 
   let { maximized, onminimize, ontogglemaximize, onclose }: Props = $props()
+
+  const buttons = $derived([
+    { label: t('minimize'), path: 'M0 5.5h10', onclick: onminimize },
+    {
+      label: maximized ? t('restore') : t('maximize'),
+      path: maximized ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z',
+      onclick: ontogglemaximize,
+    },
+    { label: t('close'), path: 'M0 0l10 10M10 0L0 10', onclick: onclose },
+  ])
 </script>
 
 <header class="window-drag">
   <span class="logo">Sound<span class="accent">Fader</span></span>
   <div class="buttons window-no-drag">
-    <button type="button" aria-label="最小化" onclick={onminimize}>
-      <svg width="10" height="10" aria-hidden="true"><path d="M0 5.5h10" /></svg>
-    </button>
-    <button type="button" aria-label={maximized ? '還原' : '最大化'} onclick={ontogglemaximize}>
-      <svg width="10" height="10" aria-hidden="true">
-        <path d={maximized ? 'M.5 2.5h7v7h-7zM2.5 2.5v-2h7v7h-2' : 'M.5.5h9v9h-9z'} />
-      </svg>
-    </button>
-    <button type="button" class="close" aria-label="關閉" onclick={onclose}>
-      <svg width="10" height="10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10" /></svg>
-    </button>
+    {#each buttons as { label, path, onclick }}
+      <!-- 視窗按鈕和系統標題列一樣不排進 Tab 順序，鍵盤用 Alt + 空白鍵 -->
+      <button type="button" tabindex="-1" title={label} aria-label={label} {onclick}>
+        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d={path} /></svg>
+      </button>
+    {/each}
   </div>
 </header>
 
 <style>
   header {
     display: flex;
+    flex: none;
     align-items: center;
     height: 38px;
     padding-left: 12px;
@@ -54,17 +62,19 @@
     display: grid;
     place-items: center;
     width: 46px;
+    min-height: 0;
     padding: 0;
     border: 0;
+    border-radius: 0;
     background: none;
-    color: inherit;
+    cursor: default;
   }
 
   button:hover {
     background: rgb(255 255 255 / 0.11);
   }
 
-  .close:hover {
+  button:last-child:hover {
     background: #c42b1c;
     color: #fff;
   }

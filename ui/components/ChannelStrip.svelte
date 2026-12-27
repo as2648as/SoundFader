@@ -1,0 +1,210 @@
+<script lang="ts">
+  import { t } from '../i18n/index.svelte.ts'
+  import { clampDb } from '../layout/fader.ts'
+  import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
+  import ChannelTitle from './ChannelTitle.svelte'
+  import { useMeters } from './context.ts'
+  import Fader from './Fader.svelte'
+  import LevelInput from './LevelInput.svelte'
+  import MuteSolo from './MuteSolo.svelte'
+
+  interface Props {
+    channel: ChannelView
+    look: FaderLook
+    effects: Effects
+    events: ChannelEvents
+    compact?: boolean
+  }
+
+  let { channel, look, effects, events, compact = false }: Props = $props()
+
+  const board = useMeters()
+  const disabled = $derived(!channel.enabled || channel.db === null)
+</script>
+
+<section
+  class={[
+    'strip',
+    {
+      compact,
+      master: channel.isMaster,
+      'icon-only': channel.titleStyle === 'icon',
+      idle: channel.idle,
+      pending: channel.pending,
+      missing: channel.missing,
+    },
+  ]}
+  data-channel={channel.id}
+  aria-label={channel.title}
+  style:--channel={channel.color}
+  {@attach (element) => board.overload(() => [channel.id], element)}
+>
+  <ChannelTitle {channel} onmenu={(x, y) => events.menu(channel.id, x, y)} />
+  <div class={['level', { silent: channel.silent }]}>
+    {#if channel.missing === 'unbound'}
+      {t('unbound')}
+    {:else}
+      <LevelInput
+        label={channel.title}
+        db={channel.db}
+        {disabled}
+        onchange={(db) => events.level(channel.id, clampDb(db, channel.maxDb))}
+      />
+    {/if}
+  </div>
+  <div class="fader"><Fader {channel} {look} {effects} {events} {disabled} {compact} /></div>
+  <MuteSolo
+    {channel}
+    {events}
+    disabled={!channel.enabled}
+    soloButton={look.soloButton}
+    breathing={effects === 'full'}
+  />
+</section>
+
+<style>
+  .strip {
+    --title-size: 13px;
+
+    container: strip / inline-size;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex: 0 1 108px;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    min-width: 58px;
+    padding: 12px 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel);
+
+    &.icon-only {
+      flex-basis: 92px;
+    }
+
+    &.master {
+      flex-basis: 124px;
+      min-width: 72px;
+      border-color: rgb(223 230 242 / 0.33);
+      background: var(--raise);
+    }
+  }
+
+  .compact {
+    flex-basis: 84px;
+    gap: 9px;
+    min-width: 54px;
+    padding: 12px 4px 10px;
+
+    &.icon-only {
+      flex-basis: 76px;
+    }
+
+    &.master {
+      flex-basis: 100px;
+      min-width: 68px;
+    }
+  }
+
+  .idle {
+    opacity: 0.6;
+  }
+
+  .pending {
+    animation: blink 0.5s infinite alternate;
+  }
+
+  @keyframes blink {
+    to {
+      opacity: 0.25;
+    }
+  }
+
+  .missing {
+    border-style: dashed;
+  }
+
+  .level {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    font-size: 15px;
+    line-height: 22px;
+
+    &.silent {
+      opacity: 0.4;
+      filter: saturate(0.2);
+    }
+  }
+
+  .master .level {
+    font-weight: 700;
+  }
+
+  .fader {
+    flex: var(--fader-flex, 1 1 100px);
+    width: 100%;
+    height: var(--fader-height, auto);
+    min-height: var(--fader-min, 100px);
+  }
+
+  @container panel (max-width: 500px) {
+    .strip:not(.compact) {
+      min-width: 60px;
+      padding-inline: 3px;
+    }
+  }
+
+  @container card (max-width: 430px) {
+    .strip {
+      --title-size: 12px;
+
+      padding-inline: 2px;
+    }
+  }
+
+  /* 過載：完整特效整支泛紅；簡約只有紅框與紅字；關閉時只有音量表變色 */
+  :global([data-effects='full']) .strip {
+    transition:
+      border-color 0.3s,
+      background-color 0.3s;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -1px;
+      z-index: -1;
+      border: 1px solid var(--hot);
+      border-radius: inherit;
+      background: rgb(255 93 119 / 0.22);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.7s ease-in-out;
+    }
+
+    .level {
+      transition: color 0.7s ease-in-out;
+    }
+
+    &:global([data-overload]) {
+      &::after {
+        opacity: 1;
+        transition-duration: 0.4s;
+      }
+
+      .level {
+        transition-duration: 0.4s;
+      }
+    }
+  }
+
+  :global([data-effects='subtle']) .strip:global([data-overload]) {
+    border-color: var(--hot);
+  }
+
+  :global([data-effects]:not([data-effects='off'])) .strip:global([data-overload]) .level {
+    color: var(--hot);
+  }
+</style>

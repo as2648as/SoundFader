@@ -1,0 +1,147 @@
+<script lang="ts">
+  import { untrack, type Snippet } from 'svelte'
+  import type { MenuItem, MenuView } from '../../state/view.ts'
+
+  interface Props {
+    label: string
+    sections: MenuView['sections']
+    header?: Snippet
+    onchoose: (id: string) => void
+  }
+
+  let { label, sections, header, onchoose }: Props = $props()
+
+  const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', action: 'menuitem' } as const
+
+  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
+    const current = items.indexOf(document.activeElement as HTMLButtonElement)
+    const next = {
+      ArrowDown: (current + 1) % items.length,
+      ArrowUp: (current - 1 + items.length) % items.length,
+      Home: 0,
+      End: items.length - 1,
+    }[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    items[next].focus()
+  }
+
+  /** 開啟時停在目前的選項，沒有時停在第一項。只有單選的選單才跳到選中的項目。 */
+  function focusFirst(menu: HTMLElement) {
+    // 只在開啟時執行，內容更新時不能把焦點搶回來
+    const radioOnly = untrack(() => sections.every(({ items }) => items.every((item) => item.kind === 'radio')))
+    const checked = radioOnly ? menu.querySelector<HTMLElement>('[aria-checked=true]:enabled') : null
+    ;(checked ?? menu.querySelector<HTMLElement>('button:enabled'))?.focus({ preventScroll: true })
+  }
+</script>
+
+{#snippet entry(item: MenuItem)}
+  <button
+    type="button"
+    role={ROLES[item.kind]}
+    aria-checked={item.kind === 'action' ? undefined : item.checked}
+    tabindex="-1"
+    disabled={!item.enabled}
+    onclick={() => onchoose(item.id)}
+  >
+    <i class={item.kind}></i>
+    {item.label}
+    {#if item.note}<small>{item.note}</small>{/if}
+  </button>
+{/snippet}
+
+<div class="menu" role="menu" tabindex="-1" aria-label={label} {onkeydown} {@attach focusFirst}>
+  {@render header?.()}
+  {#each sections as { heading, items }, index}
+    {#if heading}
+      <div class="heading">{heading.text} <small>{heading.source}</small></div>
+    {:else if index > 0}
+      <hr />
+    {/if}
+    {#each items as item (item.id)}{@render entry(item)}{/each}
+  {/each}
+</div>
+
+<style>
+  .menu {
+    display: grid;
+    gap: var(--menu-gap, 0);
+    max-height: inherit;
+    padding: 5px;
+    border: 1px solid var(--popup-line);
+    border-radius: 9px;
+    background: var(--popup);
+    box-shadow: var(--popup-shadow);
+    font-size: var(--menu-size, 13px);
+    overflow: auto;
+  }
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--menu-item, 30px);
+    padding: var(--menu-padding, 4px 10px 4px 6px);
+    border: 0;
+    background: none;
+    text-align: left;
+
+    &:is(:hover, :focus-visible) {
+      background: var(--popup-hover);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  small {
+    display: block;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1;
+  }
+
+  i {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin: 0 3px;
+    border-radius: 50%;
+  }
+
+  [aria-checked='true'] .radio {
+    background: var(--live);
+  }
+
+  [aria-checked='true'] .check {
+    width: 9px;
+    height: 5px;
+    margin: 0 3px 3px 2px;
+    border: solid var(--live);
+    border-width: 0 0 2px 2px;
+    border-radius: 0;
+    rotate: -45deg;
+  }
+
+  .heading {
+    margin-top: 4px;
+    padding: 6px 10px 3px;
+    border-top: 1px solid var(--line);
+    color: var(--dim);
+    font-size: 12px;
+
+    small {
+      display: inline;
+      opacity: 0.7;
+    }
+  }
+
+  hr {
+    width: 100%;
+    margin: 4px 0;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+</style>

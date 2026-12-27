@@ -2,7 +2,7 @@
 
 Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個支援的軟體是 VB-Audio Matrix。
 
-目前可以開啟空白視窗，還沒有推桿功能。插件協定、插件管理員、Matrix 插件與 Windows 音效插件已完成，但主程式還沒有接上插件。
+目前開啟的視窗只有標題列，還沒有推桿功能。介面元件、插件協定、插件管理員、Matrix 插件與 Windows 音效插件已完成，但主程式還沒有把它們接起來。
 
 ## 需要的工具
 
@@ -17,6 +17,21 @@ Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個
 pnpm install
 pnpm dev      # 開啟開發版視窗，修改介面會立即更新
 pnpm build    # 產生 target/release/SoundFader.exe
+```
+
+## 介面
+
+介面可以用假資料操作，不需要開啟 SoundFader：
+
+```sh
+pnpm dev:ui           # 開啟 http://localhost:1420/preview.html，修改後立即更新
+pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.html，可直接用瀏覽器開啟
+```
+
+介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。`tests/e2e/mockup/` 的基準圖由介面模擬頁產生，模擬頁改版後要重新產生：
+
+```sh
+node tests/e2e/capture-mockup.ts <模擬頁的路徑>
 ```
 
 ## 插件
@@ -53,7 +68,7 @@ cargo run -p sf-plugin-windows --example read_only -- 10    # 唯讀列出裝置
 pnpm check
 ```
 
-依序檢查 Rust 格式、clippy、Rust 測試、Svelte 與 TypeScript 型別、Vitest、套件授權，以及核心沒有出現 Matrix 專用名稱。
+依序檢查 Rust 格式、clippy、Rust 測試、Svelte 與 TypeScript 型別、Vitest、介面操作與截圖比對、套件授權，以及核心與介面沒有出現 Matrix 專用名稱。
 
 - 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
 - 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
@@ -72,6 +87,7 @@ pnpm check
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式 |
-| `ui/` | Svelte 介面 |
+| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料 |
+| `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `scripts/` | 檢查工具 |
 | `docs/` | 插件開發說明與協定參考 |

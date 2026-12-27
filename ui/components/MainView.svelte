@@ -1,0 +1,299 @@
+<script lang="ts">
+  import { tick } from 'svelte'
+  import { locale, t } from '../i18n/index.svelte.ts'
+  import { cardWidth } from '../layout/overview.ts'
+  import type { Panel } from '../state/panel.svelte.ts'
+  import type { ChannelEvents, GroupView } from '../state/view.ts'
+  import GroupOptions from './GroupOptions.svelte'
+  import OutputGroup from './OutputGroup.svelte'
+  import OutputTabs from './OutputTabs.svelte'
+  import PadArea from './PadArea.svelte'
+  import { fadeEdges, fillRows, fitTitles } from './panel-layout.ts'
+
+  interface Props {
+    panel: Panel
+    menuPad: string | null
+    onchannelmenu: (channelId: string, x: number, y: number) => void
+    onpadmenu: (padId: string, anchor: HTMLElement) => void
+    onedit: () => void
+  }
+
+  let { panel, menuPad, onchannelmenu, onpadmenu, onedit }: Props = $props()
+
+  const settings = $derived(panel.settings)
+  const single = $derived(settings.view === 'single')
+  const direction = $derived(settings.directions[settings.view])
+  const group = $derived(panel.selectedGroup)
+  const events: ChannelEvents = $derived({
+    hold: panel.hold,
+    level: panel.setLevel,
+    mute: panel.setMute,
+    solo: panel.setSolo,
+    menu: onchannelmenu,
+  })
+  const fills = $derived(single && direction === 'vertical')
+
+  /** 內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
+  function arrange(view: HTMLElement) {
+    void [shape, locale.current]
+    const update = () => {
+      fitTitles(view)
+      fillRows(view)
+      fadeEdges(view)
+    }
+    const observer = new ResizeObserver(update)
+    observer.observe(view)
+    tick().then(update)
+    return () => observer.disconnect()
+  }
+
+  const height = $derived(single ? null : settings.heights[direction])
+  const stripKinds = $derived(
+    panel.groups.map(({ channels }) =>
+      channels.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
+    ),
+  )
+  const minCard = $derived(cardWidth(stripKinds, direction))
+  const columns = $derived(
+    settings.columns === null ? undefined : `repeat(${settings.columns}, minmax(0, 1fr))`,
+  )
+
+  /** 會影響版面的內容，轉成文字比較；音量改變時不需要重新量測。 */
+  const shape = $derived(
+    JSON.stringify([
+      settings.view,
+      direction,
+      settings.columns,
+      settings.heights,
+      settings.faderStyle,
+      settings.soloButton,
+      (single ? [group] : panel.groups).map(
+        (g) => g && [g.name, g.titleOptions, g.channels.map((c) => [c.title, c.titleStyle, c.missing])],
+      ),
+    ]),
+  )
+
+  function oncontextmenu(event: MouseEvent) {
+    const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group]')
+    if (!channel) return
+    event.preventDefault()
+    const box = channel.getBoundingClientRect()
+    // 用鍵盤開啟時沒有滑鼠位置
+    onchannelmenu(
+      channel.dataset.channel ?? channel.dataset.group!,
+      event.clientX || box.left + 20,
+      event.clientY || box.top + 40,
+    )
+  }
+</script>
+
+{#if single && group}
+  <OutputTabs
+    groups={panel.groups}
+    selected={group.id}
+    showEngineInfo={settings.engineInfo === 'group'}
+    onselect={(id) => panel.selectGroup(id)}
+    onmenu={onchannelmenu}
+  />
+{/if}
+{#snippet groupOptions(shown: GroupView)}
+  <GroupOptions group={shown} onmenu={(x, y) => onchannelmenu(shown.id, x, y)} />
+{/snippet}
+
+<main class="scroll">
+  {#if single && group}{@render groupOptions(group)}{/if}
+  <div class={['frame', { fills }]}>
+    <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class={['view scroll', direction, { fixed: height !== null }]}
+      data-height={height === null ? 'auto' : 'fixed'}
+      style:--height={height === null ? undefined : `${height}px`}
+      style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
+      data-mode={settings.view}
+      {oncontextmenu}
+      onscroll={(event) => fadeEdges(event.currentTarget)}
+      {@attach arrange}
+    >
+      {#if !group}
+        <div class="empty">
+          <span>{t('allHidden')}</span>
+          <button type="button" onclick={onedit}>{t('editLayout')}</button>
+        </div>
+      {:else if single}
+        <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
+      {:else}
+        <div
+          class="cards"
+          data-cards
+          style:--card="{minCard}px"
+          style:grid-template-columns={columns}
+        >
+          {#each panel.groups as shown (shown.id)}
+            <section class="card" data-group={shown.id} aria-label={shown.name}>
+              <h3 style:text-align={settings.align}>
+                {shown.name}
+                {#if settings.engineInfo === 'group' && shown.engineInfo}<small>{shown.engineInfo}</small>{/if}
+              </h3>
+              {@render groupOptions(shown)}
+              <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
+            </section>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  </div>
+  {#if panel.pads.length > 0}
+    <PadArea
+      pads={panel.pads}
+      open={settings.padsOpen}
+      {menuPad}
+      ontoggle={() => panel.updateSettings({ padsOpen: !settings.padsOpen })}
+      onpress={(id) => panel.pressPad(id)}
+      onrelease={(id) => panel.releasePad(id)}
+      onmenu={onpadmenu}
+    />
+  {/if}
+</main>
+
+<style>
+  main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: 10px;
+    overflow: hidden auto;
+  }
+
+  .frame {
+    position: relative;
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 218px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: rgb(0 0 0 / 0.18);
+    overflow: hidden;
+
+    &.fills {
+      min-height: 288px;
+    }
+  }
+
+  /* 捲軸放進外框右側的內距；空間固定保留，出現與否都不會讓推桿左右跳動 */
+  .view {
+    --fade-top: 0px;
+    --fade-bottom: 0px;
+
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    margin-right: -8px;
+    overflow: hidden auto;
+    scrollbar-gutter: stable;
+    mask-image: linear-gradient(
+      transparent,
+      #000 var(--fade-top),
+      #000 calc(100% - var(--fade-bottom)),
+      transparent
+    );
+
+    &:global([data-more-above]) {
+      --fade-top: 18px;
+    }
+
+    &:global([data-more-below]) {
+      --fade-bottom: 18px;
+    }
+
+    > :global(*) {
+      flex: none;
+      width: 100%;
+      margin-block: auto;
+    }
+  }
+
+  .fills .view > :global(*) {
+    height: 100%;
+  }
+
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(var(--card), 100%), 1fr));
+    gap: 10px;
+  }
+
+  .card {
+    container: card / inline-size;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel);
+  }
+
+  h3 {
+    margin: 0 0 4px;
+    font-size: 14px;
+  }
+
+  small {
+    display: block;
+    color: var(--dim);
+    font-size: 11px;
+    font-weight: 400;
+    line-height: 14px;
+  }
+
+  /* 直向且自動高度：卡片填滿視窗，推桿至少 150px，空間不足才捲動 */
+  .vertical:not(.fixed) {
+    .cards {
+      flex: 1 0 auto;
+      grid-auto-rows: minmax(max-content, 1fr);
+    }
+
+    .card {
+      --fader-flex: 1 0 150px;
+      --fader-min: 0;
+
+      display: flex;
+      flex-direction: column;
+
+      > :global([data-two-lines]),
+      > :global(.group) {
+        flex: 1 0 auto;
+      }
+    }
+  }
+
+  .vertical.fixed .card {
+    --fader-flex: none;
+    --fader-min: 0;
+    --fader-height: var(--height);
+  }
+
+  .horizontal.fixed .card {
+    --row-height: var(--height);
+    --master-row-height: calc(var(--height) + 10px);
+  }
+
+  .empty {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    min-height: 180px;
+    color: var(--dim);
+  }
+
+  @container panel (max-width: 500px) {
+    .frame {
+      padding: 6px;
+    }
+  }
+</style>

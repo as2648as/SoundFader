@@ -1,0 +1,189 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte'
+  import { t } from '../i18n/index.svelte.ts'
+  import { fullTime, shortTime, systemHourCycle } from '../layout/time.ts'
+  import type { Jump } from '../state/api.ts'
+  import type { MessageView } from '../state/view.ts'
+  import { Confirming } from './confirming.svelte.ts'
+
+  interface Props {
+    message: MessageView
+    language: string
+    /** 回傳 `confirm` 時，要再按一次才會執行。 */
+    onbutton: (button: string) => Promise<'done' | 'confirm'>
+    ondismiss: () => void
+    onjump: (target: Jump) => void
+  }
+
+  let { message, language, onbutton, ondismiss, onjump }: Props = $props()
+
+  const FIRST_ITEMS = 5
+  const hourCycle = systemHourCycle()
+
+  let expanded = $state(false)
+  const confirming = new Confirming()
+  onDestroy(() => confirming.stop())
+
+  async function press(button: string) {
+    if ((await onbutton(button)) === 'confirm') confirming.start(button)
+    else confirming.stop()
+  }
+
+  const items = $derived(expanded ? message.items : message.items.slice(0, FIRST_ITEMS))
+</script>
+
+<article class={message.level}>
+  <header>
+    <i></i>
+    <b>{message.title}</b>
+    <time datetime={new Date(message.time).toISOString()} title={fullTime(message.time, language, hourCycle)}>
+      {shortTime(message.time, Date.now(), language, hourCycle)}
+    </time>
+    <button type="button" class="dismiss" aria-label={t('close')} onclick={ondismiss}>✕</button>
+  </header>
+  {#if message.body}<div class="body">{message.body}</div>{/if}
+  {#if items.length > 0}
+    <ul>
+      {#each items as { title, body, target }}
+        <li>
+          {#if target}
+            <button type="button" class="link" onclick={() => onjump(target)}>{title}</button>
+          {:else}
+            <b>{title}</b>
+          {/if}
+          <span>{body}</span>
+        </li>
+      {/each}
+    </ul>
+    {#if items.length < message.items.length}
+      <button type="button" class="link" onclick={() => (expanded = true)}>
+        {t('showAll', { count: message.items.length })}
+      </button>
+    {/if}
+  {/if}
+  {#if message.buttons.length > 0}
+    <div class="buttons">
+      {#each message.buttons as { id, label, primary } (id)}
+        <button type="button" class={{ primary }} onclick={() => press(id)}>
+          {id === confirming.id ? t('pressAgain') : label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+</article>
+
+<style>
+  article {
+    display: grid;
+    gap: 10px;
+    padding: 12px 6px 12px 12px;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    b {
+      flex: 1;
+      min-width: 0;
+      font-weight: 600;
+    }
+  }
+
+  i {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--live);
+  }
+
+  .warning i {
+    background: var(--warn);
+  }
+
+  time {
+    color: var(--dim);
+    font-size: 12px;
+  }
+
+  .dismiss {
+    width: 26px;
+    min-height: 26px;
+    margin: -3px 0;
+    padding: 0;
+    border-color: transparent;
+    background: none;
+    color: var(--dim);
+  }
+
+  .body {
+    padding-right: 8px;
+    color: var(--dim);
+  }
+
+  ul {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0 8px 0 0;
+    list-style: none;
+  }
+
+  li {
+    padding-left: 10px;
+    border-left: 2px solid var(--line);
+
+    b {
+      display: block;
+      font-weight: 600;
+    }
+
+    span {
+      display: block;
+      color: var(--dim);
+      font-size: 12px;
+      line-height: 18px;
+    }
+  }
+
+  .link {
+    display: block;
+    justify-self: start;
+    max-width: 100%;
+    height: 20px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    color: var(--live);
+    font-weight: 600;
+    line-height: 20px;
+    text-align: left;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+
+    button {
+      min-height: 28px;
+      padding: 2px 12px;
+      font-size: 12px;
+    }
+  }
+
+  .primary {
+    border-color: var(--live);
+    background: var(--live);
+    color: var(--on-live);
+    font-weight: 600;
+  }
+</style>

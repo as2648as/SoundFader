@@ -12,11 +12,12 @@
     "build": "tauri build",
     "dev:ui": "vite",
     "build:ui": "vite build",
+    "build:preview": "node scripts/build-preview.ts",
     "build:plugin": "node scripts/build-plugin.ts",
     "schema": "cargo run --quiet -p sf-plugin-check -- --schema > docs/plugin-protocol.schema.json",
     "check": "pnpm check:rust && pnpm check:ui && pnpm check:licenses && pnpm check:core-names",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked --config \"build.warnings='deny'\" -- -D warnings && cargo test --workspace --locked",
-    "check:ui": "svelte-check --tsconfig ./ui/tsconfig.json --fail-on-warnings && tsc -p tsconfig.node.json && vitest run",
+    "check:ui": "svelte-check --tsconfig ./ui/tsconfig.json --fail-on-warnings && tsc -p tsconfig.node.json && tsc -p tests/e2e && vitest run && playwright test -c tests/e2e",
     "check:licenses": "node scripts/check-licenses.ts",
     "check:core-names": "node scripts/check-core-names.ts"
   },
@@ -24,6 +25,7 @@
     "@tauri-apps/api": "^2.13.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@tauri-apps/cli": "^2.13.1",
     "@tsconfig/svelte": "^5.0.9",

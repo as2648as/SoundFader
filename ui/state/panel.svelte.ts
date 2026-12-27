@@ -1,0 +1,577 @@
+import { SvelteMap } from 'svelte/reactivity'
+import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
+import { MIN_DB } from '../layout/fader.ts'
+import type {
+  Changed,
+  Collections,
+  Connection,
+  Db,
+  Fader,
+  Group,
+  Jump,
+  Message,
+  Option,
+  Params,
+  Plugin,
+  Pressed,
+  Settings,
+  SettingsChange,
+  Snapshot,
+} from './api.ts'
+import { Icons } from './icons.svelte.ts'
+import { MeterBoard } from './meters.ts'
+import { Texts } from './texts.svelte.ts'
+import type { ChannelView, GroupView, LampView, MenuItem, MenuView, MessageView, PadView } from './view.ts'
+
+const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
+
+/** 右鍵選單的項目代號；選項的項目另外加上選項的識別碼。 */
+const MENU = { mute: 'mute', solo: 'solo', hide: 'hide', option: 'option' } as const
+
+const fromDb = (db: Db) => (db === '-inf' ? -Infinity : db)
+const toDb = (db: number): Db => (db <= MIN_DB ? '-inf' : db)
+
+export interface PanelOptions {
+  connection: Connection
+  /** 系統語言，設定為「跟隨系統」時使用。 */
+  languages: readonly string[]
+  /** 安排在下一個畫面更新時執行；拖曳時每個畫面最多送一次。 */
+  nextFrame: (run: () => void) => void
+  now: () => number
+}
+
+interface Sending {
+  /** 還沒送出的最新數值。 */
+  next: number | null
+  scheduled: boolean
+  inFlight: number
+}
+
+/** 面板的狀態：保存核心送來的快照與變更，整理成元件要顯示的內容，並送出操作。 */
+export class Panel {
+  readonly meters = new MeterBoard()
+  #options: PanelOptions
+  #texts: Texts
+  #icons: Icons
+  #snapshot = $state.raw<Snapshot | null>(null)
+  /** 使用者正在調整的音量，核心確認前先顯示這個值。 */
+  #levels = new SvelteMap<string, number>()
+  #sending = new Map<string, Sending>()
+  #failures = new SvelteMap<string, number>()
+  #selected = $state<string | null>(null)
+  #toast = $state<string | null>(null)
+  /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
+  #reading = false
+
+  constructor(options: PanelOptions) {
+    this.#options = options
+    this.#texts = new Texts(options.connection)
+    this.#icons = new Icons(options.connection)
+  }
+
+  /** 開始接收資料；回傳停止的函式。 */
+  start(): () => void {
+    const stop = this.#options.connection.listen({
+      changed: (change) => this.#apply(change),
+      meterTable: (table) => this.meters.setTable(table),
+      meters: (frame) => this.meters.receive(frame, this.#options.now()),
+    })
+    void this.#load('state.subscribe')
+    return stop
+  }
+
+  async #load(method: 'state.subscribe' | 'state.get') {
+    this.#replace(await this.#options.connection.request(method, {}))
+    await this.#subscribeMeters()
+  }
+
+  #apply({ rev, state }: Changed) {
+    const current = this.#snapshot
+    // 還沒拿到快照時收到的變更，已經包含在快照裡
+    if (!current || rev <= current.rev) return
+    if (rev !== current.rev + 1) {
+      void this.#load('state.get')
+      return
+    }
+    const next: Snapshot = { ...current, ...state, rev } as Snapshot
+    for (const name of COLLECTIONS) mergeCollection(next, current, name, state[name])
+    this.#replace(next)
+    if (state.groupOrder || state.groups || state.faders) void this.#subscribeMeters()
+    for (const message of Object.values(state.messages ?? {})) {
+      if (message && !current.messages[message.id]) this.#announce(message)
+    }
+  }
+
+  #replace(snapshot: Snapshot) {
+    this.#snapshot = snapshot
+    const { language } = snapshot.settings
+    locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
+    for (const plugin of Object.values(snapshot.plugins)) if (plugin.enabled) void this.#texts.load(plugin.id)
+    for (const { icon } of [...Object.values(snapshot.groups), ...Object.values(snapshot.faders)]) {
+      if (icon && 'plugin' in icon) void this.#icons.load(icon.plugin, icon.id)
+    }
+  }
+
+  #metersFor = ''
+
+  async #subscribeMeters() {
+    // 分頁要顯示其他輸出的音量與過載，所以訂閱所有看得到的推桿，不只目前的分頁
+    const faders = this.#visibleGroups.flatMap((group) => this.#visibleFaders(group).map((fader) => fader.id))
+    const wanted = faders.join('\n')
+    if (wanted === this.#metersFor) return
+    this.#metersFor = wanted
+    this.meters.setTable(await this.#options.connection.request('meters.subscribe', { faders, format: 'binary' }))
+  }
+
+  /** 送出操作。失敗時核心會用訊息說明，畫面維持核心的實際狀態。 */
+  #send(work: Promise<unknown>) {
+    work.catch((error) => console.warn('操作沒有完成', error))
+  }
+
+  #request: Connection['request'] = (method, params) => this.#options.connection.request(method, params)
+
+  // ---- 顯示 ----
+
+  get ready() {
+    return this.#snapshot !== null
+  }
+
+  get settings(): Settings {
+    return this.#data.settings
+  }
+
+  get #data(): Snapshot {
+    if (!this.#snapshot) throw new Error('還沒收到核心的資料')
+    return this.#snapshot
+  }
+
+  get #visibleGroups(): Group[] {
+    const { groupOrder, groups } = this.#data
+    return groupOrder.map((id) => groups[id]).filter((group) => group && !group.hidden && group.listed)
+  }
+
+  #visibleFaders(group: Group): Fader[] {
+    return group.faders.map((id) => this.#data.faders[id]).filter((fader) => fader && !fader.hidden && fader.listed)
+  }
+
+  groups: GroupView[] = $derived.by(() =>
+    this.#snapshot ? this.#visibleGroups.map((group) => this.#groupView(group)) : [],
+  )
+
+  selectedGroup: GroupView | null = $derived(
+    this.groups.find((group) => group.id === this.#selected) ?? this.groups[0] ?? null,
+  )
+
+  selectGroup(id: string) {
+    this.#selected = id
+  }
+
+  #groupName = (group: Group) => group.name ?? this.#texts.say(group.defaultName)
+
+  #groupView(group: Group): GroupView {
+    const { plugins } = this.#data
+    const options = this.#optionsOf(group.id)
+    return {
+      id: group.id,
+      name: this.#groupName(group),
+      online: group.online,
+      channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
+      hasMaster: group.faders.includes(group.id),
+      badges: this.#deviceItems(group)
+        .filter(({ option, item }) => option.value === item.id)
+        .map(({ option }) => {
+          const name = this.#texts.say(option.name)
+          return { id: option.id, label: name, note: t('currentDevice', { name }) }
+        }),
+      titleOptions: options
+        .filter((option) => option.inTitle)
+        .map((option) => {
+          const name = this.#texts.say(option.name)
+          const item = option.items.find(({ id }) => id === option.value)
+          return { id: option.id, name, label: `${name}：${item ? this.#texts.say(item.name) : '—'}` }
+        }),
+      engineInfo: engineInfo(plugins[group.plugin]),
+    }
+  }
+
+  #channelView(fader: Fader): ChannelView {
+    const { icon } = fader
+    const names = fader.defaultNames.map(this.#texts.say).join(' + ')
+    const pluginIcon = icon !== null && 'plugin' in icon
+    const db = this.#levels.get(fader.id) ?? (fader.db === null ? null : fromDb(fader.db))
+    return {
+      id: fader.id,
+      isMaster: fader.master,
+      title: fader.name ?? (fader.master ? t('master') : names),
+      icon: this.#icons.view(icon),
+      titleStyle: fader.title ?? this.settings.title ?? (pluginIcon ? 'both' : 'text'),
+      color: fader.color,
+      db,
+      maxDb: fader.range ? fromDb(fader.range.max) : 0,
+      muted: fader.mute,
+      soloed: fader.solo,
+      silent: fader.silent,
+      enabled: fader.enabled,
+      idle: fader.availability === 'idle',
+      pending: this.#optionsOf(fader.id).some((option) => option.pending),
+      missing: fader.availability === 'absent' ? 'removed' : fader.bound ? null : 'unbound',
+    }
+  }
+
+  pads: PadView[] = $derived.by(() =>
+    Object.values(this.#snapshot?.pads ?? {}).map((pad) => ({
+      id: pad.id,
+      x: pad.x,
+      y: pad.y,
+      w: pad.w,
+      h: pad.h,
+      text: pad.text.trim() || t('name.untitled'),
+      fontSize: pad.style.size,
+      bold: pad.style.bold,
+      italic: pad.style.italic,
+      align: pad.style.align,
+      color: pad.style.color,
+      background: pad.style.background,
+      mode: pad.mode,
+      lamp: pad.lamp,
+      mutes: pad.mode !== 'multi' && pad.actions.some((action) => action.type === 'mute' && action.value === 'on'),
+      armed: pad.armed,
+      enabled: pad.enabled,
+      failures: this.#failures.get(pad.id) ?? 0,
+      options: pad.options.map((option) => option.name.trim() || t('name.untitled')),
+      current: pad.current,
+      opensMenu: pad.mode === 'multi' && pad.pick === 'menu',
+    })),
+  )
+
+  lamps: LampView[] = $derived.by(() =>
+    Object.values(this.#snapshot?.plugins ?? {})
+      .filter((plugin) => plugin.enabled && plugin.state !== 'disabled')
+      .map((plugin) => this.#lampView(plugin)),
+  )
+
+  #lampView(plugin: Plugin): LampView {
+    const { id, name } = plugin
+    const lamp = (state: LampView['state'], label: string, detail = '') => ({ id, name, state, label, detail })
+    switch (plugin.state) {
+      case 'offline':
+        return lamp('offline', t('offline', { name }))
+      case 'starting':
+        return lamp('waiting', t('starting', { name }))
+      case 'restarting':
+        return lamp('waiting', t('restarting', { name }))
+      case 'unresponsive':
+      case 'failed':
+      case 'incompatible':
+        return lamp('bad', t(`plugin.${plugin.state}`, { plugin: name }), t(`plugin.${plugin.state}.body`))
+      default: {
+        const notice = plugin.warning
+          ? Object.values(this.#data.messages).find(
+              ({ kind, level, title }) =>
+                kind === 'plugin.notice' && level === 'warning' && typeof title !== 'string' && title.plugin === id,
+            )
+          : undefined
+        if (!notice) return lamp('ok', t('connected', { name }))
+        const { title, body, items } = this.#messageView(notice)
+        const lines = [body, ...items.map((item) => [item.title, item.body].filter(Boolean).join('：'))]
+        return lamp('warning', title, lines.filter(Boolean).join('\n'))
+      }
+    }
+  }
+
+  engineInfo: string | null = $derived.by(() => {
+    if (!this.#snapshot || this.settings.engineInfo !== 'statusBar') return null
+    const infos = Object.values(this.#snapshot.plugins).map(engineInfo)
+    return infos.find((info) => info !== null) ?? null
+  })
+
+  // ---- 操作 ----
+
+  updateSettings(change: SettingsChange) {
+    const { settings } = this.#data
+    // 先套用再送出，拖動高度拉桿時畫面才跟得上
+    this.#snapshot = {
+      ...this.#data,
+      settings: {
+        ...settings,
+        ...change,
+        directions: { ...settings.directions, ...change.directions },
+        heights: { ...settings.heights, ...change.heights },
+        image: { ...settings.image, ...change.image },
+      },
+    }
+    this.#send(this.#request('settings.update', change))
+  }
+
+  /** 拖曳開始與結束。拖曳中核心不會用讀回的值改這支推桿。 */
+  hold = (id: string, held: boolean) => {
+    // 放開時一定要送出最後的值，而且要在 fader.hold 之前
+    if (!held) this.#flush(id)
+    this.#send(this.#request('fader.hold', { id, held }))
+  }
+
+  setLevel = (id: string, db: number) => {
+    this.#levels.set(id, db)
+    const sending = this.#sendingOf(id)
+    sending.next = db
+    if (sending.scheduled) return
+    sending.scheduled = true
+    this.#options.nextFrame(() => {
+      sending.scheduled = false
+      this.#flush(id)
+    })
+  }
+
+  #sendingOf(id: string): Sending {
+    let sending = this.#sending.get(id)
+    if (!sending) {
+      sending = { next: null, scheduled: false, inFlight: 0 }
+      this.#sending.set(id, sending)
+    }
+    return sending
+  }
+
+  #flush(id: string) {
+    const sending = this.#sendingOf(id)
+    if (sending.next === null) return
+    const db = sending.next
+    sending.next = null
+    sending.inFlight++
+    this.#send(
+      this.#request('fader.set', { id, db: toDb(db) }).finally(() => {
+        sending.inFlight--
+        this.#settle(id)
+      }),
+    )
+  }
+
+  /** 沒有等待中的數值時，改回顯示核心的值。 */
+  #settle(id: string) {
+    const sending = this.#sendingOf(id)
+    if (sending.next !== null || sending.inFlight > 0) return
+    this.#levels.delete(id)
+    this.#sending.delete(id)
+  }
+
+  setMute = (id: string, mute: boolean) => this.#send(this.#request('fader.mute', { id, mute }))
+
+  setSolo = (id: string, solo: boolean) => this.#send(this.#request('fader.solo', { id, solo }))
+
+  pressPad(id: string) {
+    this.#send(this.#request('pad.press', { id }))
+  }
+
+  releasePad(id: string) {
+    this.#send(this.#request('pad.release', { id }))
+  }
+
+  choosePad(id: string, option: number) {
+    this.#send(this.#request('pad.choose', { id, option }))
+  }
+
+  // ---- 右鍵選單 ----
+
+  #optionsOf(id: string): Option[] {
+    return Object.values(this.#data.options).filter((option) => option.targets.includes(id))
+  }
+
+  /** 項目對應的系統裝置就是這個群組的裝置，例如預設輸出。 */
+  #deviceItems(group: Group) {
+    if (!group.systemDevice) return []
+    const device = group.systemDevice.id
+    return Object.values(this.#data.options).flatMap((option) => {
+      const item = option.items.find(({ systemDevice }) => systemDevice === device)
+      return item ? [{ option, item }] : []
+    })
+  }
+
+  menuFor(id: string): MenuView | null {
+    const fader = this.#data.faders[id]
+    const group = this.#data.groups[id]
+    if (!fader && !group) return null
+    const isGroup = group !== undefined
+    const item = (
+      kind: MenuItem['kind'],
+      itemId: string,
+      label: string,
+      checked: boolean,
+      enabled: boolean,
+    ): MenuItem => ({
+      id: itemId,
+      label,
+      note: '',
+      kind,
+      checked,
+      enabled,
+    })
+    const sections: MenuView['sections'] = []
+
+    if (!isGroup) {
+      const items: MenuItem[] = []
+      if (fader.mute !== null) items.push(item('check', MENU.mute, t('mute'), fader.mute, fader.enabled))
+      if (this.settings.soloButton) items.push(item('check', MENU.solo, t('solo'), fader.solo, fader.enabled))
+      if (items.length > 0) sections.push({ heading: null, items })
+    }
+    for (const option of this.#optionsOf(id)) {
+      sections.push({
+        heading: { text: this.#texts.say(option.name), source: this.#data.plugins[option.plugin]?.name ?? '' },
+        items: option.items.map(({ id: itemId, name }) =>
+          item(
+            'radio',
+            `${MENU.option}\n${option.id}\n${itemId}`,
+            this.#texts.say(name),
+            itemId === option.value,
+            option.enabled,
+          ),
+        ),
+      })
+    }
+    if (isGroup) {
+      const items = this.#deviceItems(group).map(({ option, item: { id: itemId } }) => {
+        const current = option.value === itemId
+        const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
+        return item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+      })
+      if (items.length > 0) sections.push({ heading: null, items })
+    }
+    const hideLabel = t(isGroup ? 'hideGroup' : 'hideFader')
+    const hideNote = t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
+    sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), note: hideNote }] })
+    return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
+  }
+
+  /** 執行選單項目。回傳 `confirm` 時，要在 3 秒內再選一次才會執行。 */
+  async chooseMenuItem(id: string, itemId: string): Promise<Pressed['status']> {
+    const fader = this.#data.faders[id]
+    const [kind, option, item] = itemId.split('\n')
+    if (kind === MENU.option) return this.#confirmable('option.set', { id: option, item })
+    if (kind === MENU.mute) this.setMute(id, !fader.mute)
+    else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
+    else if (kind === MENU.hide) {
+      this.#send(this.#request(this.#data.groups[id] ? 'group.update' : 'fader.update', { id, hidden: true }))
+    }
+    return 'done'
+  }
+
+  // ---- 訊息 ----
+
+  messages: MessageView[] = $derived.by(() =>
+    Object.values(this.#snapshot?.messages ?? {})
+      .sort((a, b) => b.time - a.time)
+      .map((message) => this.#messageView(message)),
+  )
+
+  unread: { count: number; warning: boolean } = $derived.by(() => {
+    const unread = Object.values(this.#snapshot?.messages ?? {}).filter((message) => !message.read)
+    return { count: unread.length, warning: unread.some((message) => message.level === 'warning') }
+  })
+
+  toast: MessageView | null = $derived(this.messages.find((message) => message.id === this.#toast) ?? null)
+
+  #messageView(message: Message): MessageView {
+    const { say } = this.#texts
+    const separator = locale.current === 'en' ? ', ' : '、'
+    return {
+      id: message.id,
+      level: message.level,
+      title: say(message.title),
+      body: message.body === null ? '' : say(message.body),
+      items: message.items.map(({ title, body, target }) => ({
+        title: say(title),
+        body: body.map(say).join(separator),
+        target: target && this.#canReveal(target) ? target : null,
+      })),
+      buttons: message.buttons.map(({ id, label, primary }) => ({ id, label: say(label), primary })),
+      time: message.time,
+    }
+  }
+
+  #canReveal({ type, id }: Jump): boolean {
+    const { faders, groups, pads } = this.#data
+    return (type === 'fader' && id in faders) || (type === 'group' && id in groups) || (type === 'pad' && id in pads)
+  }
+
+  /** 切換到看得見目標的畫面。 */
+  reveal({ type, id }: Jump) {
+    if (type === 'pad') {
+      if (!this.settings.padsOpen) this.updateSettings({ padsOpen: true })
+      return
+    }
+    this.selectGroup(type === 'fader' ? this.#data.faders[id].group : id)
+  }
+
+  #announce(message: Message) {
+    if (message.kind === 'pad.failed' && message.target) {
+      this.#failures.set(message.target.id, (this.#failures.get(message.target.id) ?? 0) + 1)
+    }
+    if (this.#reading) {
+      this.#send(this.#request('message.read', { ids: [message.id] }))
+      return
+    }
+    const { popup } = this.settings
+    if (!message.read && (popup === 'all' || (popup === 'needed' && message.attention))) this.#toast = message.id
+  }
+
+  openMessages() {
+    this.#reading = true
+    this.#toast = null
+    this.#send(this.#request('message.read', {}))
+  }
+
+  closeMessages() {
+    this.#reading = false
+  }
+
+  hideToast() {
+    this.#toast = null
+  }
+
+  /** 關掉跳出的訊息。還沒決定的提案留在訊息視窗，其他訊息直接移除。 */
+  dismissToast() {
+    const message = this.#toast === null ? undefined : this.#data.messages[this.#toast]
+    this.hideToast()
+    if (message && message.kind !== 'change.proposal') this.dismissMessage(message.id)
+  }
+
+  dismissMessage(id: string) {
+    this.#send(this.#request('message.dismiss', { id }))
+  }
+
+  clearMessages() {
+    this.#send(this.#request('message.clear', {}))
+  }
+
+  /** 執行訊息的按鈕。回傳 `confirm` 時，要在 3 秒內再按一次才會執行。 */
+  pressMessageButton = (id: string, button: string) => this.#confirmable('message.act', { id, button })
+
+  /** 送出可能要再按一次確認的操作。失敗時核心會用訊息說明。 */
+  async #confirmable<M extends 'option.set' | 'message.act'>(
+    method: M,
+    params: Params<M>,
+  ): Promise<Pressed['status']> {
+    try {
+      return (await this.#request(method, params)).status
+    } catch (error) {
+      console.warn('操作沒有完成', error)
+      return 'done'
+    }
+  }
+}
+
+function mergeCollection<K extends keyof Collections>(
+  next: Snapshot,
+  current: Snapshot,
+  name: K,
+  changes: Record<string, Collections[K][string] | null> | undefined,
+) {
+  const merged: Record<string, unknown> = { ...current[name], ...changes }
+  for (const id in changes) if (changes[id] === null) delete merged[id]
+  next[name] = merged as Snapshot[K]
+}
+
+/** 例如「48 kHz · 1.3 ms」；沒有連線時是「—」，插件沒有提供時是 null。 */
+function engineInfo(plugin: Plugin | undefined): string | null {
+  if (!plugin?.sampleRate || !plugin.bufferSize) return null
+  if (plugin.state !== 'connected') return '—'
+  return `${plugin.sampleRate / 1000} kHz · ${((plugin.bufferSize / plugin.sampleRate) * 1000).toFixed(1)} ms`
+}
