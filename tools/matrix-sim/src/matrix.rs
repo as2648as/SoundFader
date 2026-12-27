@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -79,6 +79,9 @@ const NO_POINT: Point = Point {
 #[derive(Debug)]
 pub struct Matrix {
     pub slots: BTreeMap<String, Slot>,
+    /// 裝置停止的 ASIO 與 Windows 插槽，例如螢幕還沒醒來的 `WIN1.OUT`。插槽仍列出裝置與聲道數，
+    /// 路由讀起來像沒有接通。VAIO 與 VBAN 沒有裝置，關閉時是聲道數變成 0
+    pub stopped: BTreeSet<String>,
     /// 使用者在 Matrix 取的名稱，例如 `VAIO1.IN[1]`
     pub names: BTreeMap<String, String>,
     /// 目前的電平，例如 `VAIO1.IN[1]`；沒有寫的是 −100 dB
@@ -104,6 +107,7 @@ pub struct Matrix {
 pub struct Inner {
     points: BTreeMap<(String, String), Point>,
     received: Vec<String>,
+    level_queries: usize,
     replies: VecDeque<(Duration, Vec<u8>)>,
     restarting_until: Option<Duration>,
 }
@@ -139,6 +143,7 @@ impl Default for Matrix {
                 .into_iter()
                 .map(|(id, slot)| (id.to_owned(), slot))
                 .collect(),
+            stopped: BTreeSet::new(),
             names: BTreeMap::new(),
             levels: BTreeMap::new(),
             version: [2, 0, 3, 0],
@@ -185,6 +190,11 @@ impl Matrix {
         std::mem::take(&mut self.inner.received)
     }
 
+    /// 從上次取出到現在，被查了幾次電平。
+    pub fn take_level_queries(&mut self) -> usize {
+        std::mem::take(&mut self.inner.level_queries)
+    }
+
     /// 收到一個封包。
     pub fn receive(&mut self, now: Duration, datagram: &[u8]) {
         if self.offline || datagram.len() < HEADER_BYTES || !datagram.starts_with(b"VBAN") {
@@ -206,6 +216,7 @@ impl Matrix {
             };
             let (target, value) = (target.trim(), value.trim());
             if value == "?" {
+                self.inner.level_queries += usize::from(target.ends_with(").Level"));
                 reply += &self.answer(target);
             } else {
                 self.inner.received.push(format!("{target} = {value};"));
@@ -248,6 +259,8 @@ impl Matrix {
         };
         if self.channel_state(&input) != Channel::Active
             || self.channel_state(&output) != Channel::Active
+            || self.is_stopped(&input)
+            || self.is_stopped(&output)
         {
             return;
         }
@@ -293,7 +306,12 @@ impl Matrix {
         if let Some((input, output, property)) = parse_point(target) {
             return match (self.channel_state(&input), self.channel_state(&output)) {
                 (Channel::Active, Channel::Active) => {
-                    let (gain, muted) = self.point(&input, &output);
+                    // 裝置停止時，真的 Matrix 的回覆和還沒接通的路由相同，不是錯誤
+                    let (gain, muted) = if self.is_stopped(&input) || self.is_stopped(&output) {
+                        (NO_GAIN, false)
+                    } else {
+                        self.point(&input, &output)
+                    };
                     match property {
                         "dBGain" => format_gain(gain),
                         "Mute" => u8::from(muted).to_string(),
@@ -311,6 +329,21 @@ impl Matrix {
             return ERROR.to_owned();
         };
         match (kind, property) {
+            // 兩種狀態各自只適用一種插槽：有裝置的看 RunningStatus，VAIO 與 VBAN 看 Online
+            ("Slot", "Online") => match self.slots.get(inner) {
+                None => ERROR.to_owned(),
+                Some(slot) if slot.device == Device::Unsupported => {
+                    u8::from(slot.inputs + slot.outputs > 0).to_string()
+                }
+                Some(_) => "-".to_owned(),
+            },
+            ("Slot", "RunningStatus") => match self.slots.get(inner).map(|slot| &slot.device) {
+                None | Some(Device::Unsupported) => ERROR.to_owned(),
+                Some(Device::Empty) => "0".to_owned(),
+                Some(Device::Selected { .. }) => {
+                    u8::from(self.running && !self.stopped.contains(inner)).to_string()
+                }
+            },
             ("Slot", "Info") => match self.slots.get(inner) {
                 None => ERROR.to_owned(),
                 Some(slot) => {
@@ -346,6 +379,14 @@ impl Matrix {
             }
             _ => ERROR.to_owned(),
         }
+    }
+
+    /// `WIN1.OUT[1]` 這個聲道的裝置是不是停止。
+    fn is_stopped(&self, channel: &str) -> bool {
+        // Windows 插槽的名稱包含方向，例如 `WIN1.OUT`；其他的不包含
+        let side = channel.split('[').next().unwrap_or_default();
+        let slot = side.split('.').next().unwrap_or_default();
+        self.stopped.contains(side) || self.stopped.contains(slot)
     }
 
     /// `VAIO1.IN[1]` 這個聲道能不能用。
@@ -478,6 +519,70 @@ mod tests {
         for (query, reply) in cases {
             assert_eq!(ask(&mut matrix, query), [reply]);
         }
+    }
+
+    /// 抄自真機。有裝置的插槽停止時，只有 `RunningStatus` 不同；VAIO 與 VBAN 關閉時沒有聲道。
+    #[test]
+    fn 插槽的狀態_依種類回覆不同的欄位() {
+        let mut matrix = Matrix::default();
+        matrix.stopped.insert("WIN1.OUT".into());
+        for (slot, online, running, info) in [
+            ("WIN1.OUT", "-", "0", "\"In:0, Out:2, MaxIn:0, MaxOut:8\""),
+            ("WIN1.IN", "-", "0", "\"In:0, Out:0, MaxIn:8, MaxOut:0\""),
+            ("WIN2.OUT", "-", "0", "\"In:0, Out:0, MaxIn:0, MaxOut:8\""),
+            ("WIN1", " Err", " Err", " Err"),
+            ("ASIO64A", "-", "1", "\"In:2, Out:2, MaxIn:64, MaxOut:64\""),
+            ("ASIO64B", "-", "0", "\"In:0, Out:0, MaxIn:64, MaxOut:64\""),
+            ("ASIO32", "-", "1", "\"In:0, Out:2, MaxIn:32, MaxOut:32\""),
+            ("VAIO1", "1", " Err", "\"In:8, Out:8, MaxIn:8, MaxOut:8\""),
+            ("VAIO4", "0", " Err", "\"In:0, Out:0, MaxIn:8, MaxOut:8\""),
+            ("VBAN1", "1", " Err", "\"In:8, Out:8, MaxIn:8, MaxOut:8\""),
+        ] {
+            for (property, value) in [
+                ("Online", online),
+                ("RunningStatus", running),
+                ("Info", info),
+            ] {
+                let target = format!("Slot({slot}).{property}");
+                let reply = ask(&mut matrix, &format!("{target} = ?;"));
+                assert_eq!(reply, [format!("{target}  = {value};")]);
+            }
+        }
+    }
+
+    /// 抄自螢幕還沒醒來時的真機：查詢都正常回覆，只有路由像沒有接通。
+    #[test]
+    fn 裝置停止_路由像沒有接通_恢復後不變() {
+        let mut matrix = Matrix::default();
+        matrix.set_point("VAIO1.IN[1]", "WIN1.OUT[1]", -3.0, true);
+        matrix.stopped.insert("WIN1.OUT".into());
+        let check = |matrix: &mut Matrix, replies: &[&str]| {
+            for reply in replies {
+                let target = reply.split(" = ").next().unwrap().trim();
+                let query = format!("{} = ?;", target.replace(".Device.WDM", ".Device"));
+                assert_eq!(ask(matrix, &query), [*reply]);
+            }
+        };
+        check(
+            &mut matrix,
+            &[
+                r#"Slot(WIN1.OUT).Device.WDM = "Monitor (Display Audio)";"#,
+                r#"Output(WIN1.OUT[1]).Name  = "";"#,
+                r#"Output(WIN1.OUT[1..2]).Level  = "-100.0" ,"-100.0";"#,
+                "Point(VAIO1.IN[1],WIN1.OUT[1]).dBGain  = -inf;",
+                "Point(VAIO1.IN[1],WIN1.OUT[1]).Mute  = 0;",
+                "Point(VAIO1.IN[1],WIN1.OUT[3]).dBGain  = ;",
+            ],
+        );
+        matrix.stopped.clear();
+        check(
+            &mut matrix,
+            &[
+                "Slot(WIN1.OUT).RunningStatus  = 1;",
+                "Point(VAIO1.IN[1],WIN1.OUT[1]).dBGain  = -3.0;",
+                "Point(VAIO1.IN[1],WIN1.OUT[1]).Mute  = 1;",
+            ],
+        );
     }
 
     #[test]
