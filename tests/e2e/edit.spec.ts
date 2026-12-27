@@ -196,6 +196,33 @@ test.describe('推桿與總推桿', () => {
     await expect(panel.channel('f10').locator('[data-title-text]')).toHaveText('Browser')
   })
 
+  test('變更來源會換掉原本的_套用前提醒原本的來源仍會出聲', async ({ panel, page }) => {
+    await page.getByRole('tab', { name: '虛擬麥克風' }).click()
+    await panel.editChannel('f10')
+    const inspector = panel.inspector()
+    const warning = inspector.getByText('原本的來源仍會出聲')
+    const before = (await panel.core()).faders
+    await inspector.getByRole('button', { name: '變更來源' }).click()
+    await expect(warning).toHaveCount(0)
+    // 只新增來源，原本的還在
+    await inspector.getByRole('button', { name: 'Browser' }).click()
+    await expect(inspector).toContainText('System + Browser')
+    await expect(warning).toHaveCount(0)
+    // 少了原本的一個聲道
+    await inspector.getByRole('button', { name: '進階：聲道' }).click()
+    const left = inspector.getByRole('checkbox', { name: 'System L → L' })
+    await left.uncheck()
+    await expect(warning).toBeVisible()
+    await left.check()
+    await expect(warning).toHaveCount(0)
+    await inspector.getByRole('button', { name: 'System' }).click()
+    await expect(warning).toBeVisible()
+    // 只是提醒，沒有改變任何推桿
+    expect((await panel.core()).faders).toEqual(before)
+    await inspector.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(warning).toHaveCount(0)
+  })
+
   test('刪除推桿後復原_回到原位', async ({ panel, page }) => {
     await panel.editChannel('f2')
     await panel.inspector().getByRole('button', { name: '刪除' }).click()

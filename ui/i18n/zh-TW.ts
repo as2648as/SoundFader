@@ -85,6 +85,7 @@ export const zhTW = {
   hasFader: '已有推桿',
   routeSummary: '調整「{source}」送到「{group}」的音量，不影響其他輸出。',
   newRouteHint: '還沒接通這條路由，加入後會先保持靜音。',
+  oldSourceStays: '原本的來源仍會出聲。',
   advancedChannels: '進階：聲道',
   noOutputToAdd: '目前沒有可以新增推桿的輸出，推桿都由插件自動列出。',
   addPad: '新增按鈕',
