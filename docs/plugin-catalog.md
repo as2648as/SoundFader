@@ -40,7 +40,8 @@
 - `channels`：可以接收來源的聲道，見「路由」。
 - `systemDevice`：對應的 Windows 裝置，`direction` 是 `playback` 或 `recording`。其他插件可以藉此補上選項。
   - SoundFader 只比對 `id`；同一個裝置出現在多個群組時，選項顯示同一個值。
-- `icon`、`availability`、`whenAbsent`、`hidden`：和推桿相同。
+- `icon`：切換輸出的清單與總推桿共用；使用者另選圖示時以使用者的為準，都沒有時顯示喇叭。
+- `availability`、`whenAbsent`、`hidden`：和推桿相同。
 
 ## 推桿
 

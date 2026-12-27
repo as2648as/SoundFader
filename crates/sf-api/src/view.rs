@@ -300,12 +300,14 @@ impl Snapshot {
             .filter(|(_, group)| shown(&group.plugin))
         {
             let state = core.strip(id);
+            let icon = builtin_icon(group.look.icon.as_ref())
+                .or_else(|| plugin_icon(&group.plugin, group.last.icon.as_ref()));
             let view = GroupView {
                 id: id.clone(),
                 plugin: group.plugin.clone(),
                 name: group.name.clone(),
                 default_name: Say::label(&group.plugin, &group.last.name),
-                icon: plugin_icon(&group.plugin, group.last.icon.as_ref()),
+                icon: icon.clone(),
                 hidden: state.hidden,
                 listed: state.listed,
                 availability: state.availability,
@@ -323,7 +325,7 @@ impl Snapshot {
                         .color
                         .clone()
                         .unwrap_or_else(|| "#dfe6f2".to_owned()),
-                    icon: builtin_icon(group.look.icon.as_ref()),
+                    icon,
                     title: group.look.title,
                     slot: group.slot,
                     ..strip_view(from, id, id, &group.plugin)

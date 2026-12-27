@@ -511,3 +511,26 @@ fn 還原獨奏的設定還沒確認_插件還不能關閉() {
     rig.perform(outputs);
     assert!(rig.api.is_settled(MIXER));
 }
+
+#[test]
+fn 替總推桿選圖示_群組跟著換_取消後都用插件的圖示() {
+    let mut rig = Rig::new();
+    let mut catalog = self::core::mixer().catalog;
+    catalog.groups[0].icon = Some("speaker".to_owned());
+    rig.software.get_mut(MIXER).unwrap().catalog = catalog;
+    rig.start(MIXER);
+    let group = rig.group("main");
+    let icons = |rig: &mut Rig| {
+        let state = rig.state();
+        ["groups", "faders"].map(|kind| state[kind][&group]["icon"].clone())
+    };
+    let offered = json!({ "plugin": MIXER, "id": "speaker" });
+    assert_eq!(icons(&mut rig), [offered.clone(), offered.clone()]);
+
+    rig.run("fader.update", json!({ "id": group, "icon": "headphones" }));
+    let chosen = json!({ "builtin": "headphones" });
+    assert_eq!(icons(&mut rig), [chosen.clone(), chosen]);
+
+    rig.run("fader.update", json!({ "id": group, "icon": null }));
+    assert_eq!(icons(&mut rig), [offered.clone(), offered]);
+}
