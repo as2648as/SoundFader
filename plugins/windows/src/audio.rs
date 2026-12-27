@@ -85,6 +85,8 @@ pub enum Event {
     /// 裝置增減、改名，或換了預設裝置
     DevicesChanged,
     DeviceChanged(String),
+    /// 裝置的格式改變，Windows 重建了它的音訊；原本取得的介面可能都失效了
+    DeviceReset(String),
     SessionAdded(Session),
     SessionChanged(SessionId),
     SpatialChanged(String),
@@ -100,6 +102,8 @@ pub trait Audio {
 
     /// 目前的裝置；同時開始接收新裝置的通知。
     fn devices(&mut self) -> Vec<Device>;
+    /// 重新取得這個裝置的所有介面，不改變任何設定。失敗時沿用原本的。
+    fn reopen(&mut self, device: &str);
     fn device_status(&self, device: &str) -> Option<DeviceStatus>;
     fn default_device(&self) -> Option<String>;
     /// 裝置上還沒結束的連線。重複呼叫時，同一條連線要有相同的編號。

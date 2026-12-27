@@ -6,6 +6,7 @@
 //! ```text
 //! event<tab>start<tab>裝置<tab>程序編號<tab>執行檔
 //! event<tab>end<tab>程序編號
+//! event<tab>rebuild<tab>裝置
 //! ```
 
 mod fake;
@@ -94,6 +95,20 @@ fn replay(
                 for id in ended {
                     signal(Event::SessionChanged(id));
                 }
+            }
+            // Windows 重建裝置的音訊：連線全部結束，介面要重新取得才有效
+            ["event", "rebuild", device] => {
+                let mut state = lock(windows);
+                let ended = state
+                    .sessions
+                    .extract_if(.., |_, session| session.session.device == device);
+                let ended: Vec<_> = ended.map(|(id, _)| id).collect();
+                state.stale.insert(device.to_owned(), 1);
+                drop(state);
+                for id in ended {
+                    signal(Event::SessionChanged(id));
+                }
+                signal(Event::DeviceReset(device.to_owned()));
             }
             ["write", ref fields @ ..] if from == 0 => apply(&mut lock(windows), fields),
             _ => {}

@@ -21,6 +21,18 @@ const MOVE_TIMEOUT: Duration = Duration::from_secs(2);
 /// 剛移動完，舊裝置上的播放狀態還不可信。
 const MOVE_SETTLE: Duration = Duration::from_millis(200);
 const SPATIAL_TIMEOUT: Duration = Duration::from_millis(2500);
+/// 裝置的音訊重建後，隔多久重新取得一次介面；做完就只靠通知，不會一直讀取。
+///
+/// Windows 沒有說明何時重建完成，太早取得的介面會跟著失效，所以要試幾次。
+const REOPEN_DELAYS: [Duration; 5] = [
+    Duration::from_millis(100),
+    Duration::from_millis(400),
+    Duration::from_secs(1),
+    Duration::from_millis(2500),
+    Duration::from_secs(4),
+];
+/// 連線結束的通知可能比裝置重建的先到，程式還在執行時先等一下再移除。
+const LOST_GRACE: Duration = Duration::from_millis(300);
 /// 程式結束時沒有通知，只在有提醒要收回時才檢查。
 const STRANDED_CHECK: Duration = Duration::from_secs(5);
 
@@ -37,11 +49,15 @@ pub struct Mixer<A> {
     assigned: BTreeMap<String, Assigned>,
     moves: BTreeMap<String, Move>,
     spatial_deadlines: BTreeMap<String, Duration>,
+    /// 音訊正在重建的裝置
+    rebuilding: BTreeMap<String, Rebuild>,
     /// 連線已經結束，但仍被指定到某個裝置的程式
     stranded: BTreeMap<String, Stranded>,
     next_stranded_check: Duration,
     /// 已經送出的提醒
     noticed: BTreeSet<String>,
+    /// 最後一次處理工作的時間
+    now: Duration,
 
     view: View,
     watched: BTreeSet<String>,
@@ -62,6 +78,17 @@ struct SessionState {
     status: SessionStatus,
     /// 程式移走後留下的殘影，不顯示。內容是從什麼時候開始可以相信它又在播放
     ghost: Option<Duration>,
+    /// 已經斷線，等程式重新連線到這個時間；裝置正在重建時等到重建完成。
+    /// 推桿先留著，畫面才不會閃掉再出現
+    lost: Option<Duration>,
+}
+
+/// 重新取得裝置介面的進度。
+struct Rebuild {
+    /// 已經重新取得幾次
+    done: usize,
+    /// 下一次的時間；切換還沒完成時是 `None`
+    due: Option<Duration>,
 }
 
 /// 還沒確認結果的移動。
@@ -129,9 +156,11 @@ impl<A: Audio> Mixer<A> {
             assigned: BTreeMap::new(),
             moves: BTreeMap::new(),
             spatial_deadlines: BTreeMap::new(),
+            rebuilding: BTreeMap::new(),
             stranded: BTreeMap::new(),
             next_stranded_check: Duration::ZERO,
             noticed: BTreeSet::new(),
+            now: Duration::ZERO,
             view: View::default(),
             watched: BTreeSet::new(),
             meters: Vec::new(),
@@ -169,6 +198,7 @@ impl<A: Audio> Mixer<A> {
     }
 
     pub fn set(&mut self, now: Duration, items: Vec<SetItem>) -> Vec<SetFailure> {
+        self.now = now;
         let mut failed = Vec::new();
         let mut done = Vec::new();
         for SetItem { id, value, .. } in items {
@@ -222,12 +252,20 @@ impl<A: Audio> Mixer<A> {
             }
             (Target::ProgramVolume(place), Value::Level(volume)) => {
                 let volume = amplitude(volume);
-                self.set_sessions(place, |audio, id| audio.set_session_volume(id, volume))
-                    .map_err(failed)?;
+                self.set_sessions(
+                    place,
+                    |status| status.volume = volume,
+                    |audio, id| audio.set_session_volume(id, volume),
+                )
+                .map_err(failed)?;
             }
             (Target::ProgramMute(place), Value::Switch(muted)) => {
-                self.set_sessions(place, |audio, id| audio.set_session_mute(id, muted))
-                    .map_err(failed)?;
+                self.set_sessions(
+                    place,
+                    |status| status.muted = muted,
+                    |audio, id| audio.set_session_mute(id, muted),
+                )
+                .map_err(failed)?;
             }
             (Target::Output(program), Value::Choice(item)) => {
                 let assigned = if item == FOLLOW_DEFAULT {
@@ -264,6 +302,9 @@ impl<A: Audio> Mixer<A> {
                     return Err(Text::new("error.value"));
                 }
                 let format = (item != SPATIAL_OFF).then_some(item.as_str());
+                // 切換時 Windows 會重建裝置的音訊，先準備好，斷線的程式才不會從畫面消失
+                let rebuild = Rebuild { done: 0, due: None };
+                self.rebuilding.insert(device.clone(), rebuild);
                 self.audio.set_spatial(device, format);
                 self.spatial_deadlines
                     .insert(device.clone(), now + SPATIAL_TIMEOUT);
@@ -275,15 +316,22 @@ impl<A: Audio> Mixer<A> {
     }
 
     /// 對這個程式在這個裝置上的每一條連線做同樣的設定，再讀回來。
+    ///
+    /// 等待重新連線的沒有對象可以寫入，只用 `keep` 記下使用者要的值。
     fn set_sessions(
         &mut self,
         place: &Place,
+        keep: impl Fn(&mut SessionStatus),
         action: impl Fn(&mut A, SessionId) -> std::result::Result<(), String>,
     ) -> std::result::Result<(), String> {
         let mut result = Ok(());
         for device in &mut self.devices {
             for state in &mut device.sessions {
                 if !place.contains(&state.session) || state.ghost.is_some() {
+                    continue;
+                }
+                if state.lost.is_some() {
+                    keep(&mut state.status);
                     continue;
                 }
                 // 其中一條失敗時，仍要設定其他的
@@ -304,23 +352,28 @@ impl<A: Audio> Mixer<A> {
         let Some(event) = self.audio.translate(signal) else {
             return;
         };
+        self.now = now;
         let mut reports = Vec::new();
         match event {
             Event::DevicesChanged => self.refresh_devices(),
             Event::DeviceChanged(id) => self.refresh_device(&id),
+            Event::DeviceReset(id) => self.start_rebuild(now, &id),
             Event::SessionAdded(session) => {
                 self.mute_like_others(&session);
                 self.add_session(session);
             }
             Event::SessionChanged(id) => self.refresh_session(id),
-            Event::SpatialChanged(id) => self.refresh_spatial(&id),
+            Event::SpatialChanged(id) => {
+                // 可能是在 Windows 設定或其他程式切換的
+                self.start_rebuild(now, &id);
+                self.refresh_spatial(&id);
+            }
             Event::SpatialFinished(id, result) => {
                 if self.spatial_deadlines.remove(&id).is_some() {
                     reports.push((spatial_id(&id), result.err().map(spatial_reason)));
                 }
+                self.start_rebuild(now, &id);
                 self.refresh_spatial(&id);
-                // 切換後 Windows 會重新建立連線，少了的通知在這裡補上
-                self.refresh_sessions(&id);
             }
         }
         reports.extend(self.check_time(now));
@@ -347,24 +400,32 @@ impl<A: Audio> Mixer<A> {
             })
             .map(|(_, pending)| pending.deadline)
             .chain(self.spatial_deadlines.values().copied())
+            .chain(self.rebuilding.values().filter_map(|rebuild| rebuild.due))
             .chain(ghosts)
+            .chain(self.waiting_sessions().map(|(_, until)| until))
             .chain((!self.noticed.is_empty()).then_some(self.next_stranded_check))
             .min()
     }
 
     fn check_time(&mut self, now: Duration) -> Vec<(String, Option<Text>)> {
+        self.now = now;
         let mut reports = Vec::new();
         for program in self.moves.keys().cloned().collect::<Vec<_>>() {
             if let Some(reason) = self.check_move(now, &program) {
                 reports.push((output_id(&program), reason));
             }
         }
-        let expired = self
+        let expired: Vec<String> = self
             .spatial_deadlines
-            .extract_if(.., |_, deadline| now >= *deadline);
-        reports.extend(
-            expired.map(|(device, _)| (spatial_id(&device), Some(Text::new("error.spatial")))),
-        );
+            .extract_if(.., |_, deadline| now >= *deadline)
+            .map(|(device, _)| device)
+            .collect();
+        for device in expired {
+            self.start_rebuild(now, &device);
+            reports.push((spatial_id(&device), Some(Text::new("error.spatial"))));
+        }
+        self.continue_rebuilds(now);
+        self.remove_lost(now);
         for device in &mut self.devices {
             for state in &mut device.sessions {
                 // 殘影又開始播放，代表程式真的在這個裝置上
@@ -382,18 +443,26 @@ impl<A: Audio> Mixer<A> {
         let mut old = std::mem::take(&mut self.devices);
         let mut added = Vec::new();
         for device in current {
-            let Some(status) = self.audio.device_status(&device.id) else {
+            let known = old.iter().position(|state| state.device.id == device.id);
+            let known = known.map(|index| old.swap_remove(index));
+            // 音訊正在重建時讀不到，沿用原本的，裝置才不會消失
+            let status = self.audio.device_status(&device.id);
+            let Some(status) = status.or(known.as_ref().map(|state| state.status)) else {
                 continue;
             };
-            let sessions = match old.iter().position(|state| state.device.id == device.id) {
-                Some(index) => old.swap_remove(index).sessions,
+            let spatial = self.audio.spatial(&device.id);
+            let (spatial, sessions) = match known {
+                Some(state) if self.rebuilding.contains_key(&device.id) => {
+                    (spatial.or(state.spatial), state.sessions)
+                }
+                Some(state) => (spatial, state.sessions),
                 None => {
                     added.push(device.id.clone());
-                    Vec::new()
+                    (spatial, Vec::new())
                 }
             };
             self.devices.push(DeviceState {
-                spatial: self.audio.spatial(&device.id),
+                spatial,
                 device,
                 status,
                 sessions,
@@ -403,6 +472,9 @@ impl<A: Audio> Mixer<A> {
             self.refresh_sessions(&id);
         }
         self.default_device = self.audio.default_device();
+        for state in &old {
+            self.rebuilding.remove(&state.device.id);
+        }
         for state in old {
             for removed in state.sessions {
                 self.strand(removed.session);
@@ -419,23 +491,114 @@ impl<A: Audio> Mixer<A> {
 
     fn refresh_spatial(&mut self, id: &str) {
         let spatial = self.audio.spatial(id);
-        if let Some(state) = self.device_mut(id) {
+        // 正在重建時讀不到，不代表不支援
+        let is_rebuilding = self.rebuilding.contains_key(id);
+        if let Some(state) = self.device_mut(id)
+            && (spatial.is_some() || !is_rebuilding)
+        {
             state.spatial = spatial;
+        }
+    }
+
+    // ---- 裝置重建 ----
+
+    /// 裝置的格式改變，原本的介面會失效：從頭開始重新取得。
+    fn start_rebuild(&mut self, now: Duration, id: &str) {
+        // 切換還沒完成時，等完成後再開始
+        if self.device(id).is_none() || self.spatial_deadlines.contains_key(id) {
+            return;
+        }
+        // 一次重建會收到很多通知，已經排好的時間不往後延
+        let due = now + REOPEN_DELAYS[0];
+        let planned = self.rebuilding.get(id).and_then(|rebuild| rebuild.due);
+        let due = Some(planned.map_or(due, |planned| planned.min(due)));
+        self.rebuilding
+            .insert(id.to_owned(), Rebuild { done: 0, due });
+    }
+
+    fn continue_rebuilds(&mut self, now: Duration) {
+        let is_due = |rebuild: &Rebuild| rebuild.due.is_some_and(|due| now >= due);
+        let due: Vec<String> = self
+            .rebuilding
+            .iter()
+            .filter(|(_, rebuild)| is_due(rebuild))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            // 這裡全部只讀取，不寫入音量或靜音
+            self.audio.reopen(&id);
+            self.refresh_device(&id);
+            self.refresh_spatial(&id);
+            self.refresh_sessions(&id);
+            let Some(rebuild) = self.rebuilding.get_mut(&id) else {
+                continue;
+            };
+            rebuild.done += 1;
+            if let Some(delay) = REOPEN_DELAYS.get(rebuild.done) {
+                rebuild.due = Some(now + *delay);
+            } else {
+                self.finish_rebuild(&id);
+            }
+        }
+    }
+
+    /// 到期限還沒重新連線的程式不再等；之後才連線的會收到通知。
+    fn finish_rebuild(&mut self, id: &str) {
+        self.rebuilding.remove(id);
+        self.refresh_spatial(id);
+        let Some(state) = self.device_mut(id) else {
+            return;
+        };
+        let ended: Vec<SessionState> = state
+            .sessions
+            .extract_if(.., |state| state.lost.is_some())
+            .collect();
+        eprintln!(
+            "{} 的音訊介面已重新取得：{} 條連線，{} 條沒有回來",
+            state.device.name,
+            state.sessions.len(),
+            ended.len()
+        );
+        for ended in ended {
+            self.strand(ended.session);
+        }
+    }
+
+    /// 斷線後有期限的連線；正在重建的裝置由 [`Self::finish_rebuild`] 處理。
+    fn waiting_sessions(&self) -> impl Iterator<Item = (SessionId, Duration)> {
+        self.sessions()
+            .filter(|state| !self.rebuilding.contains_key(&state.session.device))
+            .filter_map(|state| Some((state.session.id, state.lost?)))
+    }
+
+    fn remove_lost(&mut self, now: Duration) {
+        let expired: Vec<SessionId> = self
+            .waiting_sessions()
+            .filter(|(_, until)| now >= *until)
+            .map(|(id, _)| id)
+            .collect();
+        for id in expired {
+            self.remove_session(id);
         }
     }
 
     /// 重新讀取裝置上的所有連線。
     fn refresh_sessions(&mut self, id: &str) {
         let current = self.audio.sessions(id);
-        if let Some(state) = self.device_mut(id) {
-            state
-                .sessions
-                .retain(|old| current.iter().any(|session| session.id == old.session.id));
-        }
+        let missing: Vec<SessionId> = self
+            .device(id)
+            .into_iter()
+            .flat_map(|state| &state.sessions)
+            .map(|state| state.session.id)
+            .filter(|old| !current.iter().any(|session| session.id == *old))
+            .collect();
         for session in current {
             let known = session.id;
             self.add_session(session);
             self.refresh_session(known);
+        }
+        for ended in missing {
+            self.end_session(ended);
         }
     }
 
@@ -492,32 +655,70 @@ impl<A: Audio> Mixer<A> {
         self.stranded.remove(&session.program.id);
         self.refresh_assigned(&session.program.id, session.process_id);
         if let Some(device) = self.device_mut(&session.device) {
+            // 程式已經重新連線，不用再留著斷線的
+            device
+                .sessions
+                .retain(|old| old.lost.is_none() || old.session.program.id != session.program.id);
             device.sessions.push(SessionState {
                 session,
                 status,
                 ghost: None,
+                lost: None,
             });
         }
     }
 
     fn refresh_session(&mut self, id: SessionId) {
-        let status = self.audio.session_status(id);
-        for device in &mut self.devices {
-            let Some(index) = device
-                .sessions
-                .iter()
-                .position(|state| state.session.id == id)
-            else {
-                continue;
-            };
-            match status {
-                Some(status) => device.sessions[index].status = status,
-                None => {
-                    let ended = device.sessions.remove(index);
-                    self.strand(ended.session);
-                }
-            }
+        let Some(status) = self.audio.session_status(id) else {
+            self.end_session(id);
             return;
+        };
+        let mut sessions = self
+            .devices
+            .iter_mut()
+            .flat_map(|state| &mut state.sessions);
+        if let Some(state) = sessions.find(|state| state.session.id == id) {
+            state.status = status;
+            state.lost = None;
+        }
+    }
+
+    /// 連線結束。程式還在執行時先留著，可能是裝置重建造成的，等它重新連線。
+    fn end_session(&mut self, id: SessionId) {
+        let Some(state) = self.sessions().find(|state| state.session.id == id) else {
+            return;
+        };
+        let session = &state.session;
+        // 同一個程式已經有其他連線時，推桿不會消失，不用留
+        let is_back = self.sessions().any(|other| {
+            other.lost.is_none()
+                && other.session.id != id
+                && other.session.device == session.device
+                && other.session.program.id == session.program.id
+        });
+        let is_running = session.process_id == 0 || self.audio.is_running(session.process_id);
+        if is_back || !is_running {
+            self.remove_session(id);
+            return;
+        }
+        let until = self.now + LOST_GRACE;
+        let mut sessions = self
+            .devices
+            .iter_mut()
+            .flat_map(|state| &mut state.sessions);
+        if let Some(state) = sessions.find(|state| state.session.id == id) {
+            state.lost.get_or_insert(until);
+        }
+    }
+
+    fn remove_session(&mut self, id: SessionId) {
+        for device in &mut self.devices {
+            let is_ended = |state: &SessionState| state.session.id == id;
+            if let Some(index) = device.sessions.iter().position(is_ended) {
+                let ended = device.sessions.remove(index);
+                self.strand(ended.session);
+                return;
+            }
         }
     }
 
@@ -595,7 +796,9 @@ impl<A: Audio> Mixer<A> {
 
     fn playing_devices(&self, program: &str) -> Vec<&String> {
         self.sessions()
-            .filter(|state| state.session.program.id == program && state.status.playing)
+            .filter(|state| {
+                state.session.program.id == program && state.status.playing && state.lost.is_none()
+            })
             .map(|state| &state.session.device)
             .collect()
     }
@@ -899,7 +1102,10 @@ impl<A: Audio> Mixer<A> {
             MeterSource::Program(place) => place,
         };
         let mut loudest: Vec<f32> = Vec::new();
-        for state in self.visible(place).filter(|state| !state.status.muted) {
+        for state in self
+            .visible(place)
+            .filter(|state| !state.status.muted && state.lost.is_none())
+        {
             let peaks = self.audio.session_peaks(state.session.id);
             loudest.resize(loudest.len().max(peaks.len()), 0.0);
             for (loudest, peak) in loudest.iter_mut().zip(peaks) {

@@ -33,6 +33,9 @@ impl Audio for ReadOnly {
     fn devices(&mut self) -> Vec<Device> {
         self.0.devices()
     }
+    fn reopen(&mut self, device: &str) {
+        self.0.reopen(device);
+    }
     fn device_status(&self, device: &str) -> Option<DeviceStatus> {
         self.0.device_status(device)
     }

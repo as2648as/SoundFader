@@ -30,6 +30,13 @@ impl FakeWindows {
             .retain(|_, session| session.session.device != id);
     }
 
+    /// Windows 重建裝置的音訊：所有連線結束，已經取得的介面失效。
+    pub fn rebuild(&mut self, id: &str, reopens: usize) {
+        self.sessions
+            .retain(|_, session| session.session.device != id);
+        self.stale.insert(id.to_owned(), reopens);
+    }
+
     /// 某個程序在某個裝置上的連線。
     pub fn session(&mut self, process_id: u32, device: &str) -> &mut FakeSession {
         self.sessions
@@ -120,6 +127,38 @@ impl World {
         let session = self
             .windows()
             .add_session(device, process_id, program, playing);
+        self.signal(Event::SessionAdded(session));
+    }
+
+    /// Windows 重建裝置的音訊，並通知每條連線都結束了。
+    fn rebuild(&mut self, device: &str, reopens: usize, reason: Option<Event>) {
+        let ended: Vec<_> = {
+            let mut windows = self.windows();
+            let ended = windows.sessions.values();
+            let ended = ended.filter(|session| session.session.device == device);
+            let ended = ended.map(|session| session.session.id).collect();
+            windows.rebuild(device, reopens);
+            ended
+        };
+        if let Some(reason) = reason {
+            self.signal(reason);
+        }
+        for id in ended {
+            self.signal(Event::SessionChanged(id));
+        }
+    }
+
+    /// 程式重新建立連線。介面失效時不會有通知。
+    fn reconnect(&mut self, device: &str, process_id: u32, program: &str, muted: bool) {
+        let session = {
+            let mut windows = self.windows();
+            let session = windows.add_session(device, process_id, program, true);
+            windows.session(process_id, device).status.muted = muted;
+            if windows.stale.contains_key(device) {
+                return;
+            }
+            session
+        };
         self.signal(Event::SessionAdded(session));
     }
 
@@ -270,6 +309,9 @@ fn 程式開始與結束音訊連線_推桿自動增減() {
     let id = world.windows().session(30, HEADPHONES).session.id;
     world.windows().sessions.remove(&id);
     world.signal(Event::SessionChanged(id));
+    // 程式還在執行，可能只是裝置重建，先等一下
+    assert_eq!(world.notifications("changed").len(), 0);
+    world.run(300);
     assert_eq!(world.notifications("changed").len(), 1);
     assert_eq!(world.fader("app:game.exe"), None);
 }
@@ -514,6 +556,7 @@ fn 靜音中的程式全部關閉後重新開啟_以Windows的值為準() {
         world.windows().writes.clear();
         let id = world.windows().session(10, SPEAKERS).session.id;
         world.windows().sessions.remove(&id);
+        world.windows().ended.insert(10);
         if is_notified {
             world.signal(Event::SessionChanged(id));
         }
@@ -741,6 +784,7 @@ fn 指定的裝置被移除_提醒並能改回預設() {
     let id = world.windows().session(10, SPEAKERS).session.id;
     world.windows().sessions.remove(&id);
     world.signal(Event::SessionChanged(id));
+    world.run(300);
     world.messages();
 
     world.windows().remove_device(HEADPHONES);
@@ -778,6 +822,7 @@ fn 沒有聲音的程式結束_收回提醒() {
     world.windows().remove_device(HEADPHONES);
     world.signal(Event::SessionChanged(id));
     world.signal(Event::DevicesChanged);
+    world.run(300);
     assert_eq!(world.notifications("notice").len(), 1);
     world.windows().ended.insert(10);
     world.run(6000);
@@ -830,6 +875,146 @@ fn 切換虛擬音效_完成後回報並補上重新建立的連線() {
     );
     world.set(BROWSER_VOLUME, Value::Level(Db(-20.0)));
     assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
+}
+
+/// 四種通知來源：SoundFader、Windows 設定、只有斷線原因，以及三者一起。
+#[test]
+fn 裝置重建後_程式自己回來且推桿沒有消失過() {
+    for source in ["ours", "settings", "reset", "all"] {
+        let mut world = World::new(FakeWindows::default());
+        let before = world.list();
+        if source == "ours" || source == "all" {
+            world.choose(&spatial(SPEAKERS), SONIC);
+        }
+        world.messages();
+        let reason = match source {
+            "ours" => None,
+            "settings" => Some(Event::SpatialChanged(SPEAKERS.into())),
+            _ => Some(Event::DeviceReset(SPEAKERS.into())),
+        };
+        world.rebuild(SPEAKERS, 1, reason);
+        assert_eq!(world.places().len(), 2, "{source}");
+        world.reconnect(SPEAKERS, 10, "browser.exe", false);
+        world.reconnect(SPEAKERS, 20, "chat.exe", false);
+        world.windows().writes.clear();
+        for _ in 0..200 {
+            world.run(50);
+            assert_eq!(world.places().len(), 2, "{source}");
+        }
+        assert_eq!(world.notifications("changed").len(), 0, "{source}");
+        assert_eq!(world.list().faders[0].id, before.faders[0].id);
+        assert_eq!(world.windows().writes, [""; 0], "重新讀取不能寫入");
+    }
+}
+
+#[test]
+fn 裝置重建後_音量靜音音量表與虛擬音效都能用() {
+    let mut world = World::new(FakeWindows::default());
+    world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
+    world.reconnect(SPEAKERS, 10, "browser.exe", false);
+    world.run(10_000);
+    let volume = format!("device:{SPEAKERS}:volume");
+    let mute = format!("device:{SPEAKERS}:mute");
+    let left = format!("device:{SPEAKERS}:left");
+    assert_eq!(world.set(&volume, Value::Level(Db(-20.0))), [""; 0]);
+    assert_eq!(world.set(&mute, Value::Switch(true)), [""; 0]);
+    assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
+    assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
+    world.messages();
+    world.watch(&[], &[&left, "app:browser.exe:left"]);
+    world.mixer.tick_meters();
+    assert_eq!(
+        world.notifications("meter"),
+        [json!({"items":[{"id":left,"value":-6.02},{"id":"app:browser.exe:left","value":-26.02}]})]
+    );
+    world.choose(&spatial(SPEAKERS), SONIC);
+    world.run(50);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":spatial(SPEAKERS),"value":SONIC})]
+    );
+}
+
+#[test]
+fn 重新取得太早仍然失效_再試幾次後恢復() {
+    let mut world = World::new(FakeWindows::default());
+    world.rebuild(SPEAKERS, 4, Some(Event::SpatialChanged(SPEAKERS.into())));
+    world.reconnect(SPEAKERS, 10, "browser.exe", false);
+    world.messages();
+    // 中途裝置清單也變了，讀不到音量的裝置不能因此消失
+    world.signal(Event::DevicesChanged);
+    assert_eq!(world.list().groups.len(), 2);
+    assert!(world.option(&spatial(SPEAKERS)).is_some());
+    world.run(5000);
+    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
+    assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
+}
+
+#[test]
+fn 程式很久才重新連線_期限後先移除且連線時補上() {
+    let mut world = World::new(FakeWindows::default());
+    world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
+    world.run(2000);
+    assert_eq!(world.places().len(), 2);
+    world.reconnect(SPEAKERS, 10, "browser.exe", false);
+    world.run(20_000);
+    // 聊天程式一直沒有回來；之後不再定時讀取，只等通知
+    assert_eq!(world.places(), [place("app:browser.exe", SPEAKERS)]);
+    assert_eq!(world.mixer.next_deadline(), None);
+    let reopened = world.windows().reopened;
+    assert!(reopened <= 5, "{reopened}");
+    world.run(3_600_000);
+    assert_eq!(world.windows().reopened, reopened);
+    world.reconnect(SPEAKERS, 20, "chat.exe", false);
+    assert_eq!(world.places().len(), 2);
+}
+
+#[test]
+fn 重新連線期間程式結束_推桿移除() {
+    let mut world = World::new(FakeWindows::default());
+    world.windows().ended.insert(20);
+    world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
+    world.run(200);
+    assert_eq!(world.places(), [place("app:browser.exe", SPEAKERS)]);
+}
+
+#[test]
+fn 裝置重建後重新連線_靜音中的維持靜音而解除的不再靜音() {
+    for (is_muted, writes) in [(true, &["session-mute\t3\ttrue"][..]), (false, &[])] {
+        let mut world = World::new(FakeWindows::default());
+        world.set(BROWSER_MUTE, Value::Switch(true));
+        world.set(BROWSER_MUTE, Value::Switch(is_muted));
+        world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
+        world.run(150);
+        world.windows().writes.clear();
+        world.reconnect(SPEAKERS, 10, "browser.exe", false);
+        world.run(20_000);
+        assert_eq!(world.windows().writes, writes);
+        // Windows 記得靜音時不必寫入
+        world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
+        world.windows().writes.clear();
+        world.reconnect(SPEAKERS, 10, "browser.exe", is_muted);
+        world.run(20_000);
+        assert_eq!(world.windows().writes, [""; 0]);
+        world.watch(&[BROWSER_MUTE], &[]);
+        assert_eq!(world.reported().last().unwrap()["value"], is_muted);
+    }
+}
+
+#[test]
+fn 重新連線期間解除靜音_程式回來後不會被靜音() {
+    let mut world = World::new(FakeWindows::default());
+    world.set(BROWSER_MUTE, Value::Switch(true));
+    world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
+    world.run(150);
+    world.windows().writes.clear();
+    world.messages();
+    assert_eq!(world.set(BROWSER_MUTE, Value::Switch(false)), [""; 0]);
+    assert_eq!(world.reported(), [json!({"id":BROWSER_MUTE,"value":false})]);
+    world.reconnect(SPEAKERS, 10, "browser.exe", false);
+    world.run(20_000);
+    assert_eq!(world.windows().writes, [""; 0]);
 }
 
 #[test]

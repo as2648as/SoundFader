@@ -45,6 +45,10 @@ pub struct FakeWindows {
     /// 這個版本的 Windows 沒有未公開的介面
     pub is_unknown_version: bool,
     pub next_session: SessionId,
+    /// 介面已經失效的裝置，以及還要重新取得幾次才有效。Windows 重建音訊需要時間，太早取得的仍會失效
+    pub stale: BTreeMap<String, usize>,
+    /// 總共重新取得幾次
+    pub reopened: usize,
     /// 收到的每一次寫入，欄位以 tab 分隔
     pub writes: Vec<String>,
     /// 收到寫入時通知，用來另外保存
@@ -66,6 +70,8 @@ impl Default for FakeWindows {
             spatial_result: Some(Ok(())),
             is_unknown_version: false,
             next_session: 1,
+            stale: BTreeMap::new(),
+            reopened: 0,
             writes: Vec::new(),
             on_write: None,
         };
@@ -135,6 +141,14 @@ impl FakeWindows {
         session
     }
 
+    /// 失效的介面讀不到也改不了任何東西。
+    fn check(&self, device: &str) -> Result<(), String> {
+        if self.stale.contains_key(device) {
+            return Err("介面已經失效".to_owned());
+        }
+        Ok(())
+    }
+
     fn record(&mut self, fields: &[&str]) {
         let line = fields.join("\t");
         if let Some(notify) = &mut self.on_write {
@@ -177,8 +191,21 @@ impl Audio for FakeAudio {
             .collect()
     }
 
+    fn reopen(&mut self, device: &str) {
+        let mut windows = self.lock();
+        windows.reopened += 1;
+        if let Some(left) = windows.stale.get_mut(device) {
+            *left -= 1;
+            if *left == 0 {
+                windows.stale.remove(device);
+            }
+        }
+    }
+
     fn device_status(&self, id: &str) -> Option<DeviceStatus> {
-        self.lock()
+        let windows = self.lock();
+        windows.check(id).ok()?;
+        windows
             .devices
             .iter()
             .find(|device| device.device.id == id)
@@ -190,7 +217,11 @@ impl Audio for FakeAudio {
     }
 
     fn sessions(&mut self, device: &str) -> Vec<Session> {
-        self.lock()
+        let windows = self.lock();
+        if windows.check(device).is_err() {
+            return Vec::new();
+        }
+        windows
             .sessions
             .values()
             .filter(|session| session.session.device == device)
@@ -208,6 +239,7 @@ impl Audio for FakeAudio {
 
     fn set_device_volume(&mut self, id: &str, volume: f64) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.check(id)?;
         windows.record(&["device-volume", id, &volume.to_string()]);
         windows.device(id).status.volume = volume;
         self.signals.send(Event::DeviceChanged(id.to_owned()));
@@ -216,6 +248,7 @@ impl Audio for FakeAudio {
 
     fn set_device_mute(&mut self, id: &str, muted: bool) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.check(id)?;
         windows.record(&["device-mute", id, &muted.to_string()]);
         windows.device(id).status.muted = muted;
         self.signals.send(Event::DeviceChanged(id.to_owned()));
@@ -249,7 +282,11 @@ impl Audio for FakeAudio {
     }
 
     fn device_peaks(&self, id: &str) -> Vec<f32> {
-        self.lock().device(id).peaks.clone()
+        let mut windows = self.lock();
+        if windows.check(id).is_err() {
+            return Vec::new();
+        }
+        windows.device(id).peaks.clone()
     }
 
     fn session_peaks(&self, id: SessionId) -> Vec<f32> {
@@ -318,6 +355,7 @@ impl Audio for FakeAudio {
 
     fn spatial(&self, id: &str) -> Option<Spatial> {
         let windows = self.lock();
+        windows.check(id).ok()?;
         let device = windows.devices.iter().find(|device| device.device.id == id);
         device?.spatial.clone()
     }
