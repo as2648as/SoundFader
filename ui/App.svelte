@@ -1,23 +1,241 @@
 <script lang="ts">
-  import { getCurrentWindow } from '@tauri-apps/api/window'
+  import { tick } from 'svelte'
+  import ContextMenu from './components/ContextMenu.svelte'
+  import { provideMeters } from './components/context.ts'
+  import HeightPopover from './components/HeightPopover.svelte'
+  import MainView from './components/MainView.svelte'
+  import MessageCenter from './components/MessageCenter.svelte'
+  import MessageToast from './components/MessageToast.svelte'
+  import PadMenu from './components/PadMenu.svelte'
+  import { flash, highlightScrollbars, measureHeight } from './components/panel-layout.ts'
+  import StatusBar from './components/StatusBar.svelte'
   import TitleBar from './components/TitleBar.svelte'
+  import { locale } from './i18n/index.svelte.ts'
+  import type { Jump } from './state/api.ts'
+  import type { Panel } from './state/panel.svelte.ts'
 
-  const appWindow = getCurrentWindow()
-  let maximized = $state(false)
-
-  async function updateMaximized() {
-    maximized = await appWindow.isMaximized()
+  interface Props {
+    /** 還沒連到核心時沒有，只顯示標題列。 */
+    panel?: Panel
+    controls: {
+      maximized: boolean
+      minimize: () => void
+      toggleMaximize: () => void
+      close: () => void
+    }
+    /** 進入編輯版面；從右鍵選單進入時帶上要編輯的推桿或群組。 */
+    onedit?: (channelId?: string) => void
+    onsettings?: () => void
   }
 
-  updateMaximized()
+  let { panel, controls, onedit, onsettings }: Props = $props()
+
+  type Popup =
+    | { kind: 'channel'; id: string; x: number; y: number }
+    | {
+        kind: 'pad'
+        id: string
+        anchor: { left: number; top: number; width: number; height: number }
+        panel: { width: number; height: number }
+      }
+    | { kind: 'height'; measured: number }
+    | { kind: 'messages' }
+
+  // 面板在開啟時就決定，之後不會更換
+  // svelte-ignore state_referenced_locally
+  if (panel) provideMeters(panel.meters)
+
+  let root: HTMLElement
+  /** 同時只開一個浮動視窗。 */
+  let popup = $state.raw<Popup | null>(null)
+  /** 關閉後把焦點還給開啟它的元素。 */
+  let opener: HTMLElement | null = null
+
+  const settings = $derived(panel?.ready ? panel.settings : null)
+  const language = $derived({ 'zh-TW': 'zh-Hant', 'zh-CN': 'zh-Hans', ja: 'ja', en: 'en' }[locale.current])
+
+  const direction = $derived(settings ? settings.directions[settings.view] : 'vertical')
+  const toast = $derived(popup?.kind === 'messages' ? null : panel?.toast)
+  const channelPopup = $derived(popup?.kind === 'channel' ? popup : null)
+  const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id))
+  const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
+  const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
+
+  /** 放在輔助色上的文字，依亮度選深色或白色。 */
+  const onAccent = $derived.by(() => {
+    if (!settings) return undefined
+    const [r, g, b] = [1, 3, 5].map((start) => parseInt(settings.accent.slice(start, start + 2), 16))
+    return r * 0.299 + g * 0.587 + b * 0.114 > 130 ? '#0a1016' : '#fff'
+  })
+
+  function open(next: Popup) {
+    close()
+    opener = document.activeElement as HTMLElement | null
+    popup = next
+    if (next.kind === 'messages') panel?.openMessages()
+  }
+
+  function close(restoreFocus = false) {
+    if (!popup) return
+    if (popup.kind === 'messages') panel?.closeMessages()
+    popup = null
+    if (restoreFocus) opener?.focus({ preventScroll: true })
+  }
+
+  function openChannelMenu(id: string, clientX: number, clientY: number) {
+    if (popup?.kind === 'channel' && popup.id === id) return close()
+    const box = root.getBoundingClientRect()
+    open({ kind: 'channel', id, x: clientX - box.left, y: clientY - box.top })
+  }
+
+  function openPadMenu(id: string, pad: HTMLElement) {
+    if (popup?.kind === 'pad' && popup.id === id) return close()
+    const [box, { left, top, width, height }] = [root.getBoundingClientRect(), pad.getBoundingClientRect()]
+    open({
+      kind: 'pad',
+      id,
+      anchor: { left: left - box.left, top: top - box.top, width, height },
+      panel: { width: root.clientWidth, height: root.clientHeight },
+    })
+  }
+
+  /** 點到浮動視窗以外的地方就關閉；能開啟浮動視窗的按鈕由它自己切換。 */
+  function onpointerdown(event: PointerEvent) {
+    if (!popup) return
+    const target = event.target as Element
+    if (target.closest('[data-popup], [aria-haspopup], [data-opens]')) return
+    // 調整高度時可以同時操作推桿，看到實際的大小
+    if (popup.kind === 'height' && target.closest('[data-cards]')) return
+    close()
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !popup) return
+    event.stopPropagation()
+    close(true)
+  }
+
+  async function jump(target: Jump) {
+    close()
+    panel?.hideToast()
+    panel?.reveal(target)
+    await tick()
+    const id = CSS.escape(target.id)
+    const element = root.querySelector<HTMLElement>(target.type === 'pad' ? `[data-pad=${id}]` : `[data-channel=${id}]`)
+    if (!element) return
+    element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    flash(element)
+  }
 </script>
 
-<svelte:window onresize={updateMaximized} />
+<svelte:window {onpointerdown} onblur={() => popup?.kind !== 'messages' && close()} />
 
-<TitleBar
-  {maximized}
-  onminimize={() => appWindow.minimize()}
-  ontogglemaximize={() => appWindow.toggleMaximize()}
-  onclose={() => appWindow.close()}
-/>
-<main></main>
+<!-- 只攔截 Esc 來關閉浮動視窗，其他按鍵由各元件處理 -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="app"
+  lang={language}
+  data-effects={settings?.effects}
+  style:--live={settings?.accent}
+  style:--on-live={onAccent}
+  bind:this={root}
+  {onkeydown}
+  {@attach highlightScrollbars}
+>
+  <TitleBar
+    maximized={controls.maximized}
+    onminimize={controls.minimize}
+    ontogglemaximize={controls.toggleMaximize}
+    onclose={controls.close}
+  />
+  {#if panel && settings}
+    <MainView
+      {panel}
+      menuPad={padPopup?.id ?? null}
+      onchannelmenu={openChannelMenu}
+      onpadmenu={openPadMenu}
+      onedit={() => onedit?.()}
+    />
+    <StatusBar
+      lamps={panel.lamps}
+      engineInfo={panel.engineInfo}
+      mode={settings.view}
+      {direction}
+      unread={panel.unread.count}
+      unreadWarning={panel.unread.warning}
+      messagesOpen={popup?.kind === 'messages'}
+      heightOpen={popup?.kind === 'height'}
+      onmode={(view) => panel.updateSettings({ view })}
+      ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
+      onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height', measured: measureHeight(root) }))}
+      onedit={() => onedit?.()}
+      onsettings={() => onsettings?.()}
+      onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
+    />
+
+    {#if channelPopup && channelMenu}
+      {#key channelPopup}
+        <ContextMenu
+          menu={channelMenu}
+          x={channelPopup.x}
+          y={channelPopup.y}
+          onchoose={(item) => panel.chooseMenuItem(channelPopup.id, item)}
+          onedit={() => onedit?.(channelPopup.id)}
+          onclose={() => close(true)}
+        />
+      {/key}
+    {:else if padPopup && menuPad}
+      <PadMenu
+        pad={menuPad}
+        anchor={padPopup.anchor}
+        panel={padPopup.panel}
+        onchoose={(option) => {
+          panel.choosePad(padPopup.id, option)
+          close(true)
+        }}
+      />
+    {:else if popup?.kind === 'height' && settings.view === 'overview'}
+      <HeightPopover
+        {direction}
+        height={settings.heights[direction]}
+        measured={popup.measured}
+        onchange={(height) => panel.updateSettings({ heights: { [direction]: height } })}
+      />
+    {:else if popup?.kind === 'messages'}
+      <MessageCenter
+        messages={panel.messages}
+        {language}
+        onbutton={(message, button) => panel.pressMessageButton(message, button)}
+        ondismiss={(message) => panel.dismissMessage(message)}
+        onjump={jump}
+        onclear={() => panel.clearMessages()}
+      />
+    {/if}
+
+    {#if toast}
+      {#key toast.id}
+        <MessageToast
+          message={toast}
+          {language}
+          onbutton={(button) => panel.pressMessageButton(toast.id, button)}
+          ondismiss={() => panel.dismissToast()}
+          onjump={jump}
+          onclose={() => panel.hideToast()}
+        />
+      {/key}
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .app {
+    container: panel / inline-size;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    background: var(--bg);
+    font-variant-numeric: tabular-nums;
+    overflow: clip;
+  }
+</style>

@@ -12,6 +12,7 @@
     "build": "tauri build",
     "dev:ui": "vite",
     "build:ui": "vite build",
+    "build:preview": "node scripts/build-preview.ts",
     "build:plugin": "node scripts/build-plugin.ts",
     "schema": "cargo run --quiet -p sf-plugin-check -- --schema > docs/plugin-protocol.schema.json",
     "check": "pnpm check:rust && pnpm check:ui && pnpm check:licenses && pnpm check:core-names",

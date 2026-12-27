@@ -1,0 +1,27 @@
+/* 顏色與面板共用的尺寸，從模擬頁抽出 */
+:root {
+  /* 要和 app/tauri.conf.json 的 backgroundColor 一致，開啟時才不會變色 */
+  --bg: #0d1017;
+  /* 面板的不透明度；背景不是純色時會調低，讓背景透出來 */
+  --panel-alpha: 1;
+  --panel: rgb(20 25 36 / var(--panel-alpha));
+  --raise: rgb(32 40 56 / calc(var(--panel-alpha) + 0.1));
+  --well: rgb(6 9 15 / 0.38);
+  --groove: #0a0d14;
+  --popup: #1a2130;
+  --popup-line: #4a5670;
+  --popup-shadow: 0 12px 36px rgb(0 0 0 / 0.73);
+  --popup-hover: #2b364b;
+
+  --text: #eef2f9;
+  --dim: #afbacd;
+  --line: rgb(150 172 214 / 0.2);
+  --line-hover: rgb(150 172 214 / 0.5);
+
+  /* 輔助色與放在它上面的文字顏色，由使用者設定 */
+  --live: #35e0c2;
+  --on-live: #0a1016;
+  --hot: #ff5d77;
+  --warn: #ffc53d;
+  --solo: #f2c14e;
+}

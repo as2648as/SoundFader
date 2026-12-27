@@ -1,0 +1,95 @@
+<script lang="ts">
+  import { useMeters } from './context.ts'
+
+  interface Props {
+    id: string
+    scale: 'fader' | 'linear'
+    split: boolean
+    horizontal?: boolean
+  }
+
+  let { id, scale, split, horizontal = false }: Props = $props()
+
+  const board = useMeters()
+  const channels = $derived(split ? ([0, 1] as const) : [undefined])
+
+  const attach = (channel: 0 | 1 | undefined) => (bar: HTMLElement) => {
+    const [cover, peak] = bar.children as Iterable<HTMLElement | undefined>
+    return board.meter({ id, channel, scale, horizontal }, cover!, peak ?? null)
+  }
+</script>
+
+<span class={['meter', scale, { horizontal, split }]} aria-hidden="true">
+  {#each channels as channel (channel)}
+    <span class="bar" {@attach attach(channel)}>
+      <span class="cover"></span>
+      {#if !horizontal}<span class="peak"></span>{/if}
+    </span>
+  {/each}
+</span>
+
+<style>
+  .meter {
+    display: flex;
+    gap: 2px;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+
+  .meter.horizontal {
+    flex-direction: column;
+  }
+
+  /* 圓角邊緣是半透明的，遮罩蓋不滿就會漏出漸層的紅色。所以漸層內縮 2px，遮罩外擴 1px */
+  .bar {
+    --colors: #1fae8f 0 60%, #d9c84a 80%, #ff5d77 97%;
+
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    background: linear-gradient(0deg, var(--colors)) 50% 100% / 100% calc(100% - 4px) no-repeat var(--groove);
+  }
+
+  .split .bar {
+    border-radius: 2px;
+  }
+
+  .fader .bar {
+    --colors: #1fae8f 0 50%, #d9c84a 67%, #ff5d77 77%;
+  }
+
+  .horizontal .bar {
+    background: linear-gradient(90deg, var(--colors)) 0 50% / calc(100% - 4px) 100% no-repeat var(--groove);
+  }
+
+  .cover {
+    position: absolute;
+    inset: -1px;
+    background: var(--groove);
+    transform-origin: top;
+    will-change: transform;
+  }
+
+  .horizontal .cover {
+    transform-origin: right;
+  }
+
+  .peak {
+    position: absolute;
+    inset: 0;
+    transform: translateY(100%);
+    will-change: transform;
+  }
+
+  .peak::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 2px;
+    background: #fff;
+  }
+</style>

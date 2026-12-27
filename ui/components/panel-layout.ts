@@ -1,0 +1,112 @@
+import { extraRowHeight } from '../layout/overview.ts'
+import { showIconsOnly, titleColumnWidth } from '../layout/titles.ts'
+
+const isCut = (text: Element) => text.scrollWidth > text.clientWidth + 1
+
+/** 量出實際大小，決定橫向名稱欄的寬度，以及空間不足時是否只留圖示。 */
+export function fitTitles(view: HTMLElement) {
+  view.removeAttribute('data-icons-only')
+  const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
+
+  const fitColumn = () => {
+    const titles = rows.map((row) => {
+      const icon = row.querySelector('[data-title-icon]')
+      const text = row.querySelector('[data-title-text]')
+      return { hasIcon: !!icon?.getBoundingClientRect().width, textWidth: text?.scrollWidth ?? 0 }
+    })
+    if (titles.length > 0) {
+      view.style.setProperty('--title-column', `${titleColumnWidth(titles, view.dataset.mode === 'single')}px`)
+    }
+  }
+
+  fitColumn()
+  const cut = (parent: Element) => [...parent.querySelectorAll('[data-title-text]')].some(isCut)
+  const iconsOnly =
+    rows.length > 0
+      ? showIconsOnly({ layout: 'rows', ...measureRow(rows[0]), truncated: cut(view) })
+      : showIconsOnly({
+          layout: 'strips',
+          strips: [...view.querySelectorAll<HTMLElement>('[data-channel]')].map((strip) => ({
+            width: strip.offsetWidth,
+            truncated: cut(strip),
+          })),
+        })
+  if (iconsOnly) {
+    view.setAttribute('data-icons-only', '')
+    fitColumn()
+  }
+}
+
+function measureRow(row: HTMLElement) {
+  const middle = (element: HTMLElement) => element.getBoundingClientRect().top + element.offsetHeight / 2
+  const title = row.querySelector<HTMLElement>('[data-title-text]')?.parentElement
+  const fader = row.querySelector<HTMLElement>('[role=slider]')!
+  return {
+    oneLine: !title || Math.abs(middle(title) - middle(row)) < 4,
+    faderWidth: fader.offsetWidth,
+    rowWidth: row.offsetWidth,
+  }
+}
+
+/** 橫向且自動高度時，讓每一列平均分到剩下的空間。 */
+export function fillRows(view: HTMLElement) {
+  view.style.removeProperty('--row-height')
+  view.style.removeProperty('--master-row-height')
+  const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
+  const content = view.firstElementChild as HTMLElement | null
+  if (rows.length === 0 || !content || view.dataset.height === 'fixed') return
+
+  const groups = [...view.querySelectorAll<HTMLElement>('[data-rows]')].map((group) => ({
+    top: Math.round(group.parentElement!.getBoundingClientRect().top),
+    rows: group.childElementCount,
+  }))
+  const single = view.dataset.mode === 'single'
+  const extra = extraRowHeight(view.clientHeight - content.offsetHeight, groups, single)
+  const [row, master] = [false, true].map((isMaster) => rows.find((r) => r.hasAttribute('data-master') === isMaster))
+  if (row) view.style.setProperty('--row-height', `${row.offsetHeight + extra}px`)
+  if (master) view.style.setProperty('--master-row-height', `${master.offsetHeight + extra}px`)
+}
+
+/** 目前畫面上推桿的高度：直向是推桿本身，橫向是整列。 */
+export function measureHeight(root: HTMLElement): number {
+  const element = root.querySelector('[data-row]:not([data-master])') ?? root.querySelector('[role=slider]')
+  return element?.getBoundingClientRect().height ?? 0
+}
+
+/** 閃動三下，讓使用者找到跳轉的位置。 */
+export function flash(element: HTMLElement) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const colors = ['transparent', 'color-mix(in srgb, var(--live) 45%, transparent)', 'transparent']
+  element.animate(
+    colors.map((color) => ({ boxShadow: `inset 0 0 0 100vmax ${color}` })),
+    { duration: 420, iterations: 3, easing: 'ease-in-out' },
+  )
+}
+
+/** 還有內容的那一側淡出。 */
+export function fadeEdges(view: HTMLElement) {
+  view.toggleAttribute('data-more-above', view.scrollTop > 1)
+  view.toggleAttribute('data-more-below', view.scrollTop + view.clientHeight < view.scrollHeight - 1)
+}
+
+/** 捲動時讓捲軸變亮，停下後淡回去。 */
+export function highlightScrollbars(root: HTMLElement) {
+  const timers = new Map<HTMLElement, number>()
+  const onscroll = (event: Event) => {
+    const element = event.target as HTMLElement
+    element.setAttribute('data-scrolling', '')
+    clearTimeout(timers.get(element))
+    timers.set(
+      element,
+      window.setTimeout(() => {
+        element.removeAttribute('data-scrolling')
+        timers.delete(element)
+      }, 900),
+    )
+  }
+  root.addEventListener('scroll', onscroll, true)
+  return () => {
+    root.removeEventListener('scroll', onscroll, true)
+    timers.forEach((timer) => clearTimeout(timer))
+  }
+}
