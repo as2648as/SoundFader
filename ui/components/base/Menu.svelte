@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import type { MenuItem, MenuView } from '../../state/view.ts'
+  import OptionSymbol from './OptionSymbol.svelte'
 
   interface Props {
     label: string
@@ -46,6 +47,7 @@
     onclick={() => onchoose(item.id)}
   >
     <i class={item.kind}></i>
+    <OptionSymbol name={item.symbol} />
     {item.label}
     {#if item.note}<small>{item.note}</small>{/if}
   </button>
@@ -123,6 +125,11 @@
     border-width: 0 0 2px 2px;
     border-radius: 0;
     rotate: -45deg;
+  }
+
+  button > :global(.symbol) {
+    margin-right: -2px;
+    color: var(--dim);
   }
 
   .heading {

@@ -866,7 +866,6 @@ fn both(general: &str, communications: &str) -> (Option<String>, Option<String>)
 fn 單獨設定通訊裝置_不動預設輸出並回報讀回的裝置() {
     let mut world = World::new(FakeWindows::default());
     let option = world.option(COMMUNICATIONS).unwrap();
-    assert_eq!(option.follows.as_deref(), Some("defaultDevice"));
     assert_eq!(option.items[1].system_device.as_deref(), Some(HEADPHONES));
     world.messages();
     assert_eq!(world.choose(COMMUNICATIONS, HEADPHONES), [""; 0]);

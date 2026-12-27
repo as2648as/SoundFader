@@ -202,18 +202,27 @@ export class Panel {
       channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
-        .filter(({ option, item }) => option.value === item.id && !this.#repeats(option))
+        .filter(({ option, item }) => option.value === item.id)
         .map(({ option }) => ({
           id: option.id,
           label: this.#texts.say(option.shortName ?? option.name),
           note: t('currentDevice', { name: this.#texts.say(option.name) }),
+          symbol: option.symbol,
         })),
       titleOptions: options
         .filter((option) => option.inTitle)
         .map((option) => {
-          const name = this.#texts.say(option.name)
+          const { say } = this.#texts
+          const name = say(option.name)
           const item = option.items.find(({ id }) => id === option.value)
-          return { id: option.id, name, label: `${name}：${item ? this.#texts.say(item.name) : '—'}` }
+          const off = item?.off ?? true
+          return {
+            id: option.id,
+            label: off ? say(option.shortName ?? option.name) : say(item!.shortName ?? item!.name),
+            note: `${name}：${item ? say(item.name) : '—'}`,
+            symbol: option.symbol,
+            off,
+          }
         }),
       engineInfo: engineInfo(plugins[group.plugin]),
     }
@@ -400,11 +409,6 @@ export class Panel {
     return Object.values(this.#data.options).filter((option) => option.targets.includes(id))
   }
 
-  /** 和它跟隨的選項選了同一項，不必重複顯示。 */
-  #repeats(option: Option): boolean {
-    return option.follows !== null && this.#data.options[option.follows]?.value === option.value
-  }
-
   /** 項目對應的系統裝置就是這個群組的裝置，例如預設輸出。 */
   #deviceItems(group: Group) {
     if (!group.systemDevice) return []
@@ -460,7 +464,8 @@ export class Panel {
       const items = this.#deviceItems(group).map(({ option, item: { id: itemId } }) => {
         const current = option.value === itemId
         const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
-        return item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        return { ...choice, symbol: option.symbol }
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }

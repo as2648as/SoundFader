@@ -40,7 +40,15 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     headphones: ['耳機', '耳机', 'ヘッドホン', 'Headphones'],
     spatial: ['虛擬音效', '虚拟音效', '立体音響', 'Spatial sound'],
     off: ['關閉', '关闭', 'オフ', 'Off'],
-    default: ['Windows 預設', 'Windows 默认', 'Windows 既定', 'Windows default'],
+    default: ['Windows 預設輸出', 'Windows 默认输出', 'Windows の既定の出力', 'Windows default output'],
+    defaultShort: ['預設', '默认', '既定', 'Default'],
+    communications: [
+      'Windows 預設通訊裝置',
+      'Windows 默认通讯设备',
+      'Windows の既定の通信デバイス',
+      'Windows default communications device',
+    ],
+    communicationsShort: ['通訊', '通讯', '通信', 'Calls'],
     output: ['輸出到', '输出到', '出力先', 'Play on'],
     follow: ['跟隨 Windows 預設', '跟随 Windows 默认', 'Windows の既定に従う', 'Follow Windows default'],
     ownOutput: [
@@ -250,7 +258,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     targets,
     inTitle: false,
     shortName: null,
-    follows: null,
+    symbol: null,
     moves: false,
     risky: false,
     enabled: true,
@@ -271,16 +279,25 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
         `spatial-${group.id}`,
         'spatial',
         [group.id],
-        [{ ...item('off', say('windows', 'off')), off: true }, item('sonic', 'Windows Sonic'), item('dolby', 'Dolby Atmos')],
-        { value: 'off', inTitle: true },
+        [
+          { ...item('off', say('windows', 'off')), off: true },
+          { ...item('sonic', 'Windows Sonic for Headphones'), shortName: 'Windows Sonic' },
+          { ...item('dolby', 'Dolby Atmos for Headphones'), shortName: 'Dolby Atmos' },
+        ],
+        { value: 'off', inTitle: true, symbol: 'spatial' },
       ),
     ),
-    option(
-      'default',
-      'default',
-      [],
-      groups.map((group) => item(group.id, group.defaultName, group.systemDevice!.id)),
-      { value: 'ws' },
+    ...[
+      { id: 'default', value: 'ws', symbol: 'check' },
+      { id: 'communications', value: 'ws2', symbol: 'phone' },
+    ].map(({ id, ...change }) =>
+      option(
+        id,
+        id,
+        [],
+        groups.map((group) => item(group.id, group.defaultName, group.systemDevice!.id)),
+        { ...change, shortName: say('windows', `${id}Short`) },
+      ),
     ),
     ...faders
       .filter((app) => !app.master)

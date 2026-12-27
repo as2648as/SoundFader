@@ -200,8 +200,7 @@ pub struct OptionView {
     pub targets: Vec<Id>,
     pub in_title: bool,
     pub short_name: Option<Say>,
-    /// 平常跟著哪個選項
-    pub follows: Option<String>,
+    pub symbol: Option<String>,
     pub moves: bool,
     pub risky: bool,
     pub enabled: bool,
@@ -434,10 +433,7 @@ impl Snapshot {
                         .short_name
                         .as_ref()
                         .map(|name| Say::label(plugin, name)),
-                    follows: option
-                        .follows
-                        .as_ref()
-                        .map(|other| Key::new(plugin, other).to_string()),
+                    symbol: option.symbol.clone(),
                     moves: option.moves,
                     risky: option.risky,
                     enabled: tuning.ready,

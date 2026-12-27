@@ -526,14 +526,6 @@ export class FakeCore implements Connection {
     })
   }
 
-  /** 加上平常跟著 `follows` 的選項，例如預設通訊裝置。 */
-  addFollower(follows: string, name: string, shortName: string) {
-    this.#scene(() => {
-      const { options } = this.#state
-      options['windows/follower'] = { ...structuredClone(options[follows]), id: 'windows/follower', name, shortName, follows }
-    })
-  }
-
   setHot(on: boolean) {
     this.scenario.hot = on
   }

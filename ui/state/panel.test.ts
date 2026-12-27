@@ -188,29 +188,29 @@ test('隱藏同一個程式_所有群組都不顯示', async () => {
   expect(['w3', 'w7', 'w8'].map(fader)).toEqual([undefined, undefined, undefined])
 })
 
-test('群組的裝置是目前預設_標題顯示標記，其他群組的選單可以設為預設', async () => {
+test('預設輸出與通訊裝置_標題分別標示，同一個裝置時都顯示，選單可以改選', async () => {
   connection.core.setWindows(true)
   await settle()
-  const badges = (id: string) => panel.groups.find((group) => group.id === id)!.badges.map((badge) => badge.label)
-  expect([badges('ws'), badges('ws2')]).toEqual([['Windows 預設'], []])
+  const badges = () =>
+    ['ws', 'ws2'].map((id) => panel.groups.find((group) => group.id === id)!.badges.map(({ label }) => label))
+  expect(badges()).toEqual([['預設'], ['通訊']])
 
   const items = panel.menuFor('ws2')!.sections.flatMap((section) => section.items)
-  await panel.chooseMenuItem('ws2', items.find((item) => item.label === '設為Windows 預設')!.id)
+  const choice = items.find((item) => item.label === '設為Windows 預設輸出')!
+  expect(choice.symbol).toBe('check')
+  await panel.chooseMenuItem('ws2', choice.id)
   await settle()
-  expect([badges('ws'), badges('ws2')]).toEqual([[], ['Windows 預設']])
+  expect(badges()).toEqual([[], ['預設', '通訊']])
 })
 
-test('跟著預設的選項_相同時標題只顯示預設，不同時用短名稱另外顯示', async () => {
+test('標題的選項顯示短名稱，關閉時顯示選項名稱，提示一律用完整名稱', async () => {
   connection.core.setWindows(true)
   await settle()
-  const badges = (id: string) => panel.groups.find((group) => group.id === id)!.badges.map((badge) => badge.label)
-  connection.core.addFollower('windows/default', '另一個預設輸出', '另一個')
+  const title = () => panel.groups.find((group) => group.id === 'ws')!.titleOptions[0]
+  expect(title()).toMatchObject({ label: '虛擬音效', note: '虛擬音效：關閉', off: true })
+  await connection.request('option.set', { id: title().id, item: 'dolby' })
   await settle()
-  expect([badges('ws'), badges('ws2')]).toEqual([['Windows 預設'], []])
-  await connection.request('option.set', { id: 'windows/follower', item: 'ws2' })
-  await settle()
-  expect([badges('ws'), badges('ws2')]).toEqual([['Windows 預設'], ['另一個']])
-  expect(panel.groups.find((group) => group.id === 'ws2')!.badges[0].note).toContain('另一個預設輸出')
+  expect(title()).toMatchObject({ label: 'Dolby Atmos', note: '虛擬音效：Dolby Atmos for Headphones', off: false })
 })
 
 test('隱藏的項目不列在選單，重新顯示後回到原位', async () => {

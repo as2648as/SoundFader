@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use sf_protocol::{Label, Text};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Audio::{
     SetDefaultSpatialAudioFormatStatus as Status, SpatialAudioDeviceConfiguration,
@@ -23,61 +22,47 @@ type Subtype = fn() -> Result<HSTRING>;
 struct KnownFormat {
     subtype: Subtype,
     name: &'static str,
-    short: Short,
-}
-
-/// 同一個品牌有多種格式時，用括號裡翻譯過的文字區分。
-enum Short {
-    Name(&'static str),
-    Text(&'static str),
+    /// 顯示在標題；同一個裝置只會用到其中一種，所以不寫用途
+    short: &'static str,
 }
 
 const FORMATS: [KnownFormat; 7] = [
     KnownFormat {
         subtype: Format::WindowsSonic,
         name: "Windows Sonic for Headphones",
-        short: Short::Name("Windows Sonic"),
+        short: "Windows Sonic",
     },
     KnownFormat {
         subtype: Format::DolbyAtmosForHeadphones,
         name: "Dolby Atmos for Headphones",
-        short: Short::Text("spatial.dolby.headphones"),
+        short: "Dolby Atmos",
     },
     KnownFormat {
         subtype: Format::DolbyAtmosForHomeTheater,
         name: "Dolby Atmos for home theater",
-        short: Short::Text("spatial.dolby.homeTheater"),
+        short: "Dolby Atmos",
     },
     KnownFormat {
         subtype: Format::DolbyAtmosForSpeakers,
         name: "Dolby Atmos for built-in speakers",
-        short: Short::Text("spatial.dolby.speakers"),
+        short: "Dolby Atmos",
     },
     KnownFormat {
         subtype: Format::DTSHeadphoneX,
         name: "DTS Headphone:X",
-        short: Short::Name("DTS Headphone:X"),
+        short: "DTS Headphone:X",
     },
     KnownFormat {
         subtype: Format::DTSXUltra,
         name: "DTS:X Ultra",
-        short: Short::Name("DTS:X Ultra"),
+        short: "DTS:X Ultra",
     },
     KnownFormat {
         subtype: Format::DTSXForHomeTheater,
         name: "DTS:X for home theater",
-        short: Short::Text("spatial.dts.homeTheater"),
+        short: "DTS:X",
     },
 ];
-
-impl Short {
-    fn label(&self) -> Label {
-        match self {
-            Self::Name(name) => (*name).into(),
-            Self::Text(key) => Text::new(*key).into(),
-        }
-    }
-}
 
 pub struct SpatialDevice {
     id: String,
@@ -126,7 +111,7 @@ impl SpatialDevice {
                 formats.push(SpatialFormat {
                     id: format.to_string_lossy(),
                     name: Some(known.name.to_owned()),
-                    short_name: Some(known.short.label()),
+                    short_name: Some(known.short.into()),
                 });
             }
         }
@@ -170,25 +155,5 @@ impl Drop for SpatialDevice {
     fn drop(&mut self) {
         // 裝置移除後會失敗，不需要處理
         let _ = self.device.RemoveConfigurationChanged(self.changed);
-    }
-}
-
-#[cfg(test)]
-#[allow(non_snake_case)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn 每個格式的短名稱_四種語言都有文字() {
-        for locale in ["en", "ja", "zh-CN", "zh-TW"] {
-            let path = format!("{}/locales/{locale}.json", env!("CARGO_MANIFEST_DIR"));
-            let texts = std::fs::read(path).unwrap();
-            let texts: serde_json::Value = serde_json::from_slice(&texts).unwrap();
-            for format in FORMATS {
-                if let Short::Text(key) = format.short {
-                    assert!(texts[key].is_string(), "{locale} 沒有 {key}");
-                }
-            }
-        }
     }
 }

@@ -145,13 +145,6 @@
     "Choice": {
       "description": "從幾個項目選一個。目前是哪個由 `state` 回報，值是項目的代號。",
       "properties": {
-        "follows": {
-          "description": "平常和另一個選項相同，內容是那個選項的代號；兩者相同時群組標題只顯示另一個",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "id": {
           "type": "string"
         },
@@ -194,6 +187,13 @@
             }
           ],
           "description": "直接顯示在群組標題時使用；沒寫時用 `name`"
+        },
+        "symbol": {
+          "description": "標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

@@ -1216,13 +1216,14 @@ impl<A: Audio> Mixer<A> {
             self.add_output(&mut view, program, Scope::Plugin);
         }
         if self.audio.can_set_default() {
-            let default = self.default_device.is_some();
-            if default {
+            if self.default_device.is_some() {
                 view.items
                     .insert(DEFAULT_DEVICE.into(), Target::DefaultDevice);
                 view.catalog.options.push(Choice {
                     id: DEFAULT_DEVICE.into(),
                     name: Text::new("option.default").into(),
+                    short_name: Some(Text::new("option.default.short").into()),
+                    symbol: Some("check".to_owned()),
                     items: self.system_device_items(),
                     ..Choice::default()
                 });
@@ -1234,7 +1235,7 @@ impl<A: Audio> Mixer<A> {
                     id: COMMUNICATIONS_DEVICE.into(),
                     name: Text::new("option.communications").into(),
                     short_name: Some(Text::new("option.communications.short").into()),
-                    follows: default.then(|| DEFAULT_DEVICE.to_owned()),
+                    symbol: Some("phone".to_owned()),
                     items: self.system_device_items(),
                     ..Choice::default()
                 });
@@ -1312,6 +1313,7 @@ impl<A: Audio> Mixer<A> {
             view.catalog.options.push(Choice {
                 id: option,
                 name: Text::new("option.spatial").into(),
+                symbol: Some("spatial".to_owned()),
                 scope: Scope::SystemDevice { id: id.clone() },
                 items: std::iter::once(off)
                     .chain(formats.into_iter().map(|format| ChoiceItem {

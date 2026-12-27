@@ -229,9 +229,9 @@ pub struct Choice {
     /// 直接顯示在群組標題時使用；沒寫時用 `name`
     #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Option<Label>,
-    /// 平常和另一個選項相同，內容是那個選項的代號；兩者相同時群組標題只顯示另一個
+    /// 標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示
     #[serde(default, skip_serializing_if = "is_default")]
-    pub follows: Option<String>,
+    pub symbol: Option<String>,
 }
 
 /// 推桿、群組或裝置消失後再次出現時，怎麼處理使用者選過的項目。
