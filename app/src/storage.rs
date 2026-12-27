@@ -37,6 +37,17 @@ pub struct Loaded {
     /// 還沒有設定檔，也就是第一次開啟
     pub is_new: bool,
     pub damaged: Vec<Damaged>,
+    pub window: Option<WindowPlace>,
+}
+
+/// 視窗沒有最大化時的位置與大小，單位是實際像素。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowPlace {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+    pub maximized: bool,
 }
 
 /// 讀不出來的檔案。原檔已經改名保留。
@@ -62,6 +73,7 @@ struct SessionOnDisk {
     queried: Option<Progress>,
     /// 舊版的紀錄，裝置停止時也會記成查過。更舊的存檔兩個欄位都沒有，會全部重查一次
     listed: Progress,
+    window: Option<WindowPlace>,
     #[serde(flatten)]
     session: SessionFile,
 }
@@ -85,6 +97,7 @@ impl Storage {
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
         let session: SessionOnDisk = storage.load(SESSION, false, now, &mut damaged);
         loaded.files.session = session.session;
+        loaded.window = session.window;
         // 版面不見或換成較舊的備份後，推桿可能比紀錄少，要重新查
         let is_same_layout = !loaded.files.layout.groups.is_empty()
             && damaged.iter().all(|damaged| damaged.file != "layout.json");
@@ -120,15 +133,27 @@ impl Storage {
         self.save(MESSAGES, messages)
     }
 
-    pub fn save_session(&mut self, session: &SessionFile, listed: &Progress) -> io::Result<()> {
+    pub fn save_session(
+        &mut self,
+        session: &SessionFile,
+        listed: &Progress,
+        window: Option<WindowPlace>,
+    ) -> io::Result<()> {
         #[derive(Serialize)]
         struct Combined<'a> {
             queried: &'a Progress,
+            window: Option<WindowPlace>,
             #[serde(flatten)]
             session: &'a SessionFile,
         }
-        let queried = listed;
-        self.save(SESSION, &Combined { queried, session })
+        self.save(
+            SESSION,
+            &Combined {
+                queried: listed,
+                window,
+                session,
+            },
+        )
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -287,13 +312,23 @@ mod tests {
         storage.save_settings(&SettingsFile::default()).unwrap();
         let mut listed = Progress::default();
         listed.finish("test.a", [("speaker".to_owned(), "mic".to_owned())]);
-        storage.save_session(&session, &listed).unwrap();
+        let window = WindowPlace {
+            left: -1200,
+            top: 40,
+            right: -20,
+            bottom: 840,
+            maximized: true,
+        };
+        storage
+            .save_session(&session, &listed, Some(window))
+            .unwrap();
 
         let (_, loaded) = Storage::open(&dir, 2).unwrap();
         assert!(!loaded.is_new);
         assert_eq!(loaded.files.layout, layout(-3.5));
         assert_eq!(loaded.files.session, session);
         assert_eq!(loaded.listing, listed);
+        assert_eq!(loaded.window, Some(window));
         assert_eq!(loaded.damaged, []);
 
         assert!(!loaded.is_converted);
@@ -363,7 +398,7 @@ mod tests {
 
         // 轉換過就不再轉換
         storage
-            .save_session(&SessionFile::default(), &loaded.listing)
+            .save_session(&SessionFile::default(), &loaded.listing, None)
             .unwrap();
         let (_, again) = Storage::open(&dir, 3).unwrap();
         assert!(!again.is_converted);

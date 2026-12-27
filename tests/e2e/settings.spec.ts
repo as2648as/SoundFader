@@ -247,3 +247,33 @@ function findProblems() {
   }
   return problems
 }
+
+test.describe('關閉視窗', () => {
+  const close = (page: Page) => page.locator('header').getByRole('button', { name: '關閉' }).click()
+
+  test('第一次關閉_先說明會留在系統匣，之後不再說明', async ({ page }) => {
+    await close(page)
+    await expect(page.getByRole('dialog')).toContainText('點系統匣的圖示就能再打開')
+    expect(await page.evaluate(() => window.left)).toBeUndefined()
+    await page.keyboard.press('Enter')
+    expect(await page.evaluate(() => window.left)).toBe('tray')
+    await close(page)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('說明改成結束程式_存成關閉就結束', async ({ page }) => {
+    await close(page)
+    await page.getByRole('button', { name: '改成結束程式' }).click()
+    expect(await page.evaluate(() => window.left)).toBe('quit')
+    expect((await settingsOf(page)).closeToTray).toBe(false)
+  })
+
+  test('在設定頁看說明時按 Esc_只關閉說明', async ({ page }) => {
+    await openSettings(page, '一般')
+    await close(page)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
+    expect((await settingsOf(page)).trayNoticeShown).toBe(false)
+  })
+})

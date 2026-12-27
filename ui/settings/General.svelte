@@ -1,5 +1,6 @@
 <script lang="ts">
   import SelectField from '../components/base/SelectField.svelte'
+  import SwitchRow from '../components/base/SwitchRow.svelte'
   import { systemLocale, t } from '../i18n/index.svelte.ts'
   import type { Settings } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -21,6 +22,21 @@
   options={languages}
   value={settings.language}
   onchange={(language) => panel.updateSettings({ language })}
+/>
+<SwitchRow
+  label={t('startWithWindows')}
+  checked={settings.startWithWindows}
+  onchange={(startWithWindows) => panel.updateSettings({ startWithWindows })}
+/>
+<SwitchRow
+  label={t('closeToTray')}
+  checked={settings.closeToTray}
+  onchange={(closeToTray) => panel.updateSettings({ closeToTray })}
+/>
+<SwitchRow
+  label={t('alwaysOnTop')}
+  checked={settings.alwaysOnTop}
+  onchange={(alwaysOnTop) => panel.updateSettings({ alwaysOnTop })}
 />
 <h3>{t('messages')}</h3>
 <SelectField

@@ -467,6 +467,30 @@ export const SCENES: Scene[] = [
     ours: () => window.panel.updateSettings({ language: 'en' }),
   },
   {
+    name: 'settings-general',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=general]')!.click()
+    },
+  },
+  {
+    name: 'settings-general-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=general]')!.click()
+    },
+  },
+  {
     name: 'settings-operation',
     width: 900,
     height: 700,

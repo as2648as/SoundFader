@@ -32,6 +32,9 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 | `--matrix-port <連接埠>` | 連到假的 Matrix，不連真的 |
 | `--data <資料夾>` | 設定與 WebView2 的資料存到別的地方 |
 | `--plugins <資料夾>` | 使用別的內建插件，預設是執行檔旁邊的 `plugins` |
+| `--tray` | 開啟後留在系統匣，不顯示視窗；開機啟動時使用 |
+
+關閉視窗會縮到系統匣，可在「設定 → 一般」改成結束程式。加上 `--data` 時，「開機時自動啟動」只存成設定，不寫入登錄檔。
 
 用正式版測試時，前兩個參數都要加：
 

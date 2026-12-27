@@ -30,7 +30,21 @@
 
   let note = $state('')
   const windowOnly = () => (note = '視窗按鈕只在正式程式有作用')
-  const controls = { maximized: false, minimize: windowOnly, toggleMaximize: windowOnly, close: windowOnly }
+  const controls = $state({
+    maximized: false,
+    closing: false,
+    minimize: windowOnly,
+    toggleMaximize: windowOnly,
+    close: () => {
+      const { closeToTray, trayNoticeShown } = panel.settings
+      if (closeToTray && !trayNoticeShown) controls.closing = true
+      else controls.leave(closeToTray ? 'tray' : 'quit')
+    },
+    leave: (how: 'tray' | 'quit') => {
+      note = how
+      window.left = how
+    },
+  })
 
   let active = $state<Scenario>({ ...core.scenario })
   const scenarios: [keyof Scenario, string, (on: boolean) => void][] = [

@@ -12,9 +12,9 @@ const panel = new Panel({
   nextFrame: (run) => requestAnimationFrame(run),
   now: () => performance.now(),
 })
+// 看不到畫面時不更新音量表：最小化與縮到系統匣。開機啟動時一開始就看不到
+panel.setVisible(!document.hidden)
 panel.start()
-
-// 看不到畫面時不更新音量表：最小化，以及之後的縮到系統匣
 document.addEventListener('visibilitychange', () => panel.setVisible(!document.hidden))
 
 mount(Main, {

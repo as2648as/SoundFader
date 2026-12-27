@@ -134,7 +134,7 @@ export class Panel {
     this.#visible = visible
     if (visible) {
       if (this.ready) void this.#subscribeMeters()
-    } else {
+    } else if (this.#metersFor !== null) {
       this.#metersFor = null
       this.#send(this.#request('meters.unsubscribe', {}))
     }

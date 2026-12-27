@@ -1,13 +1,16 @@
-//! 視窗外框：Tauri 沒有提供的圓角與最小尺寸處理。
+//! 視窗外框：Tauri 沒有提供的圓角、最小尺寸與記住位置。
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use soundfader_app::storage::WindowPlace;
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, SWP_NOSIZE, WINDOWPOS, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+    GetWindowPlacement, IsIconic, SW_HIDE, SW_SHOWMAXIMIZED, SWP_NOSIZE, SetWindowPlacement,
+    WINDOWPLACEMENT, WINDOWPOS, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
 };
 use windows::core::Result;
 
@@ -30,6 +33,46 @@ pub fn apply(hwnd: HWND) -> Result<()> {
         )?;
         SetWindowSubclass(hwnd, Some(enforce_min_size), SUBCLASS_ID, 0).ok()
     }
+}
+
+/// 目前的位置。最大化時是還原後的位置。
+pub fn place(hwnd: HWND) -> Result<WindowPlace> {
+    let mut placement = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..WINDOWPLACEMENT::default()
+    };
+    // SAFETY: placement 在呼叫期間有效，長度已填好。
+    unsafe { GetWindowPlacement(hwnd, &mut placement)? };
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = placement.rcNormalPosition;
+    Ok(WindowPlace {
+        left,
+        top,
+        right,
+        bottom,
+        maximized: placement.showCmd == SW_SHOWMAXIMIZED.0 as u32,
+    })
+}
+
+/// 回到上次的位置，視窗維持隱藏。上次的螢幕不在時，系統會移到看得到的地方。
+pub fn restore(hwnd: HWND, place: WindowPlace) -> Result<()> {
+    let placement = WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        showCmd: SW_HIDE.0 as u32,
+        rcNormalPosition: RECT {
+            left: place.left,
+            top: place.top,
+            right: place.right,
+            bottom: place.bottom,
+        },
+        ..WINDOWPLACEMENT::default()
+    };
+    // SAFETY: placement 在呼叫期間有效，長度已填好。
+    unsafe { SetWindowPlacement(hwnd, &placement) }
 }
 
 /// Tauri 的最小尺寸只在使用者拖曳邊框時生效；其他程式直接指定大小時，由這裡補上。
@@ -63,7 +106,7 @@ unsafe extern "system" fn enforce_min_size(
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GetWindowRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
         SetWindowPos, WINDOW_EX_STYLE, WS_POPUP,
@@ -73,12 +116,10 @@ mod tests {
     use super::*;
 
     /// 視窗沒有 WS_VISIBLE，測試時不會出現在桌面，也不會取得焦點。
-    #[test]
-    fn 其他程式把視窗縮得太小_維持最小尺寸() {
-        let mut rect = RECT::default();
-        // SAFETY: 視窗由這個執行緒建立、使用並銷毀；rect 在呼叫期間有效。
+    fn hidden_window() -> HWND {
+        // SAFETY: 所有參數都是常數；呼叫的測試負責銷毀。
         unsafe {
-            let hwnd = CreateWindowExW(
+            CreateWindowExW(
                 WINDOW_EX_STYLE::default(),
                 w!("STATIC"),
                 None,
@@ -92,7 +133,50 @@ mod tests {
                 None,
                 None,
             )
-            .unwrap();
+            .unwrap()
+        }
+    }
+
+    #[test]
+    fn 上次的螢幕已經拔除_視窗移到看得到的地方() {
+        let hwnd = hidden_window();
+        let lost = WindowPlace {
+            left: -30_000,
+            top: -30_000,
+            right: -28_800,
+            bottom: -29_200,
+            maximized: false,
+        };
+        restore(hwnd, lost).unwrap();
+        // SAFETY: 視窗由這個執行緒建立、使用並銷毀。
+        unsafe {
+            assert!(!MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).is_invalid());
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    #[test]
+    fn 記住位置後還原_回到同樣的位置與大小() {
+        let hwnd = hidden_window();
+        let place = WindowPlace {
+            left: 60,
+            top: 50,
+            right: 960,
+            bottom: 750,
+            maximized: false,
+        };
+        restore(hwnd, place).unwrap();
+        assert_eq!(super::place(hwnd).unwrap(), place);
+        // SAFETY: 視窗由這個執行緒建立、使用並銷毀。
+        unsafe { DestroyWindow(hwnd).unwrap() };
+    }
+
+    #[test]
+    fn 其他程式把視窗縮得太小_維持最小尺寸() {
+        let mut rect = RECT::default();
+        // SAFETY: 視窗由這個執行緒建立、使用並銷毀；rect 在呼叫期間有效。
+        unsafe {
+            let hwnd = hidden_window();
             apply(hwnd).unwrap();
 
             let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;

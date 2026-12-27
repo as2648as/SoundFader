@@ -189,6 +189,8 @@ export interface Settings {
   language: 'system' | 'zh-TW' | 'zh-CN' | 'ja' | 'en'
   startWithWindows: boolean
   closeToTray: boolean
+  /** 第一次關閉視窗時已經說明過會留在系統匣。 */
+  trayNoticeShown: boolean
   alwaysOnTop: boolean
   popup: 'needed' | 'all' | 'none'
   aiMark: 'flash' | 'tag' | 'none'

@@ -6,7 +6,11 @@ pub const USAGE: &str = "\
 可用的參數：
   --data <資料夾>         設定、版面與紀錄檔放在這裡，預設是 %APPDATA%/SoundFader
   --plugins <資料夾>      內建插件的位置，預設是執行檔旁邊的 plugins
-  --matrix-port <連接埠>  Matrix 插件連到假的 Matrix，不連真的";
+  --matrix-port <連接埠>  Matrix 插件連到假的 Matrix，不連真的
+  --tray                  開啟後留在系統匣，不顯示視窗；開機啟動時使用";
+
+/// 開機啟動時使用的參數。
+pub const TRAY: &str = "--tray";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
@@ -15,6 +19,14 @@ pub struct Options {
     pub matrix_port: Option<u16>,
     /// WebView2 的資料放在哪裡；沒有指定 `--data` 時用系統預設的位置
     pub webview: Option<PathBuf>,
+    pub starts_in_tray: bool,
+}
+
+impl Options {
+    /// 使用另外指定的資料夾，例如測試。這時不能更改電腦的設定。
+    pub fn is_isolated(&self) -> bool {
+        self.webview.is_some()
+    }
 }
 
 impl Options {
@@ -29,6 +41,7 @@ impl Options {
             plugins: program_dir.join("plugins"),
             matrix_port: None,
             webview: None,
+            starts_in_tray: false,
         };
         let mut arguments = arguments.into_iter();
         while let Some(name) = arguments.next() {
@@ -49,6 +62,7 @@ impl Options {
                         .map_err(|_| format!("--matrix-port 的「{port}」不是連接埠"))?;
                     options.matrix_port = Some(port);
                 }
+                TRAY => options.starts_in_tray = true,
                 _ => return Err(format!("不認得的參數 {name}")),
             }
         }
@@ -77,6 +91,7 @@ mod tests {
                 plugins: "C:/SoundFader/plugins".into(),
                 matrix_port: None,
                 webview: None,
+                starts_in_tray: false,
             }
         );
     }
@@ -90,6 +105,7 @@ mod tests {
             "50123",
             "--plugins",
             "D:/p",
+            "--tray",
         ];
         assert_eq!(
             parse(&arguments).unwrap(),
@@ -98,6 +114,7 @@ mod tests {
                 plugins: "D:/p".into(),
                 matrix_port: Some(50123),
                 webview: Some("D:/t/webview".into()),
+                starts_in_tray: true,
             }
         );
     }

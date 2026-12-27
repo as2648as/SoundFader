@@ -3,7 +3,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod desktop;
 mod instance;
+mod tray;
 mod window_frame;
 
 use std::error::Error;
@@ -14,9 +16,10 @@ use sf_host::Timing;
 use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::plugins;
-use tauri::{App, Manager, Webview, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::{App, Manager, WebviewWindowBuilder, WindowEvent};
 
 use crate::bridge::Bridge;
+use crate::desktop::Desktop;
 use crate::instance::Instance;
 
 fn main() -> ExitCode {
@@ -36,14 +39,19 @@ fn main() -> ExitCode {
         }
     };
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![bridge::connect, bridge::send])
+        .invoke_handler(tauri::generate_handler![
+            bridge::connect,
+            bridge::send,
+            desktop::window_events,
+            desktop::leave,
+        ])
         .setup(move |app| open(app, options, instance))
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
-                close(window);
+                desktop::close_requested(window);
             }
-            WindowEvent::Resized(_) => pause_when_minimized(window),
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) => desktop::moved_or_resized(window),
             _ => {}
         })
         .run(tauri::generate_context!())
@@ -63,6 +71,12 @@ fn read_options() -> Result<Options, String> {
 }
 
 fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<dyn Error>> {
+    // 測試用的資料夾不能更改電腦的開機啟動
+    let program = if options.is_isolated() {
+        None
+    } else {
+        Some(std::env::current_exe()?)
+    };
     let hub = tauri::async_runtime::block_on(async {
         Hub::start(Config {
             plugins: plugins::builtin(&options.plugins, options.matrix_port),
@@ -71,7 +85,9 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
             recheck: RECHECK,
         })
     })?;
+    let place = hub.window();
     app.manage(Bridge::new(hub));
+    app.manage(Desktop::default());
 
     let config = app
         .config()
@@ -86,41 +102,22 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     }
     let window = builder.build()?;
     window_frame::apply(window.hwnd()?)?;
-    // 外框設定好才顯示，避免先看到直角
-    window.show()?;
+    if let Some(place) = place {
+        window_frame::restore(window.hwnd()?, place)?;
+    }
+    desktop::follow_settings(app.handle(), program.as_deref())?;
+    if options.starts_in_tray {
+        window.as_ref().hide()?;
+    } else {
+        // 外框設定好才顯示，避免先看到直角
+        window.show()?;
+        if place.is_some_and(|place| place.maximized) {
+            window.maximize()?;
+        }
+    }
 
-    instance.on_open(move || {
-        let _ = window.unminimize();
-        let _ = window.set_focus();
-    });
+    let handle = app.handle().clone();
+    instance.on_open(move || desktop::open(&handle));
     app.manage(instance);
     Ok(())
-}
-
-/// 最小化時一併隱藏網頁，畫面才知道可以停止更新音量表；WebView2 不會自己處理。
-fn pause_when_minimized(window: &Window) {
-    let Some(main) = window.app_handle().get_webview_window(window.label()) else {
-        return;
-    };
-    let webview: &Webview = main.as_ref();
-    let _ = if window.is_minimized().unwrap_or(false) {
-        webview.hide()
-    } else {
-        webview.show()
-    };
-}
-
-/// 視窗先消失，再等獨奏還原與存檔完成才結束。
-fn close(window: &Window) {
-    let app = window.app_handle().clone();
-    if !app.state::<Instance>().close() {
-        // 還在還原與存檔，第二次關閉不能讓程式提早結束
-        return;
-    }
-    let _ = window.hide();
-    tauri::async_runtime::spawn(async move {
-        let hub = app.state::<Bridge>().hub.clone();
-        hub.shutdown().await;
-        app.exit(0);
-    });
 }

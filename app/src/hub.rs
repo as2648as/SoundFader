@@ -15,18 +15,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value as Json, json};
 use sf_api::{
     Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, Output,
-    PluginRequest, Request, SessionFile, Time,
+    PluginRequest, Request, SessionFile, Settings, Time,
 };
 use sf_core::{Phase, PluginEvent, RouteSpec};
 use sf_host::{Plugin, PluginHost, PluginLog, PluginMessage, Timing};
 use sf_protocol::{GetIcon, OnReturn};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
 use crate::listing::{Found, Pair, Progress, connected_routes};
 use crate::plugins::{Arrived, Installed, Keeper, ask, load_failure, translate};
-use crate::storage::{Storage, VERSION};
+use crate::storage::{Storage, VERSION, WindowPlace};
 use crate::texts;
 
 /// 程式或裝置再次出現時，要不要重新套用 SoundFader 記住的音量與靜音。
@@ -77,20 +77,45 @@ enum Input {
     Listed(String, u64, Vec<Found>),
     /// 這些組合全部列完
     ListingDone(String, u64, Vec<Pair>),
+    WindowMoved(WindowPlace),
     Shutdown(oneshot::Sender<()>),
 }
 
 /// 送出操作的入口，可以複製到其他執行緒使用。
 #[derive(Clone)]
-pub struct Hub(mpsc::UnboundedSender<Input>);
+pub struct Hub {
+    inputs: mpsc::UnboundedSender<Input>,
+    settings: watch::Receiver<Settings>,
+    window: Option<WindowPlace>,
+}
 
 impl Hub {
     /// 讀取存檔並啟動插件。要在 tokio runtime 內呼叫。
     pub fn start(config: Config) -> io::Result<Self> {
         let (sender, received) = mpsc::unbounded_channel();
         let worker = Worker::new(config, sender.clone())?;
+        let hub = Self {
+            inputs: sender,
+            settings: worker.settings.subscribe(),
+            window: worker.window,
+        };
         tokio::spawn(worker.run(received));
-        Ok(Self(sender))
+        Ok(hub)
+    }
+
+    /// 目前的設定，改變時會收到通知。視窗與系統匣依它調整。
+    pub fn settings(&self) -> watch::Receiver<Settings> {
+        self.settings.clone()
+    }
+
+    /// 上次關閉時視窗的位置。
+    pub fn window(&self) -> Option<WindowPlace> {
+        self.window
+    }
+
+    /// 記住視窗的位置，稍後存檔。
+    pub fn window_moved(&self, place: WindowPlace) {
+        let _ = self.inputs.send(Input::WindowMoved(place));
     }
 
     pub async fn connect(
@@ -99,25 +124,25 @@ impl Hub {
         port: Box<dyn Port>,
     ) -> Result<ConnectionId, ApiError> {
         let (reply, connected) = oneshot::channel();
-        let _ = self.0.send(Input::Connect(client, port, reply));
+        let _ = self.inputs.send(Input::Connect(client, port, reply));
         connected
             .await
             .unwrap_or_else(|_| Err(ApiError::new(ErrorCode::Failed, "程式正在結束")))
     }
 
     pub fn disconnect(&self, connection: ConnectionId) {
-        let _ = self.0.send(Input::Disconnect(connection));
+        let _ = self.inputs.send(Input::Disconnect(connection));
     }
 
     /// 結果由 [`Port::reply`] 送回。
     pub fn request(&self, connection: ConnectionId, request: Request) {
-        let _ = self.0.send(Input::Request(connection, request));
+        let _ = self.inputs.send(Input::Request(connection, request));
     }
 
     /// 解除獨奏與「按住」、存檔並結束所有插件，完成後才返回。
     pub async fn shutdown(&self) {
         let (done, finished) = oneshot::channel();
-        let _ = self.0.send(Input::Shutdown(done));
+        let _ = self.inputs.send(Input::Shutdown(done));
         let _ = finished.await;
     }
 }
@@ -154,6 +179,8 @@ struct Worker {
     arrived: mpsc::Receiver<(String, Arrived)>,
     inputs: mpsc::UnboundedSender<Input>,
     unsaved: Vec<File>,
+    settings: watch::Sender<Settings>,
+    window: Option<WindowPlace>,
     save_at: Option<Instant>,
     stopping: Vec<Stopping>,
     log: Arc<PluginLog>,
@@ -183,6 +210,7 @@ impl Worker {
             .iter()
             .map(|plugin| plugin.info.clone())
             .collect();
+        let settings = watch::Sender::new(loaded.files.settings.settings.clone());
         let mut api = Api::new(loaded.files, infos, time);
         api.set_on_return(LEVELS_ON_RETURN);
 
@@ -220,6 +248,8 @@ impl Worker {
             arrived,
             inputs,
             unsaved: Vec::new(),
+            settings,
+            window: loaded.window,
             save_at: None,
             stopping: Vec::new(),
             log,
@@ -363,6 +393,11 @@ impl Worker {
                 }
                 return;
             }
+            Input::WindowMoved(place) => {
+                self.window = Some(place);
+                self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
+                return;
+            }
             // 結束由 `run` 處理
             Input::Shutdown(_) => return,
         };
@@ -447,7 +482,13 @@ impl Worker {
                     self.session = *session;
                     self.save_session();
                 }
-                Output::Save(file) => self.save_soon(file),
+                Output::Save(file) => {
+                    if file == File::Settings {
+                        self.settings
+                            .send_replace(self.api.settings_file().settings);
+                    }
+                    self.save_soon(file);
+                }
                 Output::Plugin { plugin, request } => requests.push((plugin, request)),
                 Output::App { ticket, action } => queue.extend(self.act(ticket, action)),
                 Output::Disconnect(connection) => {
@@ -714,10 +755,13 @@ impl Worker {
             };
             self.report_save(result);
         }
+        self.save_session();
     }
 
     fn save_session(&mut self) {
-        let result = self.storage.save_session(&self.session, &self.listed);
+        let result = self
+            .storage
+            .save_session(&self.session, &self.listed, self.window);
         self.report_save(result);
     }
 

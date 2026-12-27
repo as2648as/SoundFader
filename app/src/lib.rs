@@ -5,7 +5,9 @@
 //! - [`listing`]：來源或群組第一次出現時，找出已經接通的路由。
 //! - [`storage`]：設定、版面與狀態的存檔。
 //! - [`options`]：啟動參數。
+//! - [`autostart`]：開機啟動。
 
+pub mod autostart;
 pub mod hub;
 pub mod listing;
 pub mod options;

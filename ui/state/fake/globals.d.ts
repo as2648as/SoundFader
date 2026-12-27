@@ -7,5 +7,7 @@ declare global {
     fakeCore: FakeCore
     panel: Panel
     stillLevels?: StillLevels
+    /** 關閉視窗後怎麼離開。 */
+    left?: 'tray' | 'quit'
   }
 }
