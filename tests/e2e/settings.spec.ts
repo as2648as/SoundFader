@@ -157,6 +157,41 @@ test.describe('連線', () => {
     await expect(lamps).toHaveCount(2)
   })
 
+  test('隱藏的程式與群組_依插件列出並可重新顯示', async ({ page, panel }) => {
+    await page.evaluate(() => {
+      window.fakeCore.setWindows(true)
+      const hide = (method: 'fader.update' | 'group.update', id: string) =>
+        window.fakeCore.request(method, { id, hidden: true })
+      return Promise.all([hide('fader.update', 'w3'), hide('group.update', 'ws2'), hide('fader.update', 'f1')])
+    })
+    await openSettings(page, '連線')
+    const items = page.locator('[role=tabpanel] li')
+    // 同一個程式在三個裝置都有，只列一次
+    await expect(items).toHaveText([
+      /麥克風\s*Topping DAC/,
+      /耳機\s*群組/,
+      /Steam\s*喇叭、耳機、VBMatrix In 1/,
+      /OBS\s*喇叭/,
+    ])
+    await page.getByRole('button', { name: '重新顯示 Steam' }).click()
+    await page.getByRole('button', { name: '重新顯示 耳機' }).click()
+    await expect(items).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await page.getByRole('tab', { name: '耳機' }).click()
+    await expect(panel.channel('w7')).toBeVisible()
+  })
+
+  test('隱藏的程式沒在執行_標示未執行，仍可重新顯示', async ({ page }) => {
+    await page.evaluate(() => {
+      window.fakeCore.setWindows(true)
+      window.fakeCore.setStopped('ws', true)
+    })
+    await openSettings(page, '連線')
+    await expect(page.locator('[role=tabpanel] li')).toHaveText([/OBS\s*未執行/])
+    await page.getByRole('button', { name: '重新顯示 OBS' }).click()
+    await expect(page.locator('[role=tabpanel] li')).toHaveCount(0)
+  })
+
   test('插件多次當掉_說明原因並可重新啟動', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setPluginState('matrix', 'failed'))
     await openSettings(page, '連線')

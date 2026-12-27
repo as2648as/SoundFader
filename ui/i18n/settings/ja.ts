@@ -116,6 +116,7 @@ export const settingsJa = {
   hiddenGroup: 'グループ',
   version: 'バージョン',
   notRunning: '未起動',
+  listSeparator: '、',
   sceneName: 'シーンの名前',
   sceneRemoved: 'シーン「{name}」を削除しました',
   latencyValue: '約 {ms} ms',

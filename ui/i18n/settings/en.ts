@@ -116,6 +116,7 @@ export const settingsEn = {
   hiddenGroup: 'Group',
   version: 'Version',
   notRunning: 'Not running',
+  listSeparator: ', ',
   sceneName: 'Scene name',
   sceneRemoved: 'Deleted the scene “{name}”',
   latencyValue: 'About {ms} ms',

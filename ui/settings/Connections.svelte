@@ -5,6 +5,8 @@
   import { t } from '../i18n/index.svelte.ts'
   import type { Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import { hiddenItems } from '../state/hidden.ts'
+  import HiddenList from './HiddenList.svelte'
   import PluginRow from './PluginRow.svelte'
 
   let { panel }: { panel: Panel } = $props()
@@ -49,6 +51,7 @@
 <h3>{t('plugins')}</h3>
 {#each plugins as plugin (plugin.id)}
   <PluginRow {panel} {plugin} />
+  <HiddenList items={hiddenItems(panel, plugin.id)} />
 {/each}
 
 <h3>{t('showEngineInfo')}</h3>

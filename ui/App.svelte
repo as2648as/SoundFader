@@ -112,10 +112,8 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.defaultPrevented) return
-    if (popup) {
-      event.stopPropagation()
-      close(true)
-    } else if (inSettings) toggleSettings()
+    if (popup) close(true)
+    else if (inSettings) toggleSettings()
   }
 
   function toggleSettings() {
@@ -137,10 +135,9 @@
   }
 </script>
 
-<svelte:window {onpointerdown} onblur={() => popup?.kind !== 'messages' && close()} />
+<!-- 按下的按鈕消失後焦點會離開面板，所以 Esc 由整個視窗接收 -->
+<svelte:window {onpointerdown} {onkeydown} onblur={() => popup?.kind !== 'messages' && close()} />
 
-<!-- 只攔截 Esc 來關閉浮動視窗，其他按鍵由各元件處理 -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="app"
   lang={language}
@@ -148,7 +145,6 @@
   style:--live={settings?.accent}
   style:--on-live={onAccent}
   bind:this={root}
-  {onkeydown}
   {@attach highlightScrollbars}
 >
   <TitleBar

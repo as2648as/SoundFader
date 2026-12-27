@@ -116,6 +116,7 @@ export const settingsZhCN = {
   hiddenGroup: '群组',
   version: '版本',
   notRunning: '未运行',
+  listSeparator: '、',
   sceneName: '场景名称',
   sceneRemoved: '已删除场景“{name}”',
   latencyValue: '约 {ms} ms',

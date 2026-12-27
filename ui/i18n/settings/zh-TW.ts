@@ -117,6 +117,7 @@ export const settingsZhTW = {
   hiddenGroup: '群組',
   version: '版本',
   notRunning: '未執行',
+  listSeparator: '、',
   sceneName: '場景名稱',
   sceneRemoved: '已刪除場景「{name}」',
   latencyValue: '約 {ms} ms',
