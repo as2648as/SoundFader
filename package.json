@@ -12,6 +12,8 @@
     "build": "tauri build",
     "dev:ui": "vite",
     "build:ui": "vite build",
+    "build:plugin": "node scripts/build-plugin.ts",
+    "schema": "cargo run --quiet -p sf-plugin-check -- --schema > docs/plugin-protocol.schema.json",
     "check": "pnpm check:rust && pnpm check:ui && pnpm check:licenses && pnpm check:core-names",
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked --config \"build.warnings='deny'\" -- -D warnings && cargo test --workspace --locked",
     "check:ui": "svelte-check --tsconfig ./ui/tsconfig.json --fail-on-warnings && tsc -p tsconfig.node.json && vitest run",

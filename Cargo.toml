@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/sf-core", "crates/sf-api", "crates/sf-protocol", "crates/sf-host", "app"]
+members = [
+  "crates/sf-core",
+  "crates/sf-api",
+  "crates/sf-protocol",
+  "crates/sf-host",
+  "plugins/demo",
+  "tools/plugin-check",
+  "app",
+]
 
 [workspace.package]
 version = "0.1.0"

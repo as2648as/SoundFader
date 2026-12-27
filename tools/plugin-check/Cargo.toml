@@ -1,0 +1,25 @@
+[package]
+name = "sf-plugin-check"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+default-run = "sf-plugin-check"
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sf-host = { path = "../../crates/sf-host" }
+sf-protocol = { path = "../../crates/sf-protocol", features = ["schema"] }
+tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+
+# 測試用的插件，放在 bin 才能由測試取得執行檔位置
+[[bin]]
+name = "sf-plugin-check-sample"
+path = "tests/support/sample_plugin.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "sf-plugin-check"
+path = "src/main.rs"

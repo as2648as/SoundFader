@@ -1,0 +1,8 @@
+{
+  "id": "soundfader.demo",
+  "name": "SoundFader Demo",
+  "version": "0.1.0",
+  "protocol": "0.1",
+  "run": ["soundfader-demo.exe"],
+  "locale": "en"
+}

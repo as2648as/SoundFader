@@ -1,0 +1,225 @@
+//! 只看訊息內容就能判斷的規則。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use sf_protocol::{Catalog, Label, Master, Notice, NoticeAction, Range, Scope, Text, Value};
+
+/// 可以設定的項目，以及它能接受的值。
+pub enum Kind {
+    Volume(Range),
+    Mute,
+    Switch,
+    Choice(Vec<String>),
+}
+
+impl Kind {
+    pub fn accepts(&self, value: &Value) -> bool {
+        match (self, value) {
+            (Self::Volume(_), Value::Level(_)) | (Self::Mute | Self::Switch, Value::Switch(_)) => {
+                true
+            }
+            (Self::Choice(items), Value::Choice(item)) => items.contains(item),
+            _ => false,
+        }
+    }
+}
+
+/// 所有可以設定的項目；同一個代號出現多次時一併列出，由呼叫端判斷。
+pub fn settable(catalog: &Catalog) -> Vec<(&str, Kind)> {
+    let mut items = Vec::new();
+    for group in &catalog.groups {
+        if let Some(Master::Plugin {
+            volume,
+            mute,
+            range,
+        }) = &group.master
+        {
+            items.push((volume.as_str(), Kind::Volume(*range)));
+            items.extend(mute.iter().map(|id| (id.as_str(), Kind::Mute)));
+        }
+    }
+    for fader in &catalog.faders {
+        items.extend(
+            fader
+                .volumes
+                .iter()
+                .map(|id| (id.as_str(), Kind::Volume(fader.range))),
+        );
+        items.extend(fader.mutes.iter().map(|id| (id.as_str(), Kind::Mute)));
+    }
+    items.extend(
+        catalog
+            .switches
+            .iter()
+            .map(|switch| (switch.id.as_str(), Kind::Switch)),
+    );
+    items.extend(catalog.options.iter().map(|option| {
+        let choices = option.items.iter().map(|item| item.id.clone()).collect();
+        (option.id.as_str(), Kind::Choice(choices))
+    }));
+    items
+}
+
+/// 所有電平；同一個電平可以給多支推桿使用。
+pub fn meters(catalog: &Catalog) -> BTreeSet<&str> {
+    let groups = catalog.groups.iter().flat_map(|group| &group.meters);
+    let faders = catalog.faders.iter().flat_map(|fader| &fader.meters);
+    groups.chain(faders).map(String::as_str).collect()
+}
+
+pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut check_ids = |kind: &str, ids: Vec<&str>| {
+        let mut seen = BTreeSet::new();
+        for id in ids {
+            if id.is_empty() {
+                problems.push(format!("{kind}的代號不能是空的"));
+            } else if !seen.insert(id) {
+                problems.push(format!("{kind}「{id}」重複"));
+            }
+        }
+    };
+    check_ids("群組", ids(&catalog.groups, |group| &group.id));
+    check_ids("推桿", ids(&catalog.faders, |fader| &fader.id));
+    check_ids("來源", ids(&catalog.sources, |source| &source.id));
+    check_ids("指令", ids(&catalog.commands, |command| &command.id));
+    let settable: Vec<&str> = settable(catalog).into_iter().map(|(id, _)| id).collect();
+    check_ids("項目", settable.clone());
+    for id in meters(catalog) {
+        if settable.contains(&id) {
+            problems.push(format!("電平「{id}」和可設定的項目用了相同代號"));
+        }
+    }
+
+    let groups: BTreeSet<&str> = ids(&catalog.groups, |group| &group.id)
+        .into_iter()
+        .collect();
+    for fader in &catalog.faders {
+        let id = &fader.id;
+        if !groups.contains(fader.group.as_str()) {
+            problems.push(format!("推桿「{id}」指向不存在的群組「{}」", fader.group));
+        }
+        if fader.volumes.is_empty() && fader.mutes.is_empty() {
+            problems.push(format!("推桿「{id}」沒有音量也沒有靜音"));
+        }
+    }
+    for (id, kind) in self::settable(catalog) {
+        if let Kind::Volume(range) = kind
+            && range.min >= range.max
+        {
+            problems.push(format!("音量「{id}」的範圍下限不低於上限"));
+        }
+    }
+    for option in &catalog.options {
+        let id = &option.id;
+        let mut items = BTreeSet::new();
+        if option.items.is_empty() {
+            problems.push(format!("選項「{id}」沒有項目"));
+        }
+        for item in &option.items {
+            if item.id.is_empty() || item.id == "-inf" {
+                problems.push(format!("選項「{id}」的項目代號不能是空的或 -inf"));
+            } else if !items.insert(&item.id) {
+                problems.push(format!("選項「{id}」的項目「{}」重複", item.id));
+            }
+        }
+        if !scope_exists(catalog, &option.scope) {
+            problems.push(format!("選項「{id}」屬於不存在的群組或推桿"));
+        }
+    }
+    problems
+}
+
+fn ids<T>(items: &[T], id: impl Fn(&T) -> &String) -> Vec<&str> {
+    items.iter().map(|item| id(item).as_str()).collect()
+}
+
+fn scope_exists(catalog: &Catalog, scope: &Scope) -> bool {
+    match scope {
+        Scope::Plugin | Scope::SystemDevice { .. } => true,
+        Scope::Group { id } => catalog.groups.iter().any(|group| group.id == *id),
+        Scope::Fader { id } => catalog.faders.iter().any(|fader| fader.id == *id),
+    }
+}
+
+pub fn notice_problems(notice: &Notice, catalog: &Catalog) -> Vec<String> {
+    let id = &notice.id;
+    let mut problems = Vec::new();
+    if notice.buttons.len() > 2 {
+        problems.push(format!("提醒「{id}」超過兩個按鈕"));
+    }
+    if notice
+        .buttons
+        .iter()
+        .filter(|button| button.primary)
+        .count()
+        > 1
+    {
+        problems.push(format!("提醒「{id}」有多個主要按鈕"));
+    }
+    for button in &notice.buttons {
+        let exists = match &button.action {
+            NoticeAction::Command { id } => {
+                catalog.commands.iter().any(|command| command.id == *id)
+            }
+            NoticeAction::Option { id, item } => catalog.options.iter().any(|option| {
+                option.id == *id && option.items.iter().any(|choice| choice.id == *item)
+            }),
+        };
+        if !exists {
+            problems.push(format!("提醒「{id}」的按鈕指向不存在的指令或選項"));
+        }
+    }
+    let targets = notice.items.iter().filter_map(|item| item.target.as_ref());
+    for scope in targets.chain([&notice.scope]) {
+        if !scope_exists(catalog, scope) {
+            problems.push(format!("提醒「{id}」指向不存在的群組或推桿"));
+        }
+    }
+    problems
+}
+
+pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
+    let mut labels: Vec<&Label> = Vec::new();
+    for group in &catalog.groups {
+        labels.push(&group.name);
+        labels.extend(group.channels.iter().map(|channel| &channel.name));
+    }
+    for source in &catalog.sources {
+        labels.push(&source.name);
+        labels.extend(source.channels.iter().map(|channel| &channel.name));
+    }
+    for option in &catalog.options {
+        labels.push(&option.name);
+        labels.extend(option.items.iter().map(|item| &item.name));
+    }
+    labels.extend(catalog.faders.iter().map(|fader| &fader.name));
+    labels.extend(catalog.switches.iter().map(|switch| &switch.name));
+    labels.extend(catalog.commands.iter().map(|command| &command.name));
+    labels
+        .into_iter()
+        .filter_map(|label| match label {
+            Label::Text(text) => Some(text),
+            Label::Literal(_) => None,
+        })
+        .collect()
+}
+
+pub fn notice_texts(notice: &Notice) -> Vec<&Text> {
+    let mut texts = vec![&notice.title];
+    texts.extend(&notice.body);
+    for item in &notice.items {
+        texts.push(&item.title);
+        texts.extend(&item.body);
+    }
+    texts.extend(notice.buttons.iter().map(|button| &button.label));
+    texts
+}
+
+/// 每個項目能接受的值，依代號查詢。
+pub fn kinds(catalog: &Catalog) -> BTreeMap<String, Kind> {
+    settable(catalog)
+        .into_iter()
+        .map(|(id, kind)| (id.to_owned(), kind))
+        .collect()
+}

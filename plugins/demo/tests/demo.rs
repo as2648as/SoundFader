@@ -1,0 +1,256 @@
+//! 由真的插件管理員執行範例插件，確認從外面看得到的行為。
+#![allow(non_snake_case)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use sf_host::{
+    End, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
+};
+use sf_protocol::{Db, List, Resolve, Run, Scope, Set, SetItem, State, Value, Watch};
+
+/// 只用來避免測試卡住，正常情況不會等到。
+const WATCHDOG: Duration = Duration::from_secs(20);
+
+/// 組成一個完整的插件資料夾；可以換識別碼，讓同一個插件執行兩份。
+fn plugin_folder(test: &str, id: &str) -> PathBuf {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("demo")
+        .join(test)
+        .join(id);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("locales")).unwrap();
+    fs::hard_link(
+        env!("CARGO_BIN_EXE_soundfader-demo"),
+        dir.join("soundfader-demo.exe"),
+    )
+    .unwrap();
+    for locale in fs::read_dir(source.join("locales")).unwrap() {
+        let locale = locale.unwrap();
+        fs::copy(locale.path(), dir.join("locales").join(locale.file_name())).unwrap();
+    }
+    let manifest = fs::read_to_string(source.join("plugin.json")).unwrap();
+    fs::write(
+        dir.join("plugin.json"),
+        manifest.replace("soundfader.demo", id),
+    )
+    .unwrap();
+    dir
+}
+
+fn host(test: &str) -> PluginHost {
+    let logs = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("demo")
+        .join(test)
+        .join("logs");
+    let timing = Timing {
+        restart_delays: vec![Duration::from_millis(1)],
+        ..Timing::default()
+    };
+    PluginHost::new(logs, timing).unwrap()
+}
+
+/// 啟動一份範例插件，等到可以送出要求。
+async fn start(host: &mut PluginHost, test: &str, id: &str) -> (Plugin, PluginEvents, u32) {
+    let package = PluginPackage::load(&plugin_folder(test, id)).unwrap();
+    let (plugin, mut events) = host.start(package).unwrap();
+    let process_id = wait_until_running(&mut events).await;
+    (plugin, events, process_id)
+}
+
+async fn wait_for<T>(
+    events: &mut PluginEvents,
+    mut pick: impl FnMut(PluginEvent) -> Option<T>,
+) -> T {
+    tokio::time::timeout(WATCHDOG, async {
+        loop {
+            let event = events.recv().await.expect("還沒等到就沒有事件了");
+            if let Some(value) = pick(event) {
+                return value;
+            }
+        }
+    })
+    .await
+    .expect("等不到預期的事件")
+}
+
+async fn wait_until_running(events: &mut PluginEvents) -> u32 {
+    wait_for(events, |event| match event {
+        PluginEvent::Running { process_id } => Some(process_id),
+        _ => None,
+    })
+    .await
+}
+
+/// 等插件回報某個項目的值。
+async fn reported(events: &mut PluginEvents, id: &str) -> Value {
+    wait_for(events, |event| match event {
+        PluginEvent::Message(PluginMessage::State(State { items, .. })) => items
+            .into_iter()
+            .find(|item| item.id == id)
+            .map(|item| item.value),
+        _ => None,
+    })
+    .await
+}
+
+fn set(id: &str, value: Value, create: bool) -> Set {
+    Set {
+        items: vec![SetItem {
+            id: id.to_owned(),
+            value,
+            create,
+        }],
+    }
+}
+
+fn watch(id: &str) -> Watch {
+    Watch {
+        items: vec![id.to_owned()],
+        meters: Vec::new(),
+    }
+}
+
+fn run(command: &str) -> Run {
+    Run {
+        command: command.to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn 設定音量_回報實際的值() {
+    let mut host = host("set");
+    let (plugin, mut events, _) = start(&mut host, "set", "test.demo").await;
+    let volume = set("browser.volume", Value::Level(Db(-20.0)), false);
+    let result = plugin.request(&volume).await.unwrap();
+    assert_eq!((result.sent, result.failed), (1, vec![]));
+    assert_eq!(
+        reported(&mut events, "browser.volume").await,
+        Value::Level(Db(-20.0))
+    );
+}
+
+#[tokio::test]
+async fn 強制結束插件_自動恢復且其他插件不受影響() {
+    let mut host = host("killed");
+    let (plugin, mut events, process_id) = start(&mut host, "killed", "test.killed").await;
+    let (other, mut other_events, _) = start(&mut host, "killed", "test.other").await;
+    let volume = set("browser.volume", Value::Level(Db(-20.0)), false);
+    other.request(&volume).await.unwrap();
+
+    let killed = Command::new("taskkill")
+        .args(["/F", "/PID", &process_id.to_string()])
+        .output()
+        .unwrap();
+    assert!(killed.status.success());
+
+    let new_process_id = wait_until_running(&mut events).await;
+    assert_ne!(new_process_id, process_id);
+    assert!(!plugin.request(&List {}).await.unwrap().faders.is_empty());
+
+    // 另一個插件沒有重啟過：仍記得剛才的音量，事件中也沒有出現重啟
+    other.request(&watch("browser.volume")).await.unwrap();
+    host.stop("test.other").await;
+    let mut values = Vec::new();
+    let end = wait_for(&mut other_events, |event| match event {
+        PluginEvent::Message(PluginMessage::State(state)) => {
+            values.extend(state.items.into_iter().map(|item| item.value));
+            None
+        }
+        PluginEvent::Restarting { failure, .. } => panic!("不應該重啟：{failure}"),
+        PluginEvent::Ended(end) => Some(end),
+        _ => None,
+    })
+    .await;
+    assert_eq!(end, End::Stopped { forced: false });
+    assert_eq!(values, vec![Value::Level(Db(-20.0)); 2]);
+}
+
+#[tokio::test]
+async fn 路由還沒建立_明確要求時才先靜音再建立() {
+    let mut host = host("route");
+    let (plugin, mut events, _) = start(&mut host, "route", "test.demo").await;
+    let route = Resolve {
+        source: "guitar".to_owned(),
+        group: "stream".to_owned(),
+        channels: Vec::new(),
+    };
+    let resolved = plugin.request(&route).await.unwrap();
+    let volume = &resolved.fader.volumes[0];
+    assert!(resolved.missing.contains(volume));
+
+    let level = Value::Level(Db(-6.0));
+    let refused = plugin.request(&set(volume, level.clone(), false)).await;
+    assert_eq!(refused.unwrap().failed.len(), 1);
+    assert_eq!(
+        plugin.request(&route).await.unwrap().missing,
+        resolved.missing
+    );
+
+    let created = plugin.request(&set(volume, level, true)).await;
+    assert_eq!(created.unwrap().sent, 1);
+    assert_eq!(plugin.request(&route).await.unwrap().missing.len(), 0);
+    let mute = &resolved.fader.mutes[0];
+    plugin.request(&watch(mute)).await.unwrap();
+    assert_eq!(reported(&mut events, mute).await, Value::Switch(true));
+}
+
+#[tokio::test]
+async fn 改變會移動推桿的選項_推桿換到另一組() {
+    let mut host = host("move");
+    let (plugin, mut events, _) = start(&mut host, "move", "test.demo").await;
+    let output = Value::Choice("stream".to_owned());
+    plugin
+        .request(&set("music.output", output, false))
+        .await
+        .unwrap();
+    wait_for(&mut events, |event| {
+        matches!(event, PluginEvent::Message(PluginMessage::Changed)).then_some(())
+    })
+    .await;
+    let catalog = plugin.request(&List {}).await.unwrap();
+    let music = catalog.faders.iter().find(|fader| fader.id == "music");
+    assert_eq!(music.unwrap().group, "stream");
+}
+
+#[tokio::test]
+async fn 限制增益_提醒並降低上限_解除後收回() {
+    let mut host = host("limit");
+    let (plugin, mut events, _) = start(&mut host, "limit", "test.demo").await;
+    async fn max(plugin: &Plugin) -> Db {
+        plugin.request(&List {}).await.unwrap().faders[0].range.max
+    }
+
+    plugin.request(&run("limit")).await.unwrap();
+    let notice = wait_for(&mut events, |event| match event {
+        PluginEvent::Message(PluginMessage::Notice(notice)) => Some(notice),
+        _ => None,
+    })
+    .await;
+    assert_eq!(notice.scope, Scope::Plugin);
+    assert_eq!(max(&plugin).await, Db(0.0));
+
+    plugin.request(&run("unlimit")).await.unwrap();
+    let withdrawn = wait_for(&mut events, |event| match event {
+        PluginEvent::Message(PluginMessage::Withdraw(withdraw)) => Some(withdraw.id),
+        _ => None,
+    })
+    .await;
+    assert_eq!(withdrawn, notice.id);
+    assert_eq!(max(&plugin).await, Db(12.0));
+}
+
+#[tokio::test]
+async fn 用檢查工具執行_只略過沒有出現的提醒_其他都通過() {
+    let options = sf_plugin_check::Options {
+        change_values: true,
+        builtin: true,
+        ..sf_plugin_check::Options::default()
+    };
+    let report = sf_plugin_check::check(&plugin_folder("check", "test.demo"), &options).await;
+    assert!(report.passed(), "{report}");
+    assert_eq!(report.skipped(), 1, "{report}");
+}

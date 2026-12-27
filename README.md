@@ -2,7 +2,7 @@
 
 Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個支援的軟體是 VB-Audio Matrix。
 
-目前只有專案骨架：可以開啟空白視窗，還沒有推桿功能。
+目前可以開啟空白視窗，還沒有推桿功能。插件協定、插件管理員與範例插件已完成，但主程式還沒有接上插件。
 
 ## 需要的工具
 
@@ -17,6 +17,16 @@ Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個
 pnpm install
 pnpm dev      # 開啟開發版視窗，修改介面會立即更新
 pnpm build    # 產生 target/release/soundfader.exe
+```
+
+## 插件
+
+插件是獨立程式，用標準輸入輸出和 SoundFader 交換 JSON。寫法見 `docs/plugin-development.md`。
+
+```sh
+pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/
+cargo run -p sf-plugin-check -- target/plugins/demo    # 檢查插件是否符合協定
+pnpm schema               # 修改協定後，更新 docs/plugin-protocol.schema.json
 ```
 
 ## 檢查
@@ -38,6 +48,8 @@ pnpm check
 | `crates/sf-api/` | 控制接口，畫面、AI、遠端共用 |
 | `crates/sf-protocol/` | 插件訊息格式，不依賴核心 |
 | `crates/sf-host/` | 插件管理員 |
+| `plugins/demo/` | 範例插件，也是測試用的假軟體 |
+| `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式 |
 | `ui/` | Svelte 介面 |
 | `scripts/` | 檢查工具 |

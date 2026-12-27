@@ -2500,6 +2500,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-plugin-check"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sf-host",
+ "sf-protocol",
+ "tokio",
+]
+
+[[package]]
+name = "sf-plugin-demo"
+version = "0.1.0"
+dependencies = [
+ "sf-host",
+ "sf-plugin-check",
+ "sf-protocol",
+ "tokio",
+]
+
+[[package]]
 name = "sf-protocol"
 version = "0.1.0"
 dependencies = [

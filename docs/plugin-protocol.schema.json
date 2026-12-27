@@ -1,0 +1,1792 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "anyOf": [
+    {
+      "$ref": "#/definitions/HostMessage"
+    },
+    {
+      "$ref": "#/definitions/PluginMessage"
+    }
+  ],
+  "definitions": {
+    "Arg": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "文字參數。數字由 SoundFader 依語言排版，所以不要先轉成文字。"
+    },
+    "Availability": {
+      "description": "推桿與群組的標準狀態。",
+      "oneOf": [
+        {
+          "description": "使用中",
+          "enum": [
+            "active"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "閒置：變淡，仍可調整",
+          "enum": [
+            "idle"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "不存在：依 `whenAbsent` 顯示",
+          "enum": [
+            "absent"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "AvailabilityItem": {
+      "properties": {
+        "availability": {
+          "$ref": "#/definitions/Availability"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "availability",
+        "id"
+      ],
+      "type": "object"
+    },
+    "Catalog": {
+      "description": "`list` 的結果。陣列的順序就是預設的顯示順序。",
+      "properties": {
+        "commands": {
+          "items": {
+            "$ref": "#/definitions/Command"
+          },
+          "type": "array"
+        },
+        "faders": {
+          "description": "自動列出的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得",
+          "items": {
+            "$ref": "#/definitions/Fader"
+          },
+          "type": "array"
+        },
+        "groups": {
+          "items": {
+            "$ref": "#/definitions/Group"
+          },
+          "type": "array"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/definitions/Choice"
+          },
+          "type": "array"
+        },
+        "sources": {
+          "description": "可以接到群組的來源；不支援路由的軟體不用填",
+          "items": {
+            "$ref": "#/definitions/Source"
+          },
+          "type": "array"
+        },
+        "switches": {
+          "items": {
+            "$ref": "#/definitions/Switch"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "Changed": {
+      "description": "清單變了，請重新 `list`，並重新 `resolve` 用到的路由。",
+      "type": "object"
+    },
+    "Channel": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ChannelPair": {
+      "properties": {
+        "from": {
+          "description": "來源的聲道代號",
+          "type": "string"
+        },
+        "to": {
+          "description": "群組的聲道代號",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "Choice": {
+      "description": "從幾個項目選一個。目前是哪個由 `state` 回報，值是項目的代號。",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "inTitle": {
+          "description": "直接顯示在群組標題",
+          "type": "boolean"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/definitions/ChoiceItem"
+          },
+          "type": "array"
+        },
+        "moves": {
+          "description": "改變後推桿會換到另一組",
+          "type": "boolean"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        },
+        "risky": {
+          "description": "有風險，要再按一次確認",
+          "type": "boolean"
+        },
+        "scope": {
+          "$ref": "#/definitions/Scope",
+          "description": "屬於誰，決定顯示在哪個選單"
+        }
+      },
+      "required": [
+        "id",
+        "items",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ChoiceItem": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Command": {
+      "description": "執行一次的動作，沒有持續狀態。",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        },
+        "risky": {
+          "description": "有風險，要再按一次確認",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Connection": {
+      "enum": [
+        "connected",
+        "offline",
+        "restarting"
+      ],
+      "type": "string"
+    },
+    "Db": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "const": "-inf"
+        }
+      ],
+      "description": "音量或電平，單位是 dB；負無限大寫成 \"-inf\""
+    },
+    "Direction": {
+      "oneOf": [
+        {
+          "description": "播放裝置",
+          "enum": [
+            "playback"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "錄音裝置",
+          "enum": [
+            "recording"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "Done": {
+      "description": "完成，沒有其他內容。",
+      "type": "object"
+    },
+    "ErrorData": {
+      "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顯示給使用者的原因"
+        }
+      },
+      "type": "object"
+    },
+    "Fader": {
+      "description": "一支推桿。代號不要包含群組名稱，推桿才能換到別的群組。",
+      "properties": {
+        "availability": {
+          "$ref": "#/definitions/Availability"
+        },
+        "group": {
+          "type": "string"
+        },
+        "hidden": {
+          "description": "預設隱藏；使用者選過顯示或隱藏後，以使用者的為準",
+          "type": "boolean"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "identity": {
+          "description": "這個值相同的推桿視為同一項，一起隱藏與重新顯示",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "meters": {
+          "description": "電平項目，每個聲道一個",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mutes": {
+          "description": "靜音項目，可以有多個",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        },
+        "range": {
+          "$ref": "#/definitions/Range"
+        },
+        "volumes": {
+          "description": "音量項目，可以有多個；推桿一起移動它們，並保留原本的差距",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "whenAbsent": {
+          "$ref": "#/definitions/WhenAbsent"
+        }
+      },
+      "required": [
+        "group",
+        "id",
+        "name",
+        "range"
+      ],
+      "type": "object"
+    },
+    "GetIcon": {
+      "description": "依代號取得圖示內容。",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "Group": {
+      "description": "一組推桿，加上可有可無的能力；沒寫的能力不會顯示。",
+      "properties": {
+        "availability": {
+          "$ref": "#/definitions/Availability"
+        },
+        "channels": {
+          "description": "可以接收來源的聲道；不支援路由時不用填",
+          "items": {
+            "$ref": "#/definitions/Channel"
+          },
+          "type": "array"
+        },
+        "hidden": {
+          "description": "預設隱藏；使用者選過顯示或隱藏後，以使用者的為準",
+          "type": "boolean"
+        },
+        "icon": {
+          "description": "圖示代號，內容由 `icon` 取得；圖示更新時換一個代號",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "master": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Master"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "總音量與總靜音"
+        },
+        "meters": {
+          "description": "整組的電平，每個聲道一個",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        },
+        "systemDevice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SystemDevice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "對應的系統裝置，讓其他插件能替同一個裝置補上選項"
+        },
+        "whenAbsent": {
+          "$ref": "#/definitions/WhenAbsent"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "HostInfo": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "HostMessage": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/initializeRequest"
+        },
+        {
+          "$ref": "#/definitions/listRequest"
+        },
+        {
+          "$ref": "#/definitions/resolveRequest"
+        },
+        {
+          "$ref": "#/definitions/watchRequest"
+        },
+        {
+          "$ref": "#/definitions/setRequest"
+        },
+        {
+          "$ref": "#/definitions/runRequest"
+        },
+        {
+          "$ref": "#/definitions/iconRequest"
+        },
+        {
+          "$ref": "#/definitions/shutdownNotification"
+        }
+      ],
+      "description": "SoundFader 送給插件的一行"
+    },
+    "Icon": {
+      "description": "圖示內容，解碼後最大 256 KB。",
+      "properties": {
+        "data": {
+          "description": "base64",
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/definitions/IconKind"
+        }
+      },
+      "required": [
+        "data",
+        "type"
+      ],
+      "type": "object"
+    },
+    "IconKind": {
+      "enum": [
+        "image/png",
+        "image/svg+xml"
+      ],
+      "type": "string"
+    },
+    "Initialize": {
+      "description": "啟動後的第一個訊息，交換協定版本。",
+      "properties": {
+        "host": {
+          "$ref": "#/definitions/HostInfo"
+        },
+        "protocol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "Initialized": {
+      "description": "插件使用的協定版本；不相容時由 SoundFader 結束插件並說明原因。",
+      "properties": {
+        "protocol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "Label": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/definitions/Text"
+        }
+      ],
+      "description": "名稱：軟體裡本來就有的名稱 (程式、裝置) 直接寫文字，其他用文字代號。"
+    },
+    "Level": {
+      "description": "決定燈號顏色。",
+      "enum": [
+        "info",
+        "warning"
+      ],
+      "type": "string"
+    },
+    "List": {
+      "description": "取得群組、推桿、來源、開關、選項與指令。",
+      "type": "object"
+    },
+    "Manifest": {
+      "description": "`plugin.json` 的內容。",
+      "properties": {
+        "id": {
+          "description": "不會和別人重複的識別碼，例如 `com.example.obs-audio`；只能用小寫英文、數字、`-` 與 `.`",
+          "type": "string"
+        },
+        "locale": {
+          "default": "en",
+          "description": "預設語言；目前的介面語言缺字時使用",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "protocol": {
+          "description": "使用的協定版本，例如 `0.1`",
+          "type": "string"
+        },
+        "run": {
+          "description": "第一個是插件資料夾內的執行檔，其餘是啟動參數",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "protocol",
+        "run",
+        "version"
+      ],
+      "type": "object"
+    },
+    "Master": {
+      "description": "總音量由誰提供。",
+      "oneOf": [
+        {
+          "description": "軟體沒有總音量，由 SoundFader 計算後加到每支推桿",
+          "properties": {
+            "by": {
+              "enum": [
+                "host"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "by"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "軟體本身就有總音量",
+          "properties": {
+            "by": {
+              "enum": [
+                "plugin"
+              ],
+              "type": "string"
+            },
+            "mute": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "range": {
+              "$ref": "#/definitions/Range"
+            },
+            "volume": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "by",
+            "range",
+            "volume"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Meter": {
+      "description": "即時電平，單位是 dBFS；0 以上視為過載。",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/MeterItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "MeterItem": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/Db"
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Notice": {
+      "description": "狀況出現時送出提醒；同一個代號再送一次會取代原本的內容，插件結束時自動收回。",
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "沒有項目時使用"
+        },
+        "buttons": {
+          "description": "最多兩個，其中一個可設為主要",
+          "items": {
+            "$ref": "#/definitions/NoticeButton"
+          },
+          "maxItems": 2,
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/definitions/NoticeItem"
+          },
+          "type": "array"
+        },
+        "level": {
+          "$ref": "#/definitions/Level"
+        },
+        "scope": {
+          "$ref": "#/definitions/Scope",
+          "description": "影響範圍"
+        },
+        "title": {
+          "$ref": "#/definitions/Text"
+        }
+      },
+      "required": [
+        "id",
+        "level",
+        "title"
+      ],
+      "type": "object"
+    },
+    "NoticeAction": {
+      "description": "按鈕只能對應 `list` 已提供的指令或選項。",
+      "oneOf": [
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "command"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "item": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "option"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "item",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "NoticeButton": {
+      "properties": {
+        "action": {
+          "$ref": "#/definitions/NoticeAction"
+        },
+        "label": {
+          "$ref": "#/definitions/Text"
+        },
+        "primary": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "action",
+        "label"
+      ],
+      "type": "object"
+    },
+    "NoticeItem": {
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Scope"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "點了要跳到哪裡"
+        },
+        "title": {
+          "$ref": "#/definitions/Text"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "PluginMessage": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/stateNotification"
+        },
+        {
+          "$ref": "#/definitions/meterNotification"
+        },
+        {
+          "$ref": "#/definitions/statusNotification"
+        },
+        {
+          "$ref": "#/definitions/changedNotification"
+        },
+        {
+          "$ref": "#/definitions/noticeNotification"
+        },
+        {
+          "$ref": "#/definitions/withdrawNotification"
+        },
+        {
+          "$ref": "#/definitions/initializeReply"
+        },
+        {
+          "$ref": "#/definitions/listReply"
+        },
+        {
+          "$ref": "#/definitions/resolveReply"
+        },
+        {
+          "$ref": "#/definitions/watchReply"
+        },
+        {
+          "$ref": "#/definitions/setReply"
+        },
+        {
+          "$ref": "#/definitions/runReply"
+        },
+        {
+          "$ref": "#/definitions/iconReply"
+        },
+        {
+          "$ref": "#/definitions/errorReply"
+        }
+      ],
+      "description": "插件送給 SoundFader 的一行"
+    },
+    "Range": {
+      "description": "推桿可用的範圍。插件收到超出範圍的值時，套用上下限。",
+      "properties": {
+        "max": {
+          "$ref": "#/definitions/Db"
+        },
+        "min": {
+          "$ref": "#/definitions/Db"
+        }
+      },
+      "required": [
+        "max"
+      ],
+      "type": "object"
+    },
+    "Resolve": {
+      "description": "把「來源 → 群組」換成一支可控制的推桿。只查詢，不能改變軟體的設定。",
+      "properties": {
+        "channels": {
+          "description": "聲道怎麼對應；沒寫時由插件決定",
+          "items": {
+            "$ref": "#/definitions/ChannelPair"
+          },
+          "type": "array"
+        },
+        "group": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Resolved": {
+      "properties": {
+        "fader": {
+          "$ref": "#/definitions/Fader",
+          "description": "同樣的來源、群組與聲道，每次都要回報同一個推桿代號"
+        },
+        "missing": {
+          "description": "軟體裡還沒有的項目；設定它們要加上 `\"create\": true`",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "fader"
+      ],
+      "type": "object"
+    },
+    "RpcError": {
+      "description": "JSON-RPC 的錯誤。",
+      "properties": {
+        "code": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ErrorData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "description": "給開發者看的說明，只寫進紀錄檔",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "Run": {
+      "description": "執行指令。",
+      "properties": {
+        "command": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
+    "Scope": {
+      "description": "選項屬於誰、提醒影響誰，或點了提醒要跳到哪裡。",
+      "oneOf": [
+        {
+          "description": "整個插件",
+          "properties": {
+            "type": {
+              "enum": [
+                "plugin"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "group"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "fader"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "系統裝置；所有對應到這個裝置的群組都會出現，包括其他插件的群組",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "systemDevice"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Set": {
+      "description": "設定一批項目。之後不論值有沒有改變，都要用 `state` 回報實際的值。",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/definitions/SetItem"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object"
+    },
+    "SetFailure": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "顯示給使用者的原因"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "SetItem": {
+      "properties": {
+        "create": {
+          "description": "允許建立還不存在的路由。插件必須先靜音再建立；沒寫時不能建立，要列入 `failed`",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/definitions/Value"
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "type": "object"
+    },
+    "SetResult": {
+      "description": "只代表送出去了，實際結果以 `state` 為準。",
+      "properties": {
+        "failed": {
+          "default": [],
+          "items": {
+            "$ref": "#/definitions/SetFailure"
+          },
+          "type": "array"
+        },
+        "sent": {
+          "description": "送出去的項目數量",
+          "format": "uint",
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sent"
+      ],
+      "type": "object"
+    },
+    "Shutdown": {
+      "description": "準備結束；插件要在 2 秒內自行結束。",
+      "type": "object"
+    },
+    "Source": {
+      "description": "可以接到群組的聲音來源。",
+      "properties": {
+        "channels": {
+          "items": {
+            "$ref": "#/definitions/Channel"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "State": {
+      "description": "實際的值，以及推桿與群組的狀態。只需要列出有變動的部分。",
+      "properties": {
+        "faders": {
+          "description": "不受 `watch` 限制，改變時就回報",
+          "items": {
+            "$ref": "#/definitions/AvailabilityItem"
+          },
+          "type": "array"
+        },
+        "groups": {
+          "description": "不受 `watch` 限制，改變時就回報",
+          "items": {
+            "$ref": "#/definitions/AvailabilityItem"
+          },
+          "type": "array"
+        },
+        "items": {
+          "description": "`watch` 指定的項目，以及剛才 `set` 的項目 (不論有沒有在 `watch` 裡)",
+          "items": {
+            "$ref": "#/definitions/StateItem"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "StateItem": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "值和剛才的設定不同時，顯示給使用者的原因"
+        },
+        "value": {
+          "$ref": "#/definitions/Value"
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "description": "被控制軟體的連線狀態。`initialize` 之後要主動送一次，改變時再送。",
+      "properties": {
+        "bufferSize": {
+          "description": "緩衝，單位是 samples",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "connection": {
+          "$ref": "#/definitions/Connection"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "離線的原因與解法"
+        },
+        "sampleRate": {
+          "description": "取樣率，單位是 Hz",
+          "format": "uint32",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connection"
+      ],
+      "type": "object"
+    },
+    "Switch": {
+      "description": "和推桿無關的開關，可以放到按鈕上。推桿的靜音寫在推桿裡，不用另外列。",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SystemDevice": {
+      "description": "Windows 的音效裝置。",
+      "properties": {
+        "direction": {
+          "$ref": "#/definitions/Direction"
+        },
+        "id": {
+          "description": "Windows 裝置識別碼；SoundFader 只比對是否相同",
+          "type": "string"
+        }
+      },
+      "required": [
+        "direction",
+        "id"
+      ],
+      "type": "object"
+    },
+    "Text": {
+      "description": "文字代號與參數。句子放在插件的語言檔，切換語言時不必重新詢問插件。",
+      "properties": {
+        "args": {
+          "additionalProperties": {
+            "$ref": "#/definitions/Arg"
+          },
+          "description": "填入句子中 `{名稱}` 的內容",
+          "type": "object"
+        },
+        "key": {
+          "description": "語言檔裡的代號",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "type": "object"
+    },
+    "Value": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/definitions/Db"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "項目的值：推桿音量是 dB，靜音與開關是 true 或 false，選項是項目代號。\n\n`\"-inf\"` 一律解讀成音量，所以選項的項目代號不能取這個名字。"
+    },
+    "Watch": {
+      "description": "指定要回報哪些項目，取代上一次的指定。插件要馬上用 `state` 回報每個項目目前的值。",
+      "properties": {
+        "items": {
+          "default": [],
+          "description": "音量、靜音、開關與選項的代號；不認得的略過",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "meters": {
+          "default": [],
+          "description": "電平的代號；不認得的略過",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "WhenAbsent": {
+      "description": "不存在時怎麼顯示。推桿從 `list` 消失也算不存在。",
+      "oneOf": [
+        {
+          "description": "顯示虛線框，等它回來",
+          "enum": [
+            "placeholder"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "不列出，編輯版面時也一樣",
+          "enum": [
+            "unlisted"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "Withdraw": {
+      "description": "狀況解除，收回提醒。",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "changedNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "changed"
+        },
+        "params": {
+          "$ref": "#/definitions/Changed"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    },
+    "errorReply": {
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/RpcError"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
+      "type": "object"
+    },
+    "iconReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Icon"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "iconRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "icon"
+        },
+        "params": {
+          "$ref": "#/definitions/GetIcon"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "initializeReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Initialized"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "initializeRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "initialize"
+        },
+        "params": {
+          "$ref": "#/definitions/Initialize"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "listReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Catalog"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "listRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "list"
+        },
+        "params": {
+          "$ref": "#/definitions/List"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "meterNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "meter"
+        },
+        "params": {
+          "$ref": "#/definitions/Meter"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    },
+    "noticeNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "notice"
+        },
+        "params": {
+          "$ref": "#/definitions/Notice"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    },
+    "resolveReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Resolved"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "resolveRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "resolve"
+        },
+        "params": {
+          "$ref": "#/definitions/Resolve"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "runReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Done"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "runRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "run"
+        },
+        "params": {
+          "$ref": "#/definitions/Run"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "setReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/SetResult"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "setRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "set"
+        },
+        "params": {
+          "$ref": "#/definitions/Set"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "shutdownNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "shutdown"
+        },
+        "params": {
+          "$ref": "#/definitions/Shutdown"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    },
+    "stateNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "state"
+        },
+        "params": {
+          "$ref": "#/definitions/State"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    },
+    "statusNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "status"
+        },
+        "params": {
+          "$ref": "#/definitions/Status"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    },
+    "watchReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Done"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "watchRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "watch"
+        },
+        "params": {
+          "$ref": "#/definitions/Watch"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "withdrawNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "withdraw"
+        },
+        "params": {
+          "$ref": "#/definitions/Withdraw"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
+      ],
+      "type": "object"
+    }
+  },
+  "description": "由 sf-plugin-check --schema 產生，不要手動修改。一行訊息要符合這份 schema；plugin.json 要符合 #/definitions/Manifest。",
+  "title": "SoundFader 插件協定 0.1"
+}

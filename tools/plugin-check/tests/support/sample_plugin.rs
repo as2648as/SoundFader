@@ -1,0 +1,210 @@
+//! 檢查工具的測試對象：`recorder` 正確並記下每次設定，`faulty` 故意做錯每一項。
+
+use std::fs::OpenOptions;
+use std::io::Write;
+
+use sf_protocol::plugin::{self, Notifier, Plugin};
+use sf_protocol::{
+    Catalog, Choice, Connection, Db, Fader, Group, Icon, Meter, MeterItem, Notice, NoticeAction,
+    NoticeButton, Range, Scope, SetFailure, SetItem, State, StateItem, Status, Text, Value, Watch,
+};
+
+fn main() -> std::io::Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        Some("recorder") => plugin::serve(Recorder::start),
+        Some("faulty") => plugin::serve(Faulty::start),
+        mode => panic!("不認得的模式 {mode:?}"),
+    }
+}
+
+fn connected(notifier: &Notifier) {
+    notifier.send(&Status {
+        connection: Connection::Connected,
+        ..Status::default()
+    });
+}
+
+fn send_state(notifier: &Notifier, id: &str, value: Value) {
+    notifier.send(&State {
+        items: vec![StateItem {
+            id: id.into(),
+            value,
+            reason: None,
+        }],
+        ..State::default()
+    });
+}
+
+fn group(id: &str) -> Group {
+    Group {
+        id: id.into(),
+        name: "群組".into(),
+        ..Group::default()
+    }
+}
+
+/// 一支推桿，把收到的每次設定寫進插件資料夾的 `sets.txt`。
+struct Recorder {
+    notifier: Notifier,
+    volume: Value,
+    mute: Value,
+}
+
+impl Recorder {
+    fn start(notifier: Notifier) -> Self {
+        connected(&notifier);
+        Self {
+            notifier,
+            volume: Value::Level(Db(-10.0)),
+            mute: Value::Switch(false),
+        }
+    }
+}
+
+impl Plugin for Recorder {
+    fn list(&mut self) -> Catalog {
+        Catalog {
+            groups: vec![group("group")],
+            faders: vec![Fader {
+                id: "fader".into(),
+                group: "group".into(),
+                name: "推桿".into(),
+                volumes: vec!["volume".into()],
+                mutes: vec!["mute".into()],
+                ..Fader::default()
+            }],
+            ..Catalog::default()
+        }
+    }
+
+    fn watch(&mut self, _: Watch) {
+        send_state(&self.notifier, "volume", self.volume.clone());
+        send_state(&self.notifier, "mute", self.mute.clone());
+    }
+
+    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
+        let mut failed = Vec::new();
+        for SetItem { id, value, .. } in items {
+            match id.as_str() {
+                "volume" => self.volume = value.clone(),
+                "mute" => self.mute = value.clone(),
+                _ => {
+                    failed.push(SetFailure { id, reason: None });
+                    continue;
+                }
+            }
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("sets.txt")
+                .and_then(|mut file| writeln!(file, "{id} {value:?}"))
+                .expect("寫入 sets.txt");
+            send_state(&self.notifier, &id, value);
+        }
+        failed
+    }
+}
+
+struct Faulty {
+    notifier: Notifier,
+}
+
+impl Faulty {
+    fn start(notifier: Notifier) -> Self {
+        println!("除錯文字");
+        connected(&notifier);
+        let button = NoticeButton {
+            label: Text::new("missing.button"),
+            action: NoticeAction::Command {
+                id: "nothing".into(),
+            },
+            primary: true,
+        };
+        notifier.send(&Notice {
+            id: "notice".into(),
+            title: Text::new("known"),
+            buttons: vec![button.clone(), button.clone(), button],
+            scope: Scope::Fader {
+                id: "nowhere".into(),
+            },
+            ..Notice::default()
+        });
+        std::thread::spawn({
+            let notifier = notifier.clone();
+            move || {
+                loop {
+                    notifier.send(&Meter {
+                        items: vec![MeterItem {
+                            id: "meter".into(),
+                            value: Db::SILENCE,
+                        }],
+                    });
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+        });
+        Self { notifier }
+    }
+}
+
+impl Plugin for Faulty {
+    fn list(&mut self) -> Catalog {
+        Catalog {
+            groups: vec![
+                Group {
+                    icon: Some("broken".into()),
+                    ..group("same")
+                },
+                group("same"),
+            ],
+            faders: vec![
+                Fader {
+                    id: "lost".into(),
+                    group: "nowhere".into(),
+                    range: Range {
+                        min: Db(0.0),
+                        max: Db(0.0),
+                    },
+                    volumes: vec!["unreported".into(), "wrong-type".into()],
+                    ..Fader::default()
+                },
+                Fader {
+                    id: "empty".into(),
+                    group: "same".into(),
+                    meters: vec!["wrong-type".into()],
+                    ..Fader::default()
+                },
+            ],
+            options: vec![Choice {
+                id: "option".into(),
+                scope: Scope::Group {
+                    id: "nowhere".into(),
+                },
+                ..Choice::default()
+            }],
+            ..Catalog::default()
+        }
+    }
+
+    fn watch(&mut self, _: Watch) {
+        send_state(&self.notifier, "wrong-type", Value::Switch(true));
+    }
+
+    fn set(&mut self, _: Vec<SetItem>) -> Vec<SetFailure> {
+        Vec::new()
+    }
+
+    fn run(&mut self, _: &str) -> plugin::Result<()> {
+        Ok(())
+    }
+
+    fn icon(&mut self, _: &str) -> plugin::Result<Icon> {
+        Ok(Icon::png(b"not a png"))
+    }
+
+    fn shutdown(&mut self) {
+        loop {
+            std::thread::park();
+        }
+    }
+}
