@@ -249,6 +249,12 @@ pub struct ChoiceItem {
     /// 這一項代表的系統裝置識別碼；對應同一個裝置的群組會直接顯示這一項
     #[serde(default, skip_serializing_if = "is_default")]
     pub system_device: Option<String>,
+    /// 直接顯示在群組標題時使用；沒寫時用 `name`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub short_name: Option<Label>,
+    /// 代表關閉；群組標題改顯示選項的名稱，讓人知道這裡可以設定
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub off: bool,
 }
 
 /// 執行一次的動作，沒有持續狀態。

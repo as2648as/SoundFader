@@ -209,6 +209,8 @@ pub struct OptionView {
 pub struct OptionItemView {
     pub id: String,
     pub name: Say,
+    pub short_name: Option<Say>,
+    pub off: bool,
     pub system_device: Option<String>,
 }
 
@@ -400,6 +402,11 @@ impl Snapshot {
                         .map(|item| OptionItemView {
                             id: item.id.clone(),
                             name: Say::label(plugin, &item.name),
+                            short_name: item
+                                .short_name
+                                .as_ref()
+                                .map(|name| Say::label(plugin, name)),
+                            off: item.off,
                             system_device: item.system_device.clone(),
                         })
                         .collect(),

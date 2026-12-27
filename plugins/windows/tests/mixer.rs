@@ -859,6 +859,15 @@ fn 切換虛擬音效_完成後回報並補上重新建立的連線() {
         }
     );
     assert_eq!(option.on_return, OnReturn::Leave);
+    let titles: Vec<_> = option
+        .items
+        .iter()
+        .map(|item| (item.off, item.short_name.clone()))
+        .collect();
+    assert_eq!(
+        titles,
+        [(true, None), (false, Some("Windows Sonic".into()))]
+    );
     world.messages();
     world.choose(&spatial(SPEAKERS), SONIC);
     // 切換後 Windows 重新建立連線，但沒有通知

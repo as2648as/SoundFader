@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use sf_protocol::{Label, Text};
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Audio::{
     SetDefaultSpatialAudioFormatStatus as Status, SpatialAudioDeviceConfiguration,
@@ -19,24 +20,64 @@ const OFF: &str = "{00000000-0000-0000-0000-000000000000}";
 type Subtype = fn() -> Result<HSTRING>;
 
 /// Windows 提供的格式。名稱是產品名稱，所以不翻譯。
-const FORMATS: [(Subtype, &str); 7] = [
-    (Format::WindowsSonic, "Windows Sonic for Headphones"),
-    (
-        Format::DolbyAtmosForHeadphones,
-        "Dolby Atmos for Headphones",
-    ),
-    (
-        Format::DolbyAtmosForHomeTheater,
-        "Dolby Atmos for home theater",
-    ),
-    (
-        Format::DolbyAtmosForSpeakers,
-        "Dolby Atmos for built-in speakers",
-    ),
-    (Format::DTSHeadphoneX, "DTS Headphone:X"),
-    (Format::DTSXUltra, "DTS:X Ultra"),
-    (Format::DTSXForHomeTheater, "DTS:X for home theater"),
+struct KnownFormat {
+    subtype: Subtype,
+    name: &'static str,
+    short: Short,
+}
+
+/// 同一個品牌有多種格式時，用括號裡翻譯過的文字區分。
+enum Short {
+    Name(&'static str),
+    Text(&'static str),
+}
+
+const FORMATS: [KnownFormat; 7] = [
+    KnownFormat {
+        subtype: Format::WindowsSonic,
+        name: "Windows Sonic for Headphones",
+        short: Short::Name("Windows Sonic"),
+    },
+    KnownFormat {
+        subtype: Format::DolbyAtmosForHeadphones,
+        name: "Dolby Atmos for Headphones",
+        short: Short::Text("spatial.dolby.headphones"),
+    },
+    KnownFormat {
+        subtype: Format::DolbyAtmosForHomeTheater,
+        name: "Dolby Atmos for home theater",
+        short: Short::Text("spatial.dolby.homeTheater"),
+    },
+    KnownFormat {
+        subtype: Format::DolbyAtmosForSpeakers,
+        name: "Dolby Atmos for built-in speakers",
+        short: Short::Text("spatial.dolby.speakers"),
+    },
+    KnownFormat {
+        subtype: Format::DTSHeadphoneX,
+        name: "DTS Headphone:X",
+        short: Short::Name("DTS Headphone:X"),
+    },
+    KnownFormat {
+        subtype: Format::DTSXUltra,
+        name: "DTS:X Ultra",
+        short: Short::Name("DTS:X Ultra"),
+    },
+    KnownFormat {
+        subtype: Format::DTSXForHomeTheater,
+        name: "DTS:X for home theater",
+        short: Short::Text("spatial.dts.homeTheater"),
+    },
 ];
+
+impl Short {
+    fn label(&self) -> Label {
+        match self {
+            Self::Name(name) => (*name).into(),
+            Self::Text(key) => Text::new(*key).into(),
+        }
+    }
+}
 
 pub struct SpatialDevice {
     id: String,
@@ -76,13 +117,16 @@ impl SpatialDevice {
             return Ok(None);
         }
         let mut formats = Vec::new();
-        for (format, name) in FORMATS {
+        for known in FORMATS {
             // 較舊的 Windows 沒有某些格式，讀取時會失敗
-            let Ok(format) = format() else { continue };
+            let Ok(format) = (known.subtype)() else {
+                continue;
+            };
             if self.device.IsSpatialAudioFormatSupported(&format)? {
                 formats.push(SpatialFormat {
                     id: format.to_string_lossy(),
-                    name: Some(name.to_owned()),
+                    name: Some(known.name.to_owned()),
+                    short_name: Some(known.short.label()),
                 });
             }
         }
@@ -125,5 +169,25 @@ impl Drop for SpatialDevice {
     fn drop(&mut self) {
         // 裝置移除後會失敗，不需要處理
         let _ = self.device.RemoveConfigurationChanged(self.changed);
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 每個格式的短名稱_四種語言都有文字() {
+        for locale in ["en", "ja", "zh-CN", "zh-TW"] {
+            let path = format!("{}/locales/{locale}.json", env!("CARGO_MANIFEST_DIR"));
+            let texts = std::fs::read(path).unwrap();
+            let texts: serde_json::Value = serde_json::from_slice(&texts).unwrap();
+            for format in FORMATS {
+                if let Short::Text(key) = format.short {
+                    assert!(texts[key].is_string(), "{locale} 沒有 {key}");
+                }
+            }
+        }
     }
 }

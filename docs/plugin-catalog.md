@@ -89,8 +89,8 @@
   "name": { "key": "option.effect" },
   "scope": { "type": "group", "id": "speakers" },
   "items": [
-    { "id": "off", "name": { "key": "effect.off" } },
-    { "id": "hall", "name": { "key": "effect.hall" } }
+    { "id": "off", "name": { "key": "effect.off" }, "off": true },
+    { "id": "hall", "name": { "key": "effect.hall" }, "shortName": { "key": "effect.hall.short" } }
   ],
   "inTitle": true
 }
@@ -103,6 +103,8 @@
   - `reapply`：和讀回的值不同時，用 `set` 重新套用。適合軟體自己不會記住的設定。
   - 例外：屬於整個插件的選項不會消失，不能用 `reapply`。
 - `inTitle`：直接顯示在群組標題。
+  - 項目的 `shortName`：標題空間小，名稱很長時提供短的；選單與提示仍用 `name`。
+  - 項目的 `off`：代表關閉，最多一項；選到它時標題顯示選項的名稱。
 - `risky`：有風險，要再按一次確認；指令也可以使用。
 - 項目的 `systemDevice`：這一項代表的 Windows 裝置識別碼，可以不寫。例如「Windows 預設輸出」列出所有裝置。
   - SoundFader 會在對應同一個裝置的群組顯示「目前是這一項」或「改選這一項」，其他插件的群組也一樣。

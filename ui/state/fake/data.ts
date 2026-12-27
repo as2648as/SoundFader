@@ -254,7 +254,13 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     enabled: true,
     ...change,
   })
-  const item = (id: string, name: Say, systemDevice: string | null = null) => ({ id, name, systemDevice })
+  const item = (id: string, name: Say, systemDevice: string | null = null) => ({
+    id,
+    name,
+    shortName: null,
+    off: false,
+    systemDevice,
+  })
   const devices = groups.map((group) => item(group.id, group.defaultName))
   return [
     ...groups.map((group) =>
@@ -262,7 +268,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
         `spatial-${group.id}`,
         'spatial',
         [group.id],
-        [item('off', say('windows', 'off')), item('sonic', 'Windows Sonic'), item('dolby', 'Dolby Atmos')],
+        [{ ...item('off', say('windows', 'off')), off: true }, item('sonic', 'Windows Sonic'), item('dolby', 'Dolby Atmos')],
         { value: 'off', inTitle: true },
       ),
     ),

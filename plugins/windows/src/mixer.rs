@@ -1224,11 +1224,13 @@ impl<A: Audio> Mixer<A> {
                 formats.push(SpatialFormat {
                     id: current.clone(),
                     name: None,
+                    short_name: None,
                 });
             }
             let off = ChoiceItem {
                 id: SPATIAL_OFF.into(),
                 name: Text::new("spatial.off").into(),
+                off: true,
                 ..ChoiceItem::default()
             };
             view.catalog.options.push(Choice {
@@ -1242,6 +1244,7 @@ impl<A: Audio> Mixer<A> {
                             None => Text::new("spatial.other").into(),
                         },
                         id: format.id,
+                        short_name: format.short_name,
                         ..ChoiceItem::default()
                     }))
                     .collect(),

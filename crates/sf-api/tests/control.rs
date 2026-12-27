@@ -6,7 +6,7 @@ mod support;
 use serde_json::{Value as Json, json};
 use sf_api::{AppAction, Client, ErrorCode, Output, Request};
 use sf_core::{Phase, PluginEvent};
-use sf_protocol::{Connection, Db, Meter, MeterItem};
+use sf_protocol::{Connection, Db, Meter, MeterItem, Text};
 use support::*;
 
 /// 介面合併變更的方式，見控制接口約定。
@@ -391,6 +391,28 @@ fn 來源有電平時開啟新增推桿_送出來源的電平() {
     );
     meter(&mut rig, MIXER, &[("mic.l", -20.0), ("mic.r", -12.0)]);
     assert_eq!(frame(&rig).1, [-20.0, -12.0]);
+}
+
+#[test]
+fn 選項的項目有短名稱與關閉_介面取得文字與標記() {
+    let mut rig = Rig::new();
+    let software = rig.software.get_mut(APPS).unwrap();
+    let items = &mut software.catalog.options[0].items;
+    items[0].off = true;
+    items[1].short_name = Some(Text::new("effect.short").into());
+    rig.start(APPS);
+    let items = &rig.state()["options"][format!("{APPS}/effect")]["items"];
+    assert_eq!(
+        (&items[0]["off"], &items[0]["shortName"]),
+        (&json!(true), &Json::Null)
+    );
+    assert_eq!(
+        (&items[1]["off"], &items[1]["shortName"]),
+        (
+            &json!(false),
+            &json!({ "key": "effect.short", "plugin": APPS })
+        )
+    );
 }
 
 #[test]

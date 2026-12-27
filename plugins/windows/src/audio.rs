@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use sf_protocol::Label;
+
 pub type SessionId = u64;
 
 /// 啟用中的播放裝置。
@@ -62,6 +64,8 @@ pub struct SpatialFormat {
     pub id: String,
     /// 產品名稱，不翻譯；不認得的格式是 `None`
     pub name: Option<String>,
+    /// 顯示在群組標題的短名稱
+    pub short_name: Option<Label>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

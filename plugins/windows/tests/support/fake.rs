@@ -100,6 +100,7 @@ impl FakeWindows {
                 formats: vec![SpatialFormat {
                     id: SONIC.to_owned(),
                     name: Some("Windows Sonic for Headphones".to_owned()),
+                    short_name: Some("Windows Sonic".into()),
                 }],
                 current: None,
             }),

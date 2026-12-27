@@ -83,7 +83,8 @@ export interface Option {
   id: string
   plugin: string
   name: Say
-  items: { id: string; name: Say; systemDevice: string | null }[]
+  /** `shortName` 顯示在群組標題；`off` 代表關閉 */
+  items: { id: string; name: Say; shortName: Say | null; off: boolean; systemDevice: string | null }[]
   value: string | null
   pending: boolean
   targets: string[]
