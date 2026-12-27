@@ -1,0 +1,165 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures.ts'
+
+const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
+const WIDTHS = [400, 560, 900, 1400]
+
+/** 找出文字超出按鈕、超出視窗，或還沒代入參數的地方。 */
+const findProblems = (page: Page) =>
+  page.evaluate(() => {
+    const problems: string[] = []
+    const app = document.querySelector<HTMLElement>('.app')!
+    if (/\{\w+\}|undefined|\[object/.test(app.innerText)) problems.push('有沒代入的文字')
+    for (const pad of app.querySelectorAll<HTMLElement>('.pad')) {
+      const text = pad.firstElementChild as HTMLElement
+      if (text.scrollWidth > text.clientWidth + 1 || text.offsetHeight > pad.clientHeight) {
+        problems.push(`按鈕放不下文字：${text.innerText}`)
+      }
+    }
+    for (const element of app.querySelectorAll<HTMLElement>('footer, header, .menu button, .buttons button')) {
+      if (element.scrollWidth > element.clientWidth + 1) problems.push(`超出範圍：${element.className} ${element.innerText}`)
+    }
+    for (const element of app.querySelectorAll<HTMLElement>('[data-popup]')) {
+      const box = element.getBoundingClientRect()
+      if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) {
+        problems.push(`超出視窗：${element.className}`)
+      }
+    }
+    return problems
+  })
+
+for (const language of LANGUAGES) {
+  test(`語言 ${language}_各種寬度與畫面都放得下`, async ({ panel, page }) => {
+    await page.evaluate((to) => {
+      window.panel.updateSettings({ language: to })
+      window.fakeCore.setWindows(true)
+      window.fakeCore.setLimited(true)
+    }, language)
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 640 })
+      for (const view of ['single', 'overview'] as const) {
+        for (const direction of ['vertical', 'horizontal'] as const) {
+          await page.evaluate(
+            ([v, d]) => window.panel.updateSettings({ view: v, directions: { [v]: d } }),
+            [view, direction] as const,
+          )
+          await expect.poll(() => findProblems(page), `${width} ${view} ${direction}`).toEqual([])
+        }
+      }
+      await page.evaluate(() => window.panel.updateSettings({ view: 'single' }))
+      await panel.channel('dac').locator('[data-title-text]').locator('..').click()
+      await expect.poll(() => findProblems(page), `${width} 右鍵選單`).toEqual([])
+      await page.locator('[data-opens=messages]').click()
+      await expect.poll(() => findProblems(page), `${width} 訊息`).toEqual([])
+      await page.keyboard.press('Escape')
+    }
+  })
+}
+
+test('視窗最小時_單一輸出的五支推桿與名稱完整顯示', async ({ panel, page }) => {
+  await page.setViewportSize({ width: 400, height: 520 })
+  for (const id of ['f1', 'f2', 'f3', 'f4', 'dac']) {
+    await expect(panel.channel(id)).toBeInViewport({ ratio: 1 })
+    const title = panel.channel(id).locator('[data-title-text]')
+    const cut = await title.evaluate((text) => text.scrollWidth - text.clientWidth)
+    expect(cut).toBeLessThanOrEqual(1)
+  }
+})
+
+test('按鈕文字太長_縮小顯示的字，視窗放大後恢復', async ({ panel, page }) => {
+  const size = () => panel.pad('micall').evaluate((pad) => parseFloat(getComputedStyle(pad).fontSize))
+  await page.setViewportSize({ width: 400, height: 520 })
+  await page.evaluate(() => window.fakeCore.setPadText('micall', '會議開始前先把所有麥克風靜音'))
+  await expect.poll(size).toBeLessThan(14)
+  expect(await findProblems(page)).toEqual([])
+  await page.setViewportSize({ width: 1400, height: 520 })
+  await expect.poll(size).toBe(14)
+})
+
+test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
+  await page.evaluate(() => window.panel.updateSettings({ view: 'overview', columns: 3 }))
+  await page.setViewportSize({ width: 940, height: 640 })
+  const name = panel.channel('f1').locator('[data-title-text]')
+  await expect(name).toBeHidden()
+  await page.setViewportSize({ width: 1400, height: 640 })
+  await expect(name).toBeVisible()
+})
+
+test('只用鍵盤_能走到每一種操作', async ({ page }) => {
+  const reached = new Set<string>()
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press('Tab')
+    reached.add(
+      await page.evaluate(() => {
+        const element = document.activeElement!
+        return element.getAttribute('role') ?? (element.getAttribute('aria-label') || element.textContent!.trim())
+      }),
+    )
+  }
+  const channel = ['slider', '麥克風', '麥克風 dB', '麥克風 靜音', '麥克風 獨奏']
+  const others = ['tab', '所有輸出靜音', '總覽', '橫向', '編輯版面', '設定', '訊息']
+  for (const target of [...channel, ...others]) expect([...reached]).toContain(target)
+})
+
+test.describe('沒有聲音時', () => {
+  for (const scale of [1, 1.25, 1.5, 2]) {
+    test.describe(`縮放 ${scale * 100}%`, () => {
+      test.use({ deviceScaleFactor: scale, viewport: { width: 983, height: 800 } })
+
+      test('音量表邊緣_沒有漏出漸層的顏色', async ({ page, panel, context }) => {
+        await page.evaluate(() => window.fakeCore.holdLevels({}))
+        const inspector = await context.newPage()
+        for (const style of ['meterInside', 'split'] as const) {
+          for (const view of ['single', 'overview'] as const) {
+            for (const direction of ['vertical', 'horizontal'] as const) {
+              await page.evaluate(
+                ([s, v, d]) =>
+                  window.panel.updateSettings({
+                    faderStyle: s,
+                    meterChannels: 'split',
+                    view: v,
+                    directions: { [v]: d },
+                  }),
+                [style, view, direction] as const,
+              )
+              await expect(panel.channel('f1')).toBeVisible()
+              const areas = await page.locator('.meter').evaluateAll((meters) =>
+                meters.map((meter) => {
+                  const { left, top, width, height } = meter.getBoundingClientRect()
+                  return { left, top, width, height }
+                }),
+              )
+              await page.locator('.cap, .rail, .zero, .ticks, .peak').evaluateAll((elements) => {
+                for (const element of elements) (element as HTMLElement).style.visibility = 'hidden'
+              })
+              const image = await page.screenshot()
+              const leaks = await inspector.evaluate(countLeaks, { image: image.toString('base64'), areas, scale })
+              expect(leaks, `${style} ${view} ${direction}`).toBe(0)
+            }
+          }
+        }
+      })
+    })
+  }
+})
+
+/** 在另一個頁面讀取像素，數出音量表範圍內偏紅、黃、綠的點。 */
+async function countLeaks(input: {
+  image: string
+  areas: { left: number; top: number; width: number; height: number }[]
+  scale: number
+}): Promise<number> {
+  const bytes = Uint8Array.from(atob(input.image), (character) => character.charCodeAt(0))
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+  const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!
+  context.drawImage(bitmap, 0, 0)
+  let leaks = 0
+  for (const { left, top, width, height } of input.areas) {
+    const [x, y] = [Math.floor(left * input.scale), Math.floor(top * input.scale)]
+    const [w, h] = [Math.ceil(width * input.scale), Math.ceil(height * input.scale)]
+    if (w <= 0 || h <= 0 || y + h > bitmap.height || x + w > bitmap.width) continue
+    const { data } = context.getImageData(x, y, w, h)
+    for (let i = 0; i < data.length; i += 4) if (Math.max(data[i], data[i + 1]) - data[i + 2] > 12) leaks++
+  }
+  return leaks
+}
