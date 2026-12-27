@@ -1,5 +1,7 @@
 {
   "option.default": "Windows default output",
+  "option.communications": "Windows default communications device",
+  "option.communications.short": "Default communications",
   "option.output": "Play on",
   "option.spatial": "Spatial sound",
   "output.default": "Follow Windows default",
@@ -15,6 +17,7 @@
   "notice.stranded.body": "Its output device was removed. Reconnect the device, or let the app follow the Windows default.",
   "error.move": "Windows accepted the change, but the app is still playing on its original device. Some apps choose the device themselves; change it in the app’s own settings.",
   "error.default": "Windows did not change the default device",
+  "error.communications": "Windows did not change the default communications device",
   "error.spatial": "Windows could not change spatial sound",
   "error.spatial.denied": "Windows does not allow changing this format here. Change it in the format’s own app.",
   "error.spatial.license": "This format has no valid license. Check it in the format’s own app.",

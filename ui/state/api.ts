@@ -89,6 +89,9 @@ export interface Option {
   pending: boolean
   targets: string[]
   inTitle: boolean
+  shortName: Say | null
+  /** 平常跟著哪個選項；選了同一項時標題只顯示那一個。 */
+  follows: string | null
   moves: boolean
   risky: boolean
   enabled: boolean

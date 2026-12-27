@@ -848,6 +848,154 @@ fn 切換預設裝置_以讀回的裝置為準() {
     );
 }
 
+const COMMUNICATIONS: &str = "communicationsDevice";
+
+impl World {
+    /// 一般與通訊的預設裝置。
+    fn defaults(&self) -> (Option<String>, Option<String>) {
+        let windows = self.windows();
+        (windows.default.clone(), windows.communications.clone())
+    }
+}
+
+fn both(general: &str, communications: &str) -> (Option<String>, Option<String>) {
+    (Some(general.to_owned()), Some(communications.to_owned()))
+}
+
+#[test]
+fn 單獨設定通訊裝置_不動預設輸出並回報讀回的裝置() {
+    let mut world = World::new(FakeWindows::default());
+    let option = world.option(COMMUNICATIONS).unwrap();
+    assert_eq!(option.follows.as_deref(), Some("defaultDevice"));
+    assert_eq!(option.items[1].system_device.as_deref(), Some(HEADPHONES));
+    world.messages();
+    assert_eq!(world.choose(COMMUNICATIONS, HEADPHONES), [""; 0]);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":COMMUNICATIONS,"value":HEADPHONES})]
+    );
+    assert_eq!(world.defaults(), both(SPEAKERS, HEADPHONES));
+    assert_eq!(
+        world.windows().writes,
+        [format!("communications-device\t{HEADPHONES}")]
+    );
+}
+
+#[test]
+fn 改預設輸出_通訊裝置原本相同才一起換() {
+    let mut world = World::new(FakeWindows::default());
+    world.watch(&[COMMUNICATIONS], &[]);
+    world.messages();
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(world.defaults(), both(HEADPHONES, HEADPHONES));
+    assert_eq!(world.reported().len(), 2);
+
+    let mut world = World::new(FakeWindows {
+        communications: Some(HEADPHONES.into()),
+        ..FakeWindows::default()
+    });
+    world.windows().add_device("usb", "USB");
+    world.signal(Event::DevicesChanged);
+    world.choose("defaultDevice", "usb");
+    assert_eq!(world.defaults(), both("usb", HEADPHONES));
+}
+
+/// 通訊裝置改成和目前的預設輸出相同時，接著改預設輸出不能把它一起帶走。
+#[test]
+fn 兩個預設裝置都指定_不論順序與是否同時都是指定的結果() {
+    for (general, communications) in [
+        (HEADPHONES, SPEAKERS),
+        (HEADPHONES, HEADPHONES),
+        (SPEAKERS, HEADPHONES),
+    ] {
+        for start in [SPEAKERS, HEADPHONES] {
+            for is_general_first in [true, false] {
+                for is_together in [true, false] {
+                    let mut world = World::new(FakeWindows {
+                        communications: Some(start.into()),
+                        ..FakeWindows::default()
+                    });
+                    let mut items =
+                        vec![("defaultDevice", general), (COMMUNICATIONS, communications)];
+                    if !is_general_first {
+                        items.reverse();
+                    }
+                    if is_together {
+                        let items = items.iter().map(|(id, item)| SetItem {
+                            id: (*id).to_owned(),
+                            value: Value::Choice((*item).to_owned()),
+                            create: false,
+                        });
+                        world.mixer.set(world.now, items.collect());
+                    } else {
+                        for (id, item) in items {
+                            world.choose(id, item);
+                            world.run(500);
+                        }
+                    }
+                    assert_eq!(
+                        world.defaults(),
+                        both(general, communications),
+                        "{start} {is_general_first} {is_together}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn 指定通訊裝置很久之後改預設輸出_相同時仍一起換() {
+    let mut world = World::new(FakeWindows::default());
+    world.choose(COMMUNICATIONS, SPEAKERS);
+    world.run(60_000);
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(world.defaults(), both(HEADPHONES, HEADPHONES));
+}
+
+#[test]
+fn 在別處更改或移除通訊裝置_跟著更新() {
+    let mut world = World::new(FakeWindows::default());
+    world.watch(&[COMMUNICATIONS], &[]);
+    world.messages();
+    world.windows().communications = Some(HEADPHONES.into());
+    world.signal(Event::DevicesChanged);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":COMMUNICATIONS,"value":HEADPHONES})]
+    );
+    world.windows().remove_device(HEADPHONES);
+    world.windows().communications = Some(SPEAKERS.into());
+    world.signal(Event::DevicesChanged);
+    assert_eq!(world.option(COMMUNICATIONS).unwrap().items.len(), 1);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":COMMUNICATIONS,"value":SPEAKERS})]
+    );
+    assert_eq!(world.choose(COMMUNICATIONS, HEADPHONES), ["error.device"]);
+    assert_eq!(world.windows().writes, [""; 0]);
+}
+
+#[test]
+fn Windows沒有更改通訊裝置_以讀回的為準並說明原因() {
+    let mut world = World::new(FakeWindows {
+        ignores_communications: true,
+        ..FakeWindows::default()
+    });
+    world.messages();
+    world.choose(COMMUNICATIONS, HEADPHONES);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":COMMUNICATIONS,"value":SPEAKERS,"reason":{"key":"error.communications"}})]
+    );
+    // 跟著換失敗時，預設輸出仍算成功
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":"defaultDevice","value":HEADPHONES})]
+    );
+}
+
 #[test]
 fn 切換虛擬音效_完成後回報並補上重新建立的連線() {
     let mut world = World::new(FakeWindows::default());
@@ -1055,6 +1203,7 @@ fn 不認得的Windows版本_只停用移動與切換預設裝置() {
     });
     assert_eq!(world.option(BROWSER_OUTPUT), None);
     assert_eq!(world.option("defaultDevice"), None);
+    assert_eq!(world.option(COMMUNICATIONS), None);
     assert_eq!(
         world.set(BROWSER_MUTE, Value::Switch(true)),
         Vec::<String>::new()

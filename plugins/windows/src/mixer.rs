@@ -12,7 +12,7 @@ use sf_protocol::{
 };
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Program, Session, SessionId, SessionStatus,
+    Assigned, Audio, Device, DeviceStatus, Event, Program, Role, Session, SessionId, SessionStatus,
     Spatial, SpatialError, SpatialFormat,
 };
 
@@ -37,6 +37,9 @@ const LOST_GRACE: Duration = Duration::from_millis(300);
 const STRANDED_CHECK: Duration = Duration::from_secs(5);
 
 const DEFAULT_DEVICE: &str = "defaultDevice";
+const COMMUNICATIONS_DEVICE: &str = "communicationsDevice";
+/// 剛指定過通訊裝置時，接著改預設輸出不會把它一起帶走，連續設定兩者才會都是使用者要的結果。
+const COMMUNICATIONS_PIN: Duration = Duration::from_secs(5);
 const FOLLOW_DEFAULT: &str = "default";
 const SPATIAL_OFF: &str = "off";
 
@@ -45,6 +48,9 @@ pub struct Mixer<A> {
     notifier: Notifier,
     devices: Vec<DeviceState>,
     default_device: Option<String>,
+    communications_device: Option<String>,
+    /// 使用者剛指定過通訊裝置，到這個時間前不跟著預設輸出改變
+    communications_pinned: Option<Duration>,
     /// 每個程式被指定到哪裡；沒有的代表這個功能不能用
     assigned: BTreeMap<String, Assigned>,
     moves: BTreeMap<String, Move>,
@@ -124,6 +130,7 @@ enum Target {
     ProgramMute(Place),
     Output(String),
     DefaultDevice,
+    CommunicationsDevice,
     Spatial(String),
 }
 
@@ -153,6 +160,8 @@ impl<A: Audio> Mixer<A> {
             notifier,
             devices: Vec::new(),
             default_device: None,
+            communications_device: None,
+            communications_pinned: None,
             assigned: BTreeMap::new(),
             moves: BTreeMap::new(),
             spatial_deadlines: BTreeMap::new(),
@@ -284,10 +293,32 @@ impl<A: Audio> Mixer<A> {
             }
             (Target::DefaultDevice, Value::Choice(device)) => {
                 self.device(&device).ok_or_else(gone)?;
-                self.audio.set_default_device(&device).map_err(failed)?;
-                self.default_device = self.audio.default_device();
+                // 先讀取，別處可能剛改過。使用者替通訊另外選了裝置時，不去更改它
+                self.refresh_defaults();
+                let is_shared = self.communications_device == self.default_device
+                    && self.communications_pinned.is_none_or(|until| now >= until);
+                self.audio
+                    .set_default_device(&device, Role::General)
+                    .map_err(failed)?;
+                if is_shared
+                    && let Err(error) = self.audio.set_default_device(&device, Role::Communications)
+                {
+                    eprintln!("通訊裝置沒有跟著更改：{error}");
+                }
+                self.refresh_defaults();
                 if self.default_device.as_ref() != Some(&device) {
                     return Ok(Applied::Refused(Text::new("error.default")));
+                }
+            }
+            (Target::CommunicationsDevice, Value::Choice(device)) => {
+                self.device(&device).ok_or_else(gone)?;
+                self.audio
+                    .set_default_device(&device, Role::Communications)
+                    .map_err(failed)?;
+                self.communications_pinned = Some(now + COMMUNICATIONS_PIN);
+                self.refresh_defaults();
+                if self.communications_device.as_ref() != Some(&device) {
+                    return Ok(Applied::Refused(Text::new("error.communications")));
                 }
             }
             (Target::Spatial(device), Value::Choice(item)) => {
@@ -471,7 +502,7 @@ impl<A: Audio> Mixer<A> {
         for id in added {
             self.refresh_sessions(&id);
         }
-        self.default_device = self.audio.default_device();
+        self.refresh_defaults();
         for state in &old {
             self.rebuilding.remove(&state.device.id);
         }
@@ -480,6 +511,11 @@ impl<A: Audio> Mixer<A> {
                 self.strand(removed.session);
             }
         }
+    }
+
+    fn refresh_defaults(&mut self) {
+        self.default_device = self.audio.default_device(Role::General);
+        self.communications_device = self.audio.default_device(Role::Communications);
     }
 
     fn refresh_device(&mut self, id: &str) {
@@ -1057,6 +1093,7 @@ impl<A: Audio> Mixer<A> {
                 Assigned::Device(id) => id.clone(),
             }),
             Target::DefaultDevice => Value::Choice(self.default_device.clone()?),
+            Target::CommunicationsDevice => Value::Choice(self.communications_device.clone()?),
             Target::Spatial(id) => Value::Choice(
                 self.device(id)?
                     .spatial
@@ -1156,23 +1193,40 @@ impl<A: Audio> Mixer<A> {
         for program in self.stranded() {
             self.add_output(&mut view, program, Scope::Plugin);
         }
-        if self.default_device.is_some() && self.audio.can_set_default() {
-            view.items
-                .insert(DEFAULT_DEVICE.into(), Target::DefaultDevice);
-            view.catalog.options.push(Choice {
-                id: DEFAULT_DEVICE.into(),
-                name: Text::new("option.default").into(),
-                items: self
-                    .device_items()
-                    .map(|item| ChoiceItem {
-                        system_device: Some(item.id.clone()),
-                        ..item
-                    })
-                    .collect(),
-                ..Choice::default()
-            });
+        if self.audio.can_set_default() {
+            let default = self.default_device.is_some();
+            if default {
+                view.items
+                    .insert(DEFAULT_DEVICE.into(), Target::DefaultDevice);
+                view.catalog.options.push(Choice {
+                    id: DEFAULT_DEVICE.into(),
+                    name: Text::new("option.default").into(),
+                    items: self.system_device_items(),
+                    ..Choice::default()
+                });
+            }
+            if self.communications_device.is_some() {
+                view.items
+                    .insert(COMMUNICATIONS_DEVICE.into(), Target::CommunicationsDevice);
+                view.catalog.options.push(Choice {
+                    id: COMMUNICATIONS_DEVICE.into(),
+                    name: Text::new("option.communications").into(),
+                    short_name: Some(Text::new("option.communications.short").into()),
+                    follows: default.then(|| DEFAULT_DEVICE.to_owned()),
+                    items: self.system_device_items(),
+                    ..Choice::default()
+                });
+            }
         }
         view
+    }
+
+    fn system_device_items(&self) -> Vec<ChoiceItem> {
+        let items = self.device_items().map(|item| ChoiceItem {
+            system_device: Some(item.id.clone()),
+            ..item
+        });
+        items.collect()
     }
 
     fn device_items(&self) -> impl Iterator<Item = ChoiceItem> {

@@ -7,16 +7,14 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Media::Audio::{
-    ERole, IMMDeviceEnumerator, eCommunications, eConsole, eMultimedia, eRender,
-};
+use windows::Win32::Media::Audio::{ERole, eCommunications, eConsole, eMultimedia, eRender};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::WinRT::RoGetActivationFactory;
 use windows::core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, PCWSTR, Result};
 use windows_core::interface;
 
-use super::{device_id, device_path, pcwstr, take_string, wide};
-use crate::audio::Assigned;
+use super::{device_id, device_path, pcwstr, wide};
+use crate::audio::{Assigned, Role};
 
 const POLICY_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 
@@ -104,23 +102,18 @@ impl Policy {
         self.default.is_some()
     }
 
-    pub fn set_default_device(&self, devices: &IMMDeviceEnumerator, device: &str) -> Result<()> {
+    pub fn set_default_device(&self, device: &str, role: Role) -> Result<()> {
         let Some(policy) = &self.default else {
             return Err(unsupported());
         };
-        // SAFETY: 字串由 take_string 釋放；沒有預設裝置時得到 None
-        let current = |role| unsafe {
-            let device = devices.GetDefaultAudioEndpoint(eRender, role).ok()?;
-            Some(take_string(device.GetId().ok()?))
+        let roles: &[ERole] = match role {
+            Role::General => &[eConsole, eMultimedia],
+            Role::Communications => &[eCommunications],
         };
-        // 使用者替通訊另外選了裝置時，不去更改它
-        let shares_device = current(eCommunications) == current(eMultimedia);
         let id = wide(device);
-        for role in [eConsole, eMultimedia, eCommunications] {
-            if role != eCommunications || shares_device {
-                // SAFETY: id 以零結尾，並在呼叫期間有效
-                unsafe { policy.SetDefaultEndpoint(pcwstr(&id), role) }.ok()?;
-            }
+        for role in roles {
+            // SAFETY: id 以零結尾，並在呼叫期間有效
+            unsafe { policy.SetDefaultEndpoint(pcwstr(&id), *role) }.ok()?;
         }
         Ok(())
     }

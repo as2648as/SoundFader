@@ -149,6 +149,11 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
                 problems.push(format!("選項「{id}」有多個項目對應到系統裝置「{device}」"));
             }
         }
+        if let Some(other) = &option.follows
+            && (other == id || !catalog.options.iter().any(|option| option.id == *other))
+        {
+            problems.push(format!("選項「{id}」跟隨不存在的選項「{other}」"));
+        }
         if !scope_exists(catalog, &option.scope) {
             problems.push(format!("選項「{id}」屬於不存在的群組或推桿"));
         }
@@ -222,6 +227,7 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
     }
     for option in &catalog.options {
         labels.push(&option.name);
+        labels.extend(&option.short_name);
         for item in &option.items {
             labels.push(&item.name);
             labels.extend(&item.short_name);

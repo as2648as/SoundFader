@@ -133,6 +133,7 @@ fn apply(windows: &mut FakeWindows, fields: &[&str]) {
             }
         }
         ["default-device", id] => windows.default = Some(id.to_owned()),
+        ["communications-device", id] => windows.communications = Some(id.to_owned()),
         ["assign", process, target] => {
             let assigned = match target {
                 "default" => Assigned::Default,

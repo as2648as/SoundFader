@@ -200,6 +200,19 @@ test('群組的裝置是目前預設_標題顯示標記，其他群組的選單�
   expect([badges('ws'), badges('ws2')]).toEqual([[], ['Windows 預設']])
 })
 
+test('跟著預設的選項_相同時標題只顯示預設，不同時用短名稱另外顯示', async () => {
+  connection.core.setWindows(true)
+  await settle()
+  const badges = (id: string) => panel.groups.find((group) => group.id === id)!.badges.map((badge) => badge.label)
+  connection.core.addFollower('windows/default', '另一個預設輸出', '另一個')
+  await settle()
+  expect([badges('ws'), badges('ws2')]).toEqual([['Windows 預設'], []])
+  await connection.request('option.set', { id: 'windows/follower', item: 'ws2' })
+  await settle()
+  expect([badges('ws'), badges('ws2')]).toEqual([['Windows 預設'], ['另一個']])
+  expect(panel.groups.find((group) => group.id === 'ws2')!.badges[0].note).toContain('另一個預設輸出')
+})
+
 test('設定為英文_共用文字與插件文字一起改變', async () => {
   connection.core.setWindows(true)
   panel.updateSettings({ language: 'en' })

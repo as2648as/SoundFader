@@ -249,6 +249,8 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     pending: false,
     targets,
     inTitle: false,
+    shortName: null,
+    follows: null,
     moves: false,
     risky: false,
     enabled: true,

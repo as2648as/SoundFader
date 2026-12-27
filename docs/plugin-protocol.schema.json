@@ -145,6 +145,13 @@
     "Choice": {
       "description": "從幾個項目選一個。目前是哪個由 `state` 回報，值是項目的代號。",
       "properties": {
+        "follows": {
+          "description": "平常和另一個選項相同，內容是那個選項的代號；兩者相同時群組標題只顯示另一個",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -176,6 +183,17 @@
         "scope": {
           "$ref": "#/definitions/Scope",
           "description": "屬於誰，決定顯示在哪個選單"
+        },
+        "shortName": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "直接顯示在群組標題時使用；沒寫時用 `name`"
         }
       },
       "required": [

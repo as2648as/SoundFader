@@ -19,7 +19,7 @@ use windows::Win32::Media::Audio::{
     AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl,
     IAudioSessionControl2, IAudioSessionEvents, IAudioSessionManager2, IAudioSessionNotification,
     IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, ISimpleAudioVolume, MMDeviceEnumerator,
-    eMultimedia, eRender,
+    eCommunications, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
@@ -28,7 +28,7 @@ use windows::core::{IUnknown, Interface, PCWSTR, PWSTR, Result};
 use windows_core::HSTRING;
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Session, SessionId, SessionStatus, Spatial,
+    Assigned, Audio, Device, DeviceStatus, Event, Role, Session, SessionId, SessionStatus, Spatial,
     SpatialError,
 };
 use crate::worker::Signals;
@@ -387,12 +387,16 @@ impl Audio for WindowsAudio {
             .ok()
     }
 
-    fn default_device(&self) -> Option<String> {
+    fn default_device(&self, role: Role) -> Option<String> {
+        let role = match role {
+            Role::General => eMultimedia,
+            Role::Communications => eCommunications,
+        };
         // SAFETY: 字串由 take_string 釋放。沒有播放裝置時會傳回錯誤
         unsafe {
             let device = self
                 .enumerator
-                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                .GetDefaultAudioEndpoint(eRender, role)
                 .ok()?;
             Some(take_string(device.GetId().ok()?))
         }
@@ -490,9 +494,9 @@ impl Audio for WindowsAudio {
         self.policy.can_set_default()
     }
 
-    fn set_default_device(&mut self, device: &str) -> std::result::Result<(), String> {
+    fn set_default_device(&mut self, device: &str, role: Role) -> std::result::Result<(), String> {
         self.policy
-            .set_default_device(&self.enumerator, device)
+            .set_default_device(device, role)
             .map_err(|error| error.to_string())
     }
 

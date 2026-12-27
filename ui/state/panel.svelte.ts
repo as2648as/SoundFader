@@ -202,11 +202,12 @@ export class Panel {
       channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
-        .filter(({ option, item }) => option.value === item.id)
-        .map(({ option }) => {
-          const name = this.#texts.say(option.name)
-          return { id: option.id, label: name, note: t('currentDevice', { name }) }
-        }),
+        .filter(({ option, item }) => option.value === item.id && !this.#repeats(option))
+        .map(({ option }) => ({
+          id: option.id,
+          label: this.#texts.say(option.shortName ?? option.name),
+          note: t('currentDevice', { name: this.#texts.say(option.name) }),
+        })),
       titleOptions: options
         .filter((option) => option.inTitle)
         .map((option) => {
@@ -397,6 +398,11 @@ export class Panel {
 
   #optionsOf(id: string): Option[] {
     return Object.values(this.#data.options).filter((option) => option.targets.includes(id))
+  }
+
+  /** 和它跟隨的選項選了同一項，不必重複顯示。 */
+  #repeats(option: Option): boolean {
+    return option.follows !== null && this.#data.options[option.follows]?.value === option.value
   }
 
   /** 項目對應的系統裝置就是這個群組的裝置，例如預設輸出。 */

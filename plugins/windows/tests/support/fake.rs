@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Program, Session, SessionId, SessionStatus,
+    Assigned, Audio, Device, DeviceStatus, Event, Program, Role, Session, SessionId, SessionStatus,
     Spatial, SpatialError, SpatialFormat,
 };
 use sf_plugin_windows::worker::Signals;
@@ -40,7 +40,10 @@ pub struct FakeWindows {
     /// 更改指定時會失敗的程式
     pub protected: BTreeSet<u32>,
     pub ended: BTreeSet<u32>,
+    /// 通訊用途的預設裝置
+    pub communications: Option<String>,
     pub ignores_default: bool,
+    pub ignores_communications: bool,
     pub spatial_result: Option<Result<(), SpatialError>>,
     /// 這個版本的 Windows 沒有未公開的介面
     pub is_unknown_version: bool,
@@ -66,7 +69,9 @@ impl Default for FakeWindows {
             stubborn: BTreeSet::new(),
             protected: BTreeSet::new(),
             ended: BTreeSet::new(),
+            communications: Some(SPEAKERS.to_owned()),
             ignores_default: false,
+            ignores_communications: false,
             spatial_result: Some(Ok(())),
             is_unknown_version: false,
             next_session: 1,
@@ -213,8 +218,12 @@ impl Audio for FakeAudio {
             .map(|device| device.status)
     }
 
-    fn default_device(&self) -> Option<String> {
-        self.lock().default.clone()
+    fn default_device(&self, role: Role) -> Option<String> {
+        let windows = self.lock();
+        match role {
+            Role::General => windows.default.clone(),
+            Role::Communications => windows.communications.clone(),
+        }
     }
 
     fn sessions(&mut self, device: &str) -> Vec<Session> {
@@ -298,13 +307,23 @@ impl Audio for FakeAudio {
         !self.lock().is_unknown_version
     }
 
-    fn set_default_device(&mut self, id: &str) -> Result<(), String> {
+    fn set_default_device(&mut self, id: &str, role: Role) -> Result<(), String> {
         let mut windows = self.lock();
-        windows.record(&["default-device", id]);
-        if !windows.ignores_default {
-            windows.default = Some(id.to_owned());
-            self.signals.send(Event::DevicesChanged);
+        match role {
+            Role::General => {
+                windows.record(&["default-device", id]);
+                if !windows.ignores_default {
+                    windows.default = Some(id.to_owned());
+                }
+            }
+            Role::Communications => {
+                windows.record(&["communications-device", id]);
+                if !windows.ignores_communications {
+                    windows.communications = Some(id.to_owned());
+                }
+            }
         }
+        self.signals.send(Event::DevicesChanged);
         Ok(())
     }
 

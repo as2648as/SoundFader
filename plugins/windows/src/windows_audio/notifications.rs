@@ -12,8 +12,8 @@ use windows::Win32::Media::Audio::{
     AudioSessionStateExpired, DEVICE_STATE, DisconnectReasonDeviceRemoval,
     DisconnectReasonSessionLogoff, EDataFlow, ERole, IAudioSessionControl, IAudioSessionEvents,
     IAudioSessionEvents_Impl, IAudioSessionNotification, IAudioSessionNotification_Impl,
-    IMMNotificationClient, IMMNotificationClient_Impl, PKEY_AudioEngine_DeviceFormat, eMultimedia,
-    eRender,
+    IMMNotificationClient, IMMNotificationClient_Impl, PKEY_AudioEngine_DeviceFormat,
+    eCommunications, eMultimedia, eRender,
 };
 use windows::core::{BOOL, GUID, PCWSTR, Ref, Result};
 use windows_core::implement;
@@ -43,8 +43,8 @@ impl IMMNotificationClient_Impl for DeviceEvents_Impl {
     }
 
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
-        // 每種用途各通知一次，只看畫面顯示的那一種
-        if flow == eRender && role == eMultimedia {
+        // 每種用途各通知一次；一般與多媒體一起設定，只看其中一種
+        if flow == eRender && (role == eMultimedia || role == eCommunications) {
             self.0.send(Signal::DevicesChanged);
         }
         Ok(())

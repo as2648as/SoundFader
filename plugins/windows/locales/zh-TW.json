@@ -1,5 +1,7 @@
 {
   "option.default": "Windows 預設輸出",
+  "option.communications": "Windows 預設通訊裝置",
+  "option.communications.short": "預設通訊裝置",
   "option.output": "輸出到",
   "option.spatial": "虛擬音效",
   "output.default": "跟隨 Windows 預設",
@@ -15,6 +17,7 @@
   "notice.stranded.body": "它指定的輸出裝置已經移除。請接回裝置，或改成跟隨 Windows 預設。",
   "error.move": "Windows 已接受設定，但程式仍在原本的裝置播放。有些程式會自己選擇裝置，請到該程式的設定更改。",
   "error.default": "Windows 沒有更改預設裝置",
+  "error.communications": "Windows 沒有更改預設通訊裝置",
   "error.spatial": "Windows 無法切換虛擬音效",
   "error.spatial.denied": "Windows 不允許在這裡切換這個格式，請到它專屬的 App 更改。",
   "error.spatial.license": "這個格式沒有有效的授權，請到它專屬的 App 確認。",

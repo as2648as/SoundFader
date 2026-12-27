@@ -76,6 +76,15 @@ pub enum SpatialError {
     Failed,
 }
 
+/// 預設裝置的用途。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// 一般與多媒體，兩者一起設定
+    General,
+    /// 通話
+    Communications,
+}
+
 /// 程式被指定到哪裡播放。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Assigned {
@@ -109,7 +118,7 @@ pub trait Audio {
     /// 重新取得這個裝置的所有介面，不改變任何設定。失敗時沿用原本的。
     fn reopen(&mut self, device: &str);
     fn device_status(&self, device: &str) -> Option<DeviceStatus>;
-    fn default_device(&self) -> Option<String>;
+    fn default_device(&self, role: Role) -> Option<String>;
     /// 裝置上還沒結束的連線。重複呼叫時，同一條連線要有相同的編號。
     fn sessions(&mut self, device: &str) -> Vec<Session>;
     /// 連線已經結束時回傳 `None`。
@@ -128,7 +137,8 @@ pub trait Audio {
 
     /// 這個版本的 Windows 不支援時是 `false`。
     fn can_set_default(&self) -> bool;
-    fn set_default_device(&mut self, device: &str) -> Result<(), String>;
+    /// 只更改這個用途。
+    fn set_default_device(&mut self, device: &str, role: Role) -> Result<(), String>;
 
     /// 這個版本的 Windows 不支援時回傳 `None`。
     fn assigned_device(&self, process_id: u32) -> Option<Assigned>;

@@ -1,5 +1,7 @@
 {
   "option.default": "Windows 既定の出力",
+  "option.communications": "Windows の既定の通信デバイス",
+  "option.communications.short": "既定の通信デバイス",
   "option.output": "出力先",
   "option.spatial": "立体音響",
   "output.default": "Windows の既定に従う",
@@ -15,6 +17,7 @@
   "notice.stranded.body": "指定された出力デバイスが取り外されました。デバイスを接続し直すか、Windows の既定に従うようにしてください。",
   "error.move": "Windows は変更を受け付けましたが、アプリは元のデバイスで再生しています。アプリ側でデバイスを選んでいる場合は、アプリの設定で変更してください。",
   "error.default": "Windows の既定のデバイスは変更されませんでした",
+  "error.communications": "Windows の既定の通信デバイスは変更されませんでした",
   "error.spatial": "立体音響を切り替えられませんでした",
   "error.spatial.denied": "この形式はここでは切り替えられません。専用アプリで変更してください。",
   "error.spatial.license": "この形式の有効なライセンスがありません。専用アプリで確認してください。",
