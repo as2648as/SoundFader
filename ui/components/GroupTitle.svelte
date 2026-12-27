@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { shortName } from '../layout/names.ts'
   import type { GroupView } from '../state/view.ts'
   import GroupOptions from './GroupOptions.svelte'
 
@@ -14,7 +13,7 @@
 
 <div class="group-title">
   <h3>
-    <span title={group.name}>{shortName(group.name)}</span>
+    <span title={group.name}>{group.shortName}</span>
     {#if showEngineInfo && group.engineInfo}<small>{group.engineInfo}</small>{/if}
   </h3>
   <GroupOptions {group} {onmenu} />

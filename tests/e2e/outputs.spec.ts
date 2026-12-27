@@ -123,6 +123,19 @@ test.describe('清單', () => {
     await expect(item).toHaveAttribute('title', full)
   })
 
+  test('同一個插件有縮短後同名的輸出_清單、分頁與群組標題都顯示完整名稱', async ({ page }) => {
+    const names = ['喇叭 (Realtek Audio)', '喇叭 (USB DAC)', '虛擬麥克風', '手機']
+    await page.evaluate(([first, second]) => {
+      window.fakeCore.setDeviceName('dac', first)
+      window.fakeCore.setDeviceName('win', second)
+    }, names)
+    await expect(page.locator('.list .name')).toHaveText(names)
+    await place(page, 'top')
+    await expect(page.locator('.tabs .name')).toHaveText(names)
+    await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+    await expect(page.locator('.group-title h3 > span')).toHaveText(names)
+  })
+
   test('按上下方向鍵_切換輸出並移動焦點，可以循環', async ({ panel, page }) => {
     await output(page, 'Topping DAC').focus()
     await page.keyboard.press('ArrowDown')

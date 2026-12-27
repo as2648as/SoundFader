@@ -8,3 +8,13 @@ export function shortName(name: string): string {
   }
   return name
 }
+
+/** 各輸出顯示的名稱。同一個插件裡縮短後同名的分不出來，所以維持完整名稱。 */
+export function shortNames(outputs: readonly { name: string; source: { id: string } }[]): string[] {
+  const names = outputs.map(({ name, source }) => ({ short: shortName(name), plugin: source.id }))
+  return names.map(({ short, plugin }, index) =>
+    names.some((other, at) => at !== index && other.plugin === plugin && other.short === short)
+      ? outputs[index].name
+      : short,
+  )
+}

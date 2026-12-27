@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import { MIN_DB } from '../layout/fader.ts'
+import { shortNames } from '../layout/names.ts'
 import type {
   Changed,
   Collections,
@@ -186,9 +187,12 @@ export class Panel {
     return group.faders.map((id) => this.#data.faders[id]).filter((fader) => fader && !fader.hidden && fader.listed)
   }
 
-  groups: GroupView[] = $derived.by(() =>
-    this.#snapshot ? this.#visibleGroups.map((group) => this.#groupView(group)) : [],
-  )
+  groups: GroupView[] = $derived.by(() => {
+    if (!this.#snapshot) return []
+    const groups = this.#visibleGroups.map((group) => this.#groupView(group))
+    const names = shortNames(groups)
+    return groups.map((group, index) => ({ ...group, shortName: names[index] }))
+  })
 
   selectedGroup: GroupView | null = $derived(
     this.groups.find((group) => group.id === this.#selected) ?? this.groups[0] ?? null,
@@ -200,7 +204,7 @@ export class Panel {
 
   #groupName = (group: Group) => group.name ?? this.#texts.say(group.defaultName)
 
-  #groupView(group: Group): GroupView {
+  #groupView(group: Group): Omit<GroupView, 'shortName'> {
     const { faders, plugins } = this.#data
     const options = this.#optionsOf(group.id)
     const { icon } = group

@@ -632,6 +632,10 @@ export class FakeCore implements Connection {
     if (groups[id]) groups[id].icon = { builtin: name }
   }
 
+  setDeviceName(id: string, name: string) {
+    this.#scene(() => (this.#state.groups[id].defaultName = name))
+  }
+
   setPadText(id: string, text: string) {
     this.#scene(() => (this.#state.pads[id].text = text))
   }

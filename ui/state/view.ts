@@ -30,6 +30,8 @@ export interface ChannelView {
 export interface GroupView {
   id: string
   name: string
+  /** 空間小的地方顯示的名稱：省略結尾括號，會和同一個插件的其他群組同名時不省略。 */
+  shortName: string
   icon: Icon
   titleStyle: TitleStyle
   /** 提供這個群組的插件。 */

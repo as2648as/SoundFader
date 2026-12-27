@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { shortName } from '../layout/names.ts'
   import type { GroupView, OutputShape } from '../state/view.ts'
   import Icon from './base/Icon.svelte'
   import Meter from './Meter.svelte'
@@ -14,7 +13,7 @@
 
   let { group, shape, showEngineInfo, note }: Props = $props()
 
-  const name = $derived(shape === 'current' ? group.name : shortName(group.name))
+  const name = $derived(shape === 'current' ? group.name : group.shortName)
   /** 分頁和總推桿一樣依標題設定顯示；其他擺法一定有圖示與名稱。 */
   const hasIcon = $derived(shape !== 'tab' || group.titleStyle !== 'text')
   const hasName = $derived(shape !== 'tab' || group.titleStyle !== 'icon')
