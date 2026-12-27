@@ -17,9 +17,10 @@ serde_json = "1.0.157"
 sf-api = { path = "../crates/sf-api" }
 sf-core = { path = "../crates/sf-core" }
 sf-host = { path = "../crates/sf-host" }
+sf-pipe = { path = "../crates/sf-pipe" }
 sf-protocol = { path = "../crates/sf-protocol" }
 tauri = { version = "2.13.1", features = [] }
-tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 windows = { version = "0.62.2", features = [
   "Win32_Graphics_Dwm",
   "Win32_Security",

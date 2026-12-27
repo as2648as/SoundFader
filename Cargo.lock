@@ -2515,6 +2515,16 @@ name = "sf-matrix-sim"
 version = "0.1.0"
 
 [[package]]
+name = "sf-pipe"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "windows",
+]
+
+[[package]]
 name = "sf-plugin-check"
 version = "0.1.0"
 dependencies = [
@@ -2641,6 +2651,7 @@ dependencies = [
  "sf-core",
  "sf-host",
  "sf-matrix-sim",
+ "sf-pipe",
  "sf-plugin-matrix",
  "sf-plugin-windows",
  "sf-protocol",

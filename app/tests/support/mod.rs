@@ -13,7 +13,7 @@ use sf_api::{ApiError, Client, ConnectionId, Request};
 use sf_host::Timing;
 use sf_matrix_sim::{Matrix, Server};
 use soundfader_app::hub::{Config, Hub, Port, RECHECK};
-use soundfader_app::plugins;
+use soundfader_app::{pipe, plugins};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 
@@ -112,6 +112,7 @@ impl World {
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));
             let window = window.await.unwrap();
+            pipe::start(&hub, &self.dir.join("data"));
             (hub, window)
         });
         let mut app = App {

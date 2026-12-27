@@ -5,6 +5,7 @@ members = [
   "crates/sf-api",
   "crates/sf-protocol",
   "crates/sf-host",
+  "crates/sf-pipe",
   "plugins/demo",
   "plugins/matrix",
   "plugins/windows",

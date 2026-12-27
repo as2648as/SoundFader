@@ -5,10 +5,12 @@
 //! - [`listing`]：來源或群組第一次出現時，找出已經接通的路由。
 //! - [`storage`]：設定、版面與狀態的存檔。
 //! - [`options`]：啟動參數。
+//! - [`pipe`]：其他程式透過具名管道使用控制接口。
 
 pub mod hub;
 pub mod listing;
 pub mod options;
+pub mod pipe;
 pub mod plugins;
 pub mod storage;
 mod texts;
