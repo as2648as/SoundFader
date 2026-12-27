@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["crates/sf-core", "crates/sf-api", "crates/sf-protocol", "crates/sf-host", "app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+publish = false
+
+[profile.release]
+lto = "thin"

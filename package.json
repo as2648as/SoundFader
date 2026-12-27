@@ -1,0 +1,35 @@
+{
+  "name": "soundfader",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.2"
+  },
+  "packageManager": "pnpm@12.31.0",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "check": "pnpm check:rust && pnpm check:ui && pnpm check:licenses && pnpm check:core-names",
+    "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets --locked --config \"build.warnings='deny'\" -- -D warnings && cargo test --workspace --locked",
+    "check:ui": "svelte-check --tsconfig ./ui/tsconfig.json --fail-on-warnings && tsc -p tsconfig.node.json && vitest run",
+    "check:licenses": "node scripts/check-licenses.ts",
+    "check:core-names": "node scripts/check-core-names.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@tauri-apps/cli": "^2.13.1",
+    "@tsconfig/svelte": "^5.0.9",
+    "@types/node": "^26.6.12",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.2",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

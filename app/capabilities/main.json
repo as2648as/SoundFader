@@ -1,0 +1,11 @@
+{
+  "identifier": "main",
+  "description": "主視窗只能使用標題列需要的視窗操作",
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-close"
+  ]
+}

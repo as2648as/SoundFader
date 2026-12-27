@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SoundFader",
+  "identifier": "com.zilin.soundfader",
+  "build": {
+    "beforeDevCommand": "pnpm dev:ui",
+    "beforeBuildCommand": "pnpm build:ui",
+    "devUrl": "http://localhost:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "SoundFader",
+        "width": 1180,
+        "height": 800,
+        "minWidth": 400,
+        "minHeight": 520,
+        "center": true,
+        "visible": false,
+        "decorations": false,
+        "shadow": false,
+        "theme": "Dark",
+        "backgroundColor": "#0d1017"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": ["icons/icon.ico"]
+  }
+}

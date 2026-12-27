@@ -1,0 +1,17 @@
+# 建置輸出
+/target/
+/dist/
+/app/gen/
+
+# 套件與本機快取
+node_modules/
+.pnpm-store/
+*.tsbuildinfo
+*.log
+*.local
+
+# 編輯器
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
