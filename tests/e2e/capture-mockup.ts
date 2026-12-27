@@ -27,7 +27,8 @@ const WINDOW_ONLY = `
   html, body, .wall { margin: 0 !important; padding: 0 !important; }
   #win { border: 0 !important; border-radius: 0 !important; min-width: 0 !important; min-height: 0 !important; }
   .wall { min-width: 0 !important; border-radius: 0 !important; }
-  .sim, #rsz { display: none !important; }
+  #win { left: 0 !important; top: 0 !important; box-shadow: none !important; }
+  .sim, .icons, .task, .eg, #rsz { display: none !important; }
 `
 
 const output = path.join(import.meta.dirname, 'mockup')
