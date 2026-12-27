@@ -1,0 +1,340 @@
+/** 控制接口的格式，和 crates/sf-api 相同。介面其他地方只從這裡取得這些型別。 */
+
+/** 單位 dB；JSON 沒有負無限大，所以寫成文字。 */
+export type Db = number | '-inf'
+
+/** 要顯示的文字：原文，或代號與參數。有 `plugin` 時用該插件的語言檔。 */
+export type Say = string | { key: string; args?: Record<string, number | Say>; plugin?: string }
+
+export type Availability = 'active' | 'idle' | 'absent'
+export type Direction = 'vertical' | 'horizontal'
+export type ViewMode = 'single' | 'overview'
+export type ApiIcon = { builtin: string } | { plugin: string; id: string }
+
+export interface Plugin {
+  id: string
+  name: string
+  version: string
+  builtin: boolean
+  enabled: boolean
+  state:
+    | 'disabled'
+    | 'starting'
+    | 'connected'
+    | 'offline'
+    | 'restarting'
+    | 'unresponsive'
+    | 'failed'
+    | 'incompatible'
+  reason: Say | null
+  warning: boolean
+  sampleRate: number | null
+  bufferSize: number | null
+}
+
+export interface Group {
+  id: string
+  plugin: string
+  name: string | null
+  defaultName: Say
+  icon: ApiIcon | null
+  hidden: boolean
+  listed: boolean
+  availability: Availability
+  online: boolean
+  faders: string[]
+  channels: { id: string; name: Say }[]
+  systemDevice: { id: string; direction: 'playback' | 'recording' } | null
+}
+
+/** 包含總推桿；總推桿的識別碼就是群組的識別碼。 */
+export interface Fader {
+  id: string
+  group: string
+  plugin: string
+  master: boolean
+  name: string | null
+  defaultNames: Say[]
+  color: string
+  icon: ApiIcon | null
+  title: 'text' | 'icon' | 'both' | null
+  db: Db | null
+  range: { min: Db; max: Db } | null
+  mute: boolean | null
+  solo: boolean
+  silent: boolean
+  enabled: boolean
+  availability: Availability
+  hidden: boolean
+  listed: boolean
+  slot: number | null
+  identity: string | null
+  removable: boolean
+  routes: { source: string; channels: { from: string; to: string }[] }[]
+  bound: boolean
+  channels: number
+  heldBy: string | null
+  guarded: boolean
+  path: 'direct'
+  effects: []
+}
+
+export interface Option {
+  id: string
+  plugin: string
+  name: Say
+  items: { id: string; name: Say; systemDevice: string | null }[]
+  value: string | null
+  pending: boolean
+  targets: string[]
+  inTitle: boolean
+  moves: boolean
+  risky: boolean
+  enabled: boolean
+}
+
+export interface Switch {
+  id: string
+  plugin: string
+  name: Say
+  on: boolean | null
+  enabled: boolean
+}
+
+export interface Command {
+  id: string
+  plugin: string
+  name: Say
+  risky: boolean
+  enabled: boolean
+}
+
+export type Target =
+  | { type: 'faders'; ids: string[] }
+  | { type: 'source'; id: string }
+  | { type: 'identity'; id: string }
+  | { type: 'masters' }
+
+export type Action =
+  | { type: 'mute'; target: Target; value: 'on' | 'off' | 'toggle' }
+  | { type: 'volume'; target: Target; db: Db }
+  | { type: 'adjust'; target: Target; by: number }
+  | { type: 'scene'; scene: string }
+  | { type: 'option'; option: string; item: string }
+  | { type: 'switch'; switch: string; value: 'on' | 'off' | 'toggle' }
+  | { type: 'command'; command: string }
+
+export interface Pad {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  text: string
+  style: {
+    size: number
+    bold: boolean
+    italic: boolean
+    align: 'left' | 'center' | 'right'
+    color: string | null
+    background: string | null
+  }
+  mode: 'tap' | 'toggle' | 'hold' | 'multi'
+  confirm: boolean
+  actions: Action[]
+  pick: 'menu' | 'next'
+  options: { name: string; actions: Action[] }[]
+  lamp: 'none' | 'off' | 'half' | 'on'
+  current: number | null
+  armed: boolean
+  enabled: boolean
+  risky: boolean
+  broken: { option: number | null; action: number }[]
+}
+
+export interface Jump {
+  type: 'fader' | 'group' | 'pad' | 'scene' | 'settings' | 'plugin'
+  id: string
+}
+
+export interface Message {
+  id: string
+  time: number
+  kind: string
+  level: 'info' | 'warning'
+  title: Say
+  body: Say | null
+  items: { title: Say; body: Say[]; target: Jump | null }[]
+  buttons: { id: string; label: Say; primary: boolean }[]
+  target: Jump | null
+  read: boolean
+  attention: boolean
+  outcome: 'kept' | 'undone' | 'retried' | null
+}
+
+export interface Source {
+  id: string
+  plugin: string
+  name: Say
+  channels: { id: string; name: Say }[]
+  meters: number
+}
+
+export interface Settings {
+  firstRun: boolean
+  language: 'system' | 'zh-TW' | 'zh-CN' | 'ja' | 'en'
+  startWithWindows: boolean
+  closeToTray: boolean
+  alwaysOnTop: boolean
+  popup: 'needed' | 'all' | 'none'
+  aiMark: 'flash' | 'tag' | 'none'
+
+  view: ViewMode
+  directions: Record<ViewMode, Direction>
+  columns: number | null
+  heights: Record<Direction, number | null>
+  align: 'left' | 'center' | 'right'
+  padsOpen: boolean
+  engineInfo: 'off' | 'statusBar' | 'group'
+
+  background: 'solid' | 'mica' | 'acrylic' | 'image'
+  micaBlur: number
+  acrylicTransparency: number
+  image: {
+    name: string | null
+    fit: 'fill' | 'contain'
+    zoom: number
+    x: number
+    y: number
+    blur: number
+    dim: number
+    saturation: number
+  }
+  accent: string
+  effects: 'full' | 'subtle' | 'off'
+  title: 'text' | 'icon' | 'both' | null
+  faderStyle: 'split' | 'meterInside' | 'meterFirst'
+  knob: 'glass' | 'line' | 'arrows'
+  meterChannels: 'merged' | 'split'
+  ticks: boolean
+  soloButton: boolean
+  previewOpen: boolean
+
+  step: number
+  fineStep: number
+}
+
+/** 更新設定時，巢狀物件也只要寫要改的欄位。 */
+export type SettingsChange = {
+  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' ? Partial<Settings[K]> : Settings[K]
+}
+
+/** 以識別碼為鍵的項目；變更通知只列出有變的，null 代表已移除。 */
+export interface Collections {
+  plugins: Record<string, Plugin>
+  groups: Record<string, Group>
+  faders: Record<string, Fader>
+  pads: Record<string, Pad>
+  options: Record<string, Option>
+  switches: Record<string, Switch>
+  commands: Record<string, Command>
+  messages: Record<string, Message>
+}
+
+/** 有變時整份送出的項目。 */
+export interface Wholes {
+  groupOrder: string[]
+  scenes: { id: string; name: string }[]
+  sources: Source[]
+  settings: Settings
+  access: Record<string, 'off' | 'view' | 'control' | 'ask'>
+}
+
+export interface Snapshot extends Collections, Wholes {
+  rev: number
+}
+
+export interface Changed {
+  rev: number
+  state: { [K in keyof Collections]?: Record<string, Collections[K][string] | null> } & Partial<Wholes>
+}
+
+export interface MeterTable {
+  version: number
+  columns: { id: string; channel: number }[]
+}
+
+/** `confirm`：3 秒內要再送一次同樣的操作才會執行。 */
+export interface Pressed {
+  status: 'done' | 'confirm'
+}
+
+export type ErrorCode =
+  | 'invalidParams'
+  | 'unknownMethod'
+  | 'notFound'
+  | 'offline'
+  | 'unsupported'
+  | 'denied'
+  | 'localOnly'
+  | 'held'
+  | 'conflict'
+  | 'failed'
+
+type Nothing = Record<string, never>
+type ById = { id: string }
+
+/** 目前畫面用到的操作與結果；編輯與設定頁用到的操作在那時加入。 */
+export interface Methods {
+  'state.subscribe': [params: Nothing, result: Snapshot]
+  'state.get': [params: Nothing, result: Snapshot]
+  'meters.subscribe': [params: { faders: string[]; sources?: string[]; format?: 'binary' | 'json' }, result: MeterTable]
+  'plugin.texts': [params: { plugin: string; language: string }, result: { texts: Record<string, string> }]
+  'plugin.icon': [
+    params: { plugin: string; icon: string },
+    result: { type: 'image/png' | 'image/svg+xml'; data: string },
+  ]
+  'fader.set': [params: ById & { db: Db }, result: { db: Db }]
+  'fader.mute': [params: ById & { mute: boolean }, result: Nothing]
+  'fader.solo': [params: ById & { solo: boolean }, result: Nothing]
+  'fader.hold': [params: ById & { held: boolean }, result: Nothing]
+  'fader.update': [params: ById & { hidden?: boolean }, result: Nothing]
+  'group.update': [params: ById & { hidden?: boolean }, result: Nothing]
+  'pad.press': [params: ById, result: Pressed]
+  'pad.release': [params: ById, result: Nothing]
+  'pad.choose': [params: ById & { option: number }, result: Pressed]
+  'option.set': [params: ById & { item: string }, result: Pressed]
+  'message.read': [params: { ids?: string[] }, result: Nothing]
+  'message.dismiss': [params: ById, result: Nothing]
+  'message.clear': [params: Nothing, result: Nothing]
+  'message.act': [params: ById & { button: string }, result: Pressed]
+  'settings.update': [params: SettingsChange, result: Nothing]
+}
+
+export type Method = keyof Methods
+export type Params<M extends Method> = Methods[M][0]
+export type Result<M extends Method> = Methods[M][1]
+
+export class ApiError extends Error {
+  readonly code: ErrorCode
+
+  constructor(code: ErrorCode, message: string) {
+    super(message)
+    this.code = code
+  }
+}
+
+export interface ConnectionHandlers {
+  changed: (change: Changed) => void
+  meterTable: (table: MeterTable) => void
+  /** 二進位格式：u32 版本，後面每個聲道一個 f32，都是 little-endian。 */
+  meters: (frame: ArrayBuffer) => void
+}
+
+/** 連接核心的方式：Tauri 或假資料，之後還有 WebSocket。畫面不知道自己連到哪一種。 */
+export interface Connection {
+  /** 失敗時丟出 ApiError。 */
+  request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>>
+  /** 開始接收通知；回傳停止的函式。 */
+  listen(handlers: ConnectionHandlers): () => void
+}

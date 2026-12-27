@@ -1,0 +1,116 @@
+/** 元件要顯示的內容：由連線層整理好，元件不必認識控制接口的格式。 */
+import type { Jump, Settings } from './api.ts'
+
+export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
+
+export interface ChannelView {
+  id: string
+  isMaster: boolean
+  title: string
+  icon: Icon
+  titleStyle: 'text' | 'icon' | 'both'
+  color: string
+  /** 最底是 -Infinity；null 是還沒讀到，或沒有音量。 */
+  db: number | null
+  maxDb: number
+  /** null 是沒有靜音功能。 */
+  muted: boolean | null
+  soloed: boolean
+  /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */
+  silent: boolean
+  enabled: boolean
+  idle: boolean
+  /** 選項正在套用，例如移到別的裝置。 */
+  pending: boolean
+  missing: 'removed' | 'unbound' | null
+}
+
+export interface GroupView {
+  id: string
+  name: string
+  online: boolean
+  channels: ChannelView[]
+  hasMaster: boolean
+  /** 目前符合的系統裝置選項，例如預設輸出。 */
+  badges: { id: string; label: string; note: string }[]
+  /** 插件要求直接顯示在標題的選項。 */
+  titleOptions: { id: string; label: string; name: string }[]
+  engineInfo: string | null
+}
+
+export interface PadView {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  text: string
+  fontSize: number
+  bold: boolean
+  italic: boolean
+  align: 'left' | 'center' | 'right'
+  color: string | null
+  background: string | null
+  mode: 'tap' | 'toggle' | 'hold' | 'multi'
+  lamp: 'none' | 'off' | 'half' | 'on'
+  /** 啟用後是靜音，燈號固定用紅色。 */
+  mutes: boolean
+  armed: boolean
+  enabled: boolean
+  /** 失敗次數；增加時閃動。 */
+  failures: number
+  options: string[]
+  current: number | null
+  opensMenu: boolean
+}
+
+export interface LampView {
+  id: string
+  name: string
+  state: 'ok' | 'offline' | 'waiting' | 'bad' | 'warning'
+  label: string
+  /** 警告的說明，由插件提供。 */
+  detail: string
+}
+
+export interface MenuItem {
+  id: string
+  label: string
+  note: string
+  kind: 'radio' | 'check' | 'action'
+  checked: boolean
+  enabled: boolean
+}
+
+export interface MenuView {
+  title: string
+  sections: { heading: { text: string; source: string } | null; items: MenuItem[] }[]
+}
+
+export interface MessageView {
+  id: string
+  level: 'info' | 'warning'
+  title: string
+  body: string
+  /** `target` 是目前找得到的跳轉位置。 */
+  items: { title: string; body: string; target: Jump | null }[]
+  buttons: { id: string; label: string; primary: boolean }[]
+  /** UTC 毫秒。 */
+  time: number
+}
+
+export type FaderLook = Pick<
+  Settings,
+  'faderStyle' | 'knob' | 'meterChannels' | 'ticks' | 'soloButton' | 'step' | 'fineStep'
+>
+
+export type Effects = Settings['effects']
+
+/** 推桿回報的操作；元件不直接呼叫核心。 */
+export interface ChannelEvents {
+  hold: (id: string, held: boolean) => void
+  level: (id: string, db: number) => void
+  mute: (id: string, mute: boolean) => void
+  solo: (id: string, solo: boolean) => void
+  menu: (id: string, x: number, y: number) => void
+}
