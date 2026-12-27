@@ -115,8 +115,7 @@ export class Panel {
     this.#snapshot = snapshot
     const { language } = snapshot.settings
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
-    // 停用的也要，設定頁會列出它已隱藏的項目
-    for (const id of Object.keys(snapshot.plugins)) void this.#texts.load(id)
+    for (const plugin of Object.values(snapshot.plugins)) if (plugin.enabled) void this.#texts.load(plugin.id)
     for (const { icon } of [...Object.values(snapshot.groups), ...Object.values(snapshot.faders)]) {
       // 插件連線後才問得到；再次開啟時，版面會比插件先準備好
       if (icon && 'plugin' in icon && snapshot.plugins[icon.plugin]?.state === 'connected') {

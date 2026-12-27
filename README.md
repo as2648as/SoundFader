@@ -2,7 +2,7 @@
 
 Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個支援的軟體是 VB-Audio Matrix。
 
-目前可以控制 Matrix 與 Windows 音效的音量、靜音與獨奏，並顯示即時音量。編輯版面、按鈕、場景、設定頁、背景與系統匣還沒完成。
+目前可以控制 Matrix 與 Windows 音效的音量、靜音與獨奏，並顯示即時音量。編輯版面、按鈕與建立場景還沒完成。
 
 ## 需要的工具
 
@@ -51,6 +51,12 @@ target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 
 - 在 SoundFader 靜音的程式，之後新增聲音時會自動跟著靜音，直到解除。在 Windows 音量混音程式解除也算，不會再靜音回去。
 - 程式完全關閉後重新開啟，以 Windows 目前的音量與靜音為準，不套用 SoundFader 記住的值。
+
+### 外部插件
+
+在「設定 → 連線」加入，選擇含有 `plugin.json` 的資料夾。加入後預設不啟用；插件的權限和一般程式相同，啟用前會先提醒。檔案複製在設定資料夾的 `plugins/`，內容改變後要重新同意。
+
+用範例插件試試看：`pnpm build:plugin demo` 後選擇 `target/plugins/demo/`。
 
 ## 介面
 

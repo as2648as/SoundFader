@@ -1,0 +1,202 @@
+//! 外部插件：加入、啟用、控制、停用與移除。用範例插件當成別人寫的插件。
+#![allow(non_snake_case)]
+
+mod support;
+
+use std::fs;
+use std::process::Command;
+
+use serde_json::{Value as Json, json};
+use sf_api::ErrorCode;
+use support::*;
+
+const DEMO: &str = "soundfader.demo";
+const ROUTES: usize = 2;
+const DAC: &str = "Studio DAC ASIO";
+
+/// 使用者下載的插件資料夾。執行檔名稱各自不同，強制結束時才不會影響其他測試。
+fn download(world: &World, program: &str) {
+    world.install("demo", program, &[]);
+    let folder = world.dir.join("下載");
+    fs::rename(world.plugin("demo"), &folder).unwrap();
+    *world.chosen.0.lock().unwrap() = Some(folder);
+}
+
+fn state_of(state: &Json) -> &Json {
+    &state["plugins"][DEMO]["state"]
+}
+
+/// 加入並啟用，等到範例插件的推桿可以操作。
+fn add_and_enable(app: &mut App) -> String {
+    let added = app.run("plugin.add", json!({}));
+    assert_eq!(added["id"], DEMO);
+    app.run("plugin.enable", json!({ "id": DEMO }));
+    app.until(|state| demo_fader(state).is_some());
+    demo_fader(&app.state).unwrap()
+}
+
+/// 範例插件中可以操作的一支推桿，不含總推桿。
+fn demo_fader(state: &Json) -> Option<String> {
+    let faders = entries(state, "faders");
+    let fader = faders.iter().find(|fader| {
+        fader["plugin"] == DEMO && fader["master"] == false && fader["enabled"] == true
+    });
+    Some(fader?["id"].as_str()?.to_owned())
+}
+
+fn is_running(program: &str) -> bool {
+    let list = Command::new("tasklist")
+        .args(["/NH", "/FI", &format!("IMAGENAME eq {program}")])
+        .output();
+    String::from_utf8_lossy(&list.unwrap().stdout).contains(program)
+}
+
+#[test]
+fn 加入外部插件_同意前不執行_之後可以控制與停用() {
+    let world = World::new("external");
+    download(&world, "sf-test-external.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+
+    app.run("plugin.add", json!({}));
+    assert_eq!(app.state["plugins"][DEMO]["enabled"], false);
+    assert_eq!(app.state["plugins"][DEMO]["builtin"], false);
+    assert_eq!(demo_fader(&app.state), None);
+    assert!(!is_running("sf-test-external.exe"));
+    // 原本的資料夾可以刪除
+    fs::remove_dir_all(world.dir.join("下載")).unwrap();
+
+    app.run("plugin.enable", json!({ "id": DEMO }));
+    app.until(|state| demo_fader(state).is_some());
+    let fader = demo_fader(&app.state).unwrap();
+    app.run("fader.set", json!({ "id": fader, "db": -17.5 }));
+    app.until(|state| state["faders"][&fader]["db"] == -17.5);
+
+    app.run("plugin.disable", json!({ "id": DEMO }));
+    app.until(|state| state_of(state) == "disabled");
+    // 推桿不再列出，程式也真的結束
+    assert_eq!(app.state["faders"][&fader], Json::Null);
+    app.until(|_| !is_running("sf-test-external.exe"));
+    app.close();
+
+    // 停用後重開仍是停用
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    assert_eq!(app.state["plugins"][DEMO]["enabled"], false);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 強制結束外部插件_其他插件照常使用_並自動恢復() {
+    let world = World::new("external-killed");
+    download(&world, "sf-test-killed.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let fader = add_and_enable(&mut app);
+
+    let killed = Command::new("taskkill")
+        .args(["/F", "/IM", "sf-test-killed.exe"])
+        .output()
+        .unwrap();
+    assert!(killed.status.success());
+    app.until(|state| state_of(state) == "restarting");
+    // 還在重啟時，另外兩個插件都能操作
+    assert_eq!(app.state["plugins"][MATRIX]["state"], "connected");
+    let system = app.fader("VAIO1.IN", DAC);
+    let browser = app.fader("browser", "Speakers");
+    app.run("fader.set", json!({ "id": system, "db": -9 }));
+    app.run("fader.set", json!({ "id": browser, "db": -6 }));
+    app.until(|_| {
+        let point = world.server.matrix().point("VAIO1.IN[1]", "ASIO32.OUT[1]");
+        point == (-9.0, false) && world.windows_writes().len() == 1
+    });
+
+    app.until(|state| state["faders"][&fader]["enabled"] == true);
+    app.close();
+}
+
+#[test]
+fn 啟用後檔案改變_不執行並要求重新同意() {
+    let world = World::new("external-changed");
+    download(&world, "sf-test-changed.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    add_and_enable(&mut app);
+    app.close();
+
+    // 內容相同時，重開後直接執行
+    let mut app = world.open();
+    app.until(|state| demo_fader(state).is_some());
+    app.close();
+
+    fs::write(
+        world.dir.join(format!("data/plugins/{DEMO}/extra.dll")),
+        "x",
+    )
+    .unwrap();
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.until(|state| state["plugins"][DEMO]["enabled"] == false);
+    assert_eq!(demo_fader(&app.state), None);
+    let messages = entries(&app.state, "messages");
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["kind"] == "plugin.changed")
+    );
+
+    app.run("plugin.enable", json!({ "id": DEMO }));
+    app.until(|state| demo_fader(state).is_some());
+    app.close();
+}
+
+#[test]
+fn 移除使用中的外部插件_停止後刪除檔案() {
+    let world = World::new("external-removed");
+    download(&world, "sf-test-removed.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    add_and_enable(&mut app);
+
+    // 使用中不能換成別的版本
+    let refused = app.call("plugin.add", json!({}));
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Conflict);
+    app.run("plugin.remove", json!({ "id": DEMO }));
+    assert_eq!(app.state["plugins"][DEMO], Json::Null);
+    assert!(!world.dir.join("data/plugins").join(DEMO).exists());
+    let refused = app.call("plugin.remove", json!({ "id": MATRIX }));
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
+    app.close();
+}
+
+#[test]
+fn 選到不能用的資料夾_不加入任何東西() {
+    let world = World::new("external-invalid");
+    download(&world, "sf-test-invalid.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let manifest = world.dir.join("下載/plugin.json");
+    let original: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    for (field, value, code) in [
+        // 冒充內建插件就不必經過同意
+        ("id", json!(MATRIX), ErrorCode::InvalidParams),
+        ("protocol", json!("9.0"), ErrorCode::Unsupported),
+        ("run", json!(["../other.exe"]), ErrorCode::InvalidParams),
+    ] {
+        let mut changed = original.clone();
+        changed[field] = value;
+        fs::write(&manifest, changed.to_string()).unwrap();
+        let refused = app.call("plugin.add", json!({}));
+        assert_eq!(refused.unwrap_err().code, code, "{field}");
+    }
+    fs::remove_file(&manifest).unwrap();
+    let refused = app.call("plugin.add", json!({}));
+    assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidParams);
+    // 取消選擇
+    *world.chosen.0.lock().unwrap() = None;
+    assert_eq!(app.run("plugin.add", json!({}))["id"], Json::Null);
+    assert_eq!(entries(&app.state, "plugins").len(), 2);
+    assert_eq!(app.state["plugins"][MATRIX]["state"], "connected");
+    app.close();
+}

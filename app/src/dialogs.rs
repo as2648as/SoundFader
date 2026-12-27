@@ -10,7 +10,8 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
+    FILEOPENDIALOGOPTIONS, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog,
+    SIGDN_FILESYSPATH,
 };
 use windows::core::{Result, w};
 
@@ -30,6 +31,10 @@ impl Picker for SystemPicker {
             // SAFETY: 內容都是常數，在呼叫期間有效。
             unsafe { dialog.SetFileTypes(&[pictures]) }
         })
+    }
+
+    fn folder(&self) -> Option<PathBuf> {
+        self.pick(FOS_PICKFOLDERS, |_| Ok(()))
     }
 }
 

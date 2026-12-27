@@ -42,6 +42,10 @@ impl Picker for Chosen {
     fn image(&self) -> Option<PathBuf> {
         self.0.lock().unwrap().clone()
     }
+
+    fn folder(&self) -> Option<PathBuf> {
+        self.image()
+    }
 }
 
 impl World {
@@ -74,7 +78,7 @@ impl World {
         world
     }
 
-    fn install(&self, name: &str, program: &str, arguments: &[&str]) {
+    pub fn install(&self, name: &str, program: &str, arguments: &[&str]) {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../plugins")
             .join(name);

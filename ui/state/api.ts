@@ -324,6 +324,8 @@ export interface Methods {
   'plugin.enable': [params: ById, result: Nothing]
   'plugin.disable': [params: ById, result: Nothing]
   'plugin.restart': [params: ById, result: Nothing]
+  'plugin.add': [params: Nothing, result: { id: string | null }]
+  'plugin.remove': [params: ById, result: Nothing]
 }
 
 export type Method = keyof Methods

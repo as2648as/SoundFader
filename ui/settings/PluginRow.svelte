@@ -7,9 +7,11 @@
   interface Props {
     panel: Panel
     plugin: Plugin
+    onenable: (on: boolean) => void
+    onremove: () => void
   }
 
-  let { panel, plugin }: Props = $props()
+  let { panel, plugin, onenable, onremove }: Props = $props()
 
   const STATES = {
     disabled: 'pluginDisabled',
@@ -52,10 +54,17 @@
           type="checkbox"
           aria-label="{t('enable')} {plugin.name}"
           checked={plugin.enabled}
-          onchange={(event) =>
-            panel.run(event.currentTarget.checked ? 'plugin.enable' : 'plugin.disable', { id: plugin.id })}
+          onchange={(event) => {
+            const on = event.currentTarget.checked
+            // 外部插件要先同意，勾選要等核心回報才改變
+            event.currentTarget.checked = plugin.enabled
+            onenable(on)
+          }}
         />
       </label>
+      {#if !plugin.builtin}
+        <button type="button" aria-label={t('removePlugin', { name: plugin.name })} onclick={onremove}>✕</button>
+      {/if}
     </span>
   </Field>
   {#if help}<small class="note" role="status">{help}</small>{/if}

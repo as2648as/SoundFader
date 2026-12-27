@@ -5,4 +5,5 @@ use std::path::PathBuf;
 /// 等使用者選好才返回；取消時是 `None`。
 pub trait Picker: Send + Sync {
     fn image(&self) -> Option<PathBuf>;
+    fn folder(&self) -> Option<PathBuf>;
 }

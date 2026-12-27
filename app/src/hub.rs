@@ -18,18 +18,18 @@ use sf_api::{
     PluginRequest, Request, SessionFile, Settings, Time,
 };
 use sf_core::{Phase, PluginEvent, RouteSpec};
-use sf_host::{Plugin, PluginHost, PluginLog, PluginMessage, Timing};
+use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
 use sf_protocol::{GetIcon, OnReturn};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
-use crate::backdrop;
 use crate::listing::{Found, Pair, Progress, connected_routes};
 use crate::pick::Picker;
-use crate::plugins::{Arrived, Installed, Keeper, ask, load_failure, translate};
+use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
 use crate::storage::{Storage, VERSION, WindowPlace};
 use crate::texts;
+use crate::{backdrop, external};
 
 /// 程式或裝置再次出現時，要不要重新套用 SoundFader 記住的音量與靜音。
 ///
@@ -83,6 +83,14 @@ enum Input {
     WindowMoved(WindowPlace),
     /// 選好背景圖片；`None` 是取消
     ImageChosen(u64, io::Result<Option<String>>),
+    /// 選好外部插件的資料夾
+    FolderChosen(u64, Option<PathBuf>),
+    /// 已經複製到插件區
+    Added(u64, Result<Box<Installed>, ApiError>),
+    /// 檔案和使用者同意時不同
+    Unapproved(String),
+    /// 檔案已經刪除
+    Removed(u64, String, io::Result<()>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -166,6 +174,8 @@ struct Slot {
 struct Stopping {
     plugin: String,
     ticket: u64,
+    /// 停止後刪除檔案
+    removes: bool,
     deadline: Instant,
 }
 
@@ -195,8 +205,20 @@ struct Worker {
     frame: Vec<u8>,
 }
 
+impl Slot {
+    fn new(installed: Installed) -> Self {
+        Self {
+            installed,
+            handle: None,
+            epoch: 0,
+            run: 0,
+            listing: None,
+        }
+    }
+}
+
 impl Worker {
-    fn new(config: Config, inputs: mpsc::UnboundedSender<Input>) -> io::Result<Self> {
+    fn new(mut config: Config, inputs: mpsc::UnboundedSender<Input>) -> io::Result<Self> {
         let started = Instant::now();
         let time = time_since(started);
         let (storage, mut loaded) = Storage::open(&config.data, time.utc)?;
@@ -208,6 +230,10 @@ impl Worker {
                 .map(|plugin| plugin.info.id.clone())
                 .collect();
         }
+        let added = external::list(&config.data).into_iter();
+        config
+            .plugins
+            .extend(added.map(|(id, dir)| plugins::external(id, dir)));
         let logs = config.data.join("logs");
         let log = Arc::new(PluginLog::new(&logs, "soundfader"));
         let mut session = loaded.files.session.clone();
@@ -224,6 +250,7 @@ impl Worker {
         let order = config
             .plugins
             .iter()
+            .filter(|plugin| plugin.info.builtin)
             .map(|plugin| plugin.info.id.clone())
             .collect();
         let (arrivals, arrived) = mpsc::channel(MAX_WAITING);
@@ -231,16 +258,7 @@ impl Worker {
         let slots = config
             .plugins
             .into_iter()
-            .map(|installed| {
-                let slot = Slot {
-                    installed,
-                    handle: None,
-                    epoch: 0,
-                    run: 0,
-                    listing: None,
-                };
-                (slot.installed.info.id.clone(), slot)
-            })
+            .map(|installed| (installed.info.id.clone(), Slot::new(installed)))
             .collect();
         let mut worker = Self {
             api,
@@ -420,6 +438,51 @@ impl Worker {
                 };
                 self.api.finish(ticket, result, time)
             }
+            Input::FolderChosen(ticket, None) => {
+                self.api.finish(ticket, Ok(json!({ "id": null })), time)
+            }
+            Input::FolderChosen(ticket, Some(folder)) => match self.check_new(&folder) {
+                Ok(package) => {
+                    let (inputs, data) = (self.inputs.clone(), self.data.clone());
+                    // 舊版可能還在停止，排在它後面
+                    self.keeper.then(move || {
+                        let id = package.manifest.id.clone();
+                        let added = external::copy(&data, &package)
+                            .map(|dir| Box::new(plugins::external(id, dir)))
+                            .map_err(|error| ApiError::new(ErrorCode::Failed, error.to_string()));
+                        let _ = inputs.send(Input::Added(ticket, added));
+                    });
+                    return;
+                }
+                Err(error) => self.api.finish(ticket, Err(error), time),
+            },
+            Input::Added(ticket, added) => {
+                let result = match added {
+                    Ok(installed) => {
+                        let info = installed.info.clone();
+                        self.slots.insert(info.id.clone(), Slot::new(*installed));
+                        let id = json!({ "id": info.id });
+                        let outputs = self.api.install(info, time);
+                        self.run_outputs(outputs).await;
+                        Ok(id)
+                    }
+                    Err(error) => Err(error),
+                };
+                self.api.finish(ticket, result, time)
+            }
+            Input::Unapproved(id) => self.api.withdraw_approval(&id, time),
+            Input::Removed(ticket, id, removed) => {
+                let result = match removed {
+                    Ok(()) => {
+                        self.slots.remove(&id);
+                        let outputs = self.api.uninstall(&id, time);
+                        self.run_outputs(outputs).await;
+                        Ok(json!({}))
+                    }
+                    Err(error) => Err(ApiError::new(ErrorCode::Failed, error.to_string())),
+                };
+                self.api.finish(ticket, result, time)
+            }
             // 結束由 `run` 處理
             Input::Shutdown(_) => return,
         };
@@ -427,6 +490,10 @@ impl Worker {
     }
 
     async fn arrive(&mut self, plugin: &str, arrived: Arrived) {
+        if !self.slots.contains_key(plugin) {
+            // 已經移除的插件最後送出的內容
+            return;
+        }
         let event = match arrived {
             Arrived::Handle(handle) => {
                 if let Some(slot) = self.slots.get_mut(plugin) {
@@ -547,14 +614,21 @@ impl Worker {
         let time = self.time();
         let done = Ok(json!({}));
         let result = match action {
-            AppAction::EnablePlugin(id) | AppAction::RestartPlugin(id) => {
+            AppAction::EnablePlugin(id) => {
+                let mut outputs = self.approve(&id);
+                self.start_plugin(&id);
+                outputs.extend(self.api.finish(ticket, done, time));
+                return outputs;
+            }
+            AppAction::RestartPlugin(id) => {
                 self.start_plugin(&id);
                 done
             }
-            AppAction::DisablePlugin(plugin) => {
+            AppAction::DisablePlugin(ref plugin) | AppAction::RemovePlugin(ref plugin) => {
                 self.stopping.push(Stopping {
-                    plugin,
+                    plugin: plugin.clone(),
                     ticket,
+                    removes: matches!(action, AppAction::RemovePlugin(_)),
                     deadline: Instant::now() + SETTLE_LIMIT,
                 });
                 return Vec::new();
@@ -584,11 +658,68 @@ impl Worker {
                 });
                 return Vec::new();
             }
-            AppAction::AddPlugin | AppAction::RemovePlugin(_) | AppAction::CheckPlugin(_) => Err(
-                ApiError::new(ErrorCode::Unsupported, "這一版還沒有這個功能"),
-            ),
+            AppAction::AddPlugin => {
+                let (picker, inputs) = (self.picker.clone(), self.inputs.clone());
+                tokio::task::spawn_blocking(move || {
+                    let _ = inputs.send(Input::FolderChosen(ticket, picker.folder()));
+                });
+                return Vec::new();
+            }
+            AppAction::CheckPlugin(_) => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "這一版還沒有這個功能",
+            )),
         };
         self.api.finish(ticket, result, time)
+    }
+
+    /// 選到的資料夾能不能加入。
+    fn check_new(&self, folder: &std::path::Path) -> Result<PluginPackage, ApiError> {
+        let package = PluginPackage::load(folder).map_err(|error| {
+            let code = match error {
+                PackageError::Incompatible { .. } => ErrorCode::Unsupported,
+                PackageError::Unreadable(_) | PackageError::Invalid(_) => ErrorCode::InvalidParams,
+            };
+            ApiError::new(code, error.to_string())
+        })?;
+        let id = &package.manifest.id;
+        // 內建的不必同意就會執行，不能被取代
+        if plugins::is_builtin(id) {
+            return Err(ApiError::new(
+                ErrorCode::InvalidParams,
+                "和內建插件的識別碼相同",
+            ));
+        }
+        if self.api.enabled_plugins().any(|info| info.id == *id) {
+            return Err(ApiError::new(ErrorCode::Conflict, "要先停用目前的版本"));
+        }
+        Ok(package)
+    }
+
+    /// 使用者剛同意啟用，記下目前的檔案內容。內建插件不必同意。
+    fn approve(&mut self, id: &str) -> Vec<Output> {
+        let slot = self
+            .slots
+            .get(id)
+            .filter(|slot| !slot.installed.info.builtin);
+        let Some(slot) = slot else {
+            return Vec::new();
+        };
+        match external::fingerprint(&slot.installed.dir) {
+            Ok(fingerprint) => self.api.approve(id, fingerprint, self.time()),
+            Err(error) => {
+                // 讀不到的檔案無法核對，啟動時會視為沒有同意
+                self.log.write("app", &format!("無法讀取 {id}：{error}"));
+                Vec::new()
+            }
+        }
+    }
+
+    /// 外部插件的檔案和使用者同意時是否相同。
+    fn is_approved(&self, installed: &Installed) -> bool {
+        installed.info.builtin
+            || external::fingerprint(&installed.dir)
+                .is_ok_and(|now| self.api.approved(&installed.info.id) == Some(&now))
     }
 
     fn start_plugin(&mut self, id: &str) {
@@ -604,6 +735,13 @@ impl Worker {
         let Some(slot) = self.slots.get(id) else {
             return;
         };
+        if !self.is_approved(&slot.installed) {
+            self.log
+                .write("app", &format!("{id} 的檔案和同意時不同，沒有啟動"));
+            self.keeper.stop(id.to_owned());
+            let _ = self.inputs.send(Input::Unapproved(id.to_owned()));
+            return;
+        }
         match slot.installed.load() {
             Ok(package) => self.keeper.start(package),
             Err(error) => {
@@ -622,9 +760,27 @@ impl Worker {
         let ready = self.stopping.extract_if(.., |stopping| {
             api.is_settled(&stopping.plugin) || stopping.deadline <= now
         });
-        for Stopping { plugin, ticket, .. } in ready {
-            self.keeper.stop(plugin);
-            let _ = self.inputs.send(Input::Finish(ticket, Ok(json!({}))));
+        for Stopping {
+            plugin,
+            ticket,
+            removes,
+            ..
+        } in ready
+        {
+            self.keeper.stop(plugin.clone());
+            let inputs = self.inputs.clone();
+            if !removes {
+                let _ = inputs.send(Input::Finish(ticket, Ok(json!({}))));
+                continue;
+            }
+            let dir = self
+                .slots
+                .get(&plugin)
+                .map(|slot| slot.installed.dir.clone());
+            self.keeper.then(move || {
+                let removed = dir.map_or(Ok(()), std::fs::remove_dir_all);
+                let _ = inputs.send(Input::Removed(ticket, plugin, removed));
+            });
         }
     }
 
@@ -655,7 +811,9 @@ impl Worker {
         let mut order = layout.group_order.clone();
         order.sort_by_key(|id| {
             let plugin = layout.groups.get(id).map(|group| &group.plugin);
-            self.order.iter().position(|other| Some(other) == plugin)
+            // 外部插件排在內建的後面
+            let position = self.order.iter().position(|other| Some(other) == plugin);
+            position.unwrap_or(self.order.len())
         });
         order
     }

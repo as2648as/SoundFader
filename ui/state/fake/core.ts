@@ -7,6 +7,7 @@ import {
   type Connection,
   type ConnectionHandlers,
   type Db,
+  type ErrorCode,
   type Fader,
   type Message,
   type Method,
@@ -79,6 +80,8 @@ export class FakeCore implements Connection {
   #meterVersion = 0
   /** 按下後還沒恢復的按鈕，記住原本的值。 */
   #engaged = new Map<string, { from: Plan; to: Plan }>()
+  /** 選資料夾視窗的答案：插件名稱、取消，或不能加入的原因。 */
+  chosenPlugin: string | null | ErrorCode = null
   /** 選檔視窗的答案：檔名、取消，或打不開。 */
   chosenImage: string | null | Error = null
   #captured = new Map<string, Plan>()
@@ -155,6 +158,12 @@ export class FakeCore implements Connection {
   }
 
   // ---- 狀態 ----
+
+  /** 停用的插件不列在畫面上。 */
+  #listEnabled() {
+    const { groups, plugins } = this.#state
+    this.#state.groupOrder = Object.keys(groups).filter((id) => plugins[groups[id].plugin].enabled)
+  }
 
   /** 算出由其他欄位決定的內容。 */
   #derive() {
@@ -766,14 +775,28 @@ export class FakeCore implements Connection {
     },
     'plugin.enable': ({ id }) => {
       Object.assign(this.#state.plugins[id], { enabled: true, state: 'connected' })
+      this.#listEnabled()
       return {}
     },
     'plugin.disable': ({ id }) => {
       Object.assign(this.#state.plugins[id], { enabled: false, state: 'disabled' })
+      this.#listEnabled()
       return {}
     },
     'plugin.restart': ({ id }) => {
       this.#state.plugins[id].state = 'connected'
+      return {}
+    },
+    'plugin.add': () => {
+      const chosen = this.chosenPlugin
+      if (chosen === 'conflict' || chosen === 'invalidParams' || chosen === 'unsupported') throw new ApiError(chosen, '')
+      if (chosen === null) return { id: null }
+      const base = { ...plugin('matrix'), sampleRate: null, bufferSize: null }
+      this.#state.plugins.external = { ...base, id: 'external', name: chosen, builtin: false, enabled: false, state: 'disabled' }
+      return { id: 'external' }
+    },
+    'plugin.remove': ({ id }) => {
+      delete this.#state.plugins[id]
       return {}
     },
     'settings.update': (change) => {

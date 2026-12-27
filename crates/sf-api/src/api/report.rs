@@ -180,6 +180,17 @@ impl Api {
         self.messages.post(message, time.utc);
     }
 
+    pub(super) fn post_changed(&mut self, plugin: &str, time: Time) {
+        let name = self.plugins.get(plugin).map_or(plugin, |info| &info.name);
+        let title = Say::key("plugin.changed").with("plugin", name.to_owned());
+        let mut message = Message::new("plugin.changed", title);
+        message.level = MessageLevel::Warning;
+        message.attention = true;
+        message.body = Some(Say::key("plugin.changed.body"));
+        message.target = Some(Jump::new(JumpKind::Plugin, plugin));
+        self.messages.post(message, time.utc);
+    }
+
     pub(super) fn retire_failures(&mut self, pad: &str) {
         let target = Jump::new(JumpKind::Pad, pad);
         for id in self.messages.retire("pad.failed", &target) {

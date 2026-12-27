@@ -5,13 +5,10 @@
   import { t } from '../i18n/index.svelte.ts'
   import type { Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import { hiddenItems } from '../state/hidden.ts'
-  import HiddenList from './HiddenList.svelte'
-  import PluginRow from './PluginRow.svelte'
+  import PluginSection from './PluginSection.svelte'
 
   let { panel }: { panel: Panel } = $props()
 
-  const plugins = $derived(Object.values(panel.snapshot.plugins))
   /** 會提供取樣率的軟體另外列出詳細資訊。 */
   const engines = $derived(
     panel.lamps.flatMap((lamp) => {
@@ -48,11 +45,7 @@
 
 <!-- AI 與外部連線的權限放在這裡，由 AI 連接提供 -->
 
-<h3>{t('plugins')}</h3>
-{#each plugins as plugin (plugin.id)}
-  <PluginRow {panel} {plugin} />
-  <HiddenList items={hiddenItems(panel, plugin.id)} />
-{/each}
+<PluginSection {panel} />
 
 <h3>{t('showEngineInfo')}</h3>
 <Segmented

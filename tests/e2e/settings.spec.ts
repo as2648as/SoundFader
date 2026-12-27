@@ -150,11 +150,16 @@ test.describe('連線', () => {
     await openSettings(page, '連線')
     const lamps = page.locator('footer').getByRole('img')
     await expect(lamps).toHaveCount(2)
-    await page.getByLabel('啟用 Windows').uncheck()
+    await page.getByLabel('啟用 Windows').click()
     await expect(lamps).toHaveCount(1)
     await expect(page.locator('[data-plugin=windows]')).toContainText('未啟用')
-    await page.getByLabel('啟用 Windows').check()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('tab', { name: '喇叭' })).toHaveCount(0)
+    await openSettings(page, '連線')
+    await page.getByLabel('啟用 Windows').click()
     await expect(lamps).toHaveCount(2)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('tab', { name: '喇叭' })).toBeVisible()
   })
 
   test('隱藏的程式與群組_依插件列出並可重新顯示', async ({ page, panel }) => {
@@ -191,6 +196,48 @@ test.describe('連線', () => {
     await page.getByRole('button', { name: '重新顯示 OBS' }).click()
     await expect(page.locator('[role=tabpanel] li')).toHaveCount(0)
   })
+
+  test('啟用外部插件_先提醒並同意才啟用，停用與移除不必確認', async ({ page }) => {
+    await page.evaluate(() => (window.fakeCore.chosenPlugin = 'Mixer'))
+    await openSettings(page, '連線')
+    await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
+    const row = page.locator('[data-plugin=external]')
+    await expect(row).toContainText('外部插件 · 0.1.0 · 未啟用')
+    const enabled = () =>
+      page.evaluate(async () => (await window.fakeCore.request('state.get', {})).plugins.external.enabled)
+
+    // 按 Enter 或 Esc 都不會啟用
+    for (const key of ['Enter', 'Escape']) {
+      await row.getByLabel('啟用 Mixer').click()
+      await expect(page.getByRole('dialog')).toContainText('SoundFader 無法限制它')
+      await page.keyboard.press(key)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(row.getByLabel('啟用 Mixer')).not.toBeChecked()
+      expect(await enabled()).toBe(false)
+    }
+    await row.getByLabel('啟用 Mixer').click()
+    await page.getByRole('dialog').getByRole('button', { name: '啟用' }).click()
+    await expect(row.getByLabel('啟用 Mixer')).toBeChecked()
+    await row.getByLabel('啟用 Mixer').click()
+    await expect(row).toContainText('未啟用')
+    await row.getByRole('button', { name: '移除 Mixer' }).click()
+    await expect(row).toHaveCount(0)
+    // 內建插件不能移除
+    await expect(page.getByRole('button', { name: '移除 Matrix' })).toHaveCount(0)
+  })
+
+  for (const [code, reason] of [
+    ['invalidParams', '這個資料夾不是插件'],
+    ['unsupported', '版本不相容'],
+    ['conflict', '請先停用'],
+  ] as const) {
+    test(`無法加入插件 ${code}_說明原因`, async ({ page }) => {
+      await page.evaluate((to) => (window.fakeCore.chosenPlugin = to), code)
+      await openSettings(page, '連線')
+      await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
+      await expect(page.getByRole('alert')).toContainText(reason)
+    })
+  }
 
   test('插件多次當掉_說明原因並可重新啟動', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setPluginState('matrix', 'failed'))
