@@ -512,7 +512,7 @@ impl Core {
         Ok(())
     }
 
-    /// 存下目前的音量與靜音。
+    /// 存下目前的音量、靜音與選項。
     pub fn add_scene(&mut self, name: String) -> Result<Id, Error> {
         check_name(&name)?;
         let id = self.layout.new_id('s');
@@ -569,6 +569,18 @@ impl Core {
                 mute: self.mute(id, true).filter(|_| self.can_mute(id)),
             };
             scene.values.insert(id.clone(), value);
+        }
+        for (name, plugin) in &self.plugins {
+            // 有風險的選項要再按一次確認，不能跟著場景改變
+            for option in plugin.catalog.options.iter().filter(|option| !option.risky) {
+                let key = Key::new(name, &option.id);
+                let tuning = self.tuning(&key);
+                if tuning.ready
+                    && let Some(Value::Choice(item)) = tuning.value
+                {
+                    scene.options.insert(key, item);
+                }
+            }
         }
     }
 

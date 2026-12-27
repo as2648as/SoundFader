@@ -175,7 +175,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
                 if previous.name != scene.name {
                     body.push(Say::key("field.name").with("value", scene.name.clone()));
                 }
-                if previous.values != scene.values {
+                if (&previous.values, &previous.options) != (&scene.values, &scene.options) {
                     body.push(Say::key("field.values"));
                 }
                 "change.scene.update"

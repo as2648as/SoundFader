@@ -629,12 +629,82 @@ fn 套用場景_音量與靜音都和存檔時一致() {
     desk.mute(&web, false);
     desk.volume(&master, 0.0);
     desk.mute(&master, true);
-    desk.core.apply_scene(ME, &scene).unwrap();
-    desk.run();
+    desk.apply_scene(&scene);
 
     assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-15.0));
     assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(false));
     assert_eq!(*desk.value(MIXER, "web>main.mute"), on(true));
+}
+
+#[test]
+fn 套用場景_選項回到存檔時的項目() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    desk.option("effect", "hall");
+    let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
+    desk.option("effect", "off");
+
+    desk.apply_scene(&scene);
+
+    assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
+}
+
+#[test]
+fn 套用場景後程式換到別的裝置_音量仍和存檔時一致() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    desk.option("effect", "hall");
+    let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
+    desk.option("effect", "off");
+    desk.apply_scene(&scene);
+
+    // 換裝置後，插件回報它在新裝置上的音量
+    desk.change(APPS, "browser.volume", db(-20.0));
+
+    assert_eq!(*desk.value(APPS, "browser.volume"), db(-3.0));
+    assert_eq!(desk.shown(&browser), Some(-3.0));
+}
+
+#[test]
+fn 套用場景一段時間後在軟體裡改音量_採用新的音量() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    desk.option("effect", "hall");
+    let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
+    desk.option("effect", "off");
+    desk.apply_scene(&scene);
+    desk.wait(3_000);
+
+    desk.change(APPS, "browser.volume", db(-20.0));
+
+    assert_eq!(*desk.value(APPS, "browser.volume"), db(-20.0));
+    assert_eq!(desk.shown(&browser), Some(-20.0));
+}
+
+#[test]
+fn 選項有風險_不隨場景改變() {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.options[0].risky = true;
+    desk.connect(APPS);
+    let scene = desk.core.add_scene("日常".to_owned()).unwrap();
+    desk.change(APPS, "effect", choice("hall"));
+
+    desk.apply_scene(&scene);
+
+    assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
+}
+
+#[test]
+fn 舊版存檔的場景沒有選項_音量仍讀得出來() {
+    let scene: sf_core::Scene = serde_json::from_str(
+        r#"{ "name": "日常", "values": { "f1": { "db": -3.0, "mute": true } } }"#,
+    )
+    .unwrap();
+    assert_eq!(scene.values["f1"].db, Some(sf_protocol::Db(-3.0)));
+    assert!(scene.options.is_empty());
 }
 
 #[test]

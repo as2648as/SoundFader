@@ -37,6 +37,10 @@ pub fn on(value: bool) -> Value {
     Value::Switch(value)
 }
 
+pub fn choice(item: &str) -> Value {
+    Value::Choice(item.to_owned())
+}
+
 pub struct Software {
     pub catalog: Catalog,
     pub values: BTreeMap<String, Value>,
@@ -294,6 +298,18 @@ impl Desk {
 
     pub fn mute(&mut self, id: &str, value: bool) {
         self.core.set_mute(ME, id, value).unwrap();
+        self.run();
+    }
+
+    pub fn option(&mut self, id: &str, item: &str) {
+        self.core
+            .set_option(ME, &Key::new(APPS, id), item, self.now)
+            .unwrap();
+        self.run();
+    }
+
+    pub fn apply_scene(&mut self, id: &str) {
+        self.core.apply_scene(ME, id, self.now).unwrap();
         self.run();
     }
 

@@ -27,7 +27,7 @@ impl State {
                 return Ok(json!({ "db": db }));
             }
             Operation::FaderMute { id, mute } => core.set_mute(by, &id, mute)?,
-            Operation::SceneApply { id } => core.apply_scene(by, &id)?,
+            Operation::SceneApply { id } => core.apply_scene(by, &id, time.ticks)?,
             Operation::OptionSet { id, item } => {
                 let pressed = core.set_option(by, &id, &item, time.ticks)?;
                 return Ok(press_result(pressed));

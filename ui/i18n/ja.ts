@@ -99,7 +99,7 @@ export const ja: Messages = {
   'field.style': 'スタイル',
   'field.mode': '押し方',
   'field.routes': '音源',
-  'field.values': '音量とミュート',
+  'field.values': '音量・ミュート・オプション',
   'field.hidden': '隠す',
   'field.shown': '再表示',
   'field.locked': '位置をロック',

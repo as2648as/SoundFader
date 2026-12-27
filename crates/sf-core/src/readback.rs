@@ -69,6 +69,7 @@ impl Core {
     }
 
     pub fn plugin_event(&mut self, name: &str, event: PluginEvent, now: u64) {
+        self.kept.retain(|kept| kept.until > now);
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
@@ -431,6 +432,13 @@ impl Core {
         self.plugins.insert(name.to_owned(), plugin);
         for prop in changed {
             self.adopt(name, &prop);
+            // 套用時會移除這筆紀錄，所以只改回一次，不會和軟體互相覆蓋
+            let kept = self.kept.iter().find(|kept| kept.prop == prop);
+            if let Some(shift) = kept.map(|kept| kept.shift.clone())
+                && self.ready_prop(&prop)
+            {
+                self.apply(&prop, &shift);
+            }
         }
         let mut returning = std::mem::take(&mut self.returning);
         returning.retain(|strip| !self.ready(strip));

@@ -2,7 +2,7 @@
 
 use sf_protocol::{Db, Value};
 
-use crate::core::{Arm, Core, Engaged};
+use crate::core::{Arm, Core, Engaged, Kept, SETTLE_OPTION_MS};
 use crate::level::{add, from_user};
 use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift};
 use crate::{Change, Error, Key};
@@ -132,7 +132,7 @@ impl Core {
                     self.engage(by, id, &pad, true)?;
                 }
             }
-            Mode::Tap | Mode::Multi => self.run_actions(by, id, &pad.actions)?,
+            Mode::Tap | Mode::Multi => self.run_actions(by, id, &pad.actions, now)?,
         }
         Ok(Pressed::Done)
     }
@@ -162,23 +162,20 @@ impl Core {
         if risky && !self.confirm(by, &format!("{id}#{index}"), now) {
             return Ok(Pressed::Confirm);
         }
-        self.run_actions(by, id, &option.actions)?;
+        self.run_actions(by, id, &option.actions, now)?;
         self.chosen.insert(id.to_owned(), index);
         Ok(Pressed::Done)
     }
 
-    pub fn apply_scene(&mut self, by: By, id: &str) -> Result<(), Error> {
+    pub fn apply_scene(&mut self, by: By, id: &str, now: u64) -> Result<(), Error> {
         if !self.layout.scenes.contains_key(id) {
             return Err(Error::NotFound(id.to_owned()));
         }
-        let mut hits = self.hits(&[Action::Scene {
+        let hits = self.hits(&[Action::Scene {
             scene: id.to_owned(),
         }]);
         self.guard(by, &hits)?;
-        hits.retain(|hit| self.ready_prop(&hit.prop) && !self.held_by_other(&hit.prop, by));
-        for hit in hits {
-            self.apply(&hit.prop, &hit.shift);
-        }
+        self.apply_all(by, hits, now);
         Ok(())
     }
 
@@ -410,8 +407,10 @@ impl Core {
                     }
                 }
                 Action::Scene { scene } => {
-                    let values = self.layout.scenes.get(scene).map(|scene| &scene.values);
-                    for (id, value) in values.into_iter().flatten() {
+                    let Some(scene) = self.layout.scenes.get(scene) else {
+                        continue;
+                    };
+                    for (id, value) in &scene.values {
                         if let Some(db) = value.db
                             && self.range(id).is_some()
                         {
@@ -421,6 +420,13 @@ impl Core {
                             && self.can_mute(id)
                         {
                             put(&mut hits, Prop::mute(id), Shift::Mute(on));
+                        }
+                    }
+                    for (option, item) in &scene.options {
+                        // 項目可能已經不在，例如存檔後移除的裝置
+                        if self.offers(option, item) && !self.risky_option(option) {
+                            let value = Value::Choice(item.clone());
+                            put(&mut hits, Prop::value(option), Shift::Value(value));
                         }
                     }
                 }
@@ -444,8 +450,52 @@ impl Core {
         hits
     }
 
+    fn offers(&self, option: &Key, item: &str) -> bool {
+        self.catalog(&option.plugin).is_some_and(|catalog| {
+            catalog
+                .options
+                .iter()
+                .any(|entry| entry.id == option.id && entry.items.iter().any(|it| it.id == item))
+        })
+    }
+
+    /// 套用所有能操作的項目，其他人正在拖曳的除外。
+    fn apply_all(&mut self, by: By, mut hits: Vec<Hit>, now: u64) {
+        hits.retain(|hit| !self.held_by_other(&hit.prop, by));
+        let kept = self.levels_to_keep(&hits, now);
+        for hit in hits {
+            if self.ready_prop(&hit.prop) {
+                self.apply(&hit.prop, &hit.shift);
+            }
+        }
+        self.kept.extend(kept);
+    }
+
+    /// 選項會改變時，同一個插件的推桿可能換到別的裝置，要記住一起指定的音量與靜音。
+    fn levels_to_keep(&self, hits: &[Hit], now: u64) -> Vec<Kept> {
+        let plugins: Vec<String> = hits
+            .iter()
+            .filter(|hit| hit.prop.kind == PropKind::Value)
+            .filter(|hit| !self.matches(&hit.prop, &hit.shift))
+            .filter_map(|hit| Some(Key::parse(&hit.prop.id)?.plugin))
+            .collect();
+        hits.iter()
+            .filter(|hit| matches!(hit.shift, Shift::Level(_) | Shift::Mute(_)))
+            .filter(|hit| {
+                self.plugin_of(&hit.prop.id)
+                    .is_some_and(|owner| plugins.iter().any(|plugin| plugin == owner))
+            })
+            .map(|hit| Kept {
+                prop: hit.prop.clone(),
+                shift: hit.shift.clone(),
+                until: now + SETTLE_OPTION_MS,
+            })
+            .collect()
+    }
+
     /// 使用者直接設定的值：成為新的基本值，並脫離所有按鈕。
     pub(crate) fn apply(&mut self, prop: &Prop, shift: &Shift) {
+        self.kept.retain(|kept| kept.prop != *prop);
         match shift {
             Shift::Level(_) | Shift::Adjust(_) => {
                 let Some(range) = self.range(&prop.id) else {
@@ -494,16 +544,12 @@ impl Core {
     }
 
     /// 由上到下執行；指令前的設定先排入，順序才不會顛倒。
-    fn run_actions(&mut self, by: By, id: &str, actions: &[Action]) -> Result<(), Error> {
+    fn run_actions(&mut self, by: By, id: &str, actions: &[Action], now: u64) -> Result<(), Error> {
         self.guard(by, &self.hits(actions))?;
         self.cause = Some(id.to_owned());
         let is_command = |action: &Action| matches!(action, Action::Command { .. });
         for part in actions.split_inclusive(is_command) {
-            for hit in self.hits(part) {
-                if self.ready_prop(&hit.prop) && !self.held_by_other(&hit.prop, by) {
-                    self.apply(&hit.prop, &hit.shift);
-                }
-            }
+            self.apply_all(by, self.hits(part), now);
             match part.last() {
                 Some(Action::Command { command }) => self.push_command(command, Some(id)),
                 _ => self.refresh(),

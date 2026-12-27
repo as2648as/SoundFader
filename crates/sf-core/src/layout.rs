@@ -164,11 +164,14 @@ pub struct Level {
     pub muted: BTreeSet<String>,
 }
 
-/// 所有推桿與總推桿的音量、靜音。
+/// 所有推桿與總推桿的音量、靜音，以及插件的選項。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Scene {
     pub name: String,
     pub values: BTreeMap<Id, SceneValue>,
+    /// 選項目前是哪個項目；舊版存的場景沒有
+    #[serde(default)]
+    pub options: BTreeMap<Key, String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]

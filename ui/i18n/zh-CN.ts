@@ -99,7 +99,7 @@ export const zhCN: Messages = {
   'field.style': '样式',
   'field.mode': '按法',
   'field.routes': '来源',
-  'field.values': '音量与静音',
+  'field.values': '音量、静音与选项',
   'field.hidden': '隐藏',
   'field.shown': '重新显示',
   'field.locked': '锁定位置',

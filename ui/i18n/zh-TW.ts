@@ -98,7 +98,7 @@ export const zhTW = {
   'field.style': '樣式',
   'field.mode': '按法',
   'field.routes': '來源',
-  'field.values': '音量與靜音',
+  'field.values': '音量、靜音與選項',
   'field.hidden': '隱藏',
   'field.shown': '重新顯示',
   'field.locked': '鎖定位置',

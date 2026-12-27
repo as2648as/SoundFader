@@ -99,7 +99,7 @@ export const en: Messages = {
   'field.style': 'Style',
   'field.mode': 'How it works',
   'field.routes': 'Sources',
-  'field.values': 'Volume and mute',
+  'field.values': 'Volume, mute and options',
   'field.hidden': 'Hidden',
   'field.shown': 'Shown again',
   'field.locked': 'Position locked',
