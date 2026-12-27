@@ -111,7 +111,6 @@
         {panel}
         {controls}
         onedit={() => (note = '編輯版面是步驟 7 的範圍，還沒做')}
-        onsettings={() => (note = '設定頁是步驟 8 的範圍，還沒做；外觀可用右側的選項試')}
       />
     </div>
     {#if panel.ready}

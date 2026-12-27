@@ -79,6 +79,9 @@ export class FakeCore implements Connection {
   #meterVersion = 0
   /** 按下後還沒恢復的按鈕，記住原本的值。 */
   #engaged = new Map<string, { from: Plan; to: Plan }>()
+  #captured = new Map<string, Plan>()
+  /** 刪除後可以復原的內容。 */
+  #undos = new Map<string, () => void>()
   #armed: string | null = null
   #armTimer: ReturnType<typeof setTimeout> | undefined
   #nextId = 1
@@ -605,6 +608,16 @@ export class FakeCore implements Connection {
     this.#scene(() => (this.#state.pads.talk = talkPad(this.#locale)))
   }
 
+  /** 記住目前的音量與靜音；正式程式由編輯版面建立。 */
+  addScene(name: string) {
+    this.#scene(() => {
+      const id = `s${this.#nextId++}`
+      const values = Object.values(this.#state.faders).map(({ id, db, mute }) => [id, { db: db!, mute: mute! }] as const)
+      this.#captured.set(id, new Map(values))
+      this.#state.scenes = [...this.#state.scenes, { id, name }]
+    })
+  }
+
   setIcon(id: string, name: string) {
     this.#scene(() => (this.#state.faders[id].icon = { builtin: name }))
   }
@@ -723,6 +736,37 @@ export class FakeCore implements Connection {
       const message = this.#state.messages[id]
       if (!message) throw new ApiError('notFound', id)
       return this.#act(message, button)
+    },
+    'scene.apply': ({ id }) => {
+      this.#assign(this.#captured.get(id)!)
+      return {}
+    },
+    'scene.update': ({ id, name }) => {
+      this.#state.scenes = this.#state.scenes.map((scene) => (scene.id === id ? { id, name } : scene))
+      return {}
+    },
+    'scene.remove': ({ id }) => {
+      const { scenes } = this.#state
+      const undo = `u${this.#nextId++}`
+      this.#undos.set(undo, () => (this.#state.scenes = scenes))
+      this.#state.scenes = scenes.filter((scene) => scene.id !== id)
+      return { undo }
+    },
+    'changes.undo': ({ undo }) => {
+      this.#undos.get(undo)!()
+      return {}
+    },
+    'plugin.enable': ({ id }) => {
+      Object.assign(this.#state.plugins[id], { enabled: true, state: 'connected' })
+      return {}
+    },
+    'plugin.disable': ({ id }) => {
+      Object.assign(this.#state.plugins[id], { enabled: false, state: 'disabled' })
+      return {}
+    },
+    'plugin.restart': ({ id }) => {
+      this.#state.plugins[id].state = 'connected'
+      return {}
     },
     'settings.update': (change) => {
       const { settings } = this.#state

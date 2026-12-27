@@ -1,6 +1,8 @@
 import type { Messages } from './index.svelte.ts'
+import { settingsZhCN } from './settings/zh-CN.ts'
 
 export const zhCN: Messages = {
+  ...settingsZhCN,
   single: '单一输出',
   overview: '总览',
   vertical: '纵向',
@@ -42,7 +44,6 @@ export const zhCN: Messages = {
   restarting: '{name} 重启中…',
   showHidden: '重新显示隐藏的项目',
   editNotReady: '编辑布局还在开发中，目前可以调整音量、静音与独奏。',
-  settingsNotReady: '设置页还在开发中，目前使用默认外观。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',

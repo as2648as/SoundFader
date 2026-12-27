@@ -1,0 +1,214 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures.ts'
+
+test.use({ viewport: { width: 900, height: 700 } })
+
+async function openSettings(page: Page, name: string) {
+  await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  await page.getByRole('tab', { name, exact: true }).click()
+}
+
+const settingsOf = (page: Page) =>
+  page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
+
+test('按齒輪進入設定_按 Esc 或返回回到面板', async ({ page, panel }) => {
+  const gear = page.locator('footer').getByRole('button', { name: '設定' })
+  await gear.click()
+  await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
+  await expect(panel.channel('f1')).toHaveCount(0)
+  // 切換畫面的按鈕在設定頁沒有作用，所以不顯示
+  await expect(page.getByRole('button', { name: '總覽' })).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(panel.channel('f1')).toBeVisible()
+  await gear.click()
+  await page.getByRole('button', { name: '返回' }).click()
+  await expect(panel.channel('f1')).toBeVisible()
+})
+
+test('用方向鍵切換分頁_焦點跟著移動', async ({ page }) => {
+  await openSettings(page, '一般')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('tab', { name: '外觀' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: '外觀' })).toBeVisible()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('tab', { name: '關於' })).toBeFocused()
+})
+
+test('更改語言_立即換成該語言並存到核心', async ({ page }) => {
+  await openSettings(page, '一般')
+  await page.getByLabel('語言').selectOption('en')
+  await expect(page.getByRole('heading', { name: 'General' })).toBeVisible()
+  expect((await settingsOf(page)).language).toBe('en')
+})
+
+for (const [typed, stored] of [
+  ['2.5', 2.5],
+  ['99', 6],
+  ['0', 0.1],
+] as const) {
+  test(`調整幅度輸入 ${typed}_存成 ${stored}`, async ({ page, panel }) => {
+    await openSettings(page, '操作')
+    await page.getByLabel('滾輪、方向鍵').fill(typed)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await settingsOf(page)).step).toBe(stored)
+    await page.keyboard.press('Escape')
+    await panel.slider('f3').press('ArrowDown')
+    await expect(panel.level('f3')).toHaveValue((-stored).toFixed(1))
+  })
+}
+
+test('調整幅度清空_還原成目前的值', async ({ page }) => {
+  await openSettings(page, '操作')
+  const step = page.getByLabel('滾輪、方向鍵')
+  await step.fill('')
+  await step.press('Enter')
+  await expect(step).toHaveValue('1')
+})
+
+test.describe('外觀預覽', () => {
+  test('更改推桿帽與刻度_預覽立即跟著變', async ({ page, panel }) => {
+    await openSettings(page, '外觀')
+    const cap = panel.slider('f1').first().locator('.cap')
+    const before = await cap.evaluate((element) => getComputedStyle(element).height)
+    await page.getByRole('button', { name: '細光線' }).click()
+    await expect.poll(() => cap.evaluate((element) => getComputedStyle(element).height)).not.toBe(before)
+    await page.getByLabel('顯示刻度').uncheck()
+    await expect(panel.channel('f1').first().locator('.ticks')).toHaveCount(0)
+    await page.getByRole('button', { name: '音量表為主' }).click()
+    // 固定用細線，選了也沒有作用
+    await expect(page.getByRole('heading', { name: '推桿帽' })).toHaveCount(0)
+  })
+
+  test('更改狀態特效_預覽切到靜音與過載，實際的推桿不變', async ({ page, panel }) => {
+    await openSettings(page, '外觀')
+    const master = panel.channel('dac').first()
+    await expect(master).not.toHaveAttribute('data-overload')
+    await page.getByRole('button', { name: '簡約' }).click()
+    await expect(master).toHaveAttribute('data-overload')
+    await expect(panel.channel('f1').first().getByRole('button', { name: '靜音', includeHidden: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(page.getByText('過載時只顯示紅框與紅字，沒有動畫。')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel.channel('f1').getByRole('button', { name: '靜音' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(panel.channel('dac')).not.toHaveAttribute('data-overload')
+  })
+
+  test('窄視窗捲到最下面_預覽仍在上方且只有橫向推桿', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 640 })
+    await openSettings(page, '外觀')
+    await page.getByRole('button', { name: '簡約' }).scrollIntoViewIfNeeded()
+    await expect(page.getByRole('button', { name: '預覽' })).toBeInViewport()
+    await expect(page.locator('.strips')).toBeHidden()
+    await page.getByRole('button', { name: '預覽' }).click()
+    await expect(page.locator('[data-row]')).toHaveCount(0)
+  })
+})
+
+test.describe('場景', () => {
+  test('套用場景_恢復當時的音量與靜音', async ({ page, panel }) => {
+    await page.evaluate(() => window.fakeCore.addScene('日常'))
+    await panel.slider('f1').press('Home')
+    await panel.channel('f2').getByRole('button', { name: '靜音' }).click()
+    await openSettings(page, '場景')
+    await page.getByRole('button', { name: '套用' }).click()
+    await page.keyboard.press('Escape')
+    await expect(panel.level('f1')).toHaveValue('-12.0')
+    await expect(panel.channel('f2').getByRole('button', { name: '靜音' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  test('改名與刪除場景_刪除後可以復原', async ({ page }) => {
+    await page.evaluate(() => window.fakeCore.addScene('日常'))
+    await openSettings(page, '場景')
+    const name = page.getByLabel('場景名稱')
+    await name.fill('夜間')
+    await name.press('Enter')
+    await name.fill('  ')
+    await name.press('Enter')
+    await expect(name).toHaveValue('夜間')
+    await page.getByRole('button', { name: '刪除 夜間' }).click()
+    await expect(page.getByText('還沒有場景。')).toBeVisible()
+    await page.getByRole('button', { name: '復原' }).click()
+    await expect(name).toHaveValue('夜間')
+  })
+
+  test('軟體離線_不能套用', async ({ page }) => {
+    await page.evaluate(() => {
+      window.fakeCore.addScene('日常')
+      window.fakeCore.setOffline(true)
+    })
+    await openSettings(page, '場景')
+    await expect(page.getByRole('button', { name: '套用' })).toBeDisabled()
+  })
+})
+
+test.describe('連線', () => {
+  test('停用插件_狀態列與面板不再顯示，重新啟用後恢復', async ({ page }) => {
+    await page.evaluate(() => window.fakeCore.setWindows(true))
+    await openSettings(page, '連線')
+    const lamps = page.locator('footer').getByRole('img')
+    await expect(lamps).toHaveCount(2)
+    await page.getByLabel('啟用 Windows').uncheck()
+    await expect(lamps).toHaveCount(1)
+    await expect(page.locator('[data-plugin=windows]')).toContainText('未啟用')
+    await page.getByLabel('啟用 Windows').check()
+    await expect(lamps).toHaveCount(2)
+  })
+
+  test('插件多次當掉_說明原因並可重新啟動', async ({ page }) => {
+    await page.evaluate(() => window.fakeCore.setPluginState('matrix', 'failed'))
+    await openSettings(page, '連線')
+    const row = page.locator('[data-plugin=matrix]')
+    await expect(row).toContainText('已停止自動重啟')
+    await row.getByRole('button', { name: '重新啟動' }).click()
+    await expect(row).toContainText('已連線')
+  })
+
+  test('軟體離線_取樣率與裝置不顯示舊的值', async ({ page }) => {
+    await openSettings(page, '連線')
+    await expect(page.getByText('48 kHz')).toBeVisible()
+    await page.evaluate(() => window.fakeCore.setOffline(true))
+    await expect(page.getByText('48 kHz')).toHaveCount(0)
+    await expect(page.getByText('執行中')).toHaveCount(0)
+  })
+})
+
+const PAGES = ['general', 'appearance', 'operation', 'scenes', 'connections', 'about']
+
+for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
+  test(`語言 ${language}_各種寬度的設定頁都放得下`, async ({ page }) => {
+    await page.evaluate((to) => {
+      window.panel.updateSettings({ language: to })
+      window.fakeCore.setWindows(true)
+      window.fakeCore.addScene('日常')
+      window.fakeCore.setPluginState('windows', 'failed')
+    }, language)
+    await page.locator('footer button').nth(-2).click()
+    for (const width of [400, 560, 900]) {
+      await page.setViewportSize({ width, height: 640 })
+      for (const name of PAGES) {
+        await page.locator(`[data-page=${name}]`).click()
+        expect(await page.evaluate(findProblems), `${width} ${name}`).toEqual([])
+      }
+    }
+  })
+}
+
+/** 找出超出設定頁、被切掉，或還沒代入參數的文字。 */
+function findProblems() {
+  const problems: string[] = []
+  const pane = document.querySelector<HTMLElement>('[role=tabpanel]')!
+  if (/\{\w+\}|undefined|\[object/.test(pane.innerText)) problems.push('有沒代入的文字')
+  if (pane.scrollWidth > pane.clientWidth) problems.push('可以左右捲動')
+  const right = pane.getBoundingClientRect().right
+  for (const element of pane.querySelectorAll<HTMLElement>('button, select, input, span, small, h2, h3')) {
+    if (element.closest('[inert]')) continue
+    if (element.getBoundingClientRect().right > right + 1) problems.push(`超出範圍：${element.innerText}`)
+    if (element.matches('button') && element.scrollWidth > element.clientWidth + 1) {
+      problems.push(`按鈕放不下文字：${element.innerText}`)
+    }
+  }
+  return problems
+}

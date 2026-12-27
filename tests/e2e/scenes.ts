@@ -25,7 +25,7 @@ export interface Scene {
   levels: StillLevels
   /** 在頁面內執行，不能使用外面的變數。 */
   mockup: () => void
-  ours: () => void
+  ours: () => void | Promise<void>
   /** 兩邊都用滑鼠執行的操作，值是各自的選擇器。 */
   click?: { mockup: string; ours: string }
 }
@@ -465,6 +465,30 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => (window.mockup.state.lang = 3),
     ours: () => window.panel.updateSettings({ language: 'en' }),
+  },
+  {
+    name: 'settings-operation',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=operation]')!.click()
+    },
+  },
+  {
+    name: 'settings-operation-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=operation]')!.click()
+    },
   },
   {
     name: 'accent-align-right',

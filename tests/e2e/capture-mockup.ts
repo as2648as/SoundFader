@@ -1,5 +1,5 @@
 /**
- * 由模擬頁產生比對用的基準圖：node tests/e2e/capture-mockup.ts <模擬頁的路徑>
+ * 由模擬頁產生比對用的基準圖：node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
  * 模擬頁改版後要重跑一次；基準圖不能改用目前的畫面產生，否則比對就沒有意義。
  */
 import { chromium } from '@playwright/test'
@@ -9,7 +9,7 @@ import { edge } from './browser.ts'
 import { SCENES } from './scenes.ts'
 import { NOW, PAGE, screenshotOptions } from './setup.ts'
 
-const source = process.argv[2]
+const [, , source, prefix = ''] = process.argv
 if (!source) throw new Error('請提供模擬頁的路徑')
 
 const LOOP = /let last=0;\(function loop\(t\)\{.*\}\)\(0\);/
@@ -31,12 +31,13 @@ const WINDOW_ONLY = `
 `
 
 const output = path.join(import.meta.dirname, 'mockup')
-rmSync(output, { recursive: true, force: true })
+const scenes = SCENES.filter((scene) => scene.name.startsWith(prefix))
+if (!prefix) rmSync(output, { recursive: true, force: true })
 mkdirSync(output, { recursive: true })
 
 const browser = await chromium.launch({ ...edge(), headless: true })
 await Promise.all(
-  SCENES.map(async ({ name, width, height, levels, mockup, click }) => {
+  scenes.map(async ({ name, width, height, levels, mockup, click }) => {
     const tab = await browser.newPage({ viewport: { width, height }, ...PAGE })
     await tab.clock.setFixedTime(NOW)
     await tab.addInitScript((still) => (window.stillLevels = still), levels)
@@ -54,4 +55,4 @@ await Promise.all(
   }),
 )
 await browser.close()
-console.log(`已產生 ${SCENES.length} 張基準圖`)
+console.log(`已產生 ${scenes.length} 張基準圖`)

@@ -288,7 +288,7 @@ export type ErrorCode =
 type Nothing = Record<string, never>
 type ById = { id: string }
 
-/** 目前畫面用到的操作與結果；編輯與設定頁用到的操作在那時加入。 */
+/** 目前畫面用到的操作與結果；編輯版面用到的操作在那時加入。 */
 export interface Methods {
   'state.subscribe': [params: Nothing, result: Snapshot]
   'state.get': [params: Nothing, result: Snapshot]
@@ -314,6 +314,13 @@ export interface Methods {
   'message.clear': [params: Nothing, result: Nothing]
   'message.act': [params: ById & { button: string }, result: Pressed]
   'settings.update': [params: SettingsChange, result: Nothing]
+  'scene.apply': [params: ById, result: Nothing]
+  'scene.update': [params: ById & { name: string }, result: Nothing]
+  'scene.remove': [params: ById, result: { undo: string }]
+  'changes.undo': [params: { undo: string }, result: Nothing]
+  'plugin.enable': [params: ById, result: Nothing]
+  'plugin.disable': [params: ById, result: Nothing]
+  'plugin.restart': [params: ById, result: Nothing]
 }
 
 export type Method = keyof Methods

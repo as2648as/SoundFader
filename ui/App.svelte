@@ -11,6 +11,7 @@
   import StatusBar from './components/StatusBar.svelte'
   import TitleBar from './components/TitleBar.svelte'
   import { locale } from './i18n/index.svelte.ts'
+  import SettingsView from './settings/SettingsView.svelte'
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
 
@@ -25,10 +26,9 @@
     }
     /** 進入編輯版面；從右鍵選單進入時帶上要編輯的推桿或群組。 */
     onedit?: (channelId?: string) => void
-    onsettings?: () => void
   }
 
-  let { panel, controls, onedit, onsettings }: Props = $props()
+  let { panel, controls, onedit }: Props = $props()
 
   type Popup =
     | { kind: 'channel'; id: string; x: number; y: number }
@@ -48,6 +48,7 @@
   let root: HTMLElement
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
+  let inSettings = $state(false)
   /** 關閉後把焦點還給開啟它的元素。 */
   let opener: HTMLElement | null = null
 
@@ -110,13 +111,21 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !popup) return
-    event.stopPropagation()
-    close(true)
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    if (popup) {
+      event.stopPropagation()
+      close(true)
+    } else if (inSettings) toggleSettings()
+  }
+
+  function toggleSettings() {
+    close()
+    inSettings = !inSettings
   }
 
   async function jump(target: Jump) {
     close()
+    inSettings = false
     panel?.hideToast()
     panel?.reveal(target)
     await tick()
@@ -149,16 +158,21 @@
     onclose={controls.close}
   />
   {#if panel && settings}
-    <MainView
-      {panel}
-      menuPad={padPopup?.id ?? null}
-      onchannelmenu={openChannelMenu}
-      onpadmenu={openPadMenu}
-      onedit={() => onedit?.()}
-    />
+    {#if inSettings}
+      <SettingsView {panel} onback={toggleSettings} />
+    {:else}
+      <MainView
+        {panel}
+        menuPad={padPopup?.id ?? null}
+        onchannelmenu={openChannelMenu}
+        onpadmenu={openPadMenu}
+        onedit={() => onedit?.()}
+      />
+    {/if}
     <StatusBar
       lamps={panel.lamps}
-      engineInfo={panel.engineInfo}
+      engineInfo={inSettings ? null : panel.engineInfo}
+      {inSettings}
       mode={settings.view}
       {direction}
       unread={panel.unread.count}
@@ -168,8 +182,11 @@
       onmode={(view) => panel.updateSettings({ view })}
       ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
       onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height', measured: measureHeight(root) }))}
-      onedit={() => onedit?.()}
-      onsettings={() => onsettings?.()}
+      onedit={() => {
+        inSettings = false
+        onedit?.()
+      }}
+      onsettings={toggleSettings}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
     />
 

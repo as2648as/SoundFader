@@ -2,6 +2,7 @@ import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import type {
+  ApiIcon,
   Changed,
   Collections,
   Connection,
@@ -10,10 +11,12 @@ import type {
   Group,
   Jump,
   Message,
+  Method,
   Option,
   Params,
   Plugin,
   Pressed,
+  Say,
   Settings,
   SettingsChange,
   Snapshot,
@@ -21,7 +24,7 @@ import type {
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Texts } from './texts.svelte.ts'
-import type { ChannelView, GroupView, LampView, MenuItem, MenuView, MessageView, PadView } from './view.ts'
+import type { ChannelView, GroupView, Icon, LampView, MenuItem, MenuView, MessageView, PadView } from './view.ts'
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
 
@@ -481,6 +484,26 @@ export class Panel {
       this.#send(this.#request(this.#data.groups[id] ? 'group.update' : 'fader.update', { id, hidden: true }))
     }
     return 'done'
+  }
+
+  // ---- 給設定頁等獨立的畫面 ----
+
+  get snapshot(): Snapshot {
+    return this.#data
+  }
+
+  say = (say: Say): string => this.#texts.say(say)
+
+  iconOf = (icon: ApiIcon | null): Icon => this.#icons.view(icon)
+
+  nameOfGroup = (group: Group): string => this.#groupName(group)
+
+  /** 送出操作並等待結果；失敗時丟出 ApiError，由呼叫的畫面說明。 */
+  request: Connection['request'] = (method, params) => this.#request(method, params)
+
+  /** 送出操作，不等待結果。 */
+  run<M extends Method>(method: M, params: Params<M>) {
+    this.#send(this.#request(method, params))
   }
 
   // ---- 隱藏的項目 ----

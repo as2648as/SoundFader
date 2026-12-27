@@ -442,11 +442,6 @@ test.describe('訊息', () => {
 })
 
 test.describe('還沒完成的功能', () => {
-  test('按設定_說明還在開發中', async ({ page }) => {
-    await page.getByRole('button', { name: '設定', exact: true }).click()
-    await expect(page.getByRole('status').filter({ hasText: '設定頁還在開發中' })).toBeVisible()
-  })
-
   test('隱藏推桿後按編輯版面_可以重新顯示', async ({ page }) => {
     await page.evaluate(() => window.panel.chooseMenuItem('f1', 'hide'))
     await expect(page.locator('[data-channel=f1]')).toHaveCount(0)

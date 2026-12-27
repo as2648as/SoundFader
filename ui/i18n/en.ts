@@ -1,6 +1,8 @@
 import type { Messages } from './index.svelte.ts'
+import { settingsEn } from './settings/en.ts'
 
 export const en: Messages = {
+  ...settingsEn,
   single: 'Single output',
   overview: 'Overview',
   vertical: 'Vertical',
@@ -42,7 +44,6 @@ export const en: Messages = {
   restarting: '{name} restarting…',
   showHidden: 'Show hidden items',
   editNotReady: 'Layout editing is still in development. Volume, mute and solo work now.',
-  settingsNotReady: 'Settings are still in development. The default look is used for now.',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} not found',

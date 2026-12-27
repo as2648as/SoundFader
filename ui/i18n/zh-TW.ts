@@ -1,5 +1,8 @@
+import { settingsZhTW } from './settings/zh-TW.ts'
+
 /** 只放共用介面的文字；和軟體有關的文字由插件提供。 */
 export const zhTW = {
+  ...settingsZhTW,
   single: '單一輸出',
   overview: '總覽',
   vertical: '直向',
@@ -41,7 +44,6 @@ export const zhTW = {
   restarting: '{name} 重啟中…',
   showHidden: '重新顯示隱藏的項目',
   editNotReady: '編輯版面還在開發中，目前可以調整音量、靜音與獨奏。',
-  settingsNotReady: '設定頁還在開發中，目前使用預設的外觀。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
