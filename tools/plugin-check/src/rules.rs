@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sf_protocol::{Catalog, Label, Master, Notice, NoticeAction, Range, Scope, Text, Value};
+use sf_protocol::{
+    Catalog, Label, Master, Notice, NoticeAction, OnReturn, Range, Scope, Text, Value,
+};
 
 /// 可以設定的項目，以及它能接受的值。
 pub enum Kind {
@@ -60,11 +62,16 @@ pub fn settable(catalog: &Catalog) -> Vec<(&str, Kind)> {
     items
 }
 
-/// 所有電平；同一個電平可以給多支推桿使用。
+/// 所有電平；同一個電平可以給多個地方使用。
 pub fn meters(catalog: &Catalog) -> BTreeSet<&str> {
     let groups = catalog.groups.iter().flat_map(|group| &group.meters);
     let faders = catalog.faders.iter().flat_map(|fader| &fader.meters);
-    groups.chain(faders).map(String::as_str).collect()
+    let sources = catalog.sources.iter().flat_map(|source| &source.meters);
+    groups
+        .chain(faders)
+        .chain(sources)
+        .map(String::as_str)
+        .collect()
 }
 
 pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
@@ -103,6 +110,16 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
             problems.push(format!("推桿「{id}」沒有音量也沒有靜音"));
         }
     }
+    for source in &catalog.sources {
+        if !source.meters.is_empty() && source.meters.len() != source.channels.len() {
+            problems.push(format!(
+                "來源「{}」有 {} 個聲道，但有 {} 個電平",
+                source.id,
+                source.channels.len(),
+                source.meters.len()
+            ));
+        }
+    }
     for (id, kind) in self::settable(catalog) {
         if let Kind::Volume(range) = kind
             && range.min >= range.max
@@ -116,15 +133,26 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         if option.items.is_empty() {
             problems.push(format!("選項「{id}」沒有項目"));
         }
+        let mut devices = BTreeSet::new();
         for item in &option.items {
             if item.id.is_empty() || item.id == "-inf" {
                 problems.push(format!("選項「{id}」的項目代號不能是空的或 -inf"));
             } else if !items.insert(&item.id) {
                 problems.push(format!("選項「{id}」的項目「{}」重複", item.id));
             }
+            if let Some(device) = &item.system_device
+                && !devices.insert(device)
+            {
+                problems.push(format!("選項「{id}」有多個項目對應到系統裝置「{device}」"));
+            }
         }
         if !scope_exists(catalog, &option.scope) {
             problems.push(format!("選項「{id}」屬於不存在的群組或推桿"));
+        }
+        if option.scope == Scope::Plugin && option.on_return == OnReturn::Reapply {
+            problems.push(format!(
+                "選項「{id}」屬於整個插件，不會再次出現，onReturn 不能是 reapply"
+            ));
         }
     }
     problems
