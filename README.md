@@ -16,7 +16,7 @@ Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個
 ```sh
 pnpm install
 pnpm dev      # 開啟開發版視窗，修改介面會立即更新
-pnpm build    # 產生 target/release/soundfader.exe
+pnpm build    # 產生 target/release/SoundFader.exe
 ```
 
 ## 插件
