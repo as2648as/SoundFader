@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{AppAction, Client, ErrorCode, Output, Request};
+use sf_api::{AppAction, Client, ErrorCode, Files, Output, Request};
 use sf_core::{Phase, PluginEvent};
 use sf_protocol::{Connection, Db, Meter, MeterItem};
 use support::*;
@@ -262,12 +262,40 @@ fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
         json!({ "step": 2, "image": { "dim": 10 } }),
         json!({ "heights": { "vertical": 700 } }),
         json!({ "accent": "red" }),
+        json!({ "outputPosition": "bottom" }),
+        json!({ "outputListWidth": 63 }),
+        json!({ "outputListWidth": 321 }),
         json!({ "stepp": 1 }),
     ] {
         let error = rig.call(window, "settings.update", patch).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidParams);
     }
     assert_eq!(rig.state()["settings"], settings);
+}
+
+#[test]
+fn 設定檔沒有輸出位置與清單寬度_使用預設值且保留其他設定() {
+    let old = json!({ "version": 1, "settings": { "view": "overview", "step": 2.0 } });
+    let mut rig = Rig::open(Files {
+        settings: serde_json::from_value(old).unwrap(),
+        ..Files::default()
+    });
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["outputPosition"], "auto");
+    assert_eq!(settings["outputListWidth"], 190);
+    assert_eq!(settings["view"], "overview");
+    assert_eq!(settings["step"], 2.0);
+}
+
+#[test]
+fn 變更輸出位置與清單寬度_重新開啟後維持() {
+    let mut rig = Rig::new();
+    let change = json!({ "outputPosition": "right", "outputListWidth": 240 });
+    rig.run("settings.update", change);
+    let mut rig = rig.reopen();
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["outputPosition"], "right");
+    assert_eq!(settings["outputListWidth"], 240);
 }
 
 #[test]

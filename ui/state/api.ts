@@ -196,6 +196,8 @@ export interface Settings {
   align: 'left' | 'center' | 'right'
   padsOpen: boolean
   engineInfo: 'off' | 'statusBar' | 'group'
+  outputPosition: 'auto' | 'top' | 'left' | 'right'
+  outputListWidth: number
 
   background: 'solid' | 'mica' | 'acrylic' | 'image'
   micaBlur: number

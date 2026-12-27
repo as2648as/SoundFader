@@ -377,6 +377,8 @@ export const DEFAULT_SETTINGS: Settings = {
   align: 'center',
   padsOpen: true,
   engineInfo: 'off',
+  outputPosition: 'auto',
+  outputListWidth: 190,
   background: 'solid',
   micaBlur: 60,
   acrylicTransparency: 35,

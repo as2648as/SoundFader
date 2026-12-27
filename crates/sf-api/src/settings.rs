@@ -29,6 +29,8 @@ choices! {
     ViewMode { Single, Overview }
     Direction { Vertical, Horizontal }
     Side { Left, Center, Right }
+    /// 單一輸出切換輸出的方式；自動依視窗寬度選用左側清單或上方的選擇列
+    OutputPosition { Auto, Top, Left, Right }
     EngineInfo { Off, StatusBar, Group }
     Background { Solid, Mica, Acrylic, Image }
     Fit { Fill, Contain }
@@ -58,6 +60,8 @@ pub struct Settings {
     pub align: Side,
     pub pads_open: bool,
     pub engine_info: EngineInfo,
+    pub output_position: OutputPosition,
+    pub output_list_width: u16,
 
     pub background: Background,
     pub mica_blur: u8,
@@ -121,6 +125,8 @@ impl Default for Settings {
             align: Side::Center,
             pads_open: true,
             engine_info: EngineInfo::Off,
+            output_position: OutputPosition::Auto,
+            output_list_width: 190,
             background: Background::Mica,
             mica_blur: 60,
             acrylic_transparency: 35,
@@ -197,6 +203,7 @@ impl Settings {
             46,
             110,
         )?;
+        within("outputListWidth", self.output_list_width, 64, 320)?;
         within("micaBlur", self.mica_blur, 0, 100)?;
         within("acrylicTransparency", self.acrylic_transparency, 0, 75)?;
         within("image.zoom", self.image.zoom, 100, 300)?;
