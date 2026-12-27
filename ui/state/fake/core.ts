@@ -1,5 +1,7 @@
 /** 假的核心：照控制接口回應，規則只做到能讓畫面走到每種狀態。 */
 import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
+import { arrange } from '../../layout/order.ts'
+import { allPairs, overlap } from '../../layout/routes.ts'
 import {
   ApiError,
   type Action,
@@ -15,16 +17,20 @@ import {
   type Plugin,
   type Pressed,
   type Result,
+  type Route,
   type Say,
   type Settings,
   type Snapshot,
 } from '../api.ts'
 import {
   DEFAULT_SETTINGS,
+  SOURCES,
+  UNROUTED,
   appIcon,
   defaultPads,
   fader as createFader,
   matrixSection,
+  matrixSources,
   meetingPad,
   padText,
   plugin,
@@ -34,6 +40,7 @@ import {
   windowsOptions,
   windowsSection,
   type PluginId,
+  type SourceId,
 } from './data.ts'
 import { FakeLevels } from './levels.ts'
 
@@ -82,6 +89,11 @@ export class FakeCore implements Connection {
   #armed: string | null = null
   #armTimer: ReturnType<typeof setTimeout> | undefined
   #nextId = 1
+  /** 群組與推桿原本的順序，不受隱藏與鎖定影響。 */
+  #groupOrder: string[]
+  #order = new Map<string, string[]>()
+  /** 可以復原的刪除。 */
+  #undo = new Map<string, () => void>()
   #systemLocale: Locale
   readonly scenario: Scenario = {
     offline: false,
@@ -95,6 +107,8 @@ export class FakeCore implements Connection {
   constructor(languages: readonly string[], settings: Partial<Settings> = {}) {
     this.#systemLocale = systemLocale(languages)
     const { groups, faders } = matrixSection()
+    this.#groupOrder = groups.map((group) => group.id)
+    for (const group of groups) this.#order.set(group.id, group.faders)
     const byId = <T extends { id: string }>(items: T[]) => Object.fromEntries(items.map((item) => [item.id, item]))
     this.#state = {
       rev: 1,
@@ -116,7 +130,7 @@ export class FakeCore implements Connection {
       messages: {},
       groupOrder: groups.map((group) => group.id),
       scenes: [],
-      sources: [],
+      sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
       access: { ai: 'off' },
     }
@@ -154,7 +168,15 @@ export class FakeCore implements Connection {
   /** 算出由其他欄位決定的內容。 */
   #derive() {
     const { groups, faders, pads, plugins, commands } = this.#state
+    const hiddenLast = (ids: string[], items: Record<string, { hidden: boolean }>) => [
+      ...ids.filter((id) => !items[id].hidden),
+      ...ids.filter((id) => items[id].hidden),
+    ]
+    this.#state.groupOrder = hiddenLast(this.#groupOrder, groups)
     for (const group of Object.values(groups)) {
+      const order = hiddenLast(this.#order.get(group.id)!, faders)
+      const shown = order.filter((id) => !faders[id].hidden).map((id) => ({ id, lockedSlot: faders[id].slot }))
+      group.faders = [...arrange(shown).map(({ id }) => id), ...order.slice(shown.length)]
       group.online = plugins[group.plugin].state === 'connected'
       const members = group.faders.map((id) => faders[id])
       const soloing = members.some((fader) => fader.solo)
@@ -413,10 +435,47 @@ export class FakeCore implements Connection {
   #removeFader(id: string) {
     const fader = this.#state.faders[id]
     if (!fader) return
-    const group = this.#state.groups[fader.group]
-    group.faders = group.faders.filter((other) => other !== id)
+    const order = this.#order.get(fader.group)!
+    const index = order.indexOf(id)
+    order.splice(index, 1)
     delete this.#state.faders[id]
+    return () => {
+      order.splice(index, 0, id)
+      this.#state.faders[id] = fader
+    }
   }
+
+  /** 加到群組；總推桿在最後時排在它前面。 */
+  #joinGroup(group: string, id: string) {
+    const order = this.#order.get(group)!
+    order.splice(order.at(-1) === group ? -1 : order.length, 0, id)
+  }
+
+  /** 記住怎麼復原，回傳它的代號。 */
+  #undoable(restore: (() => void) | undefined): { undo: string } {
+    if (!restore) throw new ApiError('notFound', '沒有這個項目')
+    const undo = `u${this.#nextId++}`
+    this.#undo.set(undo, restore)
+    return { undo }
+  }
+
+  /** 已經使用這條路由的推桿；同一條路由不能有兩支。 */
+  #routeUser(group: string, { source, channels }: Route, own?: string): string | null {
+    const all = allPairs(this.#state.sources.find(({ id }) => id === source)!.channels.map(({ id }) => id), ['L', 'R'])
+    const pairs = (route: Route['channels']) => (route.length > 0 ? route : all)
+    const user = Object.values(this.#state.faders).find(
+      (fader) =>
+        fader.group === group &&
+        fader.id !== own &&
+        fader.routes.some((route) => route.source === source && overlap(pairs(route.channels), pairs(channels))),
+    )
+    return user?.id ?? null
+  }
+
+  #routed = (group: string, source: string) =>
+    !UNROUTED.some(([toGroup, fromSource]) => toGroup === group && fromSource === source)
+
+  #sourceNames = (routes: Route[]) => routes.map(({ source }) => SOURCES[source as SourceId].name)
 
   #proposalItems(): Message['items'] {
     const name = { key: 'name.fader', args: { fader: 'Chat', group: '虛擬麥克風' } }
@@ -440,8 +499,7 @@ export class FakeCore implements Connection {
   #applyProposal() {
     this.#state.pads.meeting = meetingPad(this.#locale)
     this.#state.faders.ai = createFader('ai', 'vmic', 'matrix', 'chat', 0, { mute: true })
-    const { vmic } = this.#state.groups
-    vmic.faders = [...vmic.faders.slice(0, -1), 'ai', 'vmic']
+    this.#joinGroup('vmic', 'ai')
     this.#post({
       kind: 'change.applied',
       level: 'info',
@@ -494,10 +552,13 @@ export class FakeCore implements Connection {
       if (on) {
         const section = windowsSection()
         plugins.windows = plugin('windows')
-        for (const group of section.groups) groups[group.id] = group
+        for (const group of section.groups) {
+          groups[group.id] = group
+          this.#order.set(group.id, group.faders)
+        }
         for (const fader of section.faders) faders[fader.id] = fader
         for (const option of windowsOptions(section)) options[option.id] = option
-        this.#state.groupOrder.push(...section.groups.map((group) => group.id))
+        this.#groupOrder.push(...section.groups.map((group) => group.id))
         return
       }
       this.scenario.unplugged = false
@@ -505,7 +566,7 @@ export class FakeCore implements Connection {
       for (const items of [groups, faders, options]) {
         for (const id in items) if (items[id].plugin === 'windows') delete items[id]
       }
-      this.#state.groupOrder = this.#state.groupOrder.filter((id) => id in groups)
+      this.#groupOrder = this.#groupOrder.filter((id) => id in groups)
     })
   }
 
@@ -613,14 +674,6 @@ export class FakeCore implements Connection {
     })
   }
 
-  /** 重新顯示所有隱藏的項目；編輯版面完成前的替代做法。 */
-  showAll() {
-    this.#scene(() => {
-      for (const group of Object.values(this.#state.groups)) group.hidden = false
-      for (const fader of Object.values(this.#state.faders)) fader.hidden = false
-    })
-  }
-
   // ---- 控制接口 ----
 
   #methods: Handlers = {
@@ -630,12 +683,12 @@ export class FakeCore implements Connection {
       this.#meterIds = []
       return {}
     },
-    'meters.subscribe': ({ faders }) => {
-      this.#meterIds = faders
+    'meters.subscribe': ({ faders, sources = [] }) => {
+      this.#meterIds = [...faders, ...sources]
       this.#meterVersion++
       return {
         version: this.#meterVersion,
-        columns: faders.flatMap((id) => [0, 1].map((channel) => ({ id, channel }))),
+        columns: this.#meterIds.flatMap((id) => [0, 1].map((channel) => ({ id, channel }))),
       }
     },
     'plugin.texts': ({ plugin, language }) => ({ texts: pluginTexts(plugin, language) }),
@@ -658,20 +711,72 @@ export class FakeCore implements Connection {
       this.#fader(id).heldBy = held ? 'window' : null
       return {}
     },
-    'fader.update': ({ id, hidden }) => {
+    'route.probe': ({ routes }) => ({
+      results: routes.map(({ group, source, channels = [] }) => ({
+        exists: this.#routed(group, source),
+        usedBy: this.#routeUser(group, { source, channels }),
+      })),
+    }),
+    'fader.add': ({ group, routes, name }) => {
+      const user = routes.map((route) => this.#routeUser(group, route)).find((id) => id !== null)
+      if (user) throw new ApiError('conflict', user)
+      const id = `f${100 + this.#nextId++}`
+      const isNew = routes.some(({ source }) => !this.#routed(group, source))
+      this.#state.faders[id] = createFader(id, group, 'matrix', routes[0].source as SourceId, 0, {
+        name: name ?? null,
+        defaultNames: this.#sourceNames(routes),
+        routes,
+        mute: isNew,
+      })
+      this.#joinGroup(group, id)
+      return { id }
+    },
+    'fader.update': ({ id, hidden, locked, routes, name, color, icon, title }) => {
       const { faders } = this.#state
-      const { identity } = faders[id]
-      for (const fader of Object.values(faders)) {
-        if (hidden === undefined || (fader.id !== id && (identity === null || fader.identity !== identity))) continue
-        fader.hidden = hidden
-        fader.solo = false
+      const fader = faders[id]
+      if (!fader) throw new ApiError('notFound', id)
+      if (routes) {
+        const user = routes.map((route) => this.#routeUser(fader.group, route, id)).find((other) => other !== null)
+        if (user) throw new ApiError('conflict', user)
+        Object.assign(fader, { routes, defaultNames: this.#sourceNames(routes), bound: routes.length > 0 })
+      }
+      if (name !== undefined) fader.name = name?.trim() || null
+      if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
+      if (icon !== undefined) fader.icon = icon === null ? this.#originalIcon(fader) : { builtin: icon }
+      if (title !== undefined) fader.title = title
+      if (locked !== undefined) {
+        const { faders: shown } = this.#state.groups[fader.group]
+        // 先存下畫面上的順序，鎖定後其他推桿才不會移動
+        this.#order.set(fader.group, [...shown])
+        fader.slot = locked ? shown.indexOf(id) : null
+      }
+      if (hidden !== undefined) {
+        const { identity } = fader
+        for (const twin of Object.values(faders)) {
+          if (twin !== fader && (identity === null || twin.identity !== identity)) continue
+          Object.assign(twin, { hidden, solo: false })
+        }
       }
       return {}
     },
-    'group.update': ({ id, hidden }) => {
+    'fader.remove': ({ id }) => {
+      if (!this.#state.faders[id]?.removable) throw new ApiError('unsupported', id)
+      return this.#undoable(this.#removeFader(id))
+    },
+    'group.update': ({ id, name, hidden }) => {
       const group = this.#state.groups[id]
-      if (hidden !== undefined) group.hidden = hidden
-      for (const member of group.faders) this.#state.faders[member].solo = false
+      if (name !== undefined) group.name = name?.trim() || null
+      if (hidden !== undefined) {
+        group.hidden = hidden
+        for (const member of group.faders) this.#state.faders[member].solo = false
+      }
+      return {}
+    },
+    'changes.undo': ({ undo }) => {
+      const restore = this.#undo.get(undo)
+      if (!restore) throw new ApiError('notFound', undo)
+      this.#undo.delete(undo)
+      restore()
       return {}
     },
     'pad.press': ({ id }) => {
@@ -729,6 +834,10 @@ export class FakeCore implements Connection {
     },
   }
 
+  /** 程式用插件提供的圖示，其他的沒有預設圖示。 */
+  #originalIcon = ({ plugin, identity }: Fader) =>
+    plugin === 'windows' && identity !== null ? { plugin, id: identity } : null
+
   #translatePads() {
     for (const pad of Object.values(this.#state.pads)) {
       pad.text = padText(pad.id, this.#locale)
@@ -758,8 +867,9 @@ export class FakeCore implements Connection {
       const target = item === 'follow' ? options['windows/default'].value! : item
       const twin = groups[target].faders.some((other) => other !== id && faders[other].identity === app.identity)
       if (target === app.group || twin) return
-      groups[app.group].faders = groups[app.group].faders.filter((other) => other !== id)
-      groups[target].faders.splice(-1, 0, id)
+      const order = this.#order.get(app.group)!
+      order.splice(order.indexOf(id), 1)
+      this.#joinGroup(target, id)
       app.group = target
     })
   }

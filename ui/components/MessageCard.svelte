@@ -179,11 +179,4 @@
       font-size: 12px;
     }
   }
-
-  .primary {
-    border-color: var(--live);
-    background: var(--live);
-    color: var(--on-live);
-    font-weight: 600;
-  }
 </style>

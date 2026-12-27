@@ -12,22 +12,9 @@
 
   let { panel, controls }: Props = $props()
 
-  /** 編輯版面與設定頁還沒完成，按下時要說明，不能沒有反應。 */
-  let notice = $state<'edit' | 'settings' | null>(null)
-
-  // 還不能進編輯版面，所以在說明旁邊提供找回隱藏項目的方法
-  const showHidden = $derived(
-    notice === 'edit' && panel.hasHidden ? { label: t('showHidden'), run: () => panel.showHidden() } : undefined,
-  )
+  /** 設定頁還沒完成，按下時要說明，不能沒有反應。 */
+  let notice = $state(false)
 </script>
 
-<App {panel} {controls} onedit={() => (notice = 'edit')} onsettings={() => (notice = 'settings')} />
-{#if notice}
-  {#key notice}
-    <Notice
-      text={t(notice === 'edit' ? 'editNotReady' : 'settingsNotReady')}
-      action={showHidden}
-      onclose={() => (notice = null)}
-    />
-  {/key}
-{/if}
+<App {panel} {controls} onsettings={() => (notice = true)} />
+{#if notice}<Notice text={t('settingsNotReady')} onclose={() => (notice = false)} />{/if}

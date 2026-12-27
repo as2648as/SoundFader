@@ -1,7 +1,7 @@
 /** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
-import type { Action, ApiIcon, Fader, Group, Option, Pad, Plugin, Say, Settings } from '../api.ts'
+import type { Action, ApiIcon, Fader, Group, Option, Pad, Plugin, Say, Settings, Source } from '../api.ts'
 
 export type PluginId = 'matrix' | 'windows'
 export type SourceId = 'mic' | 'sys' | 'chat' | 'web'
@@ -69,6 +69,24 @@ export const SOURCES: Record<
   chat: { name: 'Chat', color: '#ffb454', icon: 'forum', stereo: true, low: -50, high: -13 },
   web: { name: 'Browser', color: '#ff7ad9', icon: 'web', stereo: true, low: -27, high: -11 },
 }
+
+const channels = (...ids: string[]) => ids.map((id) => ({ id, name: id }))
+
+export const matrixSources = (): Source[] =>
+  Object.entries(SOURCES).map(([id, { name, stereo }]) => ({
+    id,
+    plugin: 'matrix',
+    name,
+    channels: stereo ? channels('L', 'R') : channels('1'),
+    meters: stereo ? 2 : 1,
+  }))
+
+/** 軟體裡還沒有的路由，新增後會先靜音。 */
+export const UNROUTED: readonly [group: string, source: SourceId][] = [
+  ['phone', 'mic'],
+  ['vmic', 'chat'],
+  ['vmic', 'web'],
+]
 
 export const plugin = (id: PluginId): Plugin => ({
   id,
@@ -154,7 +172,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       availability: 'active',
       online: true,
       faders: [...faders.filter((f) => f.group === id).map((f) => f.id), id],
-      channels: [],
+      channels: plugin === 'matrix' ? channels('L', 'R') : [],
       systemDevice: plugin === 'windows' ? { id: `device-${id}`, direction: 'playback' } : null,
     })),
     faders: [...faders, ...masters],

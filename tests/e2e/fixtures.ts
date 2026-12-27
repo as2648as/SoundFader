@@ -13,6 +13,16 @@ export class PanelPage {
   level = (id: string) => this.channel(id).getByRole('textbox')
   pad = (id: string) => this.page.locator(`[data-pad=${id}]`)
 
+  /** 編輯側欄。 */
+  readonly inspector = () => this.page.getByRole('complementary')
+
+  startEditing = () => this.page.getByRole('button', { name: '編輯版面', exact: true }).click()
+
+  /** 編輯版面時點名稱，在側欄打開它。 */
+  editChannel = (id: string) => this.channel(id).locator('.title').last().click()
+
+  core = () => this.page.evaluate(() => window.fakeCore.request('state.get', {}))
+
   /** 核心目前的音量，用來確認操作有送出，不只是畫面改變。 */
   coreLevel = (id: string) =>
     this.page.evaluate(async (fader) => (await window.fakeCore.request('state.get', {})).faders[fader].db, id)

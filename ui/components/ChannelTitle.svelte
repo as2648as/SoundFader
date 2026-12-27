@@ -6,9 +6,11 @@
   interface Props {
     channel: ChannelView
     onmenu: (x: number, y: number) => void
+    /** 編輯版面時，點名稱改成選取推桿。 */
+    onselect?: () => void
   }
 
-  let { channel, onmenu }: Props = $props()
+  let { channel, onmenu, onselect }: Props = $props()
 
   const MENU_GAP = 4
 
@@ -25,11 +27,11 @@
 
 <button
   type="button"
-  class={['title', channel.titleStyle, { idle: channel.idle, master: channel.isMaster }]}
+  class={['title', channel.titleStyle, { idle: channel.idle, master: channel.isMaster, editing: onselect }]}
   title={note ? `${channel.title} · ${note}` : channel.title}
   aria-label={note ? `${channel.title}, ${note}` : channel.title}
-  aria-haspopup="menu"
-  onclick={openMenu}
+  aria-haspopup={onselect ? undefined : 'menu'}
+  onclick={onselect ?? openMenu}
 >
   <span class="icon" data-title-icon><Icon icon={channel.icon} /></span>
   {#if channel.titleStyle !== 'icon'}<span class="text" data-title-text>{channel.title}</span>{/if}
@@ -56,6 +58,18 @@
 
   .title:hover {
     background: var(--raise);
+  }
+
+  .editing {
+    cursor: pointer;
+    text-decoration: underline dotted #8a97ad;
+    text-underline-offset: 4px;
+  }
+
+  /* 只有圖示時沒有文字可以畫底線 */
+  .editing.icon,
+  :global([data-icons-only]) .editing {
+    border-bottom: 1px dotted #8a97ad;
   }
 
   .master {

@@ -2,6 +2,7 @@
   import { tick } from 'svelte'
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
+  import EditTools from './components/edit/EditTools.svelte'
   import HeightPopover from './components/HeightPopover.svelte'
   import MainView from './components/MainView.svelte'
   import MessageCenter from './components/MessageCenter.svelte'
@@ -23,12 +24,10 @@
       toggleMaximize: () => void
       close: () => void
     }
-    /** 進入編輯版面；從右鍵選單進入時帶上要編輯的推桿或群組。 */
-    onedit?: (channelId?: string) => void
     onsettings?: () => void
   }
 
-  let { panel, controls, onedit, onsettings }: Props = $props()
+  let { panel, controls, onsettings }: Props = $props()
 
   type Popup =
     | { kind: 'channel'; id: string; x: number; y: number }
@@ -115,20 +114,39 @@
     close(true)
   }
 
+  /** 沒有浮動視窗可以關閉時，按 Esc 離開編輯版面。 */
+  function onwindowkeydown(event: KeyboardEvent) {
+    if (event.key === 'Escape' && !event.defaultPrevented) panel?.editor.leave()
+  }
+
   async function jump(target: Jump) {
     close()
     panel?.hideToast()
     panel?.reveal(target)
     await tick()
-    const id = CSS.escape(target.id)
-    const element = root.querySelector<HTMLElement>(target.type === 'pad' ? `[data-pad=${id}]` : `[data-channel=${id}]`)
+    show(target, 'nearest')
+  }
+
+  /** 從右鍵選單進入編輯：切到所在的群組並標示它，側欄不會蓋住。 */
+  async function edit(id: string) {
+    close(true)
+    panel?.editor.openChannel(id)
+    await tick()
+    show({ type: 'fader', id }, 'center')
+  }
+
+  function show({ type, id }: Jump, position: 'nearest' | 'center') {
+    const name = CSS.escape(id)
+    const element = root.querySelector<HTMLElement>(type === 'pad' ? `[data-pad=${name}]` : `[data-channel=${name}]`)
     if (!element) return
-    element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    // 底部面板打開時，主畫面可能比推桿矮，這時先露出名稱
+    const isTall = element.offsetHeight > element.closest('main')!.clientHeight
+    element.scrollIntoView({ block: position === 'center' && isTall ? 'start' : position, inline: position })
     flash(element)
   }
 </script>
 
-<svelte:window {onpointerdown} onblur={() => popup?.kind !== 'messages' && close()} />
+<svelte:window {onpointerdown} onkeydown={onwindowkeydown} onblur={() => popup?.kind !== 'messages' && close()} />
 
 <!-- 只攔截 Esc 來關閉浮動視窗，其他按鍵由各元件處理 -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -154,8 +172,19 @@
       menuPad={padPopup?.id ?? null}
       onchannelmenu={openChannelMenu}
       onpadmenu={openPadMenu}
-      onedit={() => onedit?.()}
     />
+    {#snippet editTools()}
+      <EditTools
+        overview={settings.view === 'overview'}
+        vertical={direction === 'vertical'}
+        align={settings.align}
+        columns={settings.columns}
+        onalign={(align) => panel.updateSettings({ align })}
+        oncolumns={(columns) => panel.updateSettings({ columns })}
+        onadd={() => panel.editor.select({ kind: 'newFader' })}
+        ondone={() => panel.editor.leave()}
+      />
+    {/snippet}
     <StatusBar
       lamps={panel.lamps}
       engineInfo={panel.engineInfo}
@@ -168,7 +197,8 @@
       onmode={(view) => panel.updateSettings({ view })}
       ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
       onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height', measured: measureHeight(root) }))}
-      onedit={() => onedit?.()}
+      onedit={() => panel.editor.enter()}
+      editTools={panel.editor.active ? editTools : undefined}
       onsettings={() => onsettings?.()}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
     />
@@ -180,7 +210,7 @@
           x={channelPopup.x}
           y={channelPopup.y}
           onchoose={(item) => panel.chooseMenuItem(channelPopup.id, item)}
-          onedit={() => onedit?.(channelPopup.id)}
+          onedit={() => edit(channelPopup.id)}
           onclose={() => close(true)}
         />
       {/key}

@@ -18,6 +18,7 @@ import type {
   SettingsChange,
   Snapshot,
 } from './api.ts'
+import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Texts } from './texts.svelte.ts'
@@ -50,6 +51,7 @@ interface Sending {
 /** 面板的狀態：保存核心送來的快照與變更，整理成元件要顯示的內容，並送出操作。 */
 export class Panel {
   readonly meters = new MeterBoard()
+  readonly editor: Editor
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
@@ -67,6 +69,17 @@ export class Panel {
     this.#options = options
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
+    this.editor = new Editor({
+      data: () => this.#data,
+      request: this.#request,
+      say: this.#texts.say,
+      icons: this.#icons,
+      channelName: this.#channelName,
+      groupName: this.#groupName,
+      shownGroup: () => this.selectedGroup?.id ?? null,
+      showGroup: (id) => this.selectGroup(id),
+      refreshMeters: () => void this.#subscribeMeters(),
+    })
   }
 
   /** 開始接收資料；回傳停止的函式。 */
@@ -140,10 +153,13 @@ export class Panel {
     if (!this.#visible) return
     // 分頁要顯示其他輸出的音量與過載，所以訂閱所有看得到的推桿，不只目前的分頁
     const faders = this.#visibleGroups.flatMap((group) => this.#visibleFaders(group).map((fader) => fader.id))
-    const wanted = faders.join('\n')
+    const sources = [...this.editor.sources]
+    const wanted = [...faders, '', ...sources].join('\n')
     if (wanted === this.#metersFor) return
     this.#metersFor = wanted
-    this.meters.setTable(await this.#options.connection.request('meters.subscribe', { faders, format: 'binary' }))
+    this.meters.setTable(
+      await this.#options.connection.request('meters.subscribe', { faders, sources, format: 'binary' }),
+    )
   }
 
   /** 送出操作。失敗時核心會用訊息說明，畫面維持核心的實際狀態。 */
@@ -168,13 +184,18 @@ export class Panel {
     return this.#snapshot
   }
 
+  /** 編輯版面時也列出隱藏的項目，核心已經把它們排在最後。 */
+  #isShown = ({ hidden, listed }: Group | Fader) => listed && (!hidden || this.editor.active)
+
   get #visibleGroups(): Group[] {
     const { groupOrder, groups } = this.#data
-    return groupOrder.map((id) => groups[id]).filter((group) => group && !group.hidden && group.listed)
+    return groupOrder.map((id) => groups[id]).filter((group) => group && this.#isShown(group))
   }
 
   #visibleFaders(group: Group): Fader[] {
-    return group.faders.map((id) => this.#data.faders[id]).filter((fader) => fader && !fader.hidden && fader.listed)
+    return group.faders
+      .map((id) => this.#data.faders[id])
+      .filter((fader) => fader && (fader.master || this.#isShown(fader)))
   }
 
   groups: GroupView[] = $derived.by(() =>
@@ -187,9 +208,13 @@ export class Panel {
 
   selectGroup(id: string) {
     this.#selected = id
+    this.editor.groupShown(id)
   }
 
   #groupName = (group: Group) => group.name ?? this.#texts.say(group.defaultName)
+
+  #channelName = (fader: Fader) =>
+    fader.name ?? (fader.master ? t('master') : fader.defaultNames.map(this.#texts.say).join(' + '))
 
   #groupView(group: Group): GroupView {
     const { plugins } = this.#data
@@ -199,6 +224,7 @@ export class Panel {
       name: this.#groupName(group),
       online: group.online,
       absent: group.availability === 'absent',
+      hidden: group.hidden,
       channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
@@ -220,13 +246,12 @@ export class Panel {
 
   #channelView(fader: Fader): ChannelView {
     const { icon } = fader
-    const names = fader.defaultNames.map(this.#texts.say).join(' + ')
     const pluginIcon = icon !== null && 'plugin' in icon
     const db = this.#levels.get(fader.id) ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
       isMaster: fader.master,
-      title: fader.name ?? (fader.master ? t('master') : names),
+      title: this.#channelName(fader),
       icon: this.#icons.view(icon),
       titleStyle: fader.title ?? this.settings.title ?? (pluginIcon ? 'both' : 'text'),
       color: fader.color,
@@ -239,6 +264,9 @@ export class Panel {
       idle: fader.availability === 'idle',
       pending: this.#optionsOf(fader.id).some((option) => option.pending),
       missing: fader.availability === 'absent' ? 'removed' : fader.bound ? null : 'unbound',
+      // 隱藏群組時整組一起變淡，總推桿不算隱藏
+      hidden: fader.hidden && !fader.master,
+      locked: fader.slot !== null,
     }
   }
 
@@ -458,8 +486,9 @@ export class Panel {
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }
-    const hideLabel = t(isGroup ? 'hideGroup' : 'hideFader')
-    const hideNote = t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
+    const { hidden } = isGroup ? group : fader
+    const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
+    const hideNote = hidden ? '' : t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
     sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), note: hideNote }] })
     return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
   }
@@ -472,32 +501,10 @@ export class Panel {
     if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
     else if (kind === MENU.hide) {
-      this.#send(this.#request(this.#data.groups[id] ? 'group.update' : 'fader.update', { id, hidden: true }))
+      const { hidden } = this.#data.groups[id] ?? fader
+      void this.editor.setHidden(id, !hidden)
     }
     return 'done'
-  }
-
-  // ---- 隱藏的項目 ----
-
-  get #hidden(): { groups: Group[]; faders: Fader[] } {
-    const { groups, faders } = this.#data
-    return {
-      groups: Object.values(groups).filter((group) => group.hidden),
-      faders: Object.values(faders).filter((fader) => fader.hidden && !fader.master),
-    }
-  }
-
-  hasHidden: boolean = $derived.by(() => {
-    if (!this.#snapshot) return false
-    const { groups, faders } = this.#hidden
-    return groups.length + faders.length > 0
-  })
-
-  /** 重新顯示所有隱藏的群組與推桿。 */
-  showHidden() {
-    const { groups, faders } = this.#hidden
-    for (const { id } of groups) this.#send(this.#request('group.update', { id, hidden: false }))
-    for (const { id } of faders) this.#send(this.#request('fader.update', { id, hidden: false }))
   }
 
   // ---- 訊息 ----
@@ -544,7 +551,10 @@ export class Panel {
       if (!this.settings.padsOpen) this.updateSettings({ padsOpen: true })
       return
     }
-    this.selectGroup(type === 'fader' ? this.#data.faders[id].group : id)
+    const group = this.#data.groups[type === 'fader' ? this.#data.faders[id].group : id]
+    // 隱藏的項目只有編輯版面時看得到
+    if (group.hidden || this.#data.faders[id]?.hidden) this.editor.enter()
+    this.selectGroup(group.id)
   }
 
   #announce(message: Message) {

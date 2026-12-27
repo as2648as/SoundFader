@@ -11,6 +11,7 @@
     y: number
     /** 回傳 `confirm` 時留著選單，要再選一次才會執行。 */
     onchoose: (id: string) => Promise<'done' | 'confirm'>
+    /** 進入編輯並關閉選單。 */
     onedit: () => void
     onclose: () => void
   }
@@ -31,11 +32,7 @@
   ])
 
   async function choose(id: string) {
-    if (id === EDIT) {
-      onclose()
-      onedit()
-      return
-    }
+    if (id === EDIT) return onedit()
     if ((await onchoose(id)) === 'done') {
       onclose()
       return

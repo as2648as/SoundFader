@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
   import type { Direction, ViewMode } from '../state/api.ts'
   import type { LampView } from '../state/view.ts'
@@ -21,6 +22,8 @@
     onedit: () => void
     onsettings: () => void
     onmessages: () => void
+    /** 編輯版面時的工具，取代「編輯版面」按鈕。 */
+    editTools?: Snippet
   }
 
   let {
@@ -38,6 +41,7 @@
     onedit,
     onsettings,
     onmessages,
+    editTools,
   }: Props = $props()
 
   const PATHS = {
@@ -52,14 +56,14 @@
   <svg class="picture" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={PATHS[name]} /></svg>
 {/snippet}
 
-<footer>
+<footer class={{ editing: editTools }}>
   {#each lamps as lamp (lamp.id)}<StatusLamp {lamp} />{/each}
   {#if engineInfo}<span class="engine">{engineInfo}</span>{/if}
   <div class="tools">
     {#if mode === 'overview'}
       <button
         type="button"
-        class="tool"
+        class="tool height"
         data-opens="height"
         aria-expanded={heightOpen}
         title={t('faderHeight')}
@@ -91,13 +95,17 @@
       onchange={ondirection}
       icon={picture}
     />
-    <button type="button" class="tool" title={t('editLayout')} aria-label={t('editLayout')} onclick={onedit}>
-      <svg class="round" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d="M3 13l.7-3L10.8 2.9a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L6 12.3 3 13ZM9.6 4.1l2.3 2.3"
-        />
-      </svg>
-    </button>
+    {#if editTools}
+      {@render editTools()}
+    {:else}
+      <button type="button" class="tool" title={t('editLayout')} aria-label={t('editLayout')} onclick={onedit}>
+        <svg class="round" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <path
+            d="M3 13l.7-3L10.8 2.9a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L6 12.3 3 13ZM9.6 4.1l2.3 2.3"
+          />
+        </svg>
+      </button>
+    {/if}
     <button type="button" class="tool" title={t('settings')} aria-label={t('settings')} onclick={onsettings}>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r="4.6" />
@@ -250,6 +258,28 @@
 
   @container panel (max-width: 560px) {
     .engine {
+      display: none;
+    }
+  }
+
+  /* 編輯版面時按鈕較多，先隱藏燈號的名稱，再隱藏較少用的按鈕 */
+  @container panel (max-width: 760px) {
+    .editing :global(.lamp .name),
+    .editing .engine {
+      display: none;
+    }
+  }
+
+  @container panel (max-width: 600px) {
+    .editing .tools {
+      --segment-width: 26px;
+
+      gap: 4px;
+    }
+  }
+
+  @container panel (max-width: 520px) {
+    .editing :is(.height, .bell) {
       display: none;
     }
   }

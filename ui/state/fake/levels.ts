@@ -39,7 +39,8 @@ export class FakeLevels {
       for (const id of group.faders) {
         const fader = snapshot.faders[id]
         if (!fader || fader.master) continue
-        const input = this.#inputs.get(fader.routes[0].source as SourceId)!
+        const input = this.#inputs.get(fader.routes[0]?.source as SourceId)
+        if (!input) continue
         const audible = running && !fader.silent && fader.availability === 'active'
         const power = [1, -1].map((side) =>
           audible ? toPower(input.level + (side * input.spread) / 2 + dbOf(fader) + boost) : 0,
@@ -52,6 +53,7 @@ export class FakeLevels {
       const gain = master.mute ? -Infinity : dbOf(master)
       result.set(group.id, [toLevel(sum[0]) + gain, toLevel(sum[1]) + gain])
     }
+    for (const [id, { level, spread }] of this.#inputs) result.set(id, [level + spread / 2, level - spread / 2])
     return result
   }
 }

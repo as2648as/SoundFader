@@ -70,7 +70,7 @@ export interface Fader {
   slot: number | null
   identity: string | null
   removable: boolean
-  routes: { source: string; channels: { from: string; to: string }[] }[]
+  routes: Route[]
   bound: boolean
   channels: number
   heldBy: string | null
@@ -284,7 +284,28 @@ export type ErrorCode =
 type Nothing = Record<string, never>
 type ById = { id: string }
 
-/** 目前畫面用到的操作與結果；編輯與設定頁用到的操作在那時加入。 */
+/** 來源的聲道接到群組的聲道；空的代表由插件決定。 */
+export interface Route {
+  source: string
+  channels: { from: string; to: string }[]
+}
+
+/** 可以設定的按鈕欄位；其餘由核心計算。 */
+export type PadSetup = Omit<Pad, 'id' | 'lamp' | 'current' | 'armed' | 'enabled' | 'risky' | 'broken'>
+
+export interface FaderChange {
+  /** null 恢復預設。 */
+  name?: string | null
+  color?: string | null
+  /** 內建圖示的名稱。 */
+  icon?: string | null
+  title?: Fader['title']
+  hidden?: boolean
+  locked?: boolean
+  routes?: Route[]
+}
+
+/** 目前畫面用到的操作與結果；設定頁用到的操作在那時加入。 */
 export interface Methods {
   'state.subscribe': [params: Nothing, result: Snapshot]
   'state.get': [params: Nothing, result: Snapshot]
@@ -299,8 +320,15 @@ export interface Methods {
   'fader.mute': [params: ById & { mute: boolean }, result: Nothing]
   'fader.solo': [params: ById & { solo: boolean }, result: Nothing]
   'fader.hold': [params: ById & { held: boolean }, result: Nothing]
-  'fader.update': [params: ById & { hidden?: boolean }, result: Nothing]
-  'group.update': [params: ById & { hidden?: boolean }, result: Nothing]
+  'route.probe': [
+    params: { routes: { group: string; source: string; channels?: Route['channels'] }[] },
+    result: { results: { exists: boolean | null; usedBy: string | null }[] },
+  ]
+  'fader.add': [params: { group: string; routes: Route[]; name?: string }, result: ById]
+  'fader.update': [params: ById & FaderChange, result: Nothing]
+  'fader.remove': [params: ById, result: { undo: string }]
+  'group.update': [params: ById & { name?: string | null; hidden?: boolean }, result: Nothing]
+  'changes.undo': [params: { undo: string }, result: Nothing]
   'pad.press': [params: ById, result: Pressed]
   'pad.release': [params: ById, result: Nothing]
   'pad.choose': [params: ById & { option: number }, result: Pressed]

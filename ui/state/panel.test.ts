@@ -160,14 +160,57 @@ test('插件還沒連線_連線後才取得圖示', async () => {
   expect(icons()).toBe(1)
 })
 
-test('重新顯示隱藏的項目_推桿與群組都回來', async () => {
+test('編輯版面時_隱藏的項目排在最後並可重新顯示，離開後不列出', async () => {
+  const shown = () => panel.groups.map(({ id, hidden, channels }) => [id, hidden, channels[0].id])
   await panel.chooseMenuItem('f1', 'hide')
   await panel.chooseMenuItem('dac', 'hide')
   await settle()
-  expect([panel.hasHidden, fader('f1')]).toEqual([true, undefined])
-  panel.showHidden()
+  expect(shown().map(([id]) => id)).toEqual(['win', 'vmic', 'phone'])
+
+  panel.editor.enter()
+  expect(shown().at(-1)).toEqual(['dac', true, 'f2'])
+  expect(panel.groups.at(-1)!.channels.at(-1)).toMatchObject({ id: 'f1', hidden: true })
+
+  await panel.chooseMenuItem('dac', 'hide')
   await settle()
-  expect([panel.hasHidden, fader('f1').id]).toEqual([false, 'f1'])
+  panel.editor.leave()
+  expect(shown()[0]).toEqual(['dac', false, 'f2'])
+  expect(fader('f1')).toBeUndefined()
+})
+
+test('編輯時顯示來源的電平_關閉後不再訂閱', async () => {
+  const subscribed = () =>
+    connection.sent
+      .filter(([method]) => method === 'meters.subscribe')
+      .map(([, params]) => (params as Params<'meters.subscribe'>).sources)
+      .at(-1)
+  panel.editor.watchSources(['mic'])
+  await settle()
+  expect(subscribed()).toEqual(['mic'])
+  panel.editor.watchSources([])
+  await settle()
+  expect(subscribed()).toEqual([])
+})
+
+test('切換到別的群組_不再選取原本的推桿', () => {
+  panel.editor.openChannel('f5')
+  expect([panel.selectedGroup!.id, panel.editor.selection]).toEqual(['win', { kind: 'channel', id: 'f5' }])
+  panel.selectGroup('win')
+  expect(panel.editor.selection).not.toBeNull()
+  panel.selectGroup('dac')
+  expect(panel.editor.selection).toBeNull()
+})
+
+test('刪除推桿後復原_回到原位並重新選取', async () => {
+  const ids = () => panel.groups[0].channels.map(({ id }) => id)
+  panel.editor.openChannel('f2')
+  await panel.editor.removeFader('f2')
+  expect(ids()).toEqual(['f1', 'f3', 'f4', 'dac'])
+  const deleted = panel.editor.selection!
+  if (deleted.kind !== 'deleted') throw new Error('沒有顯示已刪除')
+  await panel.editor.undo(deleted)
+  expect(ids()).toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
+  expect(panel.editor.selection).toEqual({ kind: 'channel', id: 'f2' })
 })
 
 test('按鈕被移除_畫面不再顯示', async () => {

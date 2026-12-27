@@ -23,6 +23,10 @@ export interface ChannelView {
   /** 選項正在套用，例如移到別的裝置。 */
   pending: boolean
   missing: 'removed' | 'unbound' | null
+  /** 只有編輯版面時會列出隱藏的項目。 */
+  hidden: boolean
+  /** 固定在這一格，其他推桿也不能移動它。 */
+  locked: boolean
 }
 
 export interface GroupView {
@@ -31,6 +35,7 @@ export interface GroupView {
   online: boolean
   /** 裝置停止或已移除。 */
   absent: boolean
+  hidden: boolean
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前符合的系統裝置選項，例如預設輸出。 */
@@ -115,4 +120,13 @@ export interface ChannelEvents {
   mute: (id: string, mute: boolean) => void
   solo: (id: string, solo: boolean) => void
   menu: (id: string, x: number, y: number) => void
+  /** 編輯版面時才有。 */
+  edit?: ChannelEditing
+}
+
+export interface ChannelEditing {
+  /** 側欄正在編輯的推桿。 */
+  selected: string | null
+  select: (id: string) => void
+  show: (id: string) => void
 }

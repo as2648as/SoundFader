@@ -43,6 +43,13 @@ button:hover {
   border-color: var(--line-hover);
 }
 
+button.primary {
+  border-color: var(--live);
+  background: var(--live);
+  color: var(--on-live);
+  font-weight: 600;
+}
+
 button:disabled {
   opacity: 0.45;
   cursor: not-allowed;

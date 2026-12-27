@@ -1,0 +1,232 @@
+import { expect, test } from './fixtures.ts'
+
+test.use({ viewport: { width: 900, height: 700 } })
+
+test.describe('編輯模式', () => {
+  test('按 Esc 或完成_離開編輯並關閉側欄', async ({ panel, page }) => {
+    await panel.startEditing()
+    await panel.editChannel('f2')
+    await expect(panel.inspector()).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel.inspector()).toHaveCount(0)
+    await panel.startEditing()
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(page.getByRole('button', { name: '編輯版面', exact: true })).toBeVisible()
+  })
+
+  test('再點一次已經選取的推桿_關閉側欄', async ({ panel }) => {
+    await panel.startEditing()
+    await panel.editChannel('f2')
+    await expect(panel.inspector()).toBeVisible()
+    await panel.editChannel('f2')
+    await expect(panel.inspector()).toHaveCount(0)
+  })
+
+  for (const [width, height] of [
+    [900, 700],
+    [560, 640],
+    [400, 520],
+  ] as const) {
+    for (const view of ['single', 'overview'] as const) {
+      for (const direction of ['vertical', 'horizontal'] as const) {
+        test(`${width} × ${height} ${view} ${direction}_右鍵編輯後看得到推桿，側欄沒有蓋住`, async ({ panel, page }) => {
+          await page.setViewportSize({ width, height })
+          await page.evaluate(
+            ([v, d]) => {
+              window.panel.updateSettings({ view: v, directions: { [v]: d } })
+              window.panel.selectGroup('phone')
+            },
+            [view, direction] as const,
+          )
+          await panel.channel('f13').locator('.title').last().click()
+          await page.getByRole('menuitem', { name: '編輯…' }).click()
+          await expect(panel.inspector().getByRole('heading', { name: '手機' })).toBeVisible()
+          await expect
+            .poll(() =>
+              panel.channel('f13').evaluate((channel) => {
+                const { left, top, width: w } = channel.getBoundingClientRect()
+                // 名稱所在的位置，最上層要是推桿自己
+                const y = channel.querySelector('[data-title-icon]')!.parentElement!.getBoundingClientRect()
+                const hit = document.elementFromPoint(left + Math.min(w / 2, 60), y.top + y.height / 2)
+                return top >= 0 && channel.contains(hit)
+              }),
+            )
+            .toBe(true)
+        })
+      }
+    }
+  }
+
+  test('從分頁編輯群組_切到那個輸出', async ({ panel, page }) => {
+    await page.getByRole('tab', { name: '手機' }).click({ button: 'right' })
+    await page.getByRole('menuitem', { name: '編輯…' }).click()
+    await expect(page.getByRole('tab', { name: '手機' })).toHaveAttribute('aria-selected', 'true')
+    await expect(panel.inspector().getByRole('textbox', { name: '輸出名稱', exact: true })).toHaveValue('手機')
+  })
+})
+
+test.describe('推桿與總推桿', () => {
+  test.beforeEach(({ panel }) => panel.startEditing())
+
+  test('輸入名稱_推桿立即改名，清空後恢復原本的名稱', async ({ panel }) => {
+    await panel.editChannel('f2')
+    const name = panel.inspector().getByRole('textbox', { name: '名稱與顏色' })
+    await name.fill('遊戲 ')
+    await expect(panel.channel('f2').locator('[data-title-text]')).toHaveText('遊戲')
+    // 輸入到一半，核心去掉空白後的名稱不能蓋掉
+    await expect(name).toHaveValue('遊戲 ')
+    await name.fill('')
+    await name.blur()
+    await expect(name).toHaveValue('System')
+    expect((await panel.core()).faders.f2.name).toBeNull()
+  })
+
+  test('更改總輸出與輸出的名稱_各自顯示', async ({ panel, page }) => {
+    await panel.editChannel('dac')
+    await panel.inspector().getByRole('textbox', { name: '總輸出名稱與顏色' }).fill('總音量')
+    await panel.inspector().getByRole('textbox', { name: '輸出名稱', exact: true }).fill('耳擴')
+    await expect(panel.channel('dac').locator('[data-title-text]')).toHaveText('總音量')
+    await expect(page.getByRole('tab', { name: '耳擴' })).toBeVisible()
+  })
+
+  test('更改顏色、圖示與標題顯示_推桿跟著改變', async ({ panel }) => {
+    await panel.editChannel('f2')
+    await panel.inspector().getByLabel('顏色', { exact: true }).fill('#ff0000')
+    await expect(panel.channel('f2')).toHaveCSS('--channel', '#ff0000')
+    await panel.inspector().getByRole('button', { name: '圖示', exact: true }).click()
+    await expect(panel.channel('f2').locator('[data-title-text]')).toHaveCount(0)
+    await panel.inspector().getByRole('button', { name: 'star' }).click()
+    expect((await panel.core()).faders.f2.icon).toEqual({ builtin: 'star' })
+  })
+
+  test('程式改用內建圖示後_可以換回程式本身的圖示', async ({ panel, page }) => {
+    await page.evaluate(() => {
+      window.fakeCore.setWindows(true)
+      window.panel.selectGroup('ws')
+    })
+    await panel.editChannel('w1')
+    const original = panel.inspector().getByRole('button', { name: '程式本身的圖示' })
+    await expect(original).toHaveAttribute('aria-pressed', 'true')
+    await panel.inspector().getByRole('button', { name: 'star' }).click()
+    await expect(panel.channel('w1').locator('img')).toHaveCount(0)
+    await original.click()
+    await expect(panel.channel('w1').locator('img')).toBeVisible()
+  })
+
+  test('鎖定位置_顯示第幾格', async ({ panel }) => {
+    await panel.editChannel('f2')
+    await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
+    await expect(panel.inspector().getByText('固定在第 2 格')).toBeVisible()
+    await expect(panel.channel('f2').getByRole('button', { name: /已鎖定/ })).toBeVisible()
+  })
+
+  test('隱藏推桿_淡色排在最後，可以重新顯示，離開後不列出', async ({ panel, page }) => {
+    await panel.editChannel('f1')
+    await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示' }).uncheck()
+    const last = page.locator('[data-channel]').last()
+    await expect(last).toHaveAttribute('data-channel', 'f1')
+    await expect(last).toHaveCSS('border-style', 'dashed')
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(panel.channel('f1')).toHaveCount(0)
+    await panel.startEditing()
+    await panel.channel('f1').getByRole('button', { name: '麥克風: 重新顯示' }).click()
+    await expect(page.locator('[data-channel]').first()).toHaveAttribute('data-channel', 'f1')
+  })
+
+  for (const view of ['single', 'overview'] as const) {
+    test(`${view} 隱藏群組_排在最後並可重新顯示`, async ({ panel, page }) => {
+      await page.evaluate((v) => window.panel.updateSettings({ view: v }), view)
+      await panel.editChannel('dac')
+      await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示這個群組' }).uncheck()
+      await expect(page.getByText('這個群組已隱藏')).toBeVisible()
+      expect((await panel.core()).groupOrder.at(-1)).toBe('dac')
+      await page.getByRole('main').getByRole('button', { name: '重新顯示' }).click()
+      await expect(page.getByText('這個群組已隱藏')).toHaveCount(0)
+      expect((await panel.core()).groupOrder[0]).toBe('dac')
+    })
+  }
+
+  test('新增還沒接通的來源_提示會先靜音，加入後選取它', async ({ panel, page }) => {
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    const inspector = panel.inspector()
+    // 目前的輸出已經有這四個來源
+    await expect(inspector.getByRole('button', { name: '麥克風 已有推桿' })).toBeDisabled()
+    await inspector.getByRole('button', { name: '手機' }).click()
+    await inspector.getByRole('button', { name: '麥克風', exact: true }).click()
+    await expect(inspector).toContainText('調整「麥克風」送到「手機」的音量')
+    await expect(inspector).toContainText('還沒接通這條路由')
+    await inspector.getByRole('textbox', { name: '3. 名稱' }).fill('通話')
+    await inspector.getByRole('button', { name: '加入' }).click()
+
+    const added = Object.values((await panel.core()).faders).find(({ name }) => name === '通話')!
+    expect(added).toMatchObject({
+      group: 'phone',
+      mute: true,
+      routes: [{ source: 'mic', channels: [{ from: '1', to: 'L' }, { from: '1', to: 'R' }] }],
+    })
+    await expect(panel.channel(added.id)).toBeInViewport()
+    await expect(inspector.getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('通話')
+  })
+
+  test('新增時只選一邊的聲道_照選擇接上', async ({ panel, page }) => {
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    const inspector = panel.inspector()
+    await inspector.getByRole('button', { name: '虛擬麥克風' }).click()
+    await inspector.getByRole('button', { name: 'Chat' }).click()
+    await inspector.getByRole('button', { name: '進階：聲道' }).click()
+    await inspector.getByRole('checkbox', { name: 'Chat L → L' }).uncheck()
+    await inspector.getByRole('button', { name: '加入' }).click()
+    await expect(inspector.getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('Chat')
+    const added = Object.values((await panel.core()).faders).at(-1)!
+    expect(added.routes).toEqual([{ source: 'chat', channels: [{ from: 'R', to: 'R' }] }])
+  })
+
+  test('變更來源_按套用才改變', async ({ panel, page }) => {
+    await page.getByRole('tab', { name: '虛擬麥克風' }).click()
+    await panel.editChannel('f10')
+    const inspector = panel.inspector()
+    await inspector.getByRole('button', { name: '變更來源' }).click()
+    await inspector.getByRole('button', { name: 'System' }).click()
+    await inspector.getByRole('button', { name: 'Browser' }).click()
+    const sources = async () => (await panel.core()).faders.f10.routes.map(({ source }) => source)
+    expect(await sources()).toEqual(['sys'])
+    await inspector.getByRole('button', { name: '套用' }).click()
+    await expect.poll(sources).toEqual(['web'])
+    await expect(panel.channel('f10').locator('[data-title-text]')).toHaveText('Browser')
+  })
+
+  test('刪除推桿後復原_回到原位', async ({ panel, page }) => {
+    await panel.editChannel('f2')
+    await panel.inspector().getByRole('button', { name: '刪除' }).click()
+    await expect(panel.channel('f2')).toHaveCount(0)
+    await panel.inspector().getByRole('button', { name: '復原' }).click()
+    await expect(page.locator('[data-channel]').nth(1)).toHaveAttribute('data-channel', 'f2')
+  })
+
+  test('插件自動列出的推桿_不能刪除也不能變更來源', async ({ panel, page }) => {
+    await page.evaluate(() => {
+      window.fakeCore.setWindows(true)
+      window.panel.selectGroup('ws')
+    })
+    await panel.editChannel('w1')
+    await expect(panel.inspector().getByRole('checkbox', { name: '在主畫面顯示' })).toBeVisible()
+    for (const name of ['刪除', '變更來源'])
+      await expect(panel.inspector().getByRole('button', { name })).toHaveCount(0)
+  })
+
+  test('來源剛被別的推桿用掉_說明原因並留在側欄', async ({ panel, page }) => {
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    const inspector = panel.inspector()
+    await inspector.getByRole('button', { name: '手機' }).click()
+    await inspector.getByRole('button', { name: '麥克風', exact: true }).click()
+    await page.evaluate(() => {
+      const { request } = window.fakeCore
+      // 在同一瞬間加入，畫面還沒更新
+      void request.call(window.fakeCore, 'fader.add', { group: 'phone', routes: [{ source: 'mic', channels: [] }] })
+      ;[...document.querySelectorAll('aside button')].find((b) => b.textContent!.trim() === '加入')!.dispatchEvent(
+        new MouseEvent('click', { bubbles: true }),
+      )
+    })
+    await expect(inspector.getByRole('alert')).toContainText('已經有其他項目使用了')
+  })
+})

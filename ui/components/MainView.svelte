@@ -4,6 +4,8 @@
   import { cardWidth } from '../layout/overview.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'
+  import EditPanel from './edit/EditPanel.svelte'
+  import HiddenGroup from './edit/HiddenGroup.svelte'
   import GroupOptions from './GroupOptions.svelte'
   import OutputGroup from './OutputGroup.svelte'
   import OutputTabs from './OutputTabs.svelte'
@@ -15,10 +17,11 @@
     menuPad: string | null
     onchannelmenu: (channelId: string, x: number, y: number) => void
     onpadmenu: (padId: string, anchor: HTMLElement) => void
-    onedit: () => void
   }
 
-  let { panel, menuPad, onchannelmenu, onpadmenu, onedit }: Props = $props()
+  let { panel, menuPad, onchannelmenu, onpadmenu }: Props = $props()
+
+  const { editor } = $derived(panel)
 
   const settings = $derived(panel.settings)
   const single = $derived(settings.view === 'single')
@@ -30,6 +33,13 @@
     mute: panel.setMute,
     solo: panel.setSolo,
     menu: onchannelmenu,
+    edit: editor.active
+      ? {
+          selected: editor.selection?.kind === 'channel' ? editor.selection.id : null,
+          select: (id) => editor.toggleChannel(id),
+          show: (id) => void editor.setHidden(id, false),
+        }
+      : undefined,
   })
   const fills = $derived(single && direction === 'vertical')
 
@@ -67,8 +77,9 @@
       settings.heights,
       settings.faderStyle,
       settings.soloButton,
+      editor.active,
       (single ? [group] : panel.groups).map(
-        (g) => g && [g.name, g.titleOptions, g.channels.map((c) => [c.title, c.titleStyle, c.missing])],
+        (g) => g && [g.name, g.hidden, g.titleOptions, g.channels.map((c) => [c.title, c.titleStyle, c.missing])],
       ),
     ]),
   )
@@ -101,7 +112,8 @@
 {/snippet}
 
 <div class="content">
-  <main class="scroll">
+  <main class={['scroll', { open: editor.selection }]}>
+    {#if single && group?.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
     {#if single && group}{@render groupOptions(group)}{/if}
     <div class={['frame', { fills }]}>
       <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
@@ -119,7 +131,7 @@
         {#if !group}
           <div class="empty">
             <span>{t('allHidden')}</span>
-            <button type="button" onclick={onedit}>{t('editLayout')}</button>
+            <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
           </div>
         {:else if single}
           <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
@@ -131,7 +143,8 @@
             style:grid-template-columns={columns}
           >
             {#each panel.groups as shown (shown.id)}
-              <section class="card" data-group={shown.id} aria-label={shown.name}>
+              <section class={['card', { hidden: shown.hidden }]} data-group={shown.id} aria-label={shown.name}>
+                {#if shown.hidden}<HiddenGroup onshow={() => void editor.setHidden(shown.id, false)} />{/if}
                 <h3 style:text-align={settings.align}>
                   {shown.name}
                   {#if settings.engineInfo === 'group' && shown.engineInfo}<small>{shown.engineInfo}</small>{/if}
@@ -156,12 +169,14 @@
       />
     {/if}
   </main>
+  {#if editor.selection}<EditPanel {editor} selection={editor.selection} />{/if}
 </div>
 
 <style>
   /* 裡面的元件只看這裡的寬度，不看整個面板，旁邊才放得下其他東西 */
   .content {
     container: content / inline-size;
+    position: relative;
     display: flex;
     flex: 1;
     flex-direction: column;
@@ -247,6 +262,14 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background: var(--panel);
+
+    &.hidden {
+      border-style: dashed;
+
+      > :global(:not(:first-child)) {
+        opacity: 0.45;
+      }
+    }
   }
 
   h3 {
@@ -306,6 +329,13 @@
   @container content (max-width: 500px) {
     .frame {
       padding: 6px;
+    }
+  }
+
+  /* 側欄的寬度 */
+  @container content (min-width: 640.01px) {
+    .open {
+      margin-right: 250px;
     }
   }
 </style>

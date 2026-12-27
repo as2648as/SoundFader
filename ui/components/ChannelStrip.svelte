@@ -4,6 +4,7 @@
   import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
   import ChannelTitle from './ChannelTitle.svelte'
   import { useMeters } from './context.ts'
+  import Grip from './edit/Grip.svelte'
   import Fader from './Fader.svelte'
   import LevelInput from './LevelInput.svelte'
   import MuteSolo from './MuteSolo.svelte'
@@ -32,6 +33,8 @@
       idle: channel.idle,
       pending: channel.pending,
       missing: channel.missing,
+      hidden: channel.hidden,
+      selected: events.edit?.selected === channel.id,
     },
   ]}
   data-channel={channel.id}
@@ -39,7 +42,12 @@
   style:--channel={channel.color}
   {@attach (element) => board.overload(() => [channel.id], element)}
 >
-  <ChannelTitle {channel} onmenu={(x, y) => events.menu(channel.id, x, y)} />
+  {#if events.edit}<Grip {channel} edit={events.edit} />{/if}
+  <ChannelTitle
+    {channel}
+    onmenu={(x, y) => events.menu(channel.id, x, y)}
+    onselect={events.edit && (() => events.edit!.select(channel.id))}
+  />
   <div class={['level', { silent: channel.silent }]}>
     {#if channel.missing === 'unbound'}
       {t('unbound')}
@@ -124,6 +132,19 @@
 
   .missing {
     border-style: dashed;
+  }
+
+  .strip.selected {
+    border-color: var(--channel);
+  }
+
+  .strip.hidden {
+    border-style: dashed;
+    opacity: 0.5;
+
+    &:is(:hover, :focus-within, .selected) {
+      opacity: 0.85;
+    }
   }
 
   .level {

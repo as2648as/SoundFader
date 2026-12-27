@@ -2,23 +2,26 @@
   import type { Snippet } from 'svelte'
 
   interface Props {
-    options: { value: T; label: string }[]
+    options: { value: T; label: string; disabled?: boolean; note?: string }[]
     value: T
     label: string
     onchange: (value: T) => void
     /** 只顯示圖示；文字改成滑鼠提示。 */
     icon?: Snippet<[T]>
+    /** 填滿寬度，每個選項一樣寬。 */
+    full?: boolean
   }
 
-  let { options, value, label, onchange, icon }: Props = $props()
+  let { options, value, label, onchange, icon, full = false }: Props = $props()
 </script>
 
-<div class={['segmented', { icons: icon }]} role="group" aria-label={label}>
+<div class={['segmented', { icons: icon, full }]} role="group" aria-label={label}>
   {#each options as option (option.value)}
     <button
       type="button"
       aria-pressed={option.value === value}
-      title={icon ? option.label : undefined}
+      disabled={option.disabled}
+      title={option.note ?? (icon ? option.label : undefined)}
       aria-label={icon ? option.label : undefined}
       onclick={() => onchange(option.value)}
     >
@@ -46,6 +49,16 @@
   button[aria-pressed='true'] {
     background: var(--raise);
     color: var(--text);
+  }
+
+  .full {
+    display: flex;
+
+    button {
+      flex: 1;
+      padding-inline: 3px;
+      white-space: nowrap;
+    }
   }
 
   .icons button {

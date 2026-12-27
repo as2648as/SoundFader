@@ -1,6 +1,9 @@
 import { extraRowHeight } from '../layout/overview.ts'
 import { showIconsOnly, titleColumnWidth } from '../layout/titles.ts'
 
+/** 編輯版面時，橫向的名稱前面多一個拖曳圓點與間距。 */
+const GRIP_WIDTH = 18
+
 const isCut = (text: Element) => text.scrollWidth > text.clientWidth + 1
 
 /** 量出實際大小，決定橫向名稱欄的寬度，以及空間不足時是否只留圖示。 */
@@ -15,7 +18,8 @@ export function fitTitles(view: HTMLElement) {
       return { hasIcon: !!icon?.getBoundingClientRect().width, textWidth: text?.scrollWidth ?? 0 }
     })
     if (titles.length > 0) {
-      view.style.setProperty('--title-column', `${titleColumnWidth(titles, view.dataset.mode === 'single')}px`)
+      const grip = view.querySelector('[data-grip]') ? GRIP_WIDTH : 0
+      view.style.setProperty('--title-column', `${titleColumnWidth(titles, view.dataset.mode === 'single') + grip}px`)
     }
   }
 

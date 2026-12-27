@@ -4,6 +4,7 @@
   import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
   import ChannelTitle from './ChannelTitle.svelte'
   import { useMeters } from './context.ts'
+  import Grip from './edit/Grip.svelte'
   import Fader from './Fader.svelte'
   import LevelInput from './LevelInput.svelte'
   import MuteSolo from './MuteSolo.svelte'
@@ -32,6 +33,8 @@
       idle: channel.idle,
       pending: channel.pending,
       missing: channel.missing,
+      hidden: channel.hidden,
+      selected: events.edit?.selected === channel.id,
     },
   ]}
   data-channel={channel.id}
@@ -41,7 +44,14 @@
   style:--channel={channel.color}
   {@attach (element) => board.overload(() => [channel.id], element)}
 >
-  <div class="title"><ChannelTitle {channel} onmenu={(x, y) => events.menu(channel.id, x, y)} /></div>
+  <div class="title">
+    {#if events.edit}<Grip {channel} edit={events.edit} horizontal />{/if}
+    <ChannelTitle
+      {channel}
+      onmenu={(x, y) => events.menu(channel.id, x, y)}
+      onselect={events.edit && (() => events.edit!.select(channel.id))}
+    />
+  </div>
   <div class="fader"><Fader {channel} {look} {effects} {events} {disabled} {compact} horizontal /></div>
   <div class={['level', { silent: channel.silent }]}>
     {#if channel.missing === 'unbound'}
@@ -127,6 +137,9 @@
   }
 
   .title {
+    display: flex;
+    align-items: center;
+    gap: 4px;
     min-width: 0;
   }
 
@@ -166,6 +179,19 @@
 
   .compact.missing {
     border-color: var(--line);
+  }
+
+  .row.selected {
+    border-color: var(--channel);
+  }
+
+  .row.hidden {
+    border: 1px dashed var(--line);
+    opacity: 0.5;
+
+    &:is(:hover, :focus-within, .selected) {
+      opacity: 0.85;
+    }
   }
 
   @container content (max-width: 440px) {

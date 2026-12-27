@@ -446,12 +446,4 @@ test.describe('還沒完成的功能', () => {
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await expect(page.getByRole('status').filter({ hasText: '設定頁還在開發中' })).toBeVisible()
   })
-
-  test('隱藏推桿後按編輯版面_可以重新顯示', async ({ page }) => {
-    await page.evaluate(() => window.panel.chooseMenuItem('f1', 'hide'))
-    await expect(page.locator('[data-channel=f1]')).toHaveCount(0)
-    await page.getByRole('button', { name: '編輯版面', exact: true }).click()
-    await page.getByRole('button', { name: '重新顯示隱藏的項目' }).click()
-    await expect(page.locator('[data-channel=f1]')).toBeVisible()
-  })
 })
