@@ -1,0 +1,28 @@
+[package]
+name = "sf-plugin-matrix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "soundfader-matrix"
+path = "src/main.rs"
+
+[dependencies]
+sf-protocol = { path = "../../crates/sf-protocol" }
+windows = { version = "0.62.2", features = [
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Media_Audio",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Variant",
+  "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+sf-host = { path = "../../crates/sf-host" }
+sf-matrix-sim = { path = "../../tools/matrix-sim" }
+sf-plugin-check = { path = "../../tools/plugin-check" }
+tokio = { version = "1.55.0", features = ["macros", "rt", "time"] }

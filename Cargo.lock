@@ -2511,6 +2511,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-matrix-sim"
+version = "0.1.0"
+
+[[package]]
 name = "sf-plugin-check"
 version = "0.1.0"
 dependencies = [
@@ -2529,6 +2533,31 @@ dependencies = [
  "sf-plugin-check",
  "sf-protocol",
  "tokio",
+]
+
+[[package]]
+name = "sf-plugin-matrix"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sf-host",
+ "sf-matrix-sim",
+ "sf-plugin-check",
+ "sf-protocol",
+ "tokio",
+ "windows",
+]
+
+[[package]]
+name = "sf-plugin-windows"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sf-plugin-check",
+ "sf-protocol",
+ "tokio",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

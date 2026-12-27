@@ -183,6 +183,9 @@ pub struct Source {
     pub name: Label,
     #[serde(default, skip_serializing_if = "is_default")]
     pub channels: Vec<Channel>,
+    /// 接到群組之前的電平，每個聲道一個，順序和 `channels` 相同；讀不到時不用填
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub meters: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -220,13 +223,32 @@ pub struct Choice {
     /// 有風險，要再按一次確認
     #[serde(default, skip_serializing_if = "is_default")]
     pub risky: bool,
+    /// 消失後再次出現時，要不要重新套用使用者選過的項目
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub on_return: OnReturn,
+}
+
+/// 推桿、群組或裝置消失後再次出現時，怎麼處理使用者選過的項目。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum OnReturn {
+    /// 不處理，不覆蓋使用者在系統或軟體內的更改
+    #[default]
+    Leave,
+    /// 和讀回的值不同時，重新套用
+    Reapply,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct ChoiceItem {
     pub id: String,
     pub name: Label,
+    /// 這一項代表的系統裝置識別碼；對應同一個裝置的群組會直接顯示這一項
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub system_device: Option<String>,
 }
 
 /// 執行一次的動作，沒有持續狀態。

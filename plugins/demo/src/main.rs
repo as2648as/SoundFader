@@ -4,11 +4,11 @@
 
 mod software;
 
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use sf_protocol::plugin::{self, Notifier, Plugin};
+use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
 use sf_protocol::{
     Catalog, Changed, Connection, Icon, Level, Meter, MeterItem, Notice, NoticeAction,
     NoticeButton, NoticeItem, Resolve, Resolved, RpcError, Scope, SetFailure, SetItem, State,
@@ -28,13 +28,11 @@ fn main() -> std::io::Result<()> {
 struct Demo {
     shared: Arc<Shared>,
     notifier: Notifier,
+    meters: Ticker,
 }
 
 /// 回應要求與送出電平的兩個執行緒共用。
-struct Shared {
-    state: Mutex<DemoState>,
-    watch_changed: Condvar,
-}
+struct Shared(Mutex<DemoState>);
 
 struct DemoState {
     software: Software,
@@ -43,7 +41,7 @@ struct DemoState {
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, DemoState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -51,18 +49,20 @@ impl Demo {
     fn start(notifier: Notifier) -> Self {
         let software = Software::new();
         notifier.send(&status(Connection::Connected, &software));
-        let shared = Arc::new(Shared {
-            state: Mutex::new(DemoState {
-                software,
-                watch: Watch::default(),
-            }),
-            watch_changed: Condvar::new(),
-        });
-        thread::spawn({
+        let shared = Arc::new(Shared(Mutex::new(DemoState {
+            software,
+            watch: Watch::default(),
+        })));
+        let meters = Ticker::new(METER_INTERVAL, {
             let (shared, notifier) = (shared.clone(), notifier.clone());
-            move || send_meters(&shared, &notifier)
+            let started = Instant::now();
+            move || send_meters(&shared, &notifier, started.elapsed())
         });
-        Self { shared, notifier }
+        Self {
+            shared,
+            notifier,
+            meters,
+        }
     }
 
     fn send_state<'a>(&self, software: &Software, ids: impl IntoIterator<Item = &'a String>) {
@@ -139,7 +139,7 @@ impl Plugin for Demo {
         let mut state = self.shared.lock();
         state.watch = watch;
         self.send_state(&state.software, &state.watch.items);
-        self.shared.watch_changed.notify_one();
+        self.meters.set_running(!state.watch.meters.is_empty());
     }
 
     fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
@@ -207,29 +207,23 @@ fn status(connection: Connection, software: &Software) -> Status {
     }
 }
 
-/// 持續送出電平；沒有要顯示的電平時完全停下來。
-fn send_meters(shared: &Shared, notifier: &Notifier) {
-    let started = Instant::now();
-    loop {
-        let state = shared
-            .watch_changed
-            .wait_while(shared.lock(), |state| state.watch.meters.is_empty())
-            .unwrap_or_else(PoisonError::into_inner);
-        let seconds = started.elapsed().as_secs_f64();
-        let items = state
-            .watch
-            .meters
-            .iter()
-            .filter_map(|id| {
-                Some(MeterItem {
-                    id: id.clone(),
-                    value: state.software.level(id, seconds)?,
-                })
-            })
-            .collect();
-        // 持有鎖時送出，SoundFader 取消後才不會又多收到一次
-        notifier.send(&Meter { items });
-        drop(state);
-        thread::sleep(METER_INTERVAL);
+/// 送出一次電平；剛好已經取消時不送。
+fn send_meters(shared: &Shared, notifier: &Notifier, elapsed: Duration) {
+    let state = shared.lock();
+    if state.watch.meters.is_empty() {
+        return;
     }
+    let items = state
+        .watch
+        .meters
+        .iter()
+        .filter_map(|id| {
+            Some(MeterItem {
+                id: id.clone(),
+                value: state.software.level(id, elapsed.as_secs_f64())?,
+            })
+        })
+        .collect();
+    // 持有鎖時送出，SoundFader 取消後才不會又多收到一次
+    notifier.send(&Meter { items });
 }

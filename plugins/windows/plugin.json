@@ -1,0 +1,8 @@
+{
+  "id": "soundfader.windows",
+  "name": "Windows Audio",
+  "version": "0.1.0",
+  "protocol": "0.1",
+  "run": ["soundfader-windows.exe"],
+  "locale": "en"
+}

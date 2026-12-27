@@ -1,0 +1,21 @@
+{
+  "command.restart": "Restart the Matrix audio engine",
+  "command.recheckLimit": "I turned it off, try again",
+  "channel.left": "Left",
+  "channel.right": "Right",
+  "channel.number": "Channel {number}",
+  "notice.limited.title": "Matrix is limiting remote gain",
+  "notice.limited.body": "“Limit Remote Gain to 0dBfs” is on in Matrix, so faders cannot go above 0 dB. Turn it off in the Matrix menu, then check again.",
+  "notice.oldVersion.title": "Level meters need a newer Matrix",
+  "notice.oldVersion.body": "Matrix {version} cannot report levels. Update to version 1.0.2.7 or 2.0.2.7 to see the meters. Faders and mutes work as usual.",
+  "offline.notRunning": "VB-Audio Matrix is not open. Start it and SoundFader reconnects by itself.",
+  "offline.noReply": "Matrix is open but not responding. Make sure incoming VBAN-TEXT requests are enabled in its VBAN settings.",
+  "offline.engineStopped": "The Matrix audio engine is not running.",
+  "error.offline": "Matrix is not connected",
+  "error.restarting": "Matrix is restarting",
+  "error.device": "This device is not in Matrix right now",
+  "error.missing": "This route does not exist in Matrix",
+  "error.create": "Matrix did not confirm the mute, so the volume was not set",
+  "error.value": "This value is not supported",
+  "error.unknown": "This item does not exist"
+}

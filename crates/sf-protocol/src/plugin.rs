@@ -1,7 +1,9 @@
 //! 寫插件用的共用程式：處理收發、版本交換與錯誤，插件只需要實作 [`Plugin`]。
 
 use std::io::{self, BufRead, Write};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -51,6 +53,11 @@ pub trait Plugin {
 pub struct Notifier(Arc<Mutex<dyn Write + Send>>);
 
 impl Notifier {
+    /// 把訊息寫到指定的地方。[`serve`] 會建立寫到標準輸出的那一個，這裡是給插件的測試使用。
+    pub fn new(output: impl Write + Send + 'static) -> Self {
+        Self(Arc::new(Mutex::new(output)))
+    }
+
     pub fn send<N: Notification>(&self, params: &N) {
         self.write(N::METHOD, wire::notification(params));
     }
@@ -71,16 +78,69 @@ impl Notifier {
     }
 }
 
+/// 固定間隔的節拍，用來送出電平。暫停時執行緒完全停下來，不耗用 CPU。
+pub struct Ticker(Arc<(Mutex<Tick>, Condvar)>);
+
+#[derive(PartialEq)]
+enum Tick {
+    Paused,
+    Running,
+    Stopped,
+}
+
+impl Ticker {
+    /// 建立時是暫停的，用 [`Ticker::set_running`] 開始。
+    pub fn new(interval: Duration, mut tick: impl FnMut() + Send + 'static) -> Self {
+        let shared = Arc::new((Mutex::new(Tick::Paused), Condvar::new()));
+        thread::spawn({
+            let shared = shared.clone();
+            move || {
+                let (state, changed) = &*shared;
+                let mut next = Instant::now();
+                loop {
+                    let state = changed
+                        .wait_while(
+                            state.lock().unwrap_or_else(PoisonError::into_inner),
+                            |state| *state == Tick::Paused,
+                        )
+                        .unwrap_or_else(PoisonError::into_inner);
+                    if *state == Tick::Stopped {
+                        return;
+                    }
+                    drop(state);
+                    tick();
+                    // 暫停過或來不及時，從現在重新算起，不連續補送
+                    next = (next + interval).max(Instant::now());
+                    thread::sleep(next.saturating_duration_since(Instant::now()));
+                }
+            }
+        });
+        Self(shared)
+    }
+
+    pub fn set_running(&self, running: bool) {
+        self.set(if running { Tick::Running } else { Tick::Paused });
+    }
+
+    fn set(&self, tick: Tick) {
+        let (state, changed) = &*self.0;
+        *state.lock().unwrap_or_else(PoisonError::into_inner) = tick;
+        changed.notify_one();
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        self.set(Tick::Stopped);
+    }
+}
+
 /// 開始服務，直到 SoundFader 要求結束。
 ///
 /// 完成版本交換後才呼叫 `build`，所以可以在裡面連線到軟體並開始送出通知。
 /// 標準輸出專門用來傳訊息，偵錯文字請用 `eprintln!`，會寫進 SoundFader 的紀錄檔。
 pub fn serve<P: Plugin>(build: impl FnOnce(Notifier) -> P) -> io::Result<()> {
-    run(
-        &mut io::stdin().lock(),
-        Notifier(Arc::new(Mutex::new(io::stdout()))),
-        build,
-    )
+    run(&mut io::stdin().lock(), Notifier::new(io::stdout()), build)
 }
 
 fn run<P: Plugin>(

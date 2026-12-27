@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use sf_protocol::{
     Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Direction, Fader, Group,
-    Master, Range, Scope, SetItem, Source, Switch, SystemDevice, Text, Value, WhenAbsent,
+    Master, OnReturn, Range, Scope, SetItem, Source, Switch, SystemDevice, Text, Value, WhenAbsent,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
@@ -13,6 +13,7 @@ pub const SAMPLE_RATE: &str = "sampleRate";
 const MUSIC_VOLUMES: [&str; 2] = ["music.volume.left", "music.volume.right"];
 const ROUTE_VOLUME: &str = "guitar-stream.volume";
 const ROUTE_MUTE: &str = "guitar-stream.mute";
+const GUITAR_METER: &str = "guitar.meter";
 
 /// 電平代號，以及決定它大小的音量與靜音。
 const METERS: [(&str, &str, &str); 6] = [
@@ -138,12 +139,14 @@ impl Software {
 
     /// 某個時間點的電平，用正弦波假裝有聲音。
     pub fn level(&self, meter: &str, seconds: f64) -> Option<Db> {
+        let wave = 8.0 * (seconds * 3.0).sin();
+        if meter == GUITAR_METER {
+            return Some(Db(wave - 12.0));
+        }
         let (_, volume, mute) = METERS.iter().find(|(id, ..)| *id == meter)?;
         let muted = self.value(mute) == Some(&Value::Switch(true));
         match self.value(volume) {
-            Some(Value::Level(volume)) if !muted => {
-                Some(Db(volume.0 - 12.0 + 8.0 * (seconds * 3.0).sin()))
-            }
+            Some(Value::Level(volume)) if !muted => Some(Db(volume.0 - 12.0 + wave)),
             _ => Some(Db::SILENCE),
         }
     }
@@ -230,6 +233,7 @@ impl Software {
                 id: "guitar".into(),
                 name: Text::new("source.guitar").into(),
                 channels: vec![channel("mono")],
+                meters: vec![GUITAR_METER.into()],
             }],
             switches: vec![Switch {
                 id: "night".into(),
@@ -246,6 +250,7 @@ impl Software {
                         .map(|id| ChoiceItem {
                             id: id.into(),
                             name: Text::new(format!("option.effect.{id}")).into(),
+                            ..ChoiceItem::default()
                         })
                         .to_vec(),
                     in_title: true,
@@ -259,9 +264,11 @@ impl Software {
                         .map(|id| ChoiceItem {
                             id: id.into(),
                             name: Text::new(format!("group.{id}")).into(),
+                            ..ChoiceItem::default()
                         })
                         .to_vec(),
                     moves: true,
+                    on_return: OnReturn::Reapply,
                     ..Choice::default()
                 },
                 Choice {
@@ -271,6 +278,7 @@ impl Software {
                         .map(|rate| ChoiceItem {
                             id: rate.into(),
                             name: format!("{rate} Hz").into(),
+                            ..ChoiceItem::default()
                         })
                         .to_vec(),
                     risky: true,

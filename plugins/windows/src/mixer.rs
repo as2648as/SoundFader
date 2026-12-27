@@ -1,0 +1,1220 @@
+//! 把裝置與程式整理成群組與推桿，並處理設定、移動程式與讀回確認。
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use sf_protocol::plugin::{Notifier, Result};
+use sf_protocol::{
+    Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Connection, Db,
+    Direction, Fader, Group, Icon, Level, Master, Meter, MeterItem, Notice, NoticeAction,
+    NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State, StateItem, Status,
+    SystemDevice, Text, Value, Watch, WhenAbsent, Withdraw,
+};
+
+use crate::audio::{
+    Assigned, Audio, Device, DeviceStatus, Event, Program, Session, SessionId, SessionStatus,
+    Spatial, SpatialError, SpatialFormat,
+};
+
+/// 移動程式後，多久內要在新裝置上播放。
+const MOVE_TIMEOUT: Duration = Duration::from_secs(2);
+/// 剛移動完，舊裝置上的播放狀態還不可信。
+const MOVE_SETTLE: Duration = Duration::from_millis(200);
+const SPATIAL_TIMEOUT: Duration = Duration::from_millis(2500);
+/// 程式結束時沒有通知，只在有提醒要收回時才檢查。
+const STRANDED_CHECK: Duration = Duration::from_secs(5);
+
+const DEFAULT_DEVICE: &str = "defaultDevice";
+const FOLLOW_DEFAULT: &str = "default";
+const SPATIAL_OFF: &str = "off";
+
+pub struct Mixer<A> {
+    audio: A,
+    notifier: Notifier,
+    devices: Vec<DeviceState>,
+    default_device: Option<String>,
+    /// 每個程式被指定到哪裡；沒有的代表這個功能不能用
+    assigned: BTreeMap<String, Assigned>,
+    moves: BTreeMap<String, Move>,
+    spatial_deadlines: BTreeMap<String, Duration>,
+    /// 連線已經結束，但仍被指定到某個裝置的程式
+    stranded: BTreeMap<String, Stranded>,
+    next_stranded_check: Duration,
+    /// 已經送出的提醒
+    noticed: BTreeSet<String>,
+
+    view: View,
+    watched: BTreeSet<String>,
+    meters: Vec<(String, MeterTarget)>,
+    /// 最後一次回報的值
+    reported: BTreeMap<String, Value>,
+}
+
+struct DeviceState {
+    device: Device,
+    status: DeviceStatus,
+    spatial: Option<Spatial>,
+    sessions: Vec<SessionState>,
+}
+
+struct SessionState {
+    session: Session,
+    status: SessionStatus,
+    /// 程式移走後留下的殘影，不顯示。內容是從什麼時候開始可以相信它又在播放
+    ghost: Option<Duration>,
+}
+
+/// 還沒確認結果的移動。
+struct Move {
+    target: Assigned,
+    previous: Vec<(u32, Assigned)>,
+    /// 確認前不顯示新裝置上的連線，推桿才不會出現兩支
+    hidden_device: Option<String>,
+    was_playing: bool,
+    /// 已經回報成功，但程式還沒播放過，不確定實際在哪裡
+    accepted: bool,
+    deadline: Duration,
+}
+
+struct Stranded {
+    program: Program,
+    process_ids: BTreeSet<u32>,
+}
+
+/// 目前的清單，以及每個代號代表什麼。
+#[derive(Default)]
+struct View {
+    catalog: Catalog,
+    items: BTreeMap<String, Target>,
+    meters: BTreeMap<String, MeterTarget>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Target {
+    DeviceVolume(String),
+    DeviceMute(String),
+    ProgramVolume(Place),
+    ProgramMute(Place),
+    Output(String),
+    DefaultDevice,
+    Spatial(String),
+}
+
+/// 某個裝置上的某個程式。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Place {
+    program: String,
+    device: String,
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum MeterSource {
+    Device(String),
+    Program(Place),
+}
+
+#[derive(Clone)]
+struct MeterTarget {
+    source: MeterSource,
+    channel: usize,
+}
+
+impl<A: Audio> Mixer<A> {
+    pub fn new(audio: A, notifier: Notifier) -> Self {
+        let mut mixer = Self {
+            audio,
+            notifier,
+            devices: Vec::new(),
+            default_device: None,
+            assigned: BTreeMap::new(),
+            moves: BTreeMap::new(),
+            spatial_deadlines: BTreeMap::new(),
+            stranded: BTreeMap::new(),
+            next_stranded_check: Duration::ZERO,
+            noticed: BTreeSet::new(),
+            view: View::default(),
+            watched: BTreeSet::new(),
+            meters: Vec::new(),
+            reported: BTreeMap::new(),
+        };
+        mixer.refresh_devices();
+        mixer.view = mixer.build_view();
+        mixer.notifier.send(&Status {
+            connection: Connection::Connected,
+            ..Status::default()
+        });
+        mixer
+    }
+
+    // ---- SoundFader 的要求 ----
+
+    pub fn list(&self) -> Catalog {
+        self.view.catalog.clone()
+    }
+
+    /// 回傳是否需要送出電平。
+    pub fn watch(&mut self, watch: Watch) -> bool {
+        self.watched = watch.items.into_iter().collect();
+        self.meters = watch
+            .meters
+            .into_iter()
+            .filter_map(|id| {
+                let target = self.view.meters.get(&id)?.clone();
+                Some((id, target))
+            })
+            .collect();
+        self.reported.clear();
+        self.report([]);
+        !self.meters.is_empty()
+    }
+
+    pub fn set(&mut self, now: Duration, items: Vec<SetItem>) -> Vec<SetFailure> {
+        let mut failed = Vec::new();
+        let mut done = Vec::new();
+        for SetItem { id, value, .. } in items {
+            let result = match self.view.items.get(&id).cloned() {
+                Some(target) => self.apply(now, &target, value),
+                None => Err(Text::new("error.unknown")),
+            };
+            match result {
+                Ok(Applied::Done) => done.push((id, None)),
+                Ok(Applied::Refused(reason)) => done.push((id, Some(reason))),
+                Ok(Applied::Pending) => {}
+                Err(reason) => failed.push(SetFailure {
+                    id,
+                    reason: Some(reason),
+                }),
+            }
+        }
+        self.check_stranded(now);
+        self.publish(done);
+        failed
+    }
+
+    pub fn icon(&self, id: &str) -> Result<Icon> {
+        let program = self
+            .programs()
+            .into_values()
+            .find(|program| icon_id(program).as_deref() == Some(id));
+        program
+            .and_then(|program| program.icon.as_ref())
+            .and_then(|(path, _)| self.audio.icon(path))
+            .map(|png| Icon::png(&png))
+            .ok_or_else(|| RpcError::invalid_params(format!("unknown icon {id}")))
+    }
+
+    fn apply(&mut self, now: Duration, target: &Target, value: Value) -> Result<Applied, Text> {
+        let failed = |error: String| {
+            eprintln!("設定 {target:?} 失敗：{error}");
+            Text::new("error.failed")
+        };
+        match (target, value) {
+            (Target::DeviceVolume(id), Value::Level(Db(volume))) => {
+                let status = self.device(id).ok_or_else(gone)?.status;
+                self.audio
+                    .set_device_volume(id, volume.clamp(status.min, status.max))
+                    .map_err(failed)?;
+                self.refresh_device(id);
+            }
+            (Target::DeviceMute(id), Value::Switch(muted)) => {
+                self.audio.set_device_mute(id, muted).map_err(failed)?;
+                self.refresh_device(id);
+            }
+            (Target::ProgramVolume(place), Value::Level(volume)) => {
+                let volume = amplitude(volume);
+                self.set_sessions(place, |audio, id| audio.set_session_volume(id, volume))
+                    .map_err(failed)?;
+            }
+            (Target::ProgramMute(place), Value::Switch(muted)) => {
+                self.set_sessions(place, |audio, id| audio.set_session_mute(id, muted))
+                    .map_err(failed)?;
+            }
+            (Target::Output(program), Value::Choice(item)) => {
+                let assigned = if item == FOLLOW_DEFAULT {
+                    Assigned::Default
+                } else if self.device(&item).is_some() {
+                    Assigned::Device(item)
+                } else {
+                    return Err(gone());
+                };
+                self.start_move(now, program, assigned).map_err(failed)?;
+                return Ok(match self.check_move(now, program) {
+                    None => Applied::Pending,
+                    Some(None) => Applied::Done,
+                    Some(Some(reason)) => Applied::Refused(reason),
+                });
+            }
+            (Target::DefaultDevice, Value::Choice(device)) => {
+                self.device(&device).ok_or_else(gone)?;
+                self.audio.set_default_device(&device).map_err(failed)?;
+                self.default_device = self.audio.default_device();
+                if self.default_device.as_ref() != Some(&device) {
+                    return Ok(Applied::Refused(Text::new("error.default")));
+                }
+            }
+            (Target::Spatial(device), Value::Choice(item)) => {
+                let supported = self
+                    .device(device)
+                    .and_then(|state| state.spatial.as_ref())
+                    .is_some_and(|spatial| {
+                        item == SPATIAL_OFF
+                            || spatial.formats.iter().any(|format| format.id == item)
+                    });
+                if !supported {
+                    return Err(Text::new("error.value"));
+                }
+                let format = (item != SPATIAL_OFF).then_some(item.as_str());
+                self.audio.set_spatial(device, format);
+                self.spatial_deadlines
+                    .insert(device.clone(), now + SPATIAL_TIMEOUT);
+                return Ok(Applied::Pending);
+            }
+            _ => return Err(Text::new("error.value")),
+        }
+        Ok(Applied::Done)
+    }
+
+    /// 對這個程式在這個裝置上的每一條連線做同樣的設定，再讀回來。
+    fn set_sessions(
+        &mut self,
+        place: &Place,
+        action: impl Fn(&mut A, SessionId) -> std::result::Result<(), String>,
+    ) -> std::result::Result<(), String> {
+        let mut result = Ok(());
+        for device in &mut self.devices {
+            for state in &mut device.sessions {
+                if !place.contains(&state.session) || state.ghost.is_some() {
+                    continue;
+                }
+                // 其中一條失敗時，仍要設定其他的
+                if let Err(error) = action(&mut self.audio, state.session.id) {
+                    result = Err(error);
+                }
+                if let Some(status) = self.audio.session_status(state.session.id) {
+                    state.status = status;
+                }
+            }
+        }
+        result
+    }
+
+    // ---- 系統通知與時間 ----
+
+    pub fn signal(&mut self, now: Duration, signal: A::Signal) {
+        let Some(event) = self.audio.translate(signal) else {
+            return;
+        };
+        let mut reports = Vec::new();
+        match event {
+            Event::DevicesChanged => self.refresh_devices(),
+            Event::DeviceChanged(id) => self.refresh_device(&id),
+            Event::SessionAdded(session) => {
+                self.keep_muted(&session);
+                self.add_session(session);
+            }
+            Event::SessionChanged(id) => self.refresh_session(id),
+            Event::SpatialChanged(id) => self.refresh_spatial(&id),
+            Event::SpatialFinished(id, result) => {
+                if self.spatial_deadlines.remove(&id).is_some() {
+                    reports.push((spatial_id(&id), result.err().map(spatial_reason)));
+                }
+                self.refresh_spatial(&id);
+                // 切換後 Windows 會重新建立連線，少了的通知在這裡補上
+                self.refresh_sessions(&id);
+            }
+        }
+        reports.extend(self.check_time(now));
+        self.publish(reports);
+    }
+
+    /// 檢查等待中的移動與切換有沒有完成或逾時。
+    pub fn advance(&mut self, now: Duration) {
+        if self.next_deadline().is_some_and(|deadline| now >= deadline) {
+            let reports = self.check_time(now);
+            self.publish(reports);
+        }
+    }
+
+    pub fn next_deadline(&self) -> Option<Duration> {
+        let ghosts = self
+            .sessions()
+            .filter(|state| state.status.playing)
+            .filter_map(|state| state.ghost);
+        self.moves
+            .iter()
+            .filter(|(program, pending)| {
+                !pending.accepted || !self.playing_devices(program).is_empty()
+            })
+            .map(|(_, pending)| pending.deadline)
+            .chain(self.spatial_deadlines.values().copied())
+            .chain(ghosts)
+            .chain((!self.noticed.is_empty()).then_some(self.next_stranded_check))
+            .min()
+    }
+
+    fn check_time(&mut self, now: Duration) -> Vec<(String, Option<Text>)> {
+        let mut reports = Vec::new();
+        for program in self.moves.keys().cloned().collect::<Vec<_>>() {
+            if let Some(reason) = self.check_move(now, &program) {
+                reports.push((output_id(&program), reason));
+            }
+        }
+        let expired = self
+            .spatial_deadlines
+            .extract_if(.., |_, deadline| now >= *deadline);
+        reports.extend(
+            expired.map(|(device, _)| (spatial_id(&device), Some(Text::new("error.spatial")))),
+        );
+        for device in &mut self.devices {
+            for state in &mut device.sessions {
+                // 殘影又開始播放，代表程式真的在這個裝置上
+                if state.status.playing && state.ghost.is_some_and(|trusted| now >= trusted) {
+                    state.ghost = None;
+                }
+            }
+        }
+        self.check_stranded(now);
+        reports
+    }
+
+    fn refresh_devices(&mut self) {
+        let current = self.audio.devices();
+        let mut old = std::mem::take(&mut self.devices);
+        let mut added = Vec::new();
+        for device in current {
+            let Some(status) = self.audio.device_status(&device.id) else {
+                continue;
+            };
+            let sessions = match old.iter().position(|state| state.device.id == device.id) {
+                Some(index) => old.swap_remove(index).sessions,
+                None => {
+                    added.push(device.id.clone());
+                    Vec::new()
+                }
+            };
+            self.devices.push(DeviceState {
+                spatial: self.audio.spatial(&device.id),
+                device,
+                status,
+                sessions,
+            });
+        }
+        for id in added {
+            self.refresh_sessions(&id);
+        }
+        self.default_device = self.audio.default_device();
+        for state in old {
+            for removed in state.sessions {
+                self.strand(removed.session);
+            }
+        }
+    }
+
+    fn refresh_device(&mut self, id: &str) {
+        let status = self.audio.device_status(id);
+        if let (Some(state), Some(status)) = (self.device_mut(id), status) {
+            state.status = status;
+        }
+    }
+
+    fn refresh_spatial(&mut self, id: &str) {
+        let spatial = self.audio.spatial(id);
+        if let Some(state) = self.device_mut(id) {
+            state.spatial = spatial;
+        }
+    }
+
+    /// 重新讀取裝置上的所有連線。
+    fn refresh_sessions(&mut self, id: &str) {
+        let current = self.audio.sessions(id);
+        if let Some(state) = self.device_mut(id) {
+            state
+                .sessions
+                .retain(|old| current.iter().any(|session| session.id == old.session.id));
+        }
+        for session in current {
+            let known = session.id;
+            self.add_session(session);
+            self.refresh_session(known);
+        }
+    }
+
+    /// 靜音中的程式新增聲音時沿用靜音，才不會突然出聲。啟動時列出的既有聲音不處理。
+    fn keep_muted(&mut self, session: &Session) {
+        let is_known = self.sessions().any(|state| state.session.id == session.id);
+        let place = Place {
+            program: session.program.id.clone(),
+            device: session.device.clone(),
+        };
+        let others: Vec<bool> = self
+            .visible(&place)
+            .map(|state| state.status.muted)
+            .collect();
+        let is_muted = !others.is_empty() && !others.contains(&false);
+        if !is_known
+            && is_muted
+            && let Err(error) = self.audio.set_session_mute(session.id, true)
+        {
+            eprintln!("無法讓 {} 新增的聲音保持靜音：{error}", place.program);
+        }
+    }
+
+    fn add_session(&mut self, session: Session) {
+        if self.sessions().any(|state| state.session.id == session.id) {
+            return;
+        }
+        let Some(status) = self.audio.session_status(session.id) else {
+            return;
+        };
+        self.stranded.remove(&session.program.id);
+        self.refresh_assigned(&session.program.id, session.process_id);
+        if let Some(device) = self.device_mut(&session.device) {
+            device.sessions.push(SessionState {
+                session,
+                status,
+                ghost: None,
+            });
+        }
+    }
+
+    fn refresh_session(&mut self, id: SessionId) {
+        let status = self.audio.session_status(id);
+        for device in &mut self.devices {
+            let Some(index) = device
+                .sessions
+                .iter()
+                .position(|state| state.session.id == id)
+            else {
+                continue;
+            };
+            match status {
+                Some(status) => device.sessions[index].status = status,
+                None => {
+                    let ended = device.sessions.remove(index);
+                    self.strand(ended.session);
+                }
+            }
+            return;
+        }
+    }
+
+    // ---- 移動程式 ----
+
+    fn refresh_assigned(&mut self, program: &str, process_id: u32) {
+        // 移動確認前維持原本的顯示
+        let is_moving = self
+            .moves
+            .get(program)
+            .is_some_and(|pending| !pending.accepted);
+        if process_id == 0 || is_moving {
+            return;
+        }
+        match self.audio.assigned_device(process_id) {
+            Some(assigned) => self.assigned.insert(program.to_owned(), assigned),
+            None => self.assigned.remove(program),
+        };
+    }
+
+    fn process_ids(&self, program: &str) -> BTreeSet<u32> {
+        let stranded = self
+            .stranded
+            .get(program)
+            .into_iter()
+            .flat_map(|stranded| stranded.process_ids.iter().copied());
+        self.sessions()
+            .filter(|state| state.session.program.id == program)
+            .map(|state| state.session.process_id)
+            .chain(stranded)
+            .collect()
+    }
+
+    fn start_move(
+        &mut self,
+        now: Duration,
+        program: &str,
+        target: Assigned,
+    ) -> std::result::Result<(), String> {
+        // 上一次移動還沒確認又改選時，失敗要回到最早的位置
+        let previous = match self.moves.remove(program) {
+            Some(pending) if !pending.accepted => pending.previous,
+            _ => self
+                .process_ids(program)
+                .into_iter()
+                .filter_map(|id| Some((id, self.audio.assigned_device(id)?)))
+                .collect(),
+        };
+        // 同一個程式的所有程序一起移動
+        for (process_id, _) in &previous {
+            if let Err(error) = self.audio.assign_device(*process_id, &target) {
+                self.restore(&previous);
+                return Err(error);
+            }
+        }
+        let expected = self.expected_device(&target);
+        let is_there = self.sessions().any(|state| {
+            state.session.program.id == program
+                && Some(&state.session.device) == expected.as_ref()
+                && state.ghost.is_none()
+        });
+        self.moves.insert(
+            program.to_owned(),
+            Move {
+                target,
+                previous,
+                hidden_device: expected.filter(|_| !is_there),
+                was_playing: !self.playing_devices(program).is_empty(),
+                accepted: false,
+                deadline: now + MOVE_TIMEOUT,
+            },
+        );
+        Ok(())
+    }
+
+    fn playing_devices(&self, program: &str) -> Vec<&String> {
+        self.sessions()
+            .filter(|state| state.session.program.id == program && state.status.playing)
+            .map(|state| &state.session.device)
+            .collect()
+    }
+
+    /// 移動有結果時回傳 `Some`，內容是失敗的原因。
+    ///
+    /// Windows 會回報成功但程式不一定移動，所以要看它實際在哪裡播放。
+    fn check_move(&mut self, now: Duration, program: &str) -> Option<Option<Text>> {
+        let pending = self.moves.get(program)?;
+        let expected = self.expected_device(&pending.target);
+        let playing = self.playing_devices(program);
+        let is_there = playing
+            .iter()
+            .any(|device| Some(*device) == expected.as_ref());
+        let is_elsewhere = playing
+            .iter()
+            .any(|device| Some(*device) != expected.as_ref());
+        let timed_out = now >= pending.deadline;
+        let assigned = pending.previous.iter().all(|(process_id, _)| {
+            self.audio.assigned_device(*process_id).as_ref() == Some(&pending.target)
+        });
+
+        if assigned && is_there && (!is_elsewhere || timed_out || pending.accepted) {
+            // 部分聲音移過去也算成功，其餘的留在原本的裝置顯示
+            let pending = self.moves.remove(program)?;
+            self.assigned.insert(program.to_owned(), pending.target);
+            self.hide_ghosts(now, program, expected.as_deref());
+            return (!pending.accepted).then_some(None);
+        }
+        if pending.accepted && !(is_elsewhere && timed_out) {
+            return None;
+        }
+        let can_wait = pending.was_playing || !assigned || is_elsewhere;
+        if can_wait && !timed_out {
+            return None;
+        }
+        if assigned && playing.is_empty() {
+            // 沒有在播放時無從確認，先相信讀回的指定，等它播放時再看
+            let pending = self.moves.get_mut(program)?;
+            pending.accepted = true;
+            pending.deadline = now + MOVE_SETTLE;
+            self.assigned
+                .insert(program.to_owned(), pending.target.clone());
+            return Some(None);
+        }
+        let pending = self.moves.remove(program)?;
+        self.restore(&pending.previous);
+        if let Some((_, assigned)) = pending.previous.into_iter().next() {
+            self.assigned.insert(program.to_owned(), assigned);
+        }
+        Some(Some(Text::new("error.move")))
+    }
+
+    /// 程式移走後，舊裝置會留下沒有聲音的連線，先隱藏起來。
+    fn hide_ghosts(&mut self, now: Duration, program: &str, expected: Option<&str>) {
+        for device in &mut self.devices {
+            if Some(device.device.id.as_str()) == expected {
+                continue;
+            }
+            for state in &mut device.sessions {
+                if state.session.program.id == program && !state.status.playing {
+                    state.ghost = Some(now + MOVE_SETTLE);
+                }
+            }
+        }
+    }
+
+    fn restore(&mut self, previous: &[(u32, Assigned)]) {
+        for (process_id, assigned) in previous {
+            if let Err(error) = self.audio.assign_device(*process_id, assigned) {
+                eprintln!("無法還原程式 {process_id} 的輸出裝置：{error}");
+            }
+        }
+    }
+
+    fn expected_device(&self, assigned: &Assigned) -> Option<String> {
+        match assigned {
+            Assigned::Default => self.default_device.clone(),
+            Assigned::Device(id) => Some(id.clone()),
+        }
+    }
+
+    /// 連線結束時，記下仍被指定到那個裝置的程式。
+    ///
+    /// 裝置移除後，它會沒有聲音，也不出現在任何裝置。
+    fn strand(&mut self, session: Session) {
+        let program = session.program;
+        if self.assigned.get(&program.id) != Some(&Assigned::Device(session.device)) {
+            return;
+        }
+        let stranded = self
+            .stranded
+            .entry(program.id.clone())
+            .or_insert_with(|| Stranded {
+                program,
+                process_ids: BTreeSet::new(),
+            });
+        stranded.process_ids.insert(session.process_id);
+    }
+
+    fn check_stranded(&mut self, now: Duration) {
+        if self.stranded.is_empty() {
+            return;
+        }
+        let (audio, assigned) = (&self.audio, &self.assigned);
+        self.stranded.retain(|program, stranded| {
+            stranded.process_ids.retain(|id| audio.is_running(*id));
+            !stranded.process_ids.is_empty()
+                && matches!(assigned.get(program), Some(Assigned::Device(_)))
+        });
+        self.next_stranded_check = now + STRANDED_CHECK;
+    }
+
+    /// 被指定到已移除的裝置，所以可能沒有聲音的程式。
+    fn stranded(&self) -> impl Iterator<Item = &Program> {
+        self.stranded
+            .values()
+            .map(|stranded| &stranded.program)
+            .filter(|program| {
+                let is_missing = match self.assigned.get(&program.id) {
+                    Some(Assigned::Device(id)) => self.device(id).is_none(),
+                    _ => false,
+                };
+                is_missing
+                    && !self
+                        .sessions()
+                        .any(|state| state.session.program.id == program.id)
+            })
+    }
+
+    // ---- 回報 ----
+
+    /// 清單、狀態或值有改變時通知 SoundFader。`forced` 的項目不論有沒有改變都要回報。
+    fn publish(&mut self, forced: impl IntoIterator<Item = (String, Option<Text>)>) {
+        let view = self.build_view();
+        let old = std::mem::replace(&mut self.view, view);
+        let new = &self.view;
+
+        if without_availability(&old.catalog) != without_availability(&new.catalog) {
+            self.notifier.send(&Changed {});
+        }
+        let faders: Vec<AvailabilityItem> = new
+            .catalog
+            .faders
+            .iter()
+            .filter(|fader| {
+                old.catalog
+                    .faders
+                    .iter()
+                    .any(|old| old.id == fader.id && old.availability != fader.availability)
+            })
+            .map(|fader| AvailabilityItem {
+                id: fader.id.clone(),
+                availability: fader.availability,
+            })
+            .collect();
+        if !faders.is_empty() {
+            self.notifier.send(&State {
+                faders,
+                ..State::default()
+            });
+        }
+        self.publish_stranded();
+        // 項目可能因為這次設定而從清單消失，仍要回報結果
+        let forced: Vec<_> = forced
+            .into_iter()
+            .filter_map(|(id, reason)| {
+                let target = self.view.items.get(&id).or(old.items.get(&id))?;
+                Some((id, target.clone(), reason))
+            })
+            .collect();
+        self.report(forced);
+    }
+
+    fn report(&mut self, forced: impl IntoIterator<Item = (String, Target, Option<Text>)>) {
+        let mut items = Vec::new();
+        let mut done = BTreeSet::new();
+        for (id, target, reason) in forced {
+            if let Some(value) = self.value(&target) {
+                done.insert(id.clone());
+                self.reported.insert(id.clone(), value.clone());
+                items.push(StateItem { id, value, reason });
+            }
+        }
+        for id in self.watched.difference(&done) {
+            if let Some(target) = self.view.items.get(id)
+                && let Some(value) = self.value(target)
+                && self.reported.get(id) != Some(&value)
+            {
+                self.reported.insert(id.clone(), value.clone());
+                items.push(StateItem {
+                    id: id.clone(),
+                    value,
+                    reason: None,
+                });
+            }
+        }
+        if !items.is_empty() {
+            self.notifier.send(&State {
+                items,
+                ..State::default()
+            });
+        }
+    }
+
+    fn publish_stranded(&mut self) {
+        let stranded: BTreeMap<String, String> = self
+            .stranded()
+            .map(|program| {
+                let name = program.name.as_ref().unwrap_or(&program.id);
+                (output_id(&program.id), name.clone())
+            })
+            .collect();
+        for id in &self.noticed {
+            if !stranded.contains_key(id) {
+                self.notifier.send(&Withdraw { id: id.clone() });
+            }
+        }
+        for (id, name) in &stranded {
+            if self.noticed.contains(id) {
+                continue;
+            }
+            self.notifier.send(&Notice {
+                id: id.clone(),
+                level: Level::Warning,
+                title: Text::new("notice.stranded.title").arg("program", name.as_str()),
+                body: Some(Text::new("notice.stranded.body")),
+                buttons: vec![NoticeButton {
+                    label: Text::new("output.default"),
+                    action: NoticeAction::Option {
+                        id: id.clone(),
+                        item: FOLLOW_DEFAULT.into(),
+                    },
+                    primary: true,
+                }],
+                ..Notice::default()
+            });
+        }
+        self.noticed = stranded.into_keys().collect();
+    }
+
+    fn value(&self, target: &Target) -> Option<Value> {
+        Some(match target {
+            Target::DeviceVolume(id) => Value::Level(round(self.device(id)?.status.volume)),
+            Target::DeviceMute(id) => Value::Switch(self.device(id)?.status.muted),
+            // 有多條連線時，顯示最大聲的那一條
+            Target::ProgramVolume(place) => {
+                let volume = self.visible(place).map(|state| state.status.volume);
+                Value::Level(decibels(volume.reduce(f32::max)?))
+            }
+            Target::ProgramMute(place) => {
+                Value::Switch(self.visible(place).all(|state| state.status.muted))
+            }
+            Target::Output(program) => Value::Choice(match self.assigned.get(program)? {
+                Assigned::Default => FOLLOW_DEFAULT.to_owned(),
+                Assigned::Device(id) => id.clone(),
+            }),
+            Target::DefaultDevice => Value::Choice(self.default_device.clone()?),
+            Target::Spatial(id) => Value::Choice(
+                self.device(id)?
+                    .spatial
+                    .as_ref()?
+                    .current
+                    .clone()
+                    .unwrap_or_else(|| SPATIAL_OFF.to_owned()),
+            ),
+        })
+    }
+
+    pub fn tick_meters(&mut self) {
+        if self.meters.is_empty() {
+            return;
+        }
+        let mut peaks: BTreeMap<&MeterSource, Vec<f32>> = BTreeMap::new();
+        for (_, meter) in &self.meters {
+            if !peaks.contains_key(&meter.source) {
+                peaks.insert(&meter.source, self.peaks(&meter.source));
+            }
+        }
+        let items = self
+            .meters
+            .iter()
+            .map(|(id, meter)| {
+                let peaks = &peaks[&meter.source];
+                // 單聲道的左右兩條相同
+                let peak = peaks.get(meter.channel).or(peaks.first());
+                // 沒有聲音時仍可能讀到極小的值
+                let peak = peak.filter(|peak| **peak > 1e-5);
+                MeterItem {
+                    id: id.clone(),
+                    value: peak.map_or(Db::SILENCE, |peak| decibels(*peak)),
+                }
+            })
+            .collect();
+        self.notifier.send(&Meter { items });
+    }
+
+    fn peaks(&self, source: &MeterSource) -> Vec<f32> {
+        let place = match source {
+            MeterSource::Device(id) => return self.audio.device_peaks(id),
+            MeterSource::Program(place) => place,
+        };
+        let mut loudest: Vec<f32> = Vec::new();
+        for state in self.visible(place).filter(|state| !state.status.muted) {
+            let peaks = self.audio.session_peaks(state.session.id);
+            loudest.resize(loudest.len().max(peaks.len()), 0.0);
+            for (loudest, peak) in loudest.iter_mut().zip(peaks) {
+                *loudest = loudest.max(peak * state.status.volume);
+            }
+        }
+        loudest
+    }
+
+    // ---- 清單 ----
+
+    fn device(&self, id: &str) -> Option<&DeviceState> {
+        self.devices.iter().find(|state| state.device.id == id)
+    }
+
+    fn device_mut(&mut self, id: &str) -> Option<&mut DeviceState> {
+        self.devices.iter_mut().find(|state| state.device.id == id)
+    }
+
+    fn sessions(&self) -> impl Iterator<Item = &SessionState> {
+        self.devices.iter().flat_map(|state| &state.sessions)
+    }
+
+    /// 要顯示的連線。
+    fn visible<'a>(&'a self, place: &'a Place) -> impl Iterator<Item = &'a SessionState> {
+        let is_hidden = self.moves.get(&place.program).is_some_and(|pending| {
+            !pending.accepted && pending.hidden_device.as_ref() == Some(&place.device)
+        });
+        self.sessions().filter(move |state| {
+            !is_hidden && state.ghost.is_none() && place.contains(&state.session)
+        })
+    }
+
+    fn programs(&self) -> BTreeMap<&str, &Program> {
+        self.sessions()
+            .map(|state| (state.session.program.id.as_str(), &state.session.program))
+            .collect()
+    }
+
+    fn build_view(&self) -> View {
+        let mut view = View::default();
+        for state in &self.devices {
+            self.add_group(&mut view, state);
+        }
+        for program in self.programs().into_values() {
+            self.add_program(&mut view, program);
+        }
+        for program in self.stranded() {
+            self.add_output(&mut view, program, Scope::Plugin);
+        }
+        if self.default_device.is_some() && self.audio.can_set_default() {
+            view.items
+                .insert(DEFAULT_DEVICE.into(), Target::DefaultDevice);
+            view.catalog.options.push(Choice {
+                id: DEFAULT_DEVICE.into(),
+                name: Text::new("option.default").into(),
+                items: self
+                    .device_items()
+                    .map(|item| ChoiceItem {
+                        system_device: Some(item.id.clone()),
+                        ..item
+                    })
+                    .collect(),
+                ..Choice::default()
+            });
+        }
+        view
+    }
+
+    fn device_items(&self) -> impl Iterator<Item = ChoiceItem> {
+        self.devices.iter().map(|state| ChoiceItem {
+            id: state.device.id.clone(),
+            name: state.device.name.clone().into(),
+            ..ChoiceItem::default()
+        })
+    }
+
+    fn add_group(&self, view: &mut View, state: &DeviceState) {
+        let id = &state.device.id;
+        let group = group_id(id);
+        let volume = format!("{group}:volume");
+        let mute = format!("{group}:mute");
+        view.items
+            .insert(volume.clone(), Target::DeviceVolume(id.clone()));
+        view.items
+            .insert(mute.clone(), Target::DeviceMute(id.clone()));
+        let meters = add_meters(view, &group, &MeterSource::Device(id.clone()));
+        view.catalog.groups.push(Group {
+            name: state.device.name.clone().into(),
+            master: Some(Master::Plugin {
+                volume,
+                mute: Some(mute),
+                range: Range {
+                    min: round(state.status.min),
+                    max: round(state.status.max),
+                },
+            }),
+            meters,
+            system_device: Some(SystemDevice {
+                id: id.clone(),
+                direction: Direction::Playback,
+            }),
+            when_absent: WhenAbsent::Unlisted,
+            id: group,
+            ..Group::default()
+        });
+        if let Some(spatial) = &state.spatial {
+            let option = spatial_id(id);
+            view.items
+                .insert(option.clone(), Target::Spatial(id.clone()));
+            let mut formats = spatial.formats.clone();
+            // 使用中的格式一定要在清單裡，即使它的 App 已經移除
+            if let Some(current) = &spatial.current
+                && !formats.iter().any(|format| format.id == *current)
+            {
+                formats.push(SpatialFormat {
+                    id: current.clone(),
+                    name: None,
+                });
+            }
+            let off = ChoiceItem {
+                id: SPATIAL_OFF.into(),
+                name: Text::new("spatial.off").into(),
+                ..ChoiceItem::default()
+            };
+            view.catalog.options.push(Choice {
+                id: option,
+                name: Text::new("option.spatial").into(),
+                scope: Scope::SystemDevice { id: id.clone() },
+                items: std::iter::once(off)
+                    .chain(formats.into_iter().map(|format| ChoiceItem {
+                        name: match format.name {
+                            Some(name) => name.into(),
+                            None => Text::new("spatial.other").into(),
+                        },
+                        id: format.id,
+                        ..ChoiceItem::default()
+                    }))
+                    .collect(),
+                in_title: true,
+                ..Choice::default()
+            });
+        }
+    }
+
+    /// 程式在每個裝置各有一支推桿，因為音量是分開的。
+    ///
+    /// 主要的那支只用程式當代號，移到別的裝置後仍是同一支，SoundFader 才能保留它的設定。
+    fn add_program(&self, view: &mut View, program: &Program) {
+        let places: Vec<Place> = self
+            .devices
+            .iter()
+            .map(|state| Place {
+                program: program.id.clone(),
+                device: state.device.id.clone(),
+            })
+            .filter(|place| self.visible(place).next().is_some())
+            .collect();
+        let home = self
+            .assigned
+            .get(&program.id)
+            .and_then(|assigned| self.expected_device(assigned))
+            .or_else(|| self.default_device.clone());
+        let Some(primary) = places
+            .iter()
+            .find(|place| Some(&place.device) == home.as_ref())
+            .or(places.first())
+        else {
+            return;
+        };
+        for place in &places {
+            let id = if place == primary {
+                program_id(&program.id)
+            } else {
+                format!("{}@{}", program_id(&program.id), place.device)
+            };
+            let volume = format!("{id}:volume");
+            let mute = format!("{id}:mute");
+            view.items
+                .insert(volume.clone(), Target::ProgramVolume(place.clone()));
+            view.items
+                .insert(mute.clone(), Target::ProgramMute(place.clone()));
+            let playing = self.visible(place).any(|state| state.status.playing);
+            let meters = add_meters(view, &id, &MeterSource::Program(place.clone()));
+            view.catalog.faders.push(Fader {
+                group: group_id(&place.device),
+                name: match &program.name {
+                    Some(name) => name.clone().into(),
+                    None => Text::new("program.systemSounds").into(),
+                },
+                icon: icon_id(program),
+                volumes: vec![volume],
+                mutes: vec![mute],
+                meters,
+                availability: if playing {
+                    Availability::Active
+                } else {
+                    Availability::Idle
+                },
+                when_absent: WhenAbsent::Unlisted,
+                identity: Some(program.id.clone()),
+                id,
+                ..Fader::default()
+            });
+        }
+        let scope = Scope::Fader {
+            id: program_id(&program.id),
+        };
+        self.add_output(view, program, scope);
+    }
+
+    fn add_output(&self, view: &mut View, program: &Program, scope: Scope) {
+        let Some(assigned) = self.assigned.get(&program.id) else {
+            return;
+        };
+        let id = output_id(&program.id);
+        view.items
+            .insert(id.clone(), Target::Output(program.id.clone()));
+        let follow = ChoiceItem {
+            id: FOLLOW_DEFAULT.into(),
+            name: Text::new("output.default").into(),
+            ..ChoiceItem::default()
+        };
+        // 指定的裝置已經移除時仍要列出，使用者才知道為什麼沒有聲音
+        let missing = match assigned {
+            Assigned::Device(id) if self.device(id).is_none() => Some(ChoiceItem {
+                id: id.clone(),
+                name: Text::new("output.missing").into(),
+                ..ChoiceItem::default()
+            }),
+            _ => None,
+        };
+        view.catalog.options.push(Choice {
+            id,
+            name: Text::new("option.output").into(),
+            // Windows 不一定會在程式重新啟動後保留，所以由 SoundFader 重新套用
+            on_return: if scope == Scope::Plugin {
+                OnReturn::Leave
+            } else {
+                OnReturn::Reapply
+            },
+            scope,
+            items: std::iter::once(follow)
+                .chain(self.device_items())
+                .chain(missing)
+                .collect(),
+            moves: true,
+            ..Choice::default()
+        });
+    }
+}
+
+enum Applied {
+    /// 已經讀回，要回報目前的值
+    Done,
+    /// 已經讀回，但不是要求的值
+    Refused(Text),
+    /// 還要等一段時間才知道結果
+    Pending,
+}
+
+impl Place {
+    fn contains(&self, session: &Session) -> bool {
+        session.device == self.device && session.program.id == self.program
+    }
+}
+
+fn gone() -> Text {
+    Text::new("error.device")
+}
+
+fn group_id(device: &str) -> String {
+    format!("device:{device}")
+}
+
+fn spatial_id(device: &str) -> String {
+    format!("spatial:{device}")
+}
+
+fn program_id(program: &str) -> String {
+    format!("app:{program}")
+}
+
+fn output_id(program: &str) -> String {
+    format!("app:{program}:output")
+}
+
+/// 程式更新後修改時間會改變，圖示代號也跟著換。
+fn icon_id(program: &Program) -> Option<String> {
+    let (_, modified) = program.icon.as_ref()?;
+    Some(format!("icon:{}:{modified}", program.id))
+}
+
+fn add_meters(view: &mut View, id: &str, source: &MeterSource) -> Vec<String> {
+    ["left", "right"]
+        .into_iter()
+        .enumerate()
+        .map(|(channel, side)| {
+            let meter = format!("{id}:{side}");
+            let source = source.clone();
+            view.meters
+                .insert(meter.clone(), MeterTarget { source, channel });
+            meter
+        })
+        .collect()
+}
+
+fn spatial_reason(error: SpatialError) -> Text {
+    Text::new(match error {
+        SpatialError::Denied => "error.spatial.denied",
+        SpatialError::License => "error.spatial.license",
+        SpatialError::Unsupported => "error.spatial.unsupported",
+        SpatialError::Failed => "error.spatial",
+    })
+}
+
+fn without_availability(catalog: &Catalog) -> Catalog {
+    let mut catalog = catalog.clone();
+    for fader in &mut catalog.faders {
+        fader.availability = Availability::default();
+    }
+    catalog
+}
+
+/// 讀到的值有很多位小數，沒有意義而且會造成多餘的回報。
+fn round(volume: f64) -> Db {
+    Db((volume * 100.0).round() / 100.0)
+}
+
+fn decibels(amplitude: f32) -> Db {
+    if amplitude <= 0.0 {
+        Db::SILENCE
+    } else {
+        round(20.0 * f64::from(amplitude).log10())
+    }
+}
+
+/// Windows 不能放大，所以最高是 1。
+fn amplitude(Db(volume): Db) -> f32 {
+    10_f64.powf(volume.min(0.0) / 20.0) as f32
+}

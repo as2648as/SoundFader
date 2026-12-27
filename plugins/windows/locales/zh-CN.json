@@ -1,0 +1,22 @@
+{
+  "option.default": "Windows 默认输出",
+  "option.output": "输出到",
+  "option.spatial": "虚拟音效",
+  "output.default": "跟随 Windows 默认",
+  "output.missing": "已移除的设备",
+  "spatial.off": "关闭",
+  "spatial.other": "其他格式",
+  "program.systemSounds": "系统声音",
+  "notice.stranded.title": "{program} 可能没有声音",
+  "notice.stranded.body": "它指定的输出设备已经移除。请接回设备，或改成跟随 Windows 默认。",
+  "error.move": "Windows 已接受设置，但程序仍在原来的设备播放。有些程序会自己选择设备，请到该程序的设置更改。",
+  "error.default": "Windows 没有更改默认设备",
+  "error.spatial": "Windows 无法切换虚拟音效",
+  "error.spatial.denied": "Windows 不允许在这里切换这个格式，请到它专属的 App 更改。",
+  "error.spatial.license": "这个格式没有有效的授权，请到它专属的 App 确认。",
+  "error.spatial.unsupported": "这个设备不支持这个格式",
+  "error.failed": "Windows 拒绝了这次更改",
+  "error.device": "这个设备已经移除",
+  "error.value": "不支持这个值",
+  "error.unknown": "没有这个项目"
+}

@@ -5,8 +5,9 @@ use std::io::Write;
 
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
-    Catalog, Choice, Connection, Db, Fader, Group, Icon, Meter, MeterItem, Notice, NoticeAction,
-    NoticeButton, Range, Scope, SetFailure, SetItem, State, StateItem, Status, Text, Value, Watch,
+    Catalog, Choice, ChoiceItem, Connection, Db, Fader, Group, Icon, Meter, MeterItem, Notice,
+    NoticeAction, NoticeButton, OnReturn, Range, Scope, SetFailure, SetItem, Source, State,
+    StateItem, Status, Text, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -175,13 +176,32 @@ impl Plugin for Faulty {
                     ..Fader::default()
                 },
             ],
-            options: vec![Choice {
-                id: "option".into(),
-                scope: Scope::Group {
-                    id: "nowhere".into(),
-                },
-                ..Choice::default()
+            sources: vec![Source {
+                id: "source".into(),
+                meters: vec!["source".into()],
+                ..Source::default()
             }],
+            options: vec![
+                Choice {
+                    id: "option".into(),
+                    scope: Scope::Group {
+                        id: "nowhere".into(),
+                    },
+                    ..Choice::default()
+                },
+                Choice {
+                    id: "always".into(),
+                    items: ["a", "b"]
+                        .map(|id| ChoiceItem {
+                            id: id.into(),
+                            system_device: Some("same-device".into()),
+                            ..ChoiceItem::default()
+                        })
+                        .to_vec(),
+                    on_return: OnReturn::Reapply,
+                    ..Choice::default()
+                },
+            ],
             ..Catalog::default()
         }
     }
