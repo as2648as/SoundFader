@@ -7,6 +7,7 @@
   import MainView from './components/MainView.svelte'
   import MessageCenter from './components/MessageCenter.svelte'
   import MessageToast from './components/MessageToast.svelte'
+  import OutputPositionPopover from './components/OutputPositionPopover.svelte'
   import PadMenu from './components/PadMenu.svelte'
   import { flash, highlightScrollbars, measureHeight } from './components/panel-layout.ts'
   import StatusBar from './components/StatusBar.svelte'
@@ -38,6 +39,8 @@
         panel: { width: number; height: number }
       }
     | { kind: 'height'; measured: number }
+    | { kind: 'position' }
+    | { kind: 'outputs' }
     | { kind: 'messages' }
 
   // 面板在開啟時就決定，之後不會更換
@@ -68,8 +71,10 @@
   })
 
   function open(next: Popup) {
+    const focused = document.activeElement as HTMLElement | null
+    // 從浮動視窗裡開啟另一個時，原本的項目會消失，焦點要還給最初的元素
+    if (!focused?.closest('[data-popup]')) opener = focused
     close()
-    opener = document.activeElement as HTMLElement | null
     popup = next
     if (next.kind === 'messages') panel?.openMessages()
   }
@@ -170,6 +175,8 @@
     <MainView
       {panel}
       menuPad={padPopup?.id ?? null}
+      outputsOpen={popup?.kind === 'outputs'}
+      onoutputs={(show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true))}
       onchannelmenu={openChannelMenu}
       onpadmenu={openPadMenu}
     />
@@ -194,11 +201,14 @@
       unreadWarning={panel.unread.warning}
       messagesOpen={popup?.kind === 'messages'}
       heightOpen={popup?.kind === 'height'}
+      outputPosition={settings.outputPosition}
+      positionOpen={popup?.kind === 'position'}
       onmode={(view) => panel.updateSettings({ view })}
       ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
       onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height', measured: measureHeight(root) }))}
       onedit={() => panel.editor.enter()}
       editTools={panel.editor.active ? editTools : undefined}
+      onposition={() => (popup?.kind === 'position' ? close() : open({ kind: 'position' }))}
       onsettings={() => onsettings?.()}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
     />
@@ -230,6 +240,11 @@
         height={settings.heights[direction]}
         measured={popup.measured}
         onchange={(height) => panel.updateSettings({ heights: { [direction]: height } })}
+      />
+    {:else if popup?.kind === 'position' && settings.view === 'single'}
+      <OutputPositionPopover
+        position={settings.outputPosition}
+        onchange={(outputPosition) => panel.updateSettings({ outputPosition })}
       />
     {:else if popup?.kind === 'messages'}
       <MessageCenter

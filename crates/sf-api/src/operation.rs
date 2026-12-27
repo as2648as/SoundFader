@@ -118,6 +118,7 @@ operations! {
         #[serde(default)]
         hidden: Option<bool>,
     }
+    "option.item.update" Edit OptionItemUpdate { id: Key, item: String, hidden: bool }
     "group.order" Edit GroupOrder { ids: Vec<Id> }
     "pad.place" Edit PadsPlace { pads: Vec<PadPlace> }
     "pad.remove" Edit PadRemove { id: Id }

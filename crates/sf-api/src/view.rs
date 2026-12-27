@@ -199,6 +199,8 @@ pub struct OptionView {
     pub pending: bool,
     pub targets: Vec<Id>,
     pub in_title: bool,
+    pub short_name: Option<Say>,
+    pub symbol: Option<String>,
     pub moves: bool,
     pub risky: bool,
     pub enabled: bool,
@@ -209,6 +211,10 @@ pub struct OptionView {
 pub struct OptionItemView {
     pub id: String,
     pub name: Say,
+    pub short_name: Option<Say>,
+    pub off: bool,
+    /// 不列在選單；使用中的一律是 `false`
+    pub hidden: bool,
     pub system_device: Option<String>,
 }
 
@@ -300,12 +306,14 @@ impl Snapshot {
             .filter(|(_, group)| shown(&group.plugin))
         {
             let state = core.strip(id);
+            let icon = builtin_icon(group.look.icon.as_ref())
+                .or_else(|| plugin_icon(&group.plugin, group.last.icon.as_ref()));
             let view = GroupView {
                 id: id.clone(),
                 plugin: group.plugin.clone(),
                 name: group.name.clone(),
                 default_name: Say::label(&group.plugin, &group.last.name),
-                icon: plugin_icon(&group.plugin, group.last.icon.as_ref()),
+                icon: icon.clone(),
                 hidden: state.hidden,
                 listed: state.listed,
                 availability: state.availability,
@@ -323,7 +331,7 @@ impl Snapshot {
                         .color
                         .clone()
                         .unwrap_or_else(|| "#dfe6f2".to_owned()),
-                    icon: builtin_icon(group.look.icon.as_ref()),
+                    icon,
                     title: group.look.title,
                     slot: group.slot,
                     ..strip_view(from, id, id, &group.plugin)
@@ -400,6 +408,13 @@ impl Snapshot {
                         .map(|item| OptionItemView {
                             id: item.id.clone(),
                             name: Say::label(plugin, &item.name),
+                            short_name: item
+                                .short_name
+                                .as_ref()
+                                .map(|name| Say::label(plugin, name)),
+                            off: item.off,
+                            hidden: layout.is_item_hidden(&key, &item.id)
+                                && !matches!(&tuning.value, Some(Value::Choice(value)) if *value == item.id),
                             system_device: item.system_device.clone(),
                         })
                         .collect(),
@@ -416,6 +431,11 @@ impl Snapshot {
                         })
                         .collect(),
                     in_title: option.in_title,
+                    short_name: option
+                        .short_name
+                        .as_ref()
+                        .map(|name| Say::label(plugin, name)),
+                    symbol: option.symbol.clone(),
                     moves: option.moves,
                     risky: option.risky,
                     enabled: tuning.ready,

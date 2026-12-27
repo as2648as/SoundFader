@@ -20,7 +20,7 @@
   />
   <div class="tabs">
     <Segmented
-      full
+      stretch
       label={t('padSettings')}
       options={[
         { value: 'actions', label: t('padTabActions') },

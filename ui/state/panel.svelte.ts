@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import { MIN_DB } from '../layout/fader.ts'
+import { shortNames } from '../layout/names.ts'
 import type {
   Changed,
   Collections,
@@ -22,7 +23,16 @@ import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Texts } from './texts.svelte.ts'
-import type { ChannelView, GroupView, LampView, MenuItem, MenuView, MessageView, PadView } from './view.ts'
+import type {
+  ChannelView,
+  GroupView,
+  LampView,
+  MenuItem,
+  MenuView,
+  MessageView,
+  PadView,
+  TitleStyle,
+} from './view.ts'
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
 
@@ -203,9 +213,12 @@ export class Panel {
       .filter((fader) => fader && (fader.master || this.#isShown(fader)))
   }
 
-  groups: GroupView[] = $derived.by(() =>
-    this.#snapshot ? this.#visibleGroups.map((group) => this.#groupView(group)) : [],
-  )
+  groups: GroupView[] = $derived.by(() => {
+    if (!this.#snapshot) return []
+    const groups = this.#visibleGroups.map((group) => this.#groupView(group))
+    const names = shortNames(groups)
+    return groups.map((group, index) => ({ ...group, shortName: names[index] }))
+  })
 
   selectedGroup: GroupView | null = $derived(
     this.groups.find((group) => group.id === this.#selected) ?? this.groups[0] ?? null,
@@ -221,12 +234,16 @@ export class Panel {
   #channelName = (fader: Fader) =>
     fader.name ?? (fader.master ? t('master') : fader.defaultNames.map(this.#texts.say).join(' + '))
 
-  #groupView(group: Group): GroupView {
-    const { plugins } = this.#data
+  #groupView(group: Group): Omit<GroupView, 'shortName'> {
+    const { faders, plugins } = this.#data
     const options = this.#optionsOf(group.id)
+    const { icon } = group
     return {
       id: group.id,
       name: this.#groupName(group),
+      icon: this.#icons.view(icon),
+      titleStyle: this.#titleStyle(faders[group.id] ?? { title: null, icon }),
+      source: { id: group.plugin, name: plugins[group.plugin].name },
       online: group.online,
       absent: group.availability === 'absent',
       hidden: group.hidden,
@@ -234,31 +251,44 @@ export class Panel {
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
         .filter(({ option, item }) => option.value === item.id)
-        .map(({ option }) => {
-          const name = this.#texts.say(option.name)
-          return { id: option.id, label: name, note: t('currentDevice', { name }) }
-        }),
+        .map(({ option }) => ({
+          id: option.id,
+          label: this.#texts.say(option.shortName ?? option.name),
+          note: t('currentDevice', { name: this.#texts.say(option.name) }),
+          symbol: option.symbol,
+        })),
       titleOptions: options
         .filter((option) => option.inTitle)
         .map((option) => {
-          const name = this.#texts.say(option.name)
+          const { say } = this.#texts
+          const name = say(option.name)
           const item = option.items.find(({ id }) => id === option.value)
-          return { id: option.id, name, label: `${name}：${item ? this.#texts.say(item.name) : '—'}` }
+          const off = item?.off ?? true
+          return {
+            id: option.id,
+            label: off ? say(option.shortName ?? option.name) : say(item!.shortName ?? item!.name),
+            note: `${name}：${item ? say(item.name) : '—'}`,
+            symbol: option.symbol,
+            off,
+          }
         }),
       engineInfo: engineInfo(plugins[group.plugin]),
     }
   }
 
+  /** 自己的設定優先，其次是整體設定；都沒有時，有插件圖示的顯示圖示加文字。 */
+  #titleStyle({ title, icon }: Pick<Fader, 'title' | 'icon'>): TitleStyle {
+    return title ?? this.settings.title ?? (icon !== null && 'plugin' in icon ? 'both' : 'text')
+  }
+
   #channelView(fader: Fader): ChannelView {
-    const { icon } = fader
-    const pluginIcon = icon !== null && 'plugin' in icon
     const db = this.#levels.get(fader.id) ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
       isMaster: fader.master,
       title: this.#channelName(fader),
-      icon: this.#icons.view(icon),
-      titleStyle: fader.title ?? this.settings.title ?? (pluginIcon ? 'both' : 'text'),
+      icon: this.#icons.view(fader.icon),
+      titleStyle: this.#titleStyle(fader),
       color: fader.color,
       db,
       maxDb: fader.range ? fromDb(fader.range.max) : 0,
@@ -438,7 +468,7 @@ export class Panel {
     if (!group.systemDevice) return []
     const device = group.systemDevice.id
     return Object.values(this.#data.options).flatMap((option) => {
-      const item = option.items.find(({ systemDevice }) => systemDevice === device)
+      const item = option.items.find(({ systemDevice, hidden }) => systemDevice === device && !hidden)
       return item ? [{ option, item }] : []
     })
   }
@@ -473,7 +503,7 @@ export class Panel {
     for (const option of this.#optionsOf(id)) {
       sections.push({
         heading: { text: this.#texts.say(option.name), source: this.#data.plugins[option.plugin]?.name ?? '' },
-        items: option.items.map(({ id: itemId, name }) =>
+        items: option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name }) =>
           item(
             'radio',
             `${MENU.option}\n${option.id}\n${itemId}`,
@@ -488,7 +518,8 @@ export class Panel {
       const items = this.#deviceItems(group).map(({ option, item: { id: itemId } }) => {
         const current = option.value === itemId
         const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
-        return item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        return { ...choice, symbol: option.symbol }
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }

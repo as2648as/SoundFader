@@ -23,12 +23,20 @@ pub struct Layout {
     pub scene_order: Vec<Id>,
     /// 視為同一項的推桿，使用者選過的顯示或隱藏；之後才出現的也適用
     pub hidden: BTreeMap<Key, bool>,
+    /// 每個選項隱藏的項目；插件回報不能用，或使用者選的
+    pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
 }
 
 impl Layout {
     pub(crate) fn new_id(&mut self, prefix: char) -> Id {
         self.next_id += 1;
         format!("{prefix}{}", self.next_id)
+    }
+
+    pub fn is_item_hidden(&self, option: &Key, item: &str) -> bool {
+        self.hidden_items
+            .get(option)
+            .is_some_and(|items| items.contains(item))
     }
 }
 

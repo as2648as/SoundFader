@@ -20,8 +20,8 @@
 
   let { editor, pads }: { editor: Editor; pads: PadView[] } = $props()
 
-  /** 標題列、分頁、推桿區 (至少 270px) 與各層外框要留的高度，剩下的才給按鈕。 */
-  const RESERVED = 420
+  /** 內容區裡推桿區 (至少 270px) 與各層外框要留的高度，剩下的才給按鈕。 */
+  const RESERVED = 336
   /** 移動超過這個距離才算拖曳，手抖不會誤移。 */
   const DRAG_START = 5
 
@@ -68,7 +68,7 @@
 
   function measure(grid: HTMLElement) {
     const content = grid.closest('main')!.parentElement!
-    const update = () => (available = content.offsetTop + content.clientHeight)
+    const update = () => (available = content.clientHeight)
     // 觀察器下一個畫面才會通知，先量一次，剛進入編輯時按鈕區才不會跳動
     update()
     const observer = new ResizeObserver(update)

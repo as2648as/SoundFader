@@ -13,8 +13,8 @@ const source = process.argv[2]
 if (!source) throw new Error('請提供模擬頁的路徑')
 
 const LOOP = /let last=0;\(function loop\(t\)\{.*\}\)\(0\);/
-const EXPOSE = `window.mockup={get state(){return S},actions:ACT,post,syncWindows:syncWs,press,render};
-for(const id in window.stillLevels){const l=window.stillLevels[id],k=outOf(id)?'M:'+id:id;for(const[n,v]of[[k,Math.max(...l)],[k+':0',l[0]],[k+':1',l[1]]]){shown[n]=v;peak[n]={v,t:0}}}render();`
+const EXPOSE = `window.mockup={get state(){return S},actions:ACT,post,syncWindows:syncWs,addManyOutputs:many,press,render:()=>{
+for(const id in window.stillLevels){const l=window.stillLevels[id],k=outOf(id)?'M:'+id:id;for(const[n,v]of[[k,Math.max(...l)],[k+':0',l[0]],[k+':1',l[1]]]){shown[n]=v;peak[n]={v,t:0}}}render()}};window.mockup.render();`
 
 const html = readFileSync(source, 'utf8')
 if (!LOOP.test(html)) throw new Error('模擬頁的音量表寫法改變了，要更新 capture-mockup.ts')
@@ -34,9 +34,15 @@ const output = path.join(import.meta.dirname, 'mockup')
 rmSync(output, { recursive: true, force: true })
 mkdirSync(output, { recursive: true })
 
+/** 同時開太多分頁會變慢，「再按一次確認」這類有時限的狀態會在截圖前消失。 */
+const TABS = 6
+const batches = Array.from({ length: Math.ceil(SCENES.length / TABS) }, (_, index) =>
+  SCENES.slice(index * TABS, (index + 1) * TABS),
+)
+
 const browser = await chromium.launch({ ...edge(), headless: true })
-await Promise.all(
-  SCENES.map(async ({ name, width, height, levels, mockup, click }) => {
+for (const scenes of batches) await Promise.all(
+  scenes.map(async ({ name, width, height, levels, mockup, click }) => {
     const tab = await browser.newPage({ viewport: { width, height }, ...PAGE })
     await tab.clock.setFixedTime(NOW)
     await tab.addInitScript((still) => (window.stillLevels = still), levels)

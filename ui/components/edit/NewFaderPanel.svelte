@@ -43,7 +43,7 @@
   <Section title={t('chooseSource')} note={t('chooseSourceHint')}>
     <SourcePicker {editor} {group} {routes} onchange={(to) => (routes = to)} />
   </Section>
-  <Section title={t('chooseOutput')}>
+  <Section title={t('chooseTarget')}>
     <div class="tiles">
       {#each groups as { id } (id)}
         <button type="button" aria-pressed={id === group.id} onclick={() => chooseGroup(id)}>

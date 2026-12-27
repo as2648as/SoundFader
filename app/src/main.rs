@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod browser;
 mod instance;
 mod window_frame;
 
@@ -84,7 +85,8 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     if let Some(dir) = options.webview {
         builder = builder.data_directory(dir);
     }
-    let window = builder.build()?;
+    let window = browser::restrict(builder).build()?;
+    browser::limit_context_menu(&window)?;
     window_frame::apply(window.hwnd()?)?;
     // 外框設定好才顯示，避免先看到直角
     window.show()?;

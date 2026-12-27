@@ -3,12 +3,14 @@ import type { Jump, Settings } from './api.ts'
 
 export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
 
+export type TitleStyle = 'text' | 'icon' | 'both'
+
 export interface ChannelView {
   id: string
   isMaster: boolean
   title: string
   icon: Icon
-  titleStyle: 'text' | 'icon' | 'both'
+  titleStyle: TitleStyle
   color: string
   /** 最底是 -Infinity；null 是還沒讀到，或沒有音量。 */
   db: number | null
@@ -32,6 +34,12 @@ export interface ChannelView {
 export interface GroupView {
   id: string
   name: string
+  /** 空間小的地方顯示的名稱：省略結尾括號，會和同一個插件的其他群組同名時不省略。 */
+  shortName: string
+  icon: Icon
+  titleStyle: TitleStyle
+  /** 提供這個群組的插件。 */
+  source: { id: string; name: string }
   online: boolean
   /** 裝置停止或已移除。 */
   absent: boolean
@@ -39,9 +47,9 @@ export interface GroupView {
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前符合的系統裝置選項，例如預設輸出。 */
-  badges: { id: string; label: string; note: string }[]
+  badges: { id: string; label: string; note: string; symbol: string | null }[]
   /** 插件要求直接顯示在標題的選項。 */
-  titleOptions: { id: string; label: string; name: string }[]
+  titleOptions: { id: string; label: string; note: string; symbol: string | null; off: boolean }[]
   engineInfo: string | null
 }
 
@@ -86,6 +94,8 @@ export interface MenuItem {
   id: string
   label: string
   note: string
+  /** 名稱前面的小圖示。 */
+  symbol?: string | null
   kind: 'radio' | 'check' | 'action'
   checked: boolean
   enabled: boolean
@@ -114,6 +124,15 @@ export type FaderLook = Pick<
 >
 
 export type Effects = Settings['effects']
+
+/** 輸出的顯示方式：上方分頁、清單、只留圖示的清單、展開的清單，以及選擇列上目前的輸出。 */
+export type OutputShape = 'tab' | 'row' | 'rail' | 'option' | 'current'
+
+/** 切換輸出的分頁、清單與選擇列回報的操作。 */
+export interface OutputEvents {
+  select: (id: string) => void
+  menu: (id: string, x: number, y: number) => void
+}
 
 /** 推桿回報的操作；元件不直接呼叫核心。 */
 export interface ChannelEvents {

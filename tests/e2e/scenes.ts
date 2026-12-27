@@ -8,6 +8,7 @@ export interface Mockup {
   actions: Record<string, (...args: any[]) => void>
   post: (kind: string, level: string) => void
   syncWindows: (on: boolean) => void
+  addManyOutputs: () => void
   press: (pad: any) => void
   render: () => void
 }
@@ -28,6 +29,8 @@ export interface Scene {
   ours: () => void
   /** 兩邊都用滑鼠執行的操作，值是各自的選擇器。 */
   click?: { mockup: string; ours: string }
+  /** 容許的不同像素數，沒寫時見 mockup.spec.ts。 */
+  allowedPixels?: number
 }
 
 /** 左右不同、沒有過載。 */
@@ -54,6 +57,17 @@ const LEVELS: StillLevels = {
 const OVERLOAD: StillLevels = { ...LEVELS, f2: [2, -6], f4: [1, 1], dac: [6, 3] }
 
 const nothing = () => {}
+
+/** 選擇列與分頁上的其他輸出也要有音量。 */
+const MANY: StillLevels = { ...LEVELS, m2: [-26, -29], ws: [-13, -15], ws2: [-31, -28], ws4: [-40, -44] }
+
+const many = {
+  mockup: () => window.mockup.addManyOutputs(),
+  ours: () => {
+    window.fakeCore.addManyOutputs()
+    window.panel.selectGroup('dac')
+  },
+}
 
 export const SCENES: Scene[] = [
   { name: 'single-vertical', width: 900, height: 700, levels: LEVELS, mockup: nothing, ours: nothing },
@@ -473,5 +487,93 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { acc: '#a78bfa', sal: 'right' }),
     ours: () => window.panel.updateSettings({ accent: '#a78bfa', align: 'right' }),
+  },
+  { name: 'outputs-list', width: 1180, height: 800, levels: MANY, ...many },
+  {
+    name: 'outputs-list-right-icons-only',
+    width: 960,
+    height: 700,
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      Object.assign(window.mockup.state, { pos: 'right', lw: 64 })
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+      window.panel.updateSettings({ outputPosition: 'right', outputListWidth: 64 })
+    },
+  },
+  { name: 'outputs-picker', width: 620, height: 520, levels: MANY, ...many },
+  { name: 'outputs-picker-smallest', width: 400, height: 520, levels: MANY, ...many },
+  {
+    name: 'outputs-picker-open',
+    width: 620,
+    height: 520,
+    levels: MANY,
+    ...many,
+    click: { mockup: '.pc', ours: '[data-opens=outputs]' },
+    // 清單的陰影蓋到畫面切換按鈕，圖示的位置差異有 224 個像素
+    allowedPixels: 250,
+  },
+  {
+    // 目前的輸出沒有過載，其他輸出過載時顯示紅點
+    name: 'outputs-picker-other-overload',
+    width: 620,
+    height: 520,
+    levels: { ...MANY, f5: [2, 1] },
+    ...many,
+  },
+  {
+    // Windows 的輸出多一行選項，最小的視窗仍不用捲動
+    name: 'outputs-picker-windows',
+    width: 620,
+    height: 520,
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.state.out = 'ws'
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('ws')
+    },
+  },
+  {
+    name: 'outputs-tabs',
+    width: 900,
+    height: 700,
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.state.pos = 'top'
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+      window.panel.updateSettings({ outputPosition: 'top' })
+    },
+  },
+  {
+    // 模擬頁的分頁只看各輸出自己的標題設定，所以逐一設定；推桿也跟著設定
+    name: 'outputs-tabs-icon-and-text',
+    width: 1180,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      const { state } = window.mockup
+      Object.assign(state, { pos: 'top', tm: 'both', tmU: true })
+      for (const output of state.outs) output.tm = 'both'
+    },
+    ours: () => window.panel.updateSettings({ outputPosition: 'top', title: 'both' }),
+  },
+  {
+    name: 'outputs-position',
+    width: 620,
+    height: 520,
+    levels: LEVELS,
+    mockup: nothing,
+    ours: nothing,
+    click: { mockup: '[data-np]', ours: '[data-opens=position]' },
   },
 ]

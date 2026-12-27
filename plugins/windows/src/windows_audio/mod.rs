@@ -19,16 +19,16 @@ use windows::Win32::Media::Audio::{
     AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl,
     IAudioSessionControl2, IAudioSessionEvents, IAudioSessionManager2, IAudioSessionNotification,
     IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, ISimpleAudioVolume, MMDeviceEnumerator,
-    eMultimedia, eRender,
+    eCommunications, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
 };
-use windows::core::{Interface, PCWSTR, PWSTR, Result};
+use windows::core::{IUnknown, Interface, PCWSTR, PWSTR, Result};
 use windows_core::HSTRING;
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Session, SessionId, SessionStatus, Spatial,
+    Assigned, Audio, Device, DeviceStatus, Event, Role, Session, SessionId, SessionStatus, Spatial,
     SpatialError,
 };
 use crate::worker::Signals;
@@ -45,11 +45,16 @@ unsafe impl Send for NewSession {}
 pub enum Signal {
     DevicesChanged,
     DeviceChanged(String),
+    DeviceReset(String),
     SessionCreated(String, NewSession),
     SessionChanged(SessionId),
     SessionEnded(SessionId),
     SpatialChanged(String),
-    SpatialFinished(String, std::result::Result<(), SpatialError>),
+    SpatialFinished(
+        String,
+        Option<String>,
+        std::result::Result<(), SpatialError>,
+    ),
 }
 
 pub struct WindowsAudio {
@@ -62,6 +67,7 @@ pub struct WindowsAudio {
     next_session: SessionId,
 }
 
+/// 裝置的格式改變後這些都會失效，要由 [`Audio::reopen`] 全部換掉。
 struct DeviceHandle {
     volume: IAudioEndpointVolume,
     volume_events: IAudioEndpointVolumeCallback,
@@ -157,14 +163,19 @@ impl WindowsAudio {
                 .map(|index| sessions.GetSession(index))
                 .collect::<Result<Vec<_>>>()?
         };
-        Ok(controls
+        let found: Vec<Session> = controls
             .into_iter()
             .filter_map(|control| {
                 self.open_session(device, &control)
                     .inspect_err(|error| eprintln!("略過一條音訊連線：{error}"))
                     .ok()?
             })
-            .collect())
+            .collect();
+        // 裝置重建前的連線已經失效，但 Windows 不一定會說它結束了
+        self.sessions.retain(|id, session| {
+            session.device != device || found.iter().any(|found| found.id == *id)
+        });
+        Ok(found)
     }
 
     /// 已經結束的連線回傳 `None`。
@@ -191,14 +202,15 @@ impl WindowsAudio {
                 .sessions
                 .iter()
                 .find(|(_, session)| session.device == device && session.instance == instance)
-                .map(|(id, _)| *id);
+                .map(|(id, session)| (*id, session.is_same(&control)));
             let id = match known {
-                Some(id) => id,
-                None => {
-                    let id = self.next_session;
-                    self.next_session += 1;
+                Some((id, true)) => id,
+                known => {
+                    // 裝置重建後識別碼可能相同，但舊的介面已經失效，所以換成新的
+                    let id = known.map_or(self.next_session, |(id, _)| id);
                     let events: IAudioSessionEvents = SessionEvents {
                         id,
+                        device: device.to_owned(),
                         signals: self.signals.clone(),
                     }
                     .into();
@@ -214,6 +226,7 @@ impl WindowsAudio {
                         .control
                         .RegisterAudioSessionNotification(&handle.events)?;
                     self.sessions.insert(id, handle);
+                    self.next_session = self.next_session.max(id + 1);
                     id
                 }
             };
@@ -224,6 +237,14 @@ impl WindowsAudio {
                 program: program::describe(process_id),
             }))
         }
+    }
+}
+
+impl SessionHandle {
+    /// 是不是同一個 COM 物件。COM 規定比較 `IUnknown` 才準確。
+    fn is_same(&self, control: &IAudioSessionControl2) -> bool {
+        let identity = |control: &IAudioSessionControl2| control.cast::<IUnknown>().ok();
+        identity(&self.control) == identity(control)
     }
 }
 
@@ -323,6 +344,7 @@ impl Audio for WindowsAudio {
         Some(match signal {
             Signal::DevicesChanged => Event::DevicesChanged,
             Signal::DeviceChanged(id) => Event::DeviceChanged(id),
+            Signal::DeviceReset(id) => Event::DeviceReset(id),
             Signal::SessionCreated(device, NewSession(control)) => {
                 if !self.devices.contains_key(&device) {
                     return None;
@@ -333,13 +355,12 @@ impl Audio for WindowsAudio {
                     .ok()??;
                 Event::SessionAdded(session)
             }
-            Signal::SessionChanged(id) => Event::SessionChanged(id),
-            Signal::SessionEnded(id) => {
-                self.sessions.remove(&id);
-                Event::SessionChanged(id)
-            }
+            // 這條連線可能已經換成重建後的新介面，所以結束與否由之後的讀取判斷
+            Signal::SessionChanged(id) | Signal::SessionEnded(id) => Event::SessionChanged(id),
             Signal::SpatialChanged(id) => Event::SpatialChanged(id),
-            Signal::SpatialFinished(id, result) => Event::SpatialFinished(id, result),
+            Signal::SpatialFinished(id, format, result) => {
+                Event::SpatialFinished(id, format, result)
+            }
         })
     }
 
@@ -350,6 +371,20 @@ impl Audio for WindowsAudio {
         })
     }
 
+    fn reopen(&mut self, id: &str) {
+        let path = wide(id);
+        // SAFETY: path 以零結尾，並在呼叫期間有效
+        let opened = unsafe { self.enumerator.GetDevice(pcwstr(&path)) }
+            .and_then(|device| DeviceHandle::open(&device, id, &self.signals));
+        match opened {
+            // 先開新的才放掉舊的，中間不會漏掉通知
+            Ok(handle) => {
+                self.devices.insert(id.to_owned(), handle);
+            }
+            Err(error) => eprintln!("暫時無法重新取得裝置：{error}"),
+        }
+    }
+
     fn device_status(&self, device: &str) -> Option<DeviceStatus> {
         self.devices
             .get(device)?
@@ -358,12 +393,16 @@ impl Audio for WindowsAudio {
             .ok()
     }
 
-    fn default_device(&self) -> Option<String> {
+    fn default_device(&self, role: Role) -> Option<String> {
+        let role = match role {
+            Role::General => eMultimedia,
+            Role::Communications => eCommunications,
+        };
         // SAFETY: 字串由 take_string 釋放。沒有播放裝置時會傳回錯誤
         unsafe {
             let device = self
                 .enumerator
-                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                .GetDefaultAudioEndpoint(eRender, role)
                 .ok()?;
             Some(take_string(device.GetId().ok()?))
         }
@@ -461,9 +500,9 @@ impl Audio for WindowsAudio {
         self.policy.can_set_default()
     }
 
-    fn set_default_device(&mut self, device: &str) -> std::result::Result<(), String> {
+    fn set_default_device(&mut self, device: &str, role: Role) -> std::result::Result<(), String> {
         self.policy
-            .set_default_device(&self.enumerator, device)
+            .set_default_device(device, role)
             .map_err(|error| error.to_string())
     }
 
@@ -499,6 +538,7 @@ impl Audio for WindowsAudio {
         if !started {
             self.signals.send(Signal::SpatialFinished(
                 device.to_owned(),
+                format.map(str::to_owned),
                 Err(SpatialError::Failed),
             ));
         }

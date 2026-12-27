@@ -12,7 +12,7 @@ use sf_core::{
 use sf_protocol::{
     Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, Master, Range,
     Resolve, Resolved, SetFailure, SetItem, SetResult, Source, State, StateItem, Status, Switch,
-    Text, Value,
+    Text, UnusableItem, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -48,6 +48,8 @@ pub struct Software {
     pub stuck: BTreeSet<String>,
     /// 回覆做不到的項目
     pub refused: BTreeSet<String>,
+    /// 選了會說不能用的項目
+    pub unusable: BTreeSet<String>,
     /// 收到的設定，依順序
     pub sent: Vec<SetItem>,
     /// 收到的設定與指令，依順序
@@ -373,6 +375,7 @@ impl Software {
                 .collect(),
             stuck: BTreeSet::new(),
             refused: BTreeSet::new(),
+            unusable: BTreeSet::new(),
             sent: Vec::new(),
             log: Vec::new(),
             paused: false,
@@ -408,6 +411,7 @@ impl Software {
             Effect::Set { batch, request, .. } => {
                 let mut result = SetResult::default();
                 let mut ids = Vec::new();
+                let mut unusable = Vec::new();
                 for item in request.items {
                     self.sent.push(item.clone());
                     self.log.push(format!("{}={:?}", item.id, item.value));
@@ -420,14 +424,29 @@ impl Software {
                         });
                         continue;
                     }
-                    if !self.stuck.contains(&item.id) {
+                    if let Value::Choice(choice) = &item.value
+                        && self.unusable.contains(choice)
+                    {
+                        unusable.push(UnusableItem {
+                            option: item.id.clone(),
+                            item: choice.clone(),
+                        });
+                    } else if !self.stuck.contains(&item.id) {
                         self.values.insert(item.id.clone(), item.value);
                     }
                     ids.push(item.id);
                 }
                 result.sent = ids.len();
+                let mut state = self.state(ids.into_iter());
+                if let PluginEvent::State(state) = &mut state {
+                    for item in &mut state.items {
+                        let is_failed = unusable.iter().any(|other| other.option == item.id);
+                        item.reason = is_failed.then(|| Text::new("error.license"));
+                    }
+                    state.unusable = unusable;
+                }
                 vec![
-                    self.state(ids.into_iter()),
+                    state,
                     PluginEvent::SetDone {
                         batch,
                         result: Ok(result),

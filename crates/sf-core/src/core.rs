@@ -60,6 +60,8 @@ pub enum Event {
     OptionFailed {
         option: Key,
         reason: Option<Text>,
+        /// 因此從清單隱藏的項目
+        hidden: Option<String>,
     },
     CommandFailed {
         command: Key,
@@ -81,6 +83,8 @@ pub enum Event {
 pub struct Failure {
     pub what: Failed,
     pub reason: Option<Text>,
+    /// 因此從清單隱藏的項目
+    pub hidden: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

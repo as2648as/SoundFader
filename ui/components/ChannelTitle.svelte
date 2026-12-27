@@ -42,6 +42,7 @@
 <style>
   .title {
     display: flex;
+    flex-shrink: var(--title-shrink, 1);
     align-items: center;
     justify-content: var(--title-justify, center);
     gap: 5px;

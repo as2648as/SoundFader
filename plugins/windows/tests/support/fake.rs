@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Program, Session, SessionId, SessionStatus,
+    Assigned, Audio, Device, DeviceStatus, Event, Program, Role, Session, SessionId, SessionStatus,
     Spatial, SpatialError, SpatialFormat,
 };
 use sf_plugin_windows::worker::Signals;
@@ -40,11 +40,18 @@ pub struct FakeWindows {
     /// 更改指定時會失敗的程式
     pub protected: BTreeSet<u32>,
     pub ended: BTreeSet<u32>,
+    /// 通訊用途的預設裝置
+    pub communications: Option<String>,
     pub ignores_default: bool,
+    pub ignores_communications: bool,
     pub spatial_result: Option<Result<(), SpatialError>>,
     /// 這個版本的 Windows 沒有未公開的介面
     pub is_unknown_version: bool,
     pub next_session: SessionId,
+    /// 介面已經失效的裝置，以及還要重新取得幾次才有效。Windows 重建音訊需要時間，太早取得的仍會失效
+    pub stale: BTreeMap<String, usize>,
+    /// 總共重新取得幾次
+    pub reopened: usize,
     /// 收到的每一次寫入，欄位以 tab 分隔
     pub writes: Vec<String>,
     /// 收到寫入時通知，用來另外保存
@@ -62,10 +69,14 @@ impl Default for FakeWindows {
             stubborn: BTreeSet::new(),
             protected: BTreeSet::new(),
             ended: BTreeSet::new(),
+            communications: Some(SPEAKERS.to_owned()),
             ignores_default: false,
+            ignores_communications: false,
             spatial_result: Some(Ok(())),
             is_unknown_version: false,
             next_session: 1,
+            stale: BTreeMap::new(),
+            reopened: 0,
             writes: Vec::new(),
             on_write: None,
         };
@@ -94,6 +105,7 @@ impl FakeWindows {
                 formats: vec![SpatialFormat {
                     id: SONIC.to_owned(),
                     name: Some("Windows Sonic for Headphones".to_owned()),
+                    short_name: Some("Windows Sonic".into()),
                 }],
                 current: None,
             }),
@@ -133,6 +145,14 @@ impl FakeWindows {
             },
         );
         session
+    }
+
+    /// 失效的介面讀不到也改不了任何東西。
+    fn check(&self, device: &str) -> Result<(), String> {
+        if self.stale.contains_key(device) {
+            return Err("介面已經失效".to_owned());
+        }
+        Ok(())
     }
 
     fn record(&mut self, fields: &[&str]) {
@@ -177,20 +197,41 @@ impl Audio for FakeAudio {
             .collect()
     }
 
+    fn reopen(&mut self, device: &str) {
+        let mut windows = self.lock();
+        windows.reopened += 1;
+        if let Some(left) = windows.stale.get_mut(device) {
+            *left -= 1;
+            if *left == 0 {
+                windows.stale.remove(device);
+            }
+        }
+    }
+
     fn device_status(&self, id: &str) -> Option<DeviceStatus> {
-        self.lock()
+        let windows = self.lock();
+        windows.check(id).ok()?;
+        windows
             .devices
             .iter()
             .find(|device| device.device.id == id)
             .map(|device| device.status)
     }
 
-    fn default_device(&self) -> Option<String> {
-        self.lock().default.clone()
+    fn default_device(&self, role: Role) -> Option<String> {
+        let windows = self.lock();
+        match role {
+            Role::General => windows.default.clone(),
+            Role::Communications => windows.communications.clone(),
+        }
     }
 
     fn sessions(&mut self, device: &str) -> Vec<Session> {
-        self.lock()
+        let windows = self.lock();
+        if windows.check(device).is_err() {
+            return Vec::new();
+        }
+        windows
             .sessions
             .values()
             .filter(|session| session.session.device == device)
@@ -208,6 +249,7 @@ impl Audio for FakeAudio {
 
     fn set_device_volume(&mut self, id: &str, volume: f64) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.check(id)?;
         windows.record(&["device-volume", id, &volume.to_string()]);
         windows.device(id).status.volume = volume;
         self.signals.send(Event::DeviceChanged(id.to_owned()));
@@ -216,6 +258,7 @@ impl Audio for FakeAudio {
 
     fn set_device_mute(&mut self, id: &str, muted: bool) -> Result<(), String> {
         let mut windows = self.lock();
+        windows.check(id)?;
         windows.record(&["device-mute", id, &muted.to_string()]);
         windows.device(id).status.muted = muted;
         self.signals.send(Event::DeviceChanged(id.to_owned()));
@@ -249,7 +292,11 @@ impl Audio for FakeAudio {
     }
 
     fn device_peaks(&self, id: &str) -> Vec<f32> {
-        self.lock().device(id).peaks.clone()
+        let mut windows = self.lock();
+        if windows.check(id).is_err() {
+            return Vec::new();
+        }
+        windows.device(id).peaks.clone()
     }
 
     fn session_peaks(&self, id: SessionId) -> Vec<f32> {
@@ -260,13 +307,23 @@ impl Audio for FakeAudio {
         !self.lock().is_unknown_version
     }
 
-    fn set_default_device(&mut self, id: &str) -> Result<(), String> {
+    fn set_default_device(&mut self, id: &str, role: Role) -> Result<(), String> {
         let mut windows = self.lock();
-        windows.record(&["default-device", id]);
-        if !windows.ignores_default {
-            windows.default = Some(id.to_owned());
-            self.signals.send(Event::DevicesChanged);
+        match role {
+            Role::General => {
+                windows.record(&["default-device", id]);
+                if !windows.ignores_default {
+                    windows.default = Some(id.to_owned());
+                }
+            }
+            Role::Communications => {
+                windows.record(&["communications-device", id]);
+                if !windows.ignores_communications {
+                    windows.communications = Some(id.to_owned());
+                }
+            }
         }
+        self.signals.send(Event::DevicesChanged);
         Ok(())
     }
 
@@ -318,6 +375,7 @@ impl Audio for FakeAudio {
 
     fn spatial(&self, id: &str) -> Option<Spatial> {
         let windows = self.lock();
+        windows.check(id).ok()?;
         let device = windows.devices.iter().find(|device| device.device.id == id);
         device?.spatial.clone()
     }
@@ -333,8 +391,11 @@ impl Audio for FakeAudio {
         {
             spatial.current = format.map(str::to_owned);
         }
-        self.signals
-            .send(Event::SpatialFinished(id.to_owned(), result));
+        self.signals.send(Event::SpatialFinished(
+            id.to_owned(),
+            format.map(str::to_owned),
+            result,
+        ));
     }
 
     fn icon(&self, _: &Path) -> Option<Vec<u8>> {

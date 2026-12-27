@@ -42,7 +42,7 @@
 
 <Section title={t('padMode')}>
   <Segmented
-    full
+    stretch
     label={t('padMode')}
     options={MODES.map((mode, at) => ({
       value: mode,
@@ -63,7 +63,7 @@
 {#if pad.mode === 'multi'}
   <Section title={t('whenPressed')}>
     <Segmented
-      full
+      stretch
       label={t('whenPressed')}
       options={[
         { value: 'menu', label: t('pickMenu') },

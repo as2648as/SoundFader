@@ -8,14 +8,14 @@
     onchange: (value: T) => void
     /** 只顯示圖示；文字改成滑鼠提示。 */
     icon?: Snippet<[T]>
-    /** 填滿寬度，每個選項一樣寬。 */
-    full?: boolean
+    /** 填滿寬度，各選項等寬。 */
+    stretch?: boolean
   }
 
-  let { options, value, label, onchange, icon, full = false }: Props = $props()
+  let { options, value, label, onchange, icon, stretch = false }: Props = $props()
 </script>
 
-<div class={['segmented', { icons: icon, full }]} role="group" aria-label={label}>
+<div class={['segmented', { icons: icon, stretch }]} role="group" aria-label={label}>
   {#each options as option (option.value)}
     <button
       type="button"
@@ -51,13 +51,12 @@
     color: var(--text);
   }
 
-  .full {
+  .stretch {
     display: flex;
 
     button {
       flex: 1;
-      padding-inline: 3px;
-      white-space: nowrap;
+      padding-inline: 4px;
     }
   }
 

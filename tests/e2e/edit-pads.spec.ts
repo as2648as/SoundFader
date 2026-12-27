@@ -266,7 +266,7 @@ test.describe('動作', () => {
     await finish(panel)
     await expect(panel.pad(id)).toContainText('關閉')
     await panel.pad(id).click()
-    await page.getByRole('menuitemradio', { name: 'Windows Sonic' }).click()
+    await page.getByRole('menuitemradio', { name: 'Windows Sonic', exact: false }).click()
     await expect(page.getByRole('button', { name: '虛擬音效：Windows Sonic' })).toBeVisible()
     await expect(panel.pad(id)).toContainText('Windows Sonic')
   })

@@ -3,25 +3,29 @@
   import { locale, t } from '../i18n/index.svelte.ts'
   import { cardWidth } from '../layout/overview.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import type { ChannelEvents, GroupView } from '../state/view.ts'
+  import type { ChannelEvents, OutputEvents } from '../state/view.ts'
   import EditPanel from './edit/EditPanel.svelte'
   import { FaderDrag } from './edit/fader-drag.svelte.ts'
   import HiddenGroup from './edit/HiddenGroup.svelte'
   import PadEditor from './edit/PadEditor.svelte'
   import GroupOptions from './GroupOptions.svelte'
+  import GroupTitle from './GroupTitle.svelte'
   import OutputGroup from './OutputGroup.svelte'
-  import OutputTabs from './OutputTabs.svelte'
+  import OutputNav from './OutputNav.svelte'
   import PadArea from './PadArea.svelte'
   import { fadeEdges, fillRows, fitTitles } from './panel-layout.ts'
 
   interface Props {
     panel: Panel
     menuPad: string | null
+    /** 選擇列是否展開全部輸出。 */
+    outputsOpen: boolean
+    onoutputs: (open: boolean) => void
     onchannelmenu: (channelId: string, x: number, y: number) => void
     onpadmenu: (padId: string, anchor: HTMLElement) => void
   }
 
-  let { panel, menuPad, onchannelmenu, onpadmenu }: Props = $props()
+  let { panel, menuPad, outputsOpen, onoutputs, onchannelmenu, onpadmenu }: Props = $props()
 
   const { editor } = $derived(panel)
   const drag = new FaderDrag(() => editor)
@@ -47,6 +51,7 @@
         }
       : undefined,
   })
+  const outputEvents: OutputEvents = $derived({ select: (id) => panel.selectGroup(id), menu: onchannelmenu })
   const fills = $derived(single && direction === 'vertical')
 
   /** 內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
@@ -104,84 +109,83 @@
   }
 </script>
 
-{#if single && group}
-  <OutputTabs
-    groups={panel.groups}
-    selected={group.id}
-    showEngineInfo={settings.engineInfo === 'group'}
-    onselect={(id) => panel.selectGroup(id)}
-    onmenu={onchannelmenu}
-  />
-{/if}
-{#snippet groupOptions(shown: GroupView)}
-  <GroupOptions group={shown} onmenu={(x, y) => onchannelmenu(shown.id, x, y)} />
-{/snippet}
-
-<div class="content">
-  <main class={['scroll', { open: editor.selection }]}>
-    {#if single && group?.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
-    {#if single && group}{@render groupOptions(group)}{/if}
-    <div class={['frame', { fills }]}>
-      <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div
-        class={['view scroll', direction, { fixed: height !== null }]}
-        data-height={height === null ? 'auto' : 'fixed'}
-        style:--height={height === null ? undefined : `${height}px`}
-        style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
-        data-mode={settings.view}
-        {oncontextmenu}
-        onscroll={(event) => fadeEdges(event.currentTarget)}
-        {@attach arrange}
-      >
-        {#if !group}
-          <div class="empty">
-            <span>{t('allHidden')}</span>
-            <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
-          </div>
-        {:else if single}
-          <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
-        {:else}
-          <div
-            class="cards"
-            data-cards
-            style:--card="{minCard}px"
-            style:grid-template-columns={columns}
-          >
-            {#each panel.groups as shown (shown.id)}
-              <section class={['card', { hidden: shown.hidden }]} data-group={shown.id} aria-label={shown.name}>
-                {#if shown.hidden}<HiddenGroup onshow={() => void editor.setHidden(shown.id, false)} />{/if}
-                <h3 style:text-align={settings.align}>
-                  {shown.name}
-                  {#if settings.engineInfo === 'group' && shown.engineInfo}<small>{shown.engineInfo}</small>{/if}
-                </h3>
-                {@render groupOptions(shown)}
-                <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
-              </section>
-            {/each}
-          </div>
-        {/if}
+<OutputNav
+  groups={panel.groups}
+  selected={single && group ? group.id : null}
+  position={settings.outputPosition}
+  wantedWidth={settings.outputListWidth}
+  showEngineInfo={settings.engineInfo === 'group'}
+  events={outputEvents}
+  onresize={(outputListWidth) => panel.updateSettings({ outputListWidth })}
+  open={outputsOpen}
+  onopen={onoutputs}
+>
+  <div class="content">
+    <main class={['scroll', { open: editor.selection }]}>
+      {#if single && group?.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
+      {#if single && group}<GroupOptions {group} onmenu={(x, y) => onchannelmenu(group.id, x, y)} />{/if}
+      <div class={['frame', { fills }]}>
+        <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class={['view scroll', direction, { fixed: height !== null }]}
+          data-height={height === null ? 'auto' : 'fixed'}
+          style:--height={height === null ? undefined : `${height}px`}
+          style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
+          data-mode={settings.view}
+          {oncontextmenu}
+          onscroll={(event) => fadeEdges(event.currentTarget)}
+          {@attach arrange}
+        >
+          {#if !group}
+            <div class="empty">
+              <span>{t('allHidden')}</span>
+              <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
+            </div>
+          {:else if single}
+            <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
+          {:else}
+            <div
+              class="cards"
+              data-cards
+              style:--card="{minCard}px"
+              style:grid-template-columns={columns}
+            >
+              {#each panel.groups as shown (shown.id)}
+                <section class={['card', { hidden: shown.hidden }]} data-group={shown.id} aria-label={shown.name}>
+                  {#if shown.hidden}<HiddenGroup onshow={() => void editor.setHidden(shown.id, false)} />{/if}
+                  <GroupTitle
+                    group={shown}
+                    showEngineInfo={settings.engineInfo === 'group'}
+                    onmenu={(x, y) => onchannelmenu(shown.id, x, y)}
+                  />
+                  <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
+                </section>
+              {/each}
+            </div>
+          {/if}
+        </div>
       </div>
-    </div>
-    {#if panel.pads.length > 0 || editor.active}
-      {#snippet padEditor()}<PadEditor {editor} pads={panel.pads} />{/snippet}
-      <PadArea
-        pads={panel.pads}
-        open={settings.padsOpen}
-        {menuPad}
-        ontoggle={() => {
-          if (settings.padsOpen) editor.padsClosed()
-          panel.updateSettings({ padsOpen: !settings.padsOpen })
-        }}
-        onpress={(id) => panel.pressPad(id)}
-        onrelease={(id) => panel.releasePad(id)}
-        onmenu={onpadmenu}
-        editor={editor.active ? padEditor : undefined}
-      />
-    {/if}
-  </main>
-  {#if editor.selection}<EditPanel {editor} selection={editor.selection} />{/if}
-</div>
+      {#if panel.pads.length > 0 || editor.active}
+        {#snippet padEditor()}<PadEditor {editor} pads={panel.pads} />{/snippet}
+        <PadArea
+          pads={panel.pads}
+          open={settings.padsOpen}
+          {menuPad}
+          ontoggle={() => {
+            if (settings.padsOpen) editor.padsClosed()
+            panel.updateSettings({ padsOpen: !settings.padsOpen })
+          }}
+          onpress={(id) => panel.pressPad(id)}
+          onrelease={(id) => panel.releasePad(id)}
+          onmenu={onpadmenu}
+          editor={editor.active ? padEditor : undefined}
+        />
+      {/if}
+    </main>
+    {#if editor.selection}<EditPanel {editor} selection={editor.selection} />{/if}
+  </div>
+</OutputNav>
 
 <style>
   /* 裡面的元件只看這裡的寬度，不看整個面板，旁邊才放得下其他東西 */
@@ -220,6 +224,14 @@
     &.fills {
       min-height: 288px;
     }
+  }
+
+  /* 標題有選項時多佔一行，推桿讓出同樣的高度，最小的視窗才不用捲動 */
+  main:has(> :global(.options)) .fills {
+    --fader-flex: 1 1 68px;
+    --fader-min: 68px;
+
+    min-height: 255px;
   }
 
   /* 捲軸放進外框右側的內距；空間固定保留，出現與否都不會讓推桿左右跳動 */
@@ -281,19 +293,6 @@
         opacity: 0.45;
       }
     }
-  }
-
-  h3 {
-    margin: 0 0 4px;
-    font-size: 14px;
-  }
-
-  small {
-    display: block;
-    color: var(--dim);
-    font-size: 11px;
-    font-weight: 400;
-    line-height: 14px;
   }
 
   /* 直向且自動高度：卡片填滿視窗，推桿至少 150px，空間不足才捲動 */

@@ -90,6 +90,7 @@
   }
 
   @container panel (max-width: 720px) {
+    .align,
     .label {
       display: none;
     }

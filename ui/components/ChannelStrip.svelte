@@ -84,6 +84,7 @@
 <style>
   .strip {
     --title-size: 13px;
+    --title-shrink: 0;
 
     container: strip / inline-size;
     position: relative;

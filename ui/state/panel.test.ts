@@ -160,6 +160,17 @@ test('插件還沒連線_連線後才取得圖示', async () => {
   expect(icons()).toBe(1)
 })
 
+test('整體標題設定與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
+  const styles = () => panel.groups.slice(0, 2).map((group) => group.titleStyle)
+  expect(styles()).toEqual(['text', 'text'])
+  panel.updateSettings({ title: 'both' })
+  await settle()
+  const { rev, faders, groupOrder } = await connection.core.request('state.get', {})
+  const master = { ...faders[groupOrder[0]], title: 'icon' as const }
+  connection.handlers.changed({ rev: rev + 1, state: { faders: { [master.id]: master } } })
+  expect(styles()).toEqual(['icon', 'both'])
+})
+
 test('編輯版面時_隱藏的項目排在最後並可重新顯示，離開後不列出', async () => {
   const shown = () => panel.groups.map(({ id, hidden, channels }) => [id, hidden, channels[0].id])
   await panel.chooseMenuItem('f1', 'hide')
@@ -231,16 +242,45 @@ test('隱藏同一個程式_所有群組都不顯示', async () => {
   expect(['w3', 'w7', 'w8'].map(fader)).toEqual([undefined, undefined, undefined])
 })
 
-test('群組的裝置是目前預設_標題顯示標記，其他群組的選單可以設為預設', async () => {
+test('預設輸出與通訊裝置_標題分別標示，同一個裝置時都顯示，選單可以改選', async () => {
   connection.core.setWindows(true)
   await settle()
-  const badges = (id: string) => panel.groups.find((group) => group.id === id)!.badges.map((badge) => badge.label)
-  expect([badges('ws'), badges('ws2')]).toEqual([['Windows 預設'], []])
+  const badges = () =>
+    ['ws', 'ws2'].map((id) => panel.groups.find((group) => group.id === id)!.badges.map(({ label }) => label))
+  expect(badges()).toEqual([['預設'], ['通訊']])
 
   const items = panel.menuFor('ws2')!.sections.flatMap((section) => section.items)
-  await panel.chooseMenuItem('ws2', items.find((item) => item.label === '設為Windows 預設')!.id)
+  const choice = items.find((item) => item.label === '設為Windows 預設輸出')!
+  expect(choice.symbol).toBe('check')
+  await panel.chooseMenuItem('ws2', choice.id)
   await settle()
-  expect([badges('ws'), badges('ws2')]).toEqual([[], ['Windows 預設']])
+  expect(badges()).toEqual([[], ['預設', '通訊']])
+})
+
+test('標題的選項顯示短名稱，關閉時顯示選項名稱，提示一律用完整名稱', async () => {
+  connection.core.setWindows(true)
+  await settle()
+  const title = () => panel.groups.find((group) => group.id === 'ws')!.titleOptions[0]
+  expect(title()).toMatchObject({ label: '虛擬音效', note: '虛擬音效：關閉', off: true })
+  await connection.request('option.set', { id: title().id, item: 'dolby' })
+  await settle()
+  expect(title()).toMatchObject({ label: 'Dolby Atmos', note: '虛擬音效：Dolby Atmos for Headphones', off: false })
+})
+
+test('隱藏的項目不列在選單，重新顯示後回到原位', async () => {
+  connection.core.setWindows(true)
+  await settle()
+  const choices = () => panel.menuFor('ws')!.sections.flatMap(({ items }) => items.filter(({ kind }) => kind === 'radio'))
+  const before = choices().map(({ id }) => id)
+  const hidden = choices().find(({ checked }) => !checked)!.id
+  const [, id, item] = hidden.split('\n')
+  const update = async (hide: boolean) => {
+    await connection.request('option.item.update', { id, item, hidden: hide })
+    await settle()
+    return choices().map((choice) => choice.id)
+  }
+  expect(await update(true)).toEqual(before.filter((choice) => choice !== hidden))
+  expect(await update(false)).toEqual(before)
 })
 
 test('設定為英文_共用文字與插件文字一起改變', async () => {

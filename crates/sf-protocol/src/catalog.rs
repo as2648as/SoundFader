@@ -226,6 +226,12 @@ pub struct Choice {
     /// 消失後再次出現時，要不要重新套用使用者選過的項目
     #[serde(default, skip_serializing_if = "is_default")]
     pub on_return: OnReturn,
+    /// 直接顯示在群組標題時使用；沒寫時用 `name`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub short_name: Option<Label>,
+    /// 標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub symbol: Option<String>,
 }
 
 /// 推桿、群組或裝置消失後再次出現時，怎麼處理使用者選過的項目。
@@ -249,6 +255,12 @@ pub struct ChoiceItem {
     /// 這一項代表的系統裝置識別碼；對應同一個裝置的群組會直接顯示這一項
     #[serde(default, skip_serializing_if = "is_default")]
     pub system_device: Option<String>,
+    /// 直接顯示在群組標題時使用；沒寫時用 `name`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub short_name: Option<Label>,
+    /// 代表關閉；群組標題改顯示選項的名稱，讓人知道這裡可以設定
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub off: bool,
 }
 
 /// 執行一次的動作，沒有持續狀態。

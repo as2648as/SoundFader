@@ -2,7 +2,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import type { Action, Option, Pad } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
-  import { LEVEL_RANGE } from '../../state/pad-rules.ts'
+  import { LEVEL_RANGE, usableItems } from '../../state/pad-rules.ts'
   import NumberInput from '../base/NumberInput.svelte'
   import Segmented from '../base/Segmented.svelte'
   import SceneField from './SceneField.svelte'
@@ -59,10 +59,17 @@
   const options = $derived(
     Object.values(host.data().options).filter(
       (option) =>
-        option.items.length > 0 &&
+        usableItems(option).length > 0 &&
         (mode !== 'hold' || !option.risky || (action.type === 'option' && option.id === action.option)),
     ),
   )
+
+  /** 已經選了隱藏的項目時仍要列出，否則看不出目前選的是什麼。 */
+  const items = $derived.by(() => {
+    if (action.type !== 'option') return []
+    const { item: chosen, option } = action
+    return host.data().options[option]?.items.filter(({ id, hidden }) => !hidden || id === chosen) ?? []
+  })
 
   const switchValues = $derived([
     { value: 'on' as const, label: t('switchOn') },
@@ -93,7 +100,7 @@
     />
     {#if action.type === 'mute'}
       <Segmented
-        full
+        stretch
         label={title}
         options={muteValues}
         value={action.value}
@@ -125,7 +132,7 @@
       value={action.option}
       onchange={(event) => {
         const next = host.data().options[event.currentTarget.value]
-        onchange({ type: 'option', option: next.id, item: next.value ?? next.items[0].id })
+        onchange({ type: 'option', option: next.id, item: next.value ?? usableItems(next)[0].id })
       }}
     >
       {#if !(action.option in host.data().options)}<option value={action.option}>{t('target.missing')}</option>{/if}
@@ -138,7 +145,7 @@
       onchange={(event) => onchange({ ...action, item: event.currentTarget.value })}
     >
       {#if broken}<option value={action.item}>{t('target.missing')}</option>{/if}
-      {#each host.data().options[action.option]?.items ?? [] as item (item.id)}
+      {#each items as item (item.id)}
         <option value={item.id}>{host.say(item.name)}</option>
       {/each}
     </select>
@@ -153,7 +160,7 @@
       {#each Object.values(host.data().switches) as { id, name } (id)}<option value={id}>{host.say(name)}</option>{/each}
     </select>
     <Segmented
-      full
+      stretch
       label={title}
       options={switchValues}
       value={action.value}

@@ -214,14 +214,29 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
     for (plugin, catalog) in core.catalogs() {
         for option in &catalog.options {
             let key = Key::new(plugin, &option.id);
+            let mut body = Vec::new();
             let value = core.option_value(&key);
-            if value == before.core.option_value(&key) {
-                continue;
+            if value != before.core.option_value(&key)
+                && let Some(Value::Choice(item)) = value
+            {
+                body.push(Say::key("field.option").with("item", item_name(core, &key, &item)));
             }
-            if let Some(Value::Choice(item)) = value {
+            for item in &option.items {
+                let hidden = new.is_item_hidden(&key, &item.id);
+                if hidden != old.is_item_hidden(&key, &item.id) {
+                    let name = if hidden {
+                        "field.item.hidden"
+                    } else {
+                        "field.item.shown"
+                    };
+                    let item = Say::label(plugin, &item.name);
+                    body.push(Say::key(name).with("item", item));
+                }
+            }
+            if !body.is_empty() {
                 items.push(MessageItem {
                     title: Say::key("change.option").with("option", option_name(core, &key)),
-                    body: vec![Say::key("field.option").with("item", item_name(core, &key, &item))],
+                    body,
                     target: None,
                 });
             }
@@ -298,7 +313,7 @@ pub(crate) fn option_name(core: &Core, key: &Key) -> Say {
     )
 }
 
-fn item_name(core: &Core, key: &Key, item: &str) -> Say {
+pub(crate) fn item_name(core: &Core, key: &Key, item: &str) -> Say {
     core.catalog(&key.plugin)
         .and_then(|catalog| catalog.options.iter().find(|option| option.id == key.id))
         .and_then(|option| option.items.iter().find(|entry| entry.id == item))

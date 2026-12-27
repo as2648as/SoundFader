@@ -2,7 +2,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import { isFree } from '../../layout/pads.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
-  import { MIN_OPTIONS, optionTemplate, templates, type Template, type TemplateName } from '../../state/pad-rules.ts'
+  import { MIN_OPTIONS, optionTemplate, templates, type Template, type TemplateName, usableItems } from '../../state/pad-rules.ts'
 
   let { editor, x, y }: { editor: Editor; x: number; y: number } = $props()
 
@@ -28,7 +28,8 @@
   /** 目前輸出與整個插件的選項，做成一顆可以直接切換的按鈕。 */
   const optionList = $derived(
     Object.values(data.options).filter(
-      ({ targets, items }) => items.length >= MIN_OPTIONS && (targets.length === 0 || targets.includes(shown)),
+      (option) =>
+        usableItems(option).length >= MIN_OPTIONS && (option.targets.length === 0 || option.targets.includes(shown)),
     ),
   )
 
@@ -45,8 +46,8 @@
   }
 </script>
 
-{#snippet tile(label: string, mode: Template['mode'], onclick: () => void)}
-  <button type="button" {onclick}>{label}<small>{t(MODE_LABELS[mode])}</small></button>
+{#snippet tile(label: string, mode: Template['mode'], onclick: () => void, title?: string)}
+  <button type="button" {title} {onclick}>{label}<small>{t(MODE_LABELS[mode])}</small></button>
 {/snippet}
 
 <p>{t('newPadHint')}</p>
@@ -58,8 +59,12 @@
   {/each}
   {@render tile(t('applyScene'), 'tap', addScenePad)}
   {#each optionList as option (option.id)}
-    {@render tile(host.say(option.name), 'multi', () =>
-      add(host.say(option.name), optionTemplate(option, (item) => host.say(item.name))),
+    {@render tile(
+      host.say(option.shortName ?? option.name),
+      'multi',
+      () =>
+        add(host.say(option.name), optionTemplate(option, (item) => host.say(item.shortName ?? item.name))),
+      host.say(option.name),
     )}
   {/each}
 </div>

@@ -40,7 +40,15 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     headphones: ['耳機', '耳机', 'ヘッドホン', 'Headphones'],
     spatial: ['虛擬音效', '虚拟音效', '立体音響', 'Spatial sound'],
     off: ['關閉', '关闭', 'オフ', 'Off'],
-    default: ['Windows 預設', 'Windows 默认', 'Windows 既定', 'Windows default'],
+    default: ['Windows 預設輸出', 'Windows 默认输出', 'Windows の既定の出力', 'Windows default output'],
+    defaultShort: ['預設', '默认', '既定', 'Default'],
+    communications: [
+      'Windows 預設通訊裝置',
+      'Windows 默认通讯设备',
+      'Windows の既定の通信デバイス',
+      'Windows default communications device',
+    ],
+    communicationsShort: ['通訊', '通讯', '通信', 'Calls'],
     output: ['輸出到', '输出到', '出力先', 'Play on'],
     follow: ['跟隨 Windows 預設', '跟随 Windows 默认', 'Windows の既定に従う', 'Follow Windows default'],
     ownOutput: [
@@ -251,6 +259,42 @@ export function windowsSection(): Section {
   )
 }
 
+/** 12 個輸出時另外加入的群組；名稱長短比照實際使用的電腦。 */
+export function extraSections(): Section[] {
+  return [
+    section(
+      'matrix',
+      [
+        ['m1', 'ASIO4ALL v2', 'speaker', 0],
+        ['m2', 'VAIO2.OUT', 'volume-high', 0],
+        ['m3', 'VAIO3.OUT', 'volume-high', 0],
+      ],
+      [fader('f14', 'm2', 'matrix', 'sys', -6), fader('f15', 'm3', 'matrix', 'chat', -6)],
+    ),
+    section(
+      'windows',
+      [
+        ['ws4', 'VBMatrix In 3 (VB-Audio Matrix VAIO)', 'volume-high', -4],
+        ['ws5', 'VBMatrix In 4 (VB-Audio Matrix VAIO)', 'volume-high', -4],
+      ],
+      [],
+    ),
+  ]
+}
+
+/** 12 個輸出時，原有的群組改用裝置名稱與圖示。 */
+export const DEVICE_NAMES: Record<string, [name: string, icon: IconName]> = {
+  dac: ['Topping USB Audio Device', 'headphones'],
+  win: ['XV272U (NVIDIA High Definition Audio)', 'monitor'],
+  vmic: ['VAIO1.OUT', 'microphone'],
+  phone: ['VBAN1.OUT', 'cellphone'],
+  ws: ['XV272U (NVIDIA High Definition Audio)', 'monitor'],
+  ws2: ['VBMatrix In 1 (VB-Audio Matrix VAIO)', 'volume-high'],
+  ws3: ['VBMatrix In 2 (VB-Audio Matrix VAIO)', 'volume-high'],
+}
+
+export const TWELVE_OUTPUTS = ['m1', 'dac', 'win', 'vmic', 'm2', 'm3', 'phone', 'ws', 'ws2', 'ws3', 'ws4', 'ws5']
+
 export function windowsOptions({ groups, faders }: Section): Option[] {
   const option = (
     id: string,
@@ -267,12 +311,21 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     pending: false,
     targets,
     inTitle: false,
+    shortName: null,
+    symbol: null,
     moves: false,
     risky: false,
     enabled: true,
     ...change,
   })
-  const item = (id: string, name: Say, systemDevice: string | null = null) => ({ id, name, systemDevice })
+  const item = (id: string, name: Say, systemDevice: string | null = null) => ({
+    id,
+    name,
+    shortName: null,
+    off: false,
+    hidden: false,
+    systemDevice,
+  })
   const devices = groups.map((group) => item(group.id, group.defaultName))
   return [
     ...groups.map((group) =>
@@ -280,16 +333,25 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
         `spatial-${group.id}`,
         'spatial',
         [group.id],
-        [item('off', say('windows', 'off')), item('sonic', 'Windows Sonic'), item('dolby', 'Dolby Atmos')],
-        { value: 'off', inTitle: true },
+        [
+          { ...item('off', say('windows', 'off')), off: true },
+          { ...item('sonic', 'Windows Sonic for Headphones'), shortName: 'Windows Sonic' },
+          { ...item('dolby', 'Dolby Atmos for Headphones'), shortName: 'Dolby Atmos' },
+        ],
+        { value: 'off', inTitle: true, symbol: 'spatial' },
       ),
     ),
-    option(
-      'default',
-      'default',
-      [],
-      groups.map((group) => item(group.id, group.defaultName, group.systemDevice!.id)),
-      { value: 'ws' },
+    ...[
+      { id: 'default', value: 'ws', symbol: 'check' },
+      { id: 'communications', value: 'ws2', symbol: 'phone' },
+    ].map(({ id, ...change }) =>
+      option(
+        id,
+        id,
+        [],
+        groups.map((group) => item(group.id, group.defaultName, group.systemDevice!.id)),
+        { ...change, shortName: say('windows', `${id}Short`) },
+      ),
     ),
     ...faders
       .filter((app) => !app.master)
@@ -395,6 +457,8 @@ export const DEFAULT_SETTINGS: Settings = {
   align: 'center',
   padsOpen: true,
   engineInfo: 'off',
+  outputPosition: 'auto',
+  outputListWidth: 190,
   background: 'solid',
   micaBlur: 60,
   acrylicTransparency: 35,

@@ -62,7 +62,7 @@
   .popup {
     position: absolute;
     z-index: 18;
-    width: 232px;
+    width: 256px;
     max-height: calc(100% - 16px);
   }
 

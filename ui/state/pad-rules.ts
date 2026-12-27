@@ -128,11 +128,14 @@ export function templates(
   }
 }
 
+/** 可以選的項目；沒有授權或裝置不支援的已經隱藏。 */
+export const usableItems = (option: Option) => option.items.filter(({ hidden }) => !hidden)
+
 /** 把插件選項的每個項目做成一個選項。 */
 export const optionTemplate = (option: Option, nameOf: (item: Option['items'][number]) => string): Template => ({
   mode: 'multi',
   actions: [],
-  options: option.items.slice(0, MAX_OPTIONS).map((item) => ({
+  options: usableItems(option).slice(0, MAX_OPTIONS).map((item) => ({
     name: nameOf(item),
     actions: [{ type: 'option', option: option.id, item: item.id }],
   })),

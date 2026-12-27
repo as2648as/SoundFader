@@ -40,6 +40,9 @@ impl State {
             Operation::FaderRemove { id } => core.remove_fader(&id)?,
             Operation::FaderOrder { group, ids } => core.order_faders(&group, &ids)?,
             Operation::GroupUpdate { id, name, hidden } => core.update_group(&id, name, hidden)?,
+            Operation::OptionItemUpdate { id, item, hidden } => {
+                core.update_option_item(&id, &item, hidden)?;
+            }
             Operation::GroupOrder { ids } => core.order_groups(&ids)?,
             Operation::PadAdd(pad) => return Ok(json!({ "id": core.add_pad(pad)? })),
             Operation::PadUpdate(params) => {

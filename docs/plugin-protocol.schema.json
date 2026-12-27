@@ -176,6 +176,24 @@
         "scope": {
           "$ref": "#/definitions/Scope",
           "description": "屬於誰，決定顯示在哪個選單"
+        },
+        "shortName": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "直接顯示在群組標題時使用；沒寫時用 `name`"
+        },
+        "symbol": {
+          "description": "標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -192,6 +210,21 @@
         },
         "name": {
           "$ref": "#/definitions/Label"
+        },
+        "off": {
+          "description": "代表關閉；群組標題改顯示選項的名稱，讓人知道這裡可以設定",
+          "type": "boolean"
+        },
+        "shortName": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "直接顯示在群組標題時使用；沒寫時用 `name`"
         },
         "systemDevice": {
           "description": "這一項代表的系統裝置識別碼；對應同一個裝置的群組會直接顯示這一項",
@@ -1186,6 +1219,13 @@
             "$ref": "#/definitions/StateItem"
           },
           "type": "array"
+        },
+        "unusable": {
+          "description": "剛才嘗試後才知道在這裡不能用的項目，例如沒有授權",
+          "items": {
+            "$ref": "#/definitions/UnusableItem"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -1307,6 +1347,22 @@
       },
       "required": [
         "key"
+      ],
+      "type": "object"
+    },
+    "UnusableItem": {
+      "description": "選項的一個項目在這裡不能用。SoundFader 會把它從清單隱藏，使用者可以重新顯示。",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "option"
       ],
       "type": "object"
     },

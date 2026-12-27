@@ -9,10 +9,11 @@ use windows::Win32::Media::Audio::Endpoints::{
 };
 use windows::Win32::Media::Audio::{
     AUDIO_VOLUME_NOTIFICATION_DATA, AudioSessionDisconnectReason, AudioSessionState,
-    AudioSessionStateExpired, DEVICE_STATE, EDataFlow, ERole, IAudioSessionControl,
-    IAudioSessionEvents, IAudioSessionEvents_Impl, IAudioSessionNotification,
-    IAudioSessionNotification_Impl, IMMNotificationClient, IMMNotificationClient_Impl, eMultimedia,
-    eRender,
+    AudioSessionStateExpired, DEVICE_STATE, DisconnectReasonDeviceRemoval,
+    DisconnectReasonSessionLogoff, EDataFlow, ERole, IAudioSessionControl, IAudioSessionEvents,
+    IAudioSessionEvents_Impl, IAudioSessionNotification, IAudioSessionNotification_Impl,
+    IMMNotificationClient, IMMNotificationClient_Impl, PKEY_AudioEngine_DeviceFormat,
+    eCommunications, eMultimedia, eRender,
 };
 use windows::core::{BOOL, GUID, PCWSTR, Ref, Result};
 use windows_core::implement;
@@ -42,17 +43,21 @@ impl IMMNotificationClient_Impl for DeviceEvents_Impl {
     }
 
     fn OnDefaultDeviceChanged(&self, flow: EDataFlow, role: ERole, _: &PCWSTR) -> Result<()> {
-        // 每種用途各通知一次，只看畫面顯示的那一種
-        if flow == eRender && role == eMultimedia {
+        // 每種用途各通知一次；一般與多媒體一起設定，只看其中一種
+        if flow == eRender && (role == eMultimedia || role == eCommunications) {
             self.0.send(Signal::DevicesChanged);
         }
         Ok(())
     }
 
-    fn OnPropertyValueChanged(&self, _: &PCWSTR, key: &PROPERTYKEY) -> Result<()> {
+    fn OnPropertyValueChanged(&self, device: &PCWSTR, key: &PROPERTYKEY) -> Result<()> {
         // 其他屬性經常改變，和畫面無關
         if *key == PKEY_Device_FriendlyName {
             self.0.send(Signal::DevicesChanged);
+        } else if *key == PKEY_AudioEngine_DeviceFormat {
+            // SAFETY: 由 Windows 提供，在這次呼叫期間有效
+            let device = String::from_utf16_lossy(unsafe { device.as_wide() });
+            self.0.send(Signal::DeviceReset(device));
         }
         Ok(())
     }
@@ -93,6 +98,7 @@ impl IAudioSessionNotification_Impl for SessionsEvents_Impl {
 #[implement(IAudioSessionEvents)]
 pub struct SessionEvents {
     pub id: SessionId,
+    pub device: String,
     pub signals: Arc<Signals<Signal>>,
 }
 
@@ -127,7 +133,11 @@ impl IAudioSessionEvents_Impl for SessionEvents_Impl {
         Ok(())
     }
 
-    fn OnSessionDisconnected(&self, _: AudioSessionDisconnectReason) -> Result<()> {
+    fn OnSessionDisconnected(&self, reason: AudioSessionDisconnectReason) -> Result<()> {
+        // 除了裝置移除與登出，其他都是格式改變這類裝置仍在的情況，程式通常會重新連線
+        if reason != DisconnectReasonDeviceRemoval && reason != DisconnectReasonSessionLogoff {
+            self.signals.send(Signal::DeviceReset(self.device.clone()));
+        }
         self.signals.send(Signal::SessionEnded(self.id));
         Ok(())
     }
