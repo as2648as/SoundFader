@@ -6,6 +6,7 @@
   import type { ChannelEvents, GroupView } from '../state/view.ts'
   import EditPanel from './edit/EditPanel.svelte'
   import HiddenGroup from './edit/HiddenGroup.svelte'
+  import PadEditor from './edit/PadEditor.svelte'
   import GroupOptions from './GroupOptions.svelte'
   import OutputGroup from './OutputGroup.svelte'
   import OutputTabs from './OutputTabs.svelte'
@@ -157,15 +158,20 @@
         {/if}
       </div>
     </div>
-    {#if panel.pads.length > 0}
+    {#if panel.pads.length > 0 || editor.active}
+      {#snippet padEditor()}<PadEditor {editor} pads={panel.pads} />{/snippet}
       <PadArea
         pads={panel.pads}
         open={settings.padsOpen}
         {menuPad}
-        ontoggle={() => panel.updateSettings({ padsOpen: !settings.padsOpen })}
+        ontoggle={() => {
+          if (settings.padsOpen) editor.padsClosed()
+          panel.updateSettings({ padsOpen: !settings.padsOpen })
+        }}
         onpress={(id) => panel.pressPad(id)}
         onrelease={(id) => panel.releasePad(id)}
         onmenu={onpadmenu}
+        editor={editor.active ? padEditor : undefined}
       />
     {/if}
   </main>

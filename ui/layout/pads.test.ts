@@ -1,5 +1,15 @@
 import { expect, test } from 'vitest'
-import { isFree, maxRows, movePad, resizePad, shownFontSize, type PlacedPad } from './pads.ts'
+import {
+  cellsMoved,
+  freeCells,
+  insideGrid,
+  isFree,
+  maxRows,
+  movePad,
+  resizePad,
+  shownFontSize,
+  type PlacedPad,
+} from './pads.ts'
 
 const pad = (id: string, x: number, y: number, w = 2, h = 1): PlacedPad => ({ id, x, y, w, h })
 const always = () => true
@@ -45,6 +55,21 @@ test.each([
   ['已經用到第三列的矮視窗', 380, [pad('a', 0, 2)], 3],
 ])('%s_按鈕區列數上限正確', (_case, height, pads, rows) => {
   expect(maxRows(height, 336, pads)).toBe(rows)
+})
+
+test('還沒放按鈕的格子_逐格列出', () => {
+  expect(freeCells([pad('a', 0, 0, 7), pad('b', 0, 1, 6)], 2)).toEqual([
+    { x: 7, y: 0 },
+    { x: 6, y: 1 },
+    { x: 7, y: 1 },
+  ])
+})
+
+test('拖曳超過半格_換到下一格，並留在格線內', () => {
+  // 812 寬、間距 4 時一欄是 102，一列是 50
+  expect(cellsMoved(52, -26, 812, 4)).toEqual({ columns: 1, rows: -1 })
+  expect(cellsMoved(50, 24, 812, 4)).toEqual({ columns: 0, rows: 0 })
+  expect(insideGrid(pad('a', 7, -1, 2), 2)).toEqual({ x: 6, y: 0 })
 })
 
 test('文字放不下_縮小顯示的字但不低於 9px', () => {

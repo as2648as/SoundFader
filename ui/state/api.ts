@@ -293,6 +293,9 @@ export interface Route {
 /** 可以設定的按鈕欄位；其餘由核心計算。 */
 export type PadSetup = Omit<Pad, 'id' | 'lamp' | 'current' | 'armed' | 'enabled' | 'risky' | 'broken'>
 
+/** 外觀也只要寫要改的欄位。 */
+export type PadChange = Partial<Omit<PadSetup, 'style'>> & { style?: Partial<Pad['style']> }
+
 export interface FaderChange {
   /** null 恢復預設。 */
   name?: string | null
@@ -329,6 +332,13 @@ export interface Methods {
   'fader.remove': [params: ById, result: { undo: string }]
   'group.update': [params: ById & { name?: string | null; hidden?: boolean }, result: Nothing]
   'changes.undo': [params: { undo: string }, result: Nothing]
+  'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h' | 'mode'> & Partial<PadSetup>, result: ById]
+  'pad.update': [params: ById & PadChange, result: Nothing]
+  'pad.place': [params: { pads: (ById & Pick<Pad, 'x' | 'y' | 'w' | 'h'>)[] }, result: Nothing]
+  'pad.remove': [params: ById, result: { undo: string }]
+  /** 存下目前的音量、靜音與選項。 */
+  'scene.add': [params: { name: string }, result: ById]
+  'scene.update': [params: ById & { name?: string; capture?: true }, result: Nothing]
   'pad.press': [params: ById, result: Pressed]
   'pad.release': [params: ById, result: Nothing]
   'pad.choose': [params: ById & { option: number }, result: Pressed]

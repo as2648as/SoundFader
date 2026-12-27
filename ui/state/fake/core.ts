@@ -1,6 +1,7 @@
 /** 假的核心：照控制接口回應，規則只做到能讓畫面走到每種狀態。 */
 import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
 import { arrange } from '../../layout/order.ts'
+import { isFree } from '../../layout/pads.ts'
 import { allPairs, overlap } from '../../layout/routes.ts'
 import {
   ApiError,
@@ -21,6 +22,7 @@ import {
   type Say,
   type Settings,
   type Snapshot,
+  type Target,
 } from '../api.ts'
 import {
   DEFAULT_SETTINGS,
@@ -32,6 +34,7 @@ import {
   matrixSection,
   matrixSources,
   meetingPad,
+  pad as createPad,
   padText,
   plugin,
   pluginTexts,
@@ -55,10 +58,12 @@ const WHOLES = ['groupOrder', 'scenes', 'sources', 'settings', 'access'] as cons
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 
-/** 一支推桿要改成的值。 */
+/** 一支推桿、選項或開關要改成的值。 */
 interface Goal {
   db?: Db
   mute?: boolean
+  item?: string | null
+  on?: boolean
 }
 type Plan = Map<string, Goal>
 
@@ -92,6 +97,8 @@ export class FakeCore implements Connection {
   /** 群組與推桿原本的順序，不受隱藏與鎖定影響。 */
   #groupOrder: string[]
   #order = new Map<string, string[]>()
+  /** 每個場景存的內容；介面只看得到名稱。 */
+  #scenes = new Map<string, Plan>()
   /** 可以復原的刪除。 */
   #undo = new Map<string, () => void>()
   #systemLocale: Locale
@@ -194,9 +201,20 @@ export class FakeCore implements Connection {
       pad.lamp = this.#lampOf(pad)
       if (pad.mode === 'multi') pad.current = this.#currentOption(pad)
       const actions = pad.mode === 'multi' ? pad.options.flatMap((option) => option.actions) : pad.actions
-      const targets = [...this.#plan(actions).keys()]
-      const usable = targets.some((id) => faders[id].enabled)
-      pad.enabled = actions.some((action) => action.type === 'command' && commands[action.command].enabled) || usable
+      const usable = [...this.#plan(actions).keys()].some((id) => this.#current(id))
+      const runs = actions.some((action) => action.type === 'command' && commands[action.command]?.enabled)
+      pad.enabled = actions.length === 0 || runs || usable
+      pad.risky = actions.some(
+        (action) =>
+          (action.type === 'command' && commands[action.command]?.risky) ||
+          (action.type === 'option' && this.#state.options[action.option]?.risky),
+      )
+      const lists = pad.mode === 'multi' ? pad.options.map((option) => option.actions) : [pad.actions]
+      pad.broken = lists.flatMap((list, index) =>
+        list.flatMap((action, at) =>
+          this.#isBroken(action) ? [{ option: pad.mode === 'multi' ? index : null, action: at }] : [],
+        ),
+      )
     }
   }
 
@@ -259,45 +277,102 @@ export class FakeCore implements Connection {
   /** 算出動作的目標值，後面的動作蓋過前面的。 */
   #plan(actions: Action[]): Plan {
     const plan: Plan = new Map()
-    const { faders } = this.#state
+    const { faders, switches } = this.#state
+    const at = (id: string) => {
+      const goal = plan.get(id) ?? {}
+      plan.set(id, goal)
+      return goal
+    }
     for (const action of actions) {
+      if (action.type === 'scene') {
+        for (const [id, goal] of this.#scenes.get(action.scene) ?? []) Object.assign(at(id), goal)
+      } else if (action.type === 'option') at(action.option).item = action.item
+      else if (action.type === 'switch') {
+        at(action.switch).on = action.value === 'toggle' ? !switches[action.switch]?.on : action.value === 'on'
+      }
       if (!('target' in action)) continue
-      const { target } = action
-      const ids = Object.values(faders)
-        .filter((fader) => {
-          if (target.type === 'faders') return target.ids.includes(fader.id)
-          if (target.type === 'masters') return fader.master
-          if (target.type === 'identity') return fader.identity === target.id
-          return fader.plugin === 'matrix' && fader.routes.some((route) => route.source === target.id)
-        })
-        .map((fader) => fader.id)
-      for (const id of ids) {
-        const goal = plan.get(id) ?? {}
+      for (const id of this.#targets(action.target)) {
+        const goal = at(id)
         if (action.type === 'mute') goal.mute = action.value === 'toggle' ? !faders[id].mute : action.value === 'on'
         if (action.type === 'volume') goal.db = action.db
-        plan.set(id, goal)
+        if (action.type === 'adjust') {
+          const from = goal.db ?? faders[id].db
+          if (typeof from === 'number') goal.db = Math.min(faders[id].range!.max as number, from + action.by)
+        }
       }
     }
     return plan
   }
 
-  /** 逐項比對能操作的推桿，回傳 [項目數, 符合數]。 */
+  #targets(target: Target): string[] {
+    return Object.values(this.#state.faders)
+      .filter((fader) => {
+        if (target.type === 'faders') return target.ids.includes(fader.id)
+        if (target.type === 'masters') return fader.master
+        if (target.type === 'identity') return fader.identity === target.id
+        return fader.plugin === 'matrix' && fader.routes.some((route) => route.source === target.id)
+      })
+      .map((fader) => fader.id)
+  }
+
+  /** 目前的值；不存在或不能操作時是 null。 */
+  #current(id: string): Goal | null {
+    const { faders, options, switches } = this.#state
+    if (faders[id]) return faders[id].enabled ? { db: faders[id].db!, mute: faders[id].mute! } : null
+    if (options[id]) return options[id].enabled ? { item: options[id].value } : null
+    if (switches[id]) return switches[id].enabled ? { on: switches[id].on! } : null
+    return null
+  }
+
+  /** 逐項比對能操作的項目，回傳 [項目數, 符合數]。 */
   #matches(plan: Plan): [total: number, matched: number] {
     let [total, matched] = [0, 0]
     for (const [id, goal] of plan) {
-      const fader = this.#state.faders[id]
-      if (!fader?.enabled) continue
-      for (const key of ['db', 'mute'] as const) {
-        if (goal[key] === undefined) continue
+      const current = this.#current(id)
+      if (!current) continue
+      for (const key of Object.keys(goal) as (keyof Goal)[]) {
         total++
-        if (fader[key] === goal[key]) matched++
+        if (current[key] === goal[key]) matched++
       }
     }
     return [total, matched]
   }
 
   #assign(plan: Plan) {
-    for (const [id, goal] of plan) if (this.#state.faders[id]?.enabled) Object.assign(this.#state.faders[id], goal)
+    const { faders, options, switches } = this.#state
+    for (const [id, { item, on, ...level }] of plan) {
+      if (!this.#current(id)) continue
+      if (faders[id]) Object.assign(faders[id], level)
+      if (on !== undefined) switches[id].on = on
+      if (item == null || options[id].value === item) continue
+      if (options[id].moves) this.#moveApp(options[id].targets[0], id, item)
+      else options[id].value = item
+    }
+  }
+
+  /** 存下目前能操作的音量、靜音與選項。 */
+  #capture(): Plan {
+    const { faders, options } = this.#state
+    const ids = [...Object.keys(faders), ...Object.keys(options).filter((id) => !options[id].risky)]
+    return new Map(ids.flatMap((id) => (this.#current(id) ? [[id, this.#current(id)!] as const] : [])))
+  }
+
+  #isBroken = (action: Action): boolean => {
+    const { faders, options, switches, commands } = this.#state
+    switch (action.type) {
+      case 'scene':
+        return !this.#scenes.has(action.scene)
+      case 'option':
+        return !options[action.option]?.items.some(({ id }) => id === action.item)
+      case 'switch':
+        return !(action.switch in switches)
+      case 'command':
+        return !(action.command in commands)
+      default:
+        return action.target.type === 'faders'
+          ? action.target.ids.some((id) => !(id in faders))
+          : this.#targets(action.target).length === 0
+    }
   }
 
   #lampOf(pad: Pad): Pad['lamp'] {
@@ -322,8 +397,8 @@ export class FakeCore implements Connection {
     const to = this.#plan(pad.actions)
     const from: Plan = new Map()
     for (const [id, goal] of to) {
-      const { db, mute } = this.#state.faders[id]
-      from.set(id, { ...(goal.db !== undefined && { db: db! }), ...(goal.mute !== undefined && { mute: mute! }) })
+      const current = this.#current(id)
+      if (current) from.set(id, Object.fromEntries(Object.keys(goal).map((key) => [key, current[key as keyof Goal]])))
     }
     this.#engaged.set(pad.id, { from, to })
     this.#assign(to)
@@ -333,13 +408,14 @@ export class FakeCore implements Connection {
     const engaged = this.#engaged.get(id)
     this.#engaged.delete(id)
     if (!engaged) return
-    for (const [faderId, goal] of engaged.from) {
-      const fader = this.#state.faders[faderId]
-      const applied = engaged.to.get(faderId)!
-      // 使用者自己動過的推桿不還原
-      if (goal.db !== undefined && fader.db === applied.db) fader.db = goal.db
-      if (goal.mute !== undefined && fader.mute === applied.mute) fader.mute = goal.mute
+    const kept: Plan = new Map()
+    for (const [target, goal] of engaged.from) {
+      const [current, applied] = [this.#current(target), engaged.to.get(target)!]
+      // 使用者自己動過的部分不還原
+      const keys = (Object.keys(goal) as (keyof Goal)[]).filter((key) => current?.[key] === applied[key])
+      kept.set(target, Object.fromEntries(keys.map((key) => [key, goal[key]])))
     }
+    this.#assign(kept)
   }
 
   /** 等待再按一次；時間到就取消。 */
@@ -351,7 +427,7 @@ export class FakeCore implements Connection {
 
   #press(pad: Pad): Pressed {
     if (this.scenario.padFails && pad.id === 'micall') this.fail(false)
-    if (pad.confirm && this.#armed !== pad.id) {
+    if ((pad.confirm || pad.risky) && this.#armed !== pad.id) {
       this.#arm(pad.id)
       return { status: 'confirm' }
     }
@@ -365,7 +441,10 @@ export class FakeCore implements Connection {
         }
       } else this.#engage(pad)
     } else if (pad.mode === 'hold') this.#engage(pad)
-    else {
+    else if (pad.mode === 'multi') {
+      const next = pad.current === null ? 0 : (pad.current + 1) % pad.options.length
+      this.#assign(this.#plan(pad.options[next].actions))
+    } else {
       this.#assign(this.#plan(pad.actions))
       if (pad.actions.some((action) => action.type === 'command')) this.#restart()
     }
@@ -481,7 +560,7 @@ export class FakeCore implements Connection {
     const name = { key: 'name.fader', args: { fader: 'Chat', group: '虛擬麥克風' } }
     return [
       {
-        title: { key: 'change.pad.add', args: { pad: padText('meeting', this.#locale) } },
+        title: { key: 'change.pad.add', args: { pad: padText('meeting', this.#locale)! } },
         body: [
           { key: 'action.mute.on', args: { target: 'Browser' } },
           { key: 'action.volume', args: { target: 'System', db: -20 } },
@@ -779,6 +858,50 @@ export class FakeCore implements Connection {
       restore()
       return {}
     },
+    'pad.add': (setup) => {
+      const id = `p${this.#nextId++}`
+      this.#checkPlace({ ...setup, id })
+      this.#state.pads[id] = createPad(id, setup.x, setup.y, this.#locale, setup)
+      return { id }
+    },
+    'pad.update': ({ id, style, ...change }) => {
+      const pad = this.#state.pads[id]
+      if (!pad) throw new ApiError('notFound', id)
+      if (change.mode || change.actions) this.#disengage(id)
+      Object.assign(pad, structuredClone(change))
+      Object.assign(pad.style, style)
+      return {}
+    },
+    'pad.place': ({ pads }) => {
+      const before = pads.map(({ id }) => ({ ...this.#state.pads[id] }))
+      for (const place of pads) Object.assign(this.#state.pads[place.id], place)
+      try {
+        for (const place of pads) this.#checkPlace(place)
+      } catch (error) {
+        for (const pad of before) this.#state.pads[pad.id] = pad
+        throw error
+      }
+      return {}
+    },
+    'pad.remove': ({ id }) => {
+      const pad = this.#state.pads[id]
+      this.#disengage(id)
+      delete this.#state.pads[id]
+      return this.#undoable(pad && (() => (this.#state.pads[id] = pad)))
+    },
+    'scene.add': ({ name }) => {
+      const id = `s${this.#nextId++}`
+      this.#scenes.set(id, this.#capture())
+      this.#state.scenes.push({ id, name })
+      return { id }
+    },
+    'scene.update': ({ id, name, capture }) => {
+      const scene = this.#state.scenes.find((one) => one.id === id)
+      if (!scene) throw new ApiError('notFound', id)
+      if (name !== undefined) scene.name = name.trim()
+      if (capture) this.#scenes.set(id, this.#capture())
+      return {}
+    },
     'pad.press': ({ id }) => {
       const pad = this.#pad(id)
       if (pad.mode === 'multi' && pad.pick === 'menu') throw new ApiError('invalidParams', id)
@@ -834,13 +957,17 @@ export class FakeCore implements Connection {
     },
   }
 
+  #checkPlace(place: Pick<Pad, 'id' | 'x' | 'y' | 'w' | 'h'>) {
+    if (!isFree(place, Object.values(this.#state.pads), 4, [place.id])) throw new ApiError('conflict', place.id)
+  }
+
   /** 程式用插件提供的圖示，其他的沒有預設圖示。 */
   #originalIcon = ({ plugin, identity }: Fader) =>
     plugin === 'windows' && identity !== null ? { plugin, id: identity } : null
 
   #translatePads() {
     for (const pad of Object.values(this.#state.pads)) {
-      pad.text = padText(pad.id, this.#locale)
+      pad.text = padText(pad.id, this.#locale) ?? pad.text
     }
   }
 

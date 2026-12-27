@@ -1,8 +1,10 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
   import { usedRows } from '../layout/pads.ts'
   import type { PadView } from '../state/view.ts'
   import Pad from './Pad.svelte'
+  import PadGrid from './PadGrid.svelte'
 
   interface Props {
     pads: PadView[]
@@ -13,9 +15,11 @@
     onpress: (id: string) => void
     onrelease: (id: string) => void
     onmenu: (id: string, anchor: HTMLElement) => void
+    /** 編輯版面時，換成可以移動與新增按鈕的格線。 */
+    editor?: Snippet
   }
 
-  let { pads, open, menuPad, ontoggle, onpress, onrelease, onmenu }: Props = $props()
+  let { pads, open, menuPad, ontoggle, onpress, onrelease, onmenu, editor }: Props = $props()
 
   /** 收合後仍要看得出有靜音按鈕啟用中。 */
   const muting = $derived(!open && pads.some((pad) => pad.mutes && (pad.lamp === 'on' || pad.lamp === 'half')))
@@ -27,8 +31,10 @@
     {#if muting}<i title={t('mute')}></i>{/if}
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5" /></svg>
   </button>
-  {#if open}
-    <div class="grid" style:--rows={usedRows(pads)}>
+  {#if open && editor}
+    {@render editor()}
+  {:else if open}
+    <PadGrid rows={usedRows(pads)}>
       {#each pads as pad (pad.id)}
         <Pad
           {pad}
@@ -38,7 +44,7 @@
           onmenu={(anchor) => onmenu(pad.id, anchor)}
         />
       {/each}
-    </div>
+    </PadGrid>
   {/if}
 </div>
 
@@ -91,18 +97,5 @@
 
   .area:not(.open) svg {
     transform: rotate(180deg);
-  }
-
-  .grid {
-    display: grid;
-    grid-template-rows: repeat(var(--rows), 42px);
-    grid-template-columns: repeat(8, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  @container content (max-width: 640px) {
-    .grid {
-      column-gap: 4px;
-    }
   }
 </style>

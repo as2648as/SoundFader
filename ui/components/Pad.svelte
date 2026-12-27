@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte.ts'
-  import { shownFontSize } from '../layout/pads.ts'
+  import type { Snippet } from 'svelte'
+  import { padTextColor, shownFontSize } from '../layout/pads.ts'
   import type { PadView } from '../state/view.ts'
 
   interface Props {
@@ -9,33 +10,27 @@
     onpress: () => void
     onrelease: () => void
     onmenu: (anchor: HTMLElement) => void
+    /** 編輯版面時按下是選取，不執行動作。 */
+    edit?: { selected: boolean; dragging: boolean; limited: boolean; translate?: string; handle: Snippet; onselect: () => void }
   }
 
-  let { pad, menuOpen, onpress, onrelease, onmenu }: Props = $props()
-
-  const DARK_TEXT = '#10151f'
-  const LIGHT_TEXT = '#eef2f9'
+  let { pad, menuOpen, onpress, onrelease, onmenu, edit }: Props = $props()
 
   const text = $derived(pad.armed ? t('pressAgain') : pad.text)
   const option = $derived(pad.current === null ? t('customOption') : pad.options[pad.current])
-  const textColor = $derived(
-    pad.color ?? (pad.background && brightness(pad.background) > 140 ? DARK_TEXT : LIGHT_TEXT),
-  )
+  const textColor = $derived(padTextColor(pad.color, pad.background))
   const pressed = $derived(
-    pad.mode === 'tap' || pad.mode === 'multi'
-      ? undefined
-      : ({ on: 'true', half: 'mixed', off: 'false', none: 'false' } as const)[pad.lamp],
+    edit
+      ? edit.selected
+      : pad.mode === 'tap' || pad.mode === 'multi'
+        ? undefined
+        : ({ on: 'true', half: 'mixed', off: 'false', none: 'false' } as const)[pad.lamp],
   )
 
   let holding = false
 
-  function brightness(color: string): number {
-    const [r, g, b] = [1, 3, 5].map((start) => parseInt(color.slice(start, start + 2), 16))
-    return r * 0.299 + g * 0.587 + b * 0.114
-  }
-
   function hold() {
-    if (holding || !pad.enabled) return
+    if (holding || !pad.enabled || edit) return
     holding = true
     onpress()
   }
@@ -47,20 +42,21 @@
   }
 
   function onclick(event: MouseEvent & { currentTarget: HTMLElement }) {
+    if (edit) return edit.onselect()
     if (pad.mode === 'hold') return
     if (pad.opensMenu) onmenu(event.currentTarget)
     else onpress()
   }
 
   function onpointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (pad.mode !== 'hold' || event.button !== 0) return
+    if (pad.mode !== 'hold' || event.button !== 0 || edit) return
     // 按住後滑出按鈕再放開，也要收到放開的事件
     event.currentTarget.setPointerCapture(event.pointerId)
     hold()
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (pad.mode !== 'hold' || (event.key !== ' ' && event.key !== 'Enter')) return
+    if (pad.mode !== 'hold' || edit || (event.key !== ' ' && event.key !== 'Enter')) return
     event.preventDefault()
     if (!event.repeat) hold()
   }
@@ -92,11 +88,17 @@
 
 <button
   type="button"
-  class={['pad', pad.lamp, pad.align, { mutes: pad.mutes, armed: pad.armed, multi: pad.mode === 'multi' }]}
+  class={[
+    'pad',
+    pad.lamp,
+    pad.align,
+    { mutes: pad.mutes, armed: pad.armed, multi: pad.mode === 'multi', broken: edit && pad.broken },
+    edit && ['editing', { selected: edit.selected, dragging: edit.dragging, limited: edit.limited }],
+  ]}
   title={pad.text}
   aria-pressed={pressed}
-  aria-haspopup={pad.opensMenu ? 'menu' : undefined}
-  aria-expanded={pad.opensMenu ? menuOpen : undefined}
+  aria-haspopup={pad.opensMenu && !edit ? 'menu' : undefined}
+  aria-expanded={pad.opensMenu && !edit ? menuOpen : undefined}
   disabled={!pad.enabled}
   data-pad={pad.id}
   style:--x={pad.x}
@@ -105,6 +107,7 @@
   style:--h={pad.h}
   style:font-weight={pad.bold ? 700 : 400}
   style:font-style={pad.italic ? 'italic' : 'normal'}
+  style:translate={edit?.translate}
   style:color={textColor}
   style:--custom={pad.background}
   {onclick}
@@ -125,6 +128,7 @@
       {/if}
     </span>
   {/if}
+  {@render edit?.handle()}
   {#key pad.failures}{#if pad.failures}<span class="flash"></span>{/if}{/key}
 </button>
 
@@ -245,6 +249,31 @@
     .pad.armed::after {
       display: none;
     }
+  }
+
+  .editing {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .broken {
+    border-style: dashed;
+    border-color: #ffb454;
+  }
+
+  .selected {
+    border-color: var(--live);
+  }
+
+  /* 調整大小時，已經不能再大或再小 */
+  .limited {
+    border-color: #ffb454;
+  }
+
+  .dragging {
+    z-index: 3;
+    opacity: 0.85;
+    pointer-events: none;
   }
 
   .flash {

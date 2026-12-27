@@ -5,6 +5,9 @@ import {
   type Fader,
   type FaderChange,
   type Group,
+  type Pad,
+  type PadChange,
+  type Params,
   type Route,
   type Say,
   type Snapshot,
@@ -16,7 +19,10 @@ export type Selection =
   /** 推桿或總推桿；沒有總推桿的群組也用它的識別碼。 */
   | { kind: 'channel'; id: string }
   | { kind: 'newFader' }
-  | { kind: 'deleted'; id: string; name: string; undo: string }
+  | { kind: 'pad'; id: string }
+  /** 在這一格新增按鈕。 */
+  | { kind: 'newPad'; x: number; y: number }
+  | { kind: 'deleted'; what: 'fader' | 'pad'; id: string; name: string; undo: string }
 
 /** 編輯需要從面板取得的東西。 */
 export interface EditorHost {
@@ -40,6 +46,8 @@ export class Editor {
   #selection = $state.raw<Selection | null>(null)
   /** 上一次修改失敗的原因；選別的東西或下一次修改成功後清掉。 */
   failure = $state<ErrorCode | null>(null)
+  /** 按鈕設定開著哪一頁；換另一顆按鈕時維持同一頁。 */
+  padTab = $state<'actions' | 'look'>('actions')
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -58,9 +66,10 @@ export class Editor {
   /** 選取的項目被別處移除時，側欄跟著關閉。 */
   selection: Selection | null = $derived.by(() => {
     const selected = this.#selection
-    if (selected?.kind !== 'channel') return selected
-    const { faders, groups } = this.host.data()
-    return selected.id in faders || selected.id in groups ? selected : null
+    const { faders, groups, pads } = this.host.data()
+    if (selected?.kind === 'channel') return selected.id in faders || selected.id in groups ? selected : null
+    if (selected?.kind === 'pad') return selected.id in pads ? selected : null
+    return selected
   })
 
   enter() {
@@ -146,11 +155,63 @@ export class Editor {
     const { data, channelName, request } = this.host
     const name = channelName(data().faders[id])
     const removed = await this.run(request('fader.remove', { id }))
-    if (removed) this.select({ kind: 'deleted', id, name, undo: removed.undo })
+    if (removed) this.select({ kind: 'deleted', what: 'fader', id, name, undo: removed.undo })
   }
 
   /** 復原剛才的刪除，並重新選取它。 */
-  async undo({ id, undo }: Extract<Selection, { kind: 'deleted' }>) {
-    if (await this.run(this.host.request('changes.undo', { undo }))) this.openChannel(id)
+  async undo({ what, id, undo }: Extract<Selection, { kind: 'deleted' }>) {
+    if (!(await this.run(this.host.request('changes.undo', { undo })))) return
+    if (what === 'pad') this.select({ kind: 'pad', id })
+    else this.openChannel(id)
+  }
+
+  // ---- 按鈕 ----
+
+  /** 再點一次已經選取的按鈕會關閉側欄。 */
+  togglePad(id: string) {
+    const { selection } = this
+    this.select(selection?.kind === 'pad' && selection.id === id ? null : { kind: 'pad', id })
+  }
+
+  toggleCell(x: number, y: number) {
+    const { selection } = this
+    this.select(selection?.kind === 'newPad' && selection.x === x && selection.y === y ? null : { kind: 'newPad', x, y })
+  }
+
+  /** 收合按鈕區後看不到按鈕，側欄跟著關閉。 */
+  padsClosed() {
+    if (this.selection?.kind === 'pad' || this.selection?.kind === 'newPad') this.select(null)
+  }
+
+  async addPad(setup: Params<'pad.add'>) {
+    const added = await this.run(this.host.request('pad.add', setup))
+    if (!added) return
+    this.padTab = 'actions'
+    this.select({ kind: 'pad', id: added.id })
+  }
+
+  updatePad(id: string, change: PadChange) {
+    return this.run(this.host.request('pad.update', { id, ...change }))
+  }
+
+  /** 移動、縮放或對調；一次送出，兩顆按鈕才不會互相壓到。 */
+  placePads(pads: Params<'pad.place'>['pads']) {
+    return this.run(this.host.request('pad.place', { pads }))
+  }
+
+  async removePad(pad: Pad, name: string) {
+    const removed = await this.run(this.host.request('pad.remove', { id: pad.id }))
+    if (removed) this.select({ kind: 'deleted', what: 'pad', id: pad.id, name, undo: removed.undo })
+  }
+
+  // ---- 場景 ----
+
+  /** 把目前的音量、靜音與選項存成新場景，回傳它的識別碼。 */
+  async addScene(name: string): Promise<string | null> {
+    return (await this.run(this.host.request('scene.add', { name })))?.id ?? null
+  }
+
+  updateScene(id: string, change: { name?: string; capture?: true }) {
+    return this.run(this.host.request('scene.update', { id, ...change }))
   }
 }

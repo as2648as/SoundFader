@@ -7,6 +7,9 @@
   import GroupPanel from './GroupPanel.svelte'
   import Inspector from './Inspector.svelte'
   import NewFaderPanel from './NewFaderPanel.svelte'
+  import NewPadPanel from './NewPadPanel.svelte'
+  import { padElement } from './pad-measure.ts'
+  import PadPanel from './PadPanel.svelte'
 
   let { editor, selection }: { editor: Editor; selection: Selection } = $props()
 
@@ -20,18 +23,24 @@
         return host.groupName(group ?? host.data().groups[fader!.group])
       case 'newFader':
         return t('addFader')
+      case 'pad':
+        return t('padSettings')
+      case 'newPad':
+        return t('addPad')
       case 'deleted':
-        return t('deletedFader')
+        return t(selection.what === 'pad' ? 'deletedPad' : 'deletedFader')
     }
   })
 
   /** 側欄開啟後主畫面變小，選取的推桿可能被擠到看不見的地方。 */
   function keepVisible() {
-    if (selection.kind !== 'channel') return
-    const id = CSS.escape(selection.id)
-    void tick().then(() =>
-      document.querySelector(`[data-channel=${id}]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
-    )
+    const find = {
+      channel: (id: string) => document.querySelector(`[data-channel=${CSS.escape(id)}]`),
+      pad: padElement,
+    }
+    if (selection.kind !== 'channel' && selection.kind !== 'pad') return
+    const { kind, id } = selection
+    void tick().then(() => find[kind](id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
   }
 </script>
 
@@ -44,6 +53,10 @@
         <FaderPanel {editor} {fader} />
       {:else if selection.kind === 'newFader'}
         <NewFaderPanel {editor} />
+      {:else if selection.kind === 'pad'}
+        <PadPanel {editor} pad={host.data().pads[selection.id]} />
+      {:else if selection.kind === 'newPad'}
+        <NewPadPanel {editor} x={selection.x} y={selection.y} />
       {:else if selection.kind === 'deleted'}
         <DeletedPanel {editor} deleted={selection} />
       {/if}

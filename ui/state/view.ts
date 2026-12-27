@@ -69,6 +69,8 @@ export interface PadView {
   options: string[]
   current: number | null
   opensMenu: boolean
+  /** 有動作找不到目標，編輯版面時標示。 */
+  broken: boolean
 }
 
 export interface LampView {

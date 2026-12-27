@@ -293,6 +293,7 @@ export class Panel {
       options: pad.options.map((option) => option.name.trim() || t('name.untitled')),
       current: pad.current,
       opensMenu: pad.mode === 'multi' && pad.pick === 'menu',
+      broken: pad.broken.length > 0,
     })),
   )
 

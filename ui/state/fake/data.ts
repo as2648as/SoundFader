@@ -324,7 +324,7 @@ const MODES: [name: Localized, db: number, muted: boolean][] = [
 ]
 
 /** 使用者取的名稱不會翻譯；按鈕文字依語言換，只為了和模擬頁各語言的畫面相同。 */
-export const padText = (id: string, locale: Locale) => PAD_TEXTS[id][ORDER.indexOf(locale)]
+export const padText = (id: string, locale: Locale): string | undefined => PAD_TEXTS[id]?.[ORDER.indexOf(locale)]
 
 export const pad = (id: string, x: number, y: number, locale: Locale, change: Partial<Pad>): Pad => ({
   id,
@@ -332,7 +332,7 @@ export const pad = (id: string, x: number, y: number, locale: Locale, change: Pa
   y,
   w: 2,
   h: 1,
-  text: padText(id, locale),
+  text: padText(id, locale) ?? '',
   style: { size: 14, bold: false, italic: false, align: 'center', color: null, background: null },
   mode: 'tap',
   confirm: false,
