@@ -1,0 +1,178 @@
+//! 要存檔的版面。插件離線或移除時，仍靠這裡的內容顯示推桿。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use sf_protocol::{ChannelPair, Db, Fader, Group, Label, Master};
+
+use crate::Key;
+use crate::pad::Pad;
+
+/// 推桿 `f1`、群組 `g1`、按鈕 `p1`、場景 `s1`。總推桿沿用群組的識別碼。
+pub type Id = String;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub next_id: u64,
+    pub groups: BTreeMap<Id, GroupLayout>,
+    pub group_order: Vec<Id>,
+    pub faders: BTreeMap<Id, FaderLayout>,
+    pub pads: BTreeMap<Id, Pad>,
+    pub scenes: BTreeMap<Id, Scene>,
+    pub scene_order: Vec<Id>,
+    /// 視為同一項的推桿，使用者選過的顯示或隱藏；之後才出現的也適用
+    pub hidden: BTreeMap<Key, bool>,
+}
+
+impl Layout {
+    pub(crate) fn new_id(&mut self, prefix: char) -> Id {
+        self.next_id += 1;
+        format!("{prefix}{}", self.next_id)
+    }
+}
+
+/// 使用者自訂的外觀；沒有設定時用插件提供的或預設值。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub icon: Option<String>,
+    pub title: Option<Title>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Title {
+    Text,
+    Icon,
+    Both,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupLayout {
+    pub plugin: String,
+    pub name: Option<String>,
+    pub hidden: Option<bool>,
+    /// 包含總推桿 (群組自己的識別碼)，以及曾經在這裡的推桿，它們回來時才能回到原位
+    pub order: Vec<Id>,
+    /// 總推桿
+    pub look: Look,
+    pub slot: Option<usize>,
+    pub level: Level,
+    /// 插件最後一次的描述
+    pub last: Group,
+}
+
+impl GroupLayout {
+    pub(crate) fn host_master(&self) -> bool {
+        matches!(self.last.master, Some(Master::Host))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FaderLayout {
+    pub plugin: String,
+    pub group: Id,
+    pub origin: Origin,
+    pub look: Look,
+    /// 沒有自訂顏色時使用；同一個來源在每個群組都相同
+    pub tint: String,
+    pub hidden: Option<bool>,
+    /// 鎖定在第幾格
+    pub slot: Option<usize>,
+    /// 外部連線新建立的路由，只能在本機視窗解除靜音
+    pub guarded: bool,
+    pub level: Level,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Origin {
+    /// 插件自動列出，只能隱藏
+    Listed { fader: Box<Fader> },
+    /// 使用者選「來源 → 群組」新增，可以刪除
+    Routes { routes: Vec<Route> },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Route {
+    pub source: String,
+    #[serde(default)]
+    pub channels: Vec<ChannelPair>,
+    /// 來源的名稱
+    pub name: Label,
+    /// 插件最後一次的描述；還沒取得時是空的
+    pub fader: Option<Fader>,
+}
+
+impl Origin {
+    /// 目前綁定的插件推桿。
+    pub fn parts(&self) -> impl Iterator<Item = &Fader> {
+        let (listed, routes) = match self {
+            Self::Listed { fader } => (Some(&**fader), [].as_slice()),
+            Self::Routes { routes } => (None, routes.as_slice()),
+        };
+        listed
+            .into_iter()
+            .chain(routes.iter().filter_map(|route| route.fader.as_ref()))
+    }
+
+    pub(crate) fn parts_mut(&mut self) -> impl Iterator<Item = &mut Fader> {
+        let (listed, routes) = match self {
+            Self::Listed { fader } => (Some(&mut **fader), [].as_mut_slice()),
+            Self::Routes { routes } => (None, routes.as_mut_slice()),
+        };
+        listed
+            .into_iter()
+            .chain(routes.iter_mut().filter_map(|route| route.fader.as_mut()))
+    }
+}
+
+impl FaderLayout {
+    pub fn identity(&self) -> Option<Key> {
+        match &self.origin {
+            Origin::Listed { fader } => fader
+                .identity
+                .as_ref()
+                .map(|identity| Key::new(&self.plugin, identity)),
+            Origin::Routes { .. } => None,
+        }
+    }
+
+    pub fn routes(&self) -> &[Route] {
+        match &self.origin {
+            Origin::Listed { .. } => &[],
+            Origin::Routes { routes } => routes,
+        }
+    }
+}
+
+/// 使用者設定的基本值，不含總推桿、獨奏與按鈕的效果。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Level {
+    /// 可能超過上限：總推桿很低時，在軟體裡另外調高的音量
+    pub db: Option<Db>,
+    pub mute: Option<bool>,
+    /// 各音量項目和推桿的差距，只記有差距的
+    pub offsets: BTreeMap<String, Db>,
+    /// 推桿沒有靜音，但自己是靜音的項目
+    pub muted: BTreeSet<String>,
+}
+
+/// 所有推桿與總推桿的音量、靜音。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    pub name: String,
+    pub values: BTreeMap<Id, SceneValue>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SceneValue {
+    pub db: Option<Db>,
+    pub mute: Option<bool>,
+}

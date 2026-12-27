@@ -1,0 +1,587 @@
+//! 測試用的假軟體：收到核心要做的事就立刻執行並回報，時間由測試控制。`sf-api` 的測試也使用。
+#![allow(dead_code)]
+// 協定之後還會加欄位，先寫 `..default()`，到時測試才不必一起改
+#![allow(clippy::needless_update)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use sf_core::{
+    Action, By, Core, Effect, Event, Id, Key, Layout, Mode, NewFader, Origin, Pad, PadStyle, Phase,
+    Pick, PluginEvent, RouteSpec, Session, Switching, Target,
+};
+use sf_protocol::{
+    Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, Master, Range,
+    Resolve, Resolved, SetFailure, SetItem, SetResult, Source, State, StateItem, Status, Switch,
+    Text, Value,
+};
+
+/// 支援路由的軟體，總音量由 SoundFader 計算。
+pub const MIXER: &str = "test.mixer";
+/// 推桿自動列出的軟體，本身就有總音量。
+pub const APPS: &str = "test.apps";
+
+pub const ME: By = By {
+    actor: 1,
+    local: true,
+};
+pub const REMOTE: By = By {
+    actor: 2,
+    local: false,
+};
+
+pub fn db(value: f64) -> Value {
+    Value::Level(Db(value))
+}
+
+pub fn on(value: bool) -> Value {
+    Value::Switch(value)
+}
+
+pub struct Software {
+    pub catalog: Catalog,
+    pub values: BTreeMap<String, Value>,
+    /// 收到設定也不會改變的項目
+    pub stuck: BTreeSet<String>,
+    /// 回覆做不到的項目
+    pub refused: BTreeSet<String>,
+    /// 收到的設定，依順序
+    pub sent: Vec<SetItem>,
+    /// 收到的設定與指令，依順序
+    pub log: Vec<String>,
+    /// 暫停處理，要求先留著
+    pub paused: bool,
+    waiting: Vec<Effect>,
+    connected: bool,
+}
+
+pub struct Desk {
+    pub core: Core,
+    pub now: u64,
+    pub software: BTreeMap<String, Software>,
+    /// 最後一次存檔的還原資料
+    pub session: Session,
+    pub events: Vec<Event>,
+    /// 每次送出設定時，已經存檔的還原資料
+    pub saved_before_set: Vec<Session>,
+}
+
+impl Desk {
+    pub fn new() -> Self {
+        Self::open(Layout::default(), Session::default())
+    }
+
+    pub fn open(layout: Layout, session: Session) -> Self {
+        let mut core = Core::new(layout, session.clone());
+        core.add_plugin(MIXER);
+        core.add_plugin(APPS);
+        Self {
+            core,
+            now: 1_000,
+            software: BTreeMap::from([(MIXER.to_owned(), mixer()), (APPS.to_owned(), apps())]),
+            session,
+            events: Vec::new(),
+            saved_before_set: Vec::new(),
+        }
+    }
+
+    /// 用同一份存檔重新開啟；軟體沒有關閉，保留目前的值。
+    pub fn reopen(self) -> Self {
+        let mut next = Self::open(self.core.layout().clone(), self.session);
+        next.software = self.software;
+        for software in next.software.values_mut() {
+            software.connected = false;
+            software.waiting.clear();
+            software.sent.clear();
+            software.log.clear();
+        }
+        next.now = self.now;
+        next
+    }
+
+    pub fn connect(&mut self, plugin: &str) {
+        self.core
+            .plugin_event(plugin, PluginEvent::Starting, self.now);
+        self.status(plugin, Connection::Connected);
+    }
+
+    pub fn status(&mut self, plugin: &str, connection: Connection) {
+        let software = self.software.get_mut(plugin).unwrap();
+        software.connected = connection == Connection::Connected;
+        if !software.connected {
+            software.waiting.clear();
+        }
+        let status = Status {
+            connection,
+            ..Status::default()
+        };
+        self.core
+            .plugin_event(plugin, PluginEvent::Status(status), self.now);
+        self.run();
+    }
+
+    pub fn event(&mut self, plugin: &str, event: PluginEvent) {
+        self.core.plugin_event(plugin, event, self.now);
+        self.run();
+    }
+
+    /// 執行核心要做的事，直到沒有為止。
+    pub fn run(&mut self) {
+        loop {
+            let effects = self.core.take_effects();
+            if effects.is_empty() {
+                return;
+            }
+            for effect in effects {
+                self.perform(effect);
+            }
+        }
+    }
+
+    fn perform(&mut self, effect: Effect) {
+        let plugin = match &effect {
+            Effect::Save(session) => {
+                self.session = session.clone();
+                return;
+            }
+            Effect::LayoutChanged => return,
+            Effect::Event(event) => {
+                self.events.push(event.clone());
+                return;
+            }
+            Effect::Set { plugin, .. } => {
+                self.saved_before_set.push(self.session.clone());
+                plugin.clone()
+            }
+            Effect::List { plugin }
+            | Effect::Resolve { plugin, .. }
+            | Effect::Watch { plugin, .. }
+            | Effect::Run { plugin, .. } => plugin.clone(),
+        };
+        let software = self.software.get_mut(&plugin).unwrap();
+        if software.paused {
+            software.waiting.push(effect);
+            return;
+        }
+        for event in software.answer(effect) {
+            self.core.plugin_event(&plugin, event, self.now);
+        }
+    }
+
+    pub fn pause(&mut self, plugin: &str) {
+        self.software.get_mut(plugin).unwrap().paused = true;
+    }
+
+    pub fn resume(&mut self, plugin: &str) {
+        let software = self.software.get_mut(plugin).unwrap();
+        software.paused = false;
+        for effect in std::mem::take(&mut software.waiting) {
+            self.perform(effect);
+        }
+        self.run();
+    }
+
+    /// 使用者在軟體裡另外改了值。
+    pub fn change(&mut self, plugin: &str, id: &str, value: Value) {
+        self.change_all(plugin, &[id], value);
+    }
+
+    /// 一次改多個項目，插件用同一則訊息回報。
+    pub fn change_all(&mut self, plugin: &str, ids: &[&str], value: Value) {
+        let software = self.software.get_mut(plugin).unwrap();
+        for id in ids {
+            software.values.insert((*id).to_owned(), value.clone());
+        }
+        let state = software.state(ids.iter().map(|id| (*id).to_owned()));
+        self.event(plugin, state);
+    }
+
+    /// 插件回報一個值，不一定是目前的。
+    pub fn reads(&mut self, plugin: &str, id: &str, value: Value) {
+        let items = vec![StateItem {
+            id: id.to_owned(),
+            value,
+            reason: None,
+        }];
+        let state = State {
+            items,
+            ..State::default()
+        };
+        self.event(plugin, PluginEvent::State(state));
+    }
+
+    pub fn relist(&mut self, plugin: &str) {
+        self.event(plugin, PluginEvent::Changed);
+    }
+
+    pub fn wait(&mut self, ms: u64) {
+        self.now += ms;
+        self.core.tick(self.now);
+        self.run();
+    }
+
+    pub fn value(&self, plugin: &str, id: &str) -> &Value {
+        &self.software[plugin].values[id]
+    }
+
+    pub fn sent(&self, plugin: &str) -> &[SetItem] {
+        &self.software[plugin].sent
+    }
+
+    pub fn forget_sent(&mut self) {
+        for software in self.software.values_mut() {
+            software.sent.clear();
+            software.log.clear();
+        }
+        self.saved_before_set.clear();
+    }
+
+    pub fn group(&self, plugin: &str, id: &str) -> Id {
+        let groups = &self.core.layout().groups;
+        groups
+            .iter()
+            .find(|(_, group)| group.plugin == plugin && group.last.id == id)
+            .map(|(id, _)| id.clone())
+            .unwrap()
+    }
+
+    /// 自動列出的推桿。
+    pub fn listed(&self, id: &str) -> Id {
+        let faders = &self.core.layout().faders;
+        faders
+            .iter()
+            .find(|(_, fader)| matches!(&fader.origin, Origin::Listed { fader } if fader.id == id))
+            .map(|(id, _)| id.clone())
+            .unwrap()
+    }
+
+    pub fn try_add(&mut self, by: By, source: &str, group: &str) -> Result<Id, sf_core::Error> {
+        let group = self.group(MIXER, group);
+        let new = NewFader {
+            group,
+            routes: vec![RouteSpec {
+                source: Key::new(MIXER, source),
+                channels: Vec::new(),
+            }],
+            name: None,
+            color: None,
+            icon: None,
+        };
+        let id = self.core.add_fader(by, new);
+        self.run();
+        id
+    }
+
+    pub fn add(&mut self, source: &str, group: &str) -> Id {
+        self.try_add(ME, source, group).unwrap()
+    }
+
+    pub fn volume(&mut self, id: &str, value: f64) {
+        self.core.set_volume(ME, id, Db(value)).unwrap();
+        self.run();
+    }
+
+    pub fn mute(&mut self, id: &str, value: bool) {
+        self.core.set_mute(ME, id, value).unwrap();
+        self.run();
+    }
+
+    pub fn solo(&mut self, id: &str, value: bool) {
+        self.core.set_solo(id, value).unwrap();
+        self.run();
+    }
+
+    pub fn pad(&mut self, mode: Mode, actions: Vec<Action>) -> Id {
+        let used = self.core.layout().pads.len() as u8;
+        let id = self
+            .core
+            .add_pad(Pad {
+                x: used % 8,
+                y: used / 8,
+                w: 1,
+                h: 1,
+                text: String::new(),
+                style: PadStyle::default(),
+                mode,
+                confirm: false,
+                actions,
+                pick: Pick::Menu,
+                options: Vec::new(),
+            })
+            .unwrap();
+        self.run();
+        id
+    }
+
+    pub fn press(&mut self, id: &str) {
+        self.core.press_pad(ME, id, self.now).unwrap();
+        self.run();
+    }
+
+    pub fn release(&mut self, id: &str) {
+        self.core.release_pad(ME, id).unwrap();
+        self.run();
+    }
+
+    pub fn shown(&self, id: &str) -> Option<f64> {
+        self.core.strip(id).db.map(|db| db.0)
+    }
+
+    pub fn muted(&self, id: &str) -> bool {
+        self.core.strip(id).mute.unwrap()
+    }
+
+    pub fn phase(&self, plugin: &str) -> Phase {
+        self.core.phase(plugin)
+    }
+}
+
+impl Software {
+    fn new(catalog: Catalog, values: &[(&str, Value)]) -> Self {
+        Self {
+            catalog,
+            values: values
+                .iter()
+                .map(|(id, value)| ((*id).to_owned(), value.clone()))
+                .collect(),
+            stuck: BTreeSet::new(),
+            refused: BTreeSet::new(),
+            sent: Vec::new(),
+            log: Vec::new(),
+            paused: false,
+            waiting: Vec::new(),
+            connected: false,
+        }
+    }
+
+    fn state(&self, ids: impl Iterator<Item = String>) -> PluginEvent {
+        PluginEvent::State(State {
+            items: ids
+                .filter_map(|id| {
+                    let value = self.values.get(&id)?.clone();
+                    Some(StateItem {
+                        id,
+                        value,
+                        reason: None,
+                    })
+                })
+                .collect(),
+            ..State::default()
+        })
+    }
+
+    pub fn answer(&mut self, effect: Effect) -> Vec<PluginEvent> {
+        match effect {
+            Effect::List { .. } => vec![PluginEvent::Listed(Ok(self.catalog.clone()))],
+            Effect::Resolve { tag, request, .. } => vec![PluginEvent::Resolved {
+                tag,
+                result: Ok(self.resolve(&request)),
+            }],
+            Effect::Watch { request, .. } => vec![self.state(request.items.into_iter())],
+            Effect::Set { batch, request, .. } => {
+                let mut result = SetResult::default();
+                let mut ids = Vec::new();
+                for item in request.items {
+                    self.sent.push(item.clone());
+                    self.log.push(format!("{}={:?}", item.id, item.value));
+                    if self.refused.contains(&item.id)
+                        || !item.create && !self.values.contains_key(&item.id)
+                    {
+                        result.failed.push(SetFailure {
+                            id: item.id,
+                            reason: Some(Text::new("error.refused")),
+                        });
+                        continue;
+                    }
+                    if !self.stuck.contains(&item.id) {
+                        self.values.insert(item.id.clone(), item.value);
+                    }
+                    ids.push(item.id);
+                }
+                result.sent = ids.len();
+                vec![
+                    self.state(ids.into_iter()),
+                    PluginEvent::SetDone {
+                        batch,
+                        result: Ok(result),
+                    },
+                ]
+            }
+            Effect::Run { batch, request, .. } => {
+                self.log.push(request.command);
+                vec![PluginEvent::RunDone {
+                    batch,
+                    result: Ok(()),
+                }]
+            }
+            Effect::Save(_) | Effect::LayoutChanged | Effect::Event(_) => Vec::new(),
+        }
+    }
+
+    fn resolve(&self, request: &Resolve) -> Resolved {
+        let id = format!("{}>{}", request.source, request.group);
+        let volumes = vec![format!("{id}.left"), format!("{id}.right")];
+        let mutes = vec![format!("{id}.mute")];
+        Resolved {
+            missing: volumes
+                .iter()
+                .chain(&mutes)
+                .filter(|id| !self.values.contains_key(*id))
+                .cloned()
+                .collect(),
+            fader: Fader {
+                id,
+                group: request.group.clone(),
+                range: Range {
+                    max: Db(12.0),
+                    ..Range::default()
+                },
+                volumes,
+                mutes,
+                ..Fader::default()
+            },
+        }
+    }
+}
+
+fn channels() -> Vec<Channel> {
+    ["left", "right"]
+        .map(|id| Channel {
+            id: id.to_owned(),
+            name: id.into(),
+        })
+        .to_vec()
+}
+
+pub fn mixer() -> Software {
+    let group = |id: &str| Group {
+        id: id.to_owned(),
+        name: id.into(),
+        master: Some(Master::Host),
+        channels: channels(),
+        ..Group::default()
+    };
+    let source = |id: &str| Source {
+        id: id.to_owned(),
+        name: id.into(),
+        channels: channels(),
+        ..Source::default()
+    };
+    let catalog = Catalog {
+        groups: vec![group("main"), group("phones")],
+        sources: ["mic", "music", "web", "chat"].map(source).to_vec(),
+        commands: vec![
+            Command {
+                id: "restart".to_owned(),
+                name: "Restart".into(),
+                risky: true,
+            },
+            Command {
+                id: "tap".to_owned(),
+                name: "Tap".into(),
+                risky: false,
+            },
+        ],
+        ..Catalog::default()
+    };
+    Software::new(
+        catalog,
+        &[
+            ("mic>main.left", db(-12.0)),
+            ("mic>main.right", db(-12.0)),
+            ("mic>main.mute", on(false)),
+            ("music>main.left", db(-6.0)),
+            ("music>main.right", db(-9.0)),
+            ("music>main.mute", on(false)),
+            ("web>main.left", db(-9.0)),
+            ("web>main.right", db(-9.0)),
+            ("web>main.mute", on(true)),
+            ("mic>phones.left", db(0.0)),
+            ("mic>phones.right", db(0.0)),
+            ("mic>phones.mute", on(false)),
+        ],
+    )
+}
+
+pub fn app(id: &str, group: &str) -> Fader {
+    Fader {
+        id: id.to_owned(),
+        group: group.to_owned(),
+        name: id.into(),
+        volumes: vec![format!("{id}.volume")],
+        mutes: vec![format!("{id}.mute")],
+        ..Fader::default()
+    }
+}
+
+pub fn apps() -> Software {
+    let catalog = Catalog {
+        groups: vec![
+            Group {
+                id: "speakers".to_owned(),
+                name: "Speakers".into(),
+                master: Some(Master::Plugin {
+                    volume: "speakers.volume".to_owned(),
+                    mute: Some("speakers.mute".to_owned()),
+                    range: Range::default(),
+                }),
+                ..Group::default()
+            },
+            Group {
+                id: "headset".to_owned(),
+                name: "Headset".into(),
+                ..Group::default()
+            },
+        ],
+        faders: vec![app("browser", "speakers"), app("game", "speakers")],
+        switches: vec![Switch {
+            id: "night".to_owned(),
+            name: "Night".into(),
+        }],
+        options: vec![Choice {
+            id: "effect".to_owned(),
+            name: "Effect".into(),
+            items: ["off", "hall", "room"]
+                .map(|id| ChoiceItem {
+                    id: id.to_owned(),
+                    name: id.into(),
+                    ..ChoiceItem::default()
+                })
+                .to_vec(),
+            ..Choice::default()
+        }],
+        ..Catalog::default()
+    };
+    Software::new(
+        catalog,
+        &[
+            ("speakers.volume", db(-10.0)),
+            ("speakers.mute", on(false)),
+            ("browser.volume", db(-3.0)),
+            ("browser.mute", on(false)),
+            ("game.volume", db(-5.0)),
+            ("game.mute", on(false)),
+            ("night", on(false)),
+            ("effect", Value::Choice("off".to_owned())),
+        ],
+    )
+}
+
+pub fn faders(ids: &[&Id]) -> Target {
+    Target::Faders {
+        ids: ids.iter().map(|id| (*id).clone()).collect(),
+    }
+}
+
+pub fn mute_action(ids: &[&Id]) -> Action {
+    Action::Mute {
+        target: faders(ids),
+        value: Switching::On,
+    }
+}
+
+pub fn level_action(id: &Id, value: f64) -> Action {
+    Action::Volume {
+        target: faders(&[id]),
+        db: Db(value),
+    }
+}

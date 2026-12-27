@@ -1,0 +1,308 @@
+//! 按鈕的設定資料。只描述要做什麼，不含程式碼。
+
+use serde::{Deserialize, Serialize};
+use sf_protocol::{Db, Value};
+
+use crate::layout::Id;
+use crate::{Error, Key};
+
+pub const COLUMNS: u8 = 8;
+pub const ROWS: u8 = 4;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Pad {
+    pub x: u8,
+    pub y: u8,
+    pub w: u8,
+    pub h: u8,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub style: PadStyle,
+    pub mode: Mode,
+    #[serde(default)]
+    pub confirm: bool,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+    #[serde(default)]
+    pub pick: Pick,
+    #[serde(default)]
+    pub options: Vec<PadChoice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PadStyle {
+    pub size: u8,
+    pub bold: bool,
+    pub italic: bool,
+    pub align: Align,
+    pub color: Option<String>,
+    pub background: Option<String>,
+}
+
+impl Default for PadStyle {
+    fn default() -> Self {
+        Self {
+            size: 14,
+            bold: false,
+            italic: false,
+            align: Align::Center,
+            color: None,
+            background: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Align {
+    Left,
+    #[default]
+    Center,
+    Right,
+}
+
+/// 按法。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    Tap,
+    Toggle,
+    Hold,
+    Multi,
+}
+
+/// 多選項按鈕按下時做什麼。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Pick {
+    #[default]
+    Menu,
+    Next,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PadChoice {
+    pub name: String,
+    #[serde(default)]
+    pub actions: Vec<Action>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Action {
+    Mute { target: Target, value: Switching },
+    Volume { target: Target, db: Db },
+    Adjust { target: Target, by: f64 },
+    Scene { scene: Id },
+    Option { option: Key, item: String },
+    Switch { switch: Key, value: Switching },
+    Command { command: Key },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Switching {
+    On,
+    Off,
+    Toggle,
+}
+
+impl Switching {
+    pub(crate) fn resolve(self, now: bool) -> bool {
+        match self {
+            Self::On => true,
+            Self::Off => false,
+            Self::Toggle => !now,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Target {
+    Faders {
+        ids: Vec<Id>,
+    },
+    /// 同一來源的所有推桿
+    Source {
+        id: Key,
+    },
+    /// 視為同一項的所有推桿
+    Identity {
+        id: Key,
+    },
+    /// 所有總推桿
+    Masters,
+}
+
+impl Pad {
+    /// 每一組動作，以及它是第幾個選項。
+    pub fn action_lists(&self) -> impl Iterator<Item = (Option<usize>, &[Action])> {
+        let single = (self.mode != Mode::Multi).then_some((None, self.actions.as_slice()));
+        let options = if self.mode == Mode::Multi {
+            self.options.as_slice()
+        } else {
+            &[]
+        };
+        single.into_iter().chain(
+            options
+                .iter()
+                .enumerate()
+                .map(|(index, option)| (Some(index), option.actions.as_slice())),
+        )
+    }
+
+    /// 只檢查按鈕本身；是否重疊與目標是否存在由核心檢查。
+    pub(crate) fn check(&self) -> Result<(), Error> {
+        let fits = |start: u8, size: u8, limit: u8| {
+            size > 0 && start.checked_add(size).is_some_and(|end| end <= limit)
+        };
+        if !fits(self.x, self.w, COLUMNS) || !fits(self.y, self.h, ROWS) {
+            return Err(Error::Invalid("按鈕超出 8 欄 4 列的範圍"));
+        }
+        if !(11..=28).contains(&self.style.size) {
+            return Err(Error::Invalid("字級要在 11 到 28 之間"));
+        }
+        for color in [&self.style.color, &self.style.background]
+            .into_iter()
+            .flatten()
+        {
+            check_color(color)?;
+        }
+        check_name(&self.text)?;
+        if self.confirm && self.mode != Mode::Tap {
+            return Err(Error::Invalid("只有「按一下」可以設定再按一次確認"));
+        }
+        if self.mode == Mode::Multi && !(2..=8).contains(&self.options.len()) {
+            return Err(Error::Invalid("多選項要有 2 到 8 個選項"));
+        }
+        for option in &self.options {
+            check_name(&option.name)?;
+        }
+        for (_, actions) in self.action_lists() {
+            for action in actions {
+                match action {
+                    Action::Command { .. } if self.mode != Mode::Tap => {
+                        return Err(Error::Invalid("指令只能放在「按一下」"));
+                    }
+                    Action::Mute {
+                        value: Switching::Toggle,
+                        ..
+                    }
+                    | Action::Switch {
+                        value: Switching::Toggle,
+                        ..
+                    } if self.mode != Mode::Tap => {
+                        return Err(Error::Invalid("切換靜音或開關只能放在「按一下」"));
+                    }
+                    Action::Adjust { by, .. } => {
+                        if self.mode == Mode::Multi {
+                            return Err(Error::Invalid("增減音量不能放在「多選項」"));
+                        }
+                        if !(-60.0..=60.0).contains(by) {
+                            return Err(Error::Invalid("增減音量要在 −60 到 60 dB 之間"));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        self.x < other.x + other.w
+            && other.x < self.x + self.w
+            && self.y < other.y + other.h
+            && other.y < self.y + self.h
+    }
+}
+
+pub(crate) fn check_color(color: &str) -> Result<(), Error> {
+    let hex = color.strip_prefix('#').unwrap_or_default();
+    if hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err(Error::Invalid("顏色要寫成 #rrggbb"))
+    }
+}
+
+pub(crate) fn check_name(name: &str) -> Result<(), Error> {
+    if name.chars().count() <= 40 {
+        Ok(())
+    } else {
+        Err(Error::Invalid("文字最多 40 個字"))
+    }
+}
+
+/// 按鈕能改變的一個東西。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Prop {
+    pub kind: PropKind,
+    /// 推桿或群組的識別碼；`Value` 是選項或開關的 [`Key`]
+    pub id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PropKind {
+    Volume,
+    Mute,
+    Value,
+}
+
+impl Prop {
+    pub(crate) fn volume(id: impl Into<String>) -> Self {
+        Self {
+            kind: PropKind::Volume,
+            id: id.into(),
+        }
+    }
+
+    pub(crate) fn mute(id: impl Into<String>) -> Self {
+        Self {
+            kind: PropKind::Mute,
+            id: id.into(),
+        }
+    }
+
+    pub(crate) fn value(key: &Key) -> Self {
+        Self {
+            kind: PropKind::Value,
+            id: key.to_string(),
+        }
+    }
+
+    /// 比對時不必組出字串。
+    pub(crate) fn is_value(&self, plugin: &str, item: &str) -> bool {
+        self.kind == PropKind::Value
+            && self
+                .id
+                .strip_prefix(plugin)
+                .and_then(|rest| rest.strip_prefix('/'))
+                == Some(item)
+    }
+}
+
+/// 疊加在基本值上的效果。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum Shift {
+    Level(Db),
+    Adjust(f64),
+    Mute(bool),
+    Value(Value),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub prop: Prop,
+    pub shift: Shift,
+    /// 按鈕開啟期間，使用者自己動過這一項，所以不再受按鈕影響
+    #[serde(default)]
+    pub detached: bool,
+}
