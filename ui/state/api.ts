@@ -338,6 +338,8 @@ export interface Methods {
   'fader.remove': [params: ById, result: { undo: string }]
   /** 只要列出畫面上的推桿，沒列出的留在原位。 */
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
+  /** 只列出要調整的群組，沒列出的留在原位。 */
+  'group.order': [params: { ids: string[] }, result: Nothing]
   'group.update': [params: ById & { name?: string | null; hidden?: boolean }, result: Nothing]
   'changes.undo': [params: { undo: string }, result: Nothing]
   'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h' | 'mode'> & Partial<PadSetup>, result: ById]

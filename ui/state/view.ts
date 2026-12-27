@@ -132,6 +132,14 @@ export type OutputShape = 'tab' | 'row' | 'rail' | 'option' | 'current'
 export interface OutputEvents {
   select: (id: string) => void
   menu: (id: string, x: number, y: number) => void
+  /** 編輯版面時才有。 */
+  edit?: {
+    /** 正在拖曳排序的輸出。 */
+    dragging: string | null
+    grab: (id: string, event: PointerEvent) => void
+    /** 往前或往後移一格。 */
+    nudge: (id: string, step: -1 | 1, item: HTMLElement) => void
+  }
 }
 
 /** 推桿回報的操作；元件不直接呼叫核心。 */

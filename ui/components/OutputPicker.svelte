@@ -31,13 +31,14 @@
   const group = $derived(outputs[index])
   const title = $derived(outputTitle(group))
 
-  const list: OutputEvents = {
+  const list: OutputEvents = $derived({
     select: (id) => {
       events.select(id)
       if (open) onopen(false)
     },
     menu: (id, x, y) => events.menu(id, x, y),
-  }
+    edit: events.edit,
+  })
 
   const step = (by: number) => list.select(outputs[(index + by + outputs.length) % outputs.length].id)
 
@@ -62,7 +63,7 @@
   {@render arrow(-1, t('previousOutput'), 'M10 3.5 5.5 8l4.5 4.5')}
   <button
     type="button"
-    class={['current', { offline: !group.online || group.absent }]}
+    class={['current', { offline: !group.online || group.absent, hidden: group.hidden }]}
     data-output={group.id}
     data-opens="outputs"
     aria-expanded={open}
@@ -140,6 +141,10 @@
 
     &.offline > :global(.label) {
       opacity: 0.55;
+    }
+
+    &.hidden:not(:hover, :focus-visible) > :global(.label) {
+      opacity: 0.5;
     }
   }
 

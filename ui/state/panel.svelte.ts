@@ -2,6 +2,7 @@ import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { shortNames } from '../layout/names.ts'
+import { rearrange } from '../layout/order.ts'
 import type {
   Changed,
   Collections,
@@ -199,7 +200,9 @@ export class Panel {
 
   get #visibleGroups(): Group[] {
     const { groupOrder, groups } = this.#data
-    return groupOrder.map((id) => groups[id]).filter((group) => group && this.#isShown(group))
+    const { outputs } = this.editor
+    const order = outputs ? rearrange(groupOrder, outputs) : groupOrder
+    return order.map((id) => groups[id]).filter((group) => group && this.#isShown(group))
   }
 
   #visibleFaders(group: Group): Fader[] {

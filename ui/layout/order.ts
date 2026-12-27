@@ -12,6 +12,12 @@ export function arrange<T extends Sortable>(items: readonly T[]): T[] {
   return result
 }
 
+/** 把 `ids` 依序放回它們原本占用的位置，沒列出的不動；和核心的規則相同。 */
+export function rearrange(order: readonly string[], ids: readonly string[]): string[] {
+  const next = ids.values()
+  return order.map((id) => (ids.includes(id) ? next.next().value! : id))
+}
+
 /** 把一個項目移到另一個沒鎖定的項目前面；`beforeId` 是 null 時移到最後。 */
 export function moveItem<T extends Sortable>(items: readonly T[], id: string, beforeId: string | null): T[] {
   const moving = items.find((item) => item.id === id)

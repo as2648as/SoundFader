@@ -1,6 +1,6 @@
 /** 假的核心：照控制接口回應，規則只做到能讓畫面走到每種狀態。 */
 import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
-import { arrange } from '../../layout/order.ts'
+import { arrange, rearrange } from '../../layout/order.ts'
 import { isFree } from '../../layout/pads.ts'
 import { allPairs, overlap } from '../../layout/routes.ts'
 import {
@@ -881,12 +881,11 @@ export class FakeCore implements Connection {
       return this.#undoable(this.#removeFader(id))
     },
     'fader.order': ({ group, ids }) => {
-      const order = this.#order.get(group)!
-      const next = ids.values()
-      this.#order.set(
-        group,
-        order.map((id) => (ids.includes(id) ? next.next().value! : id)),
-      )
+      this.#order.set(group, rearrange(this.#order.get(group)!, ids))
+      return {}
+    },
+    'group.order': ({ ids }) => {
+      this.#groupOrder = rearrange(this.#groupOrder, ids)
       return {}
     },
     'group.update': ({ id, name, hidden }) => {

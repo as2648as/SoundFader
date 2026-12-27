@@ -55,6 +55,7 @@ export const zhTW = {
   showAgain: '重新顯示',
   locked: '已鎖定在這一格，其他推桿也不能移動它',
   moveFader: '拖曳或用方向鍵調整順序',
+  moveOutput: '拖曳或按 Alt + 方向鍵調整輸出順序',
   groupIsHidden: '這個群組已隱藏',
   columnsHint: '總覽每列放幾個群組',
   columnsAuto: '每列自動',

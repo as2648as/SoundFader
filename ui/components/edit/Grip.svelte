@@ -1,7 +1,8 @@
 <script lang="ts">
   import { t } from '../../i18n/index.svelte.ts'
   import type { ChannelEditing, ChannelView } from '../../state/view.ts'
-  import { arrowStep } from './fader-drag.svelte.ts'
+  import Dots from './Dots.svelte'
+  import { arrowStep } from './drag.ts'
 
   interface Props {
     channel: ChannelView
@@ -11,8 +12,6 @@
   }
 
   let { channel, edit, horizontal = false }: Props = $props()
-
-  const DOTS = [3, 9, 15]
 
   const label = $derived(channel.hidden ? t('showAgain') : channel.locked ? t('locked') : t('moveFader'))
   const movable = $derived(!channel.hidden && !channel.locked)
@@ -48,14 +47,8 @@
         d="M3 5V3.6a3 3 0 0 1 6 0V5h.5c.3 0 .5.2.5.5v5c0 .3-.2.5-.5.5h-7a.5.5 0 0 1-.5-.5v-5c0-.3.2-.5.5-.5H3Zm1.3 0h3.4V3.6a1.7 1.7 0 0 0-3.4 0V5Z"
       />
     </svg>
-  {:else if horizontal}
-    <svg width="10" height="18" viewBox="0 0 10 18" aria-hidden="true">
-      {#each DOTS as at (at)}<circle cx="2" cy={at} r="1.5" /><circle cx="8" cy={at} r="1.5" />{/each}
-    </svg>
   {:else}
-    <svg width="18" height="10" viewBox="0 0 18 10" aria-hidden="true">
-      {#each DOTS as at (at)}<circle cx={at} cy="2" r="1.5" /><circle cx={at} cy="8" r="1.5" />{/each}
-    </svg>
+    <Dots wide={!horizontal} />
   {/if}
 </button>
 

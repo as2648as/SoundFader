@@ -7,6 +7,7 @@
   import EditPanel from './edit/EditPanel.svelte'
   import { FaderDrag } from './edit/fader-drag.svelte.ts'
   import HiddenGroup from './edit/HiddenGroup.svelte'
+  import { OutputDrag } from './edit/output-drag.svelte.ts'
   import PadEditor from './edit/PadEditor.svelte'
   import GroupOptions from './GroupOptions.svelte'
   import GroupTitle from './GroupTitle.svelte'
@@ -29,6 +30,7 @@
 
   const { editor } = $derived(panel)
   const drag = new FaderDrag(() => editor)
+  const outputDrag = new OutputDrag(() => editor)
 
   const settings = $derived(panel.settings)
   const single = $derived(settings.view === 'single')
@@ -51,7 +53,13 @@
         }
       : undefined,
   })
-  const outputEvents: OutputEvents = $derived({ select: (id) => panel.selectGroup(id), menu: onchannelmenu })
+  const outputEvents: OutputEvents = $derived({
+    select: (id) => panel.selectGroup(id),
+    menu: onchannelmenu,
+    edit: editor.active
+      ? { dragging: outputDrag.dragging, grab: outputDrag.grab, nudge: outputDrag.nudge }
+      : undefined,
+  })
   const fills = $derived(single && direction === 'vertical')
 
   /** 內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */

@@ -1,4 +1,4 @@
-import { moveItem } from '../layout/order.ts'
+import { moveItem, rearrange } from '../layout/order.ts'
 import {
   ApiError,
   type Connection,
@@ -51,6 +51,8 @@ export class Editor {
   padTab = $state<'actions' | 'look'>('actions')
   /** 拖曳中，或已經放開、核心還沒確認的推桿順序。 */
   #order = $state.raw<{ group: string; ids: string[] } | null>(null)
+  /** 拖曳中，或核心還沒確認的輸出順序；只列出同一段的輸出。 */
+  #outputs = $state.raw<string[] | null>(null)
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -64,6 +66,10 @@ export class Editor {
 
   get order() {
     return this.#order
+  }
+
+  get outputs() {
+    return this.#outputs
   }
 
   get sources() {
@@ -201,6 +207,39 @@ export class Editor {
     if (index < 0 || !free[index + step]) return
     this.moveFader(id, free[step < 0 ? index - 1 : index + 2]?.id ?? null)
     return this.commitOrder()
+  }
+
+  // ---- 輸出的順序 ----
+
+  /** 移到同一段的另一個輸出前面，null 是最後；先只改畫面，放開後才送出。 */
+  moveOutput(id: string, beforeId: string | null, peers: readonly string[]) {
+    this.#outputs = moveItem(this.#movable(peers), id, beforeId).map((item) => item.id)
+  }
+
+  /** 隱藏的輸出固定排在最後，不能移動。 */
+  #movable(peers: readonly string[]) {
+    const { groupOrder, groups } = this.host.data()
+    const order = this.#outputs ? rearrange(groupOrder, this.#outputs) : groupOrder
+    return order.filter((id) => peers.includes(id) && !groups[id].hidden).map((id) => ({ id, lockedSlot: null }))
+  }
+
+  async commitOutputs() {
+    const ids = this.#outputs
+    if (!ids) return
+    await this.run(this.host.request('group.order', { ids }))
+    if (this.#outputs === ids) this.#outputs = null
+  }
+
+  cancelOutputs() {
+    this.#outputs = null
+  }
+
+  nudgeOutput(id: string, step: -1 | 1, peers: readonly string[]) {
+    const items = this.#movable(peers)
+    const index = items.findIndex((item) => item.id === id)
+    if (index < 0 || !items[index + step]) return
+    this.moveOutput(id, items[step < 0 ? index - 1 : index + 2]?.id ?? null, peers)
+    return this.commitOutputs()
   }
 
   /** 復原剛才的刪除，並重新選取它。 */

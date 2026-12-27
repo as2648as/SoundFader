@@ -56,6 +56,7 @@ export const ja: Messages = {
   showAgain: '再表示',
   locked: 'この位置に固定中。ほかのフェーダーでも動きません',
   moveFader: 'ドラッグまたは矢印キーで並べ替え',
+  moveOutput: 'ドラッグまたは Alt + 矢印キーで出力を並べ替え',
   groupIsHidden: 'このグループは非表示です',
   columnsHint: '一覧で横に並べるグループ数',
   columnsAuto: '横 自動',

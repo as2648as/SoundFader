@@ -4,7 +4,7 @@
   import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
   import ChannelTitle from './ChannelTitle.svelte'
   import { useMeters } from './context.ts'
-  import { arrowStep } from './edit/fader-drag.svelte.ts'
+  import { arrowStep } from './edit/drag.ts'
   import Grip from './edit/Grip.svelte'
   import Fader from './Fader.svelte'
   import LevelInput from './LevelInput.svelte'

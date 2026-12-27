@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { GroupView, OutputEvents, OutputShape } from '../state/view.ts'
+  import { t } from '../i18n/index.svelte.ts'
   import { useMeters } from './context.ts'
+  import { arrowStep } from './edit/drag.ts'
   import { channelIds, outputTitle } from './output.ts'
   import OutputLabel from './OutputLabel.svelte'
 
@@ -16,8 +18,15 @@
 
   const board = useMeters()
   const title = $derived(outputTitle(group))
+  const movable = $derived(events.edit !== undefined && !group.hidden)
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const move = event.altKey && arrowStep(event)
+    if (move && movable) {
+      event.preventDefault()
+      events.edit!.nudge(group.id, move, event.currentTarget)
+      return
+    }
     const [back, forward] = shape === 'tab' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
     const step = { [back]: -1, [forward]: 1 }[event.key]
     if (!step || event.altKey) return
@@ -40,18 +49,27 @@
 <button
   type="button"
   role="tab"
-  class={[shape, { offline: !group.online || group.absent }]}
+  class={[
+    shape,
+    {
+      offline: !group.online || group.absent,
+      hidden: group.hidden,
+      movable,
+      dragging: events.edit?.dragging === group.id,
+    },
+  ]}
   data-output={group.id}
   aria-selected={selected}
   tabindex={selected ? 0 : -1}
-  {title}
+  title={movable ? `${title} · ${t('moveOutput')}` : title}
   aria-label={title}
   onclick={() => events.select(group.id)}
+  onpointerdown={(event) => movable && events.edit!.grab(group.id, event)}
   {onkeydown}
   {oncontextmenu}
   {@attach (element) => board.overload(() => channelIds(group), element)}
 >
-  <OutputLabel {group} {shape} {showEngineInfo} />
+  <OutputLabel {group} {shape} {showEngineInfo} {movable} />
 </button>
 
 <style>
@@ -89,6 +107,25 @@
 
     &.offline {
       opacity: 0.55;
+    }
+
+    &.hidden {
+      opacity: 0.5;
+
+      &:is(:hover, :focus-visible) {
+        opacity: 0.85;
+      }
+    }
+
+    &.movable {
+      touch-action: none;
+    }
+
+    &.dragging {
+      outline: 2px dashed var(--live);
+      outline-offset: -2px;
+      opacity: 0.55;
+      cursor: grabbing;
     }
   }
 

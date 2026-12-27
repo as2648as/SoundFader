@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { GroupView, OutputShape } from '../state/view.ts'
   import Icon from './base/Icon.svelte'
+  import Dots from './edit/Dots.svelte'
   import Meter from './Meter.svelte'
 
   interface Props {
@@ -9,9 +10,11 @@
     showEngineInfo: boolean
     /** 名稱旁的插件名稱。 */
     note?: string
+    /** 顯示可以拖曳的圓點。 */
+    movable?: boolean
   }
 
-  let { group, shape, showEngineInfo, note }: Props = $props()
+  let { group, shape, showEngineInfo, note, movable = false }: Props = $props()
 
   const name = $derived(shape === 'current' ? group.name : group.shortName)
   /** 分頁和總推桿一樣依標題設定顯示；其他擺法一定有圖示與名稱。 */
@@ -35,6 +38,7 @@
         </span>
       {/if}
       {#if note}<small class="note">{note}</small>{/if}
+      {#if movable && shape === 'tab'}<span class="dots"><Dots small /></span>{/if}
     </span>
     {#if showEngineInfo && group.engineInfo}<small class="engine">{group.engineInfo}</small>{/if}
     <!-- 沒有總輸出時保留位置，各項目的名稱才會對齊 -->
@@ -42,9 +46,15 @@
       {#if group.hasMaster}<Meter id={group.id} scale="linear" split={false} horizontal />{/if}
     </span>
   </span>
+  {#if movable && (shape === 'row' || shape === 'option')}<span class="dots"><Dots small /></span>{/if}
 </span>
 
 <style>
+  .dots {
+    flex: none;
+    opacity: 0.6;
+  }
+
   .label {
     --icon-size: 18px;
 
@@ -96,7 +106,14 @@
   .tab {
     --icon-size: 17px;
 
+    .dots {
+      position: absolute;
+      top: 4px;
+      right: 0;
+    }
+
     .heading {
+      position: relative;
       display: flex;
       align-items: center;
       justify-content: center;

@@ -1,12 +1,9 @@
 import { tick } from 'svelte'
 import type { Editor } from '../../state/editor.svelte.ts'
+import { trackPointer } from './drag.ts'
 
 const gripOf = (id: string) =>
   document.querySelector<HTMLElement>(`[data-channel=${CSS.escape(id)}] [data-grip]`)
-
-/** 方向鍵對應的移動方向；直向與橫向的推桿都適用。 */
-export const arrowStep = ({ key }: KeyboardEvent): -1 | 1 | undefined =>
-  ({ ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 } as const)[key]
 
 /** 用滑鼠或鍵盤調整推桿的順序。拖曳時畫面立即重排，放開後才送出。 */
 export class FaderDrag {
@@ -38,36 +35,17 @@ export class FaderDrag {
       })
       editor.moveFader(id, next?.dataset.channel ?? null)
     }
-    const stop = () => {
-      listening.abort()
-      this.dragging = null
-    }
-    const cancel = () => {
-      stop()
-      editor.cancelOrder()
-    }
-    const listening = new AbortController()
-    const options = { signal: listening.signal }
-    addEventListener('pointermove', move, options)
-    addEventListener(
-      'pointerup',
-      () => {
-        stop()
+    trackPointer({
+      onmove: move,
+      onend: () => {
+        this.dragging = null
         void editor.commitOrder()
       },
-      options,
-    )
-    addEventListener('pointercancel', cancel, options)
-    // 在其他地方收到之前攔下來，否則會連編輯版面一起離開
-    addEventListener(
-      'keydown',
-      (key) => {
-        if (key.key !== 'Escape') return
-        key.preventDefault()
-        cancel()
+      oncancel: () => {
+        this.dragging = null
+        editor.cancelOrder()
       },
-      { ...options, capture: true },
-    )
+    })
   }
 
   nudge = async (id: string, step: -1 | 1) => {

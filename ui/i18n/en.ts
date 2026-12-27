@@ -56,6 +56,7 @@ export const en: Messages = {
   showAgain: 'Show again',
   locked: 'Locked to this slot. Other faders cannot move it',
   moveFader: 'Drag or use arrow keys to reorder',
+  moveOutput: 'Drag or press Alt + arrow keys to reorder outputs',
   groupIsHidden: 'This group is hidden',
   columnsHint: 'Groups per row in the overview',
   columnsAuto: 'Auto fit',

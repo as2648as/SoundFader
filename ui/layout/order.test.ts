@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { arrange, moveItem, type Sortable } from './order.ts'
+import { arrange, moveItem, rearrange, type Sortable } from './order.ts'
 
 const item = (id: string, lockedSlot: number | null = null): Sortable => ({ id, lockedSlot })
 const ids = (items: Sortable[]) => items.map((i) => i.id).join('')
@@ -19,4 +19,8 @@ test('推桿移過鎖定的推桿_繞過它', () => {
 
 test('移動鎖定的推桿_順序不變', () => {
   expect(ids(moveItem([item('a'), item('x', 1), item('b')], 'x', null))).toBe('axb')
+})
+
+test('只調整其中一段_其他項目留在原位', () => {
+  expect(rearrange(['a', 'x', 'b', 'y', 'c'], ['c', 'a', 'b'])).toEqual(['c', 'x', 'a', 'y', 'b'])
 })
