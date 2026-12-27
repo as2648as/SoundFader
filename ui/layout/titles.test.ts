@@ -32,8 +32,8 @@ test.each([
 })
 
 test.each([
-  ['單行推桿太短', true, 139, 400, false, true],
-  ['單行推桿夠長但名稱被截斷', true, 140, 400, true, false],
+  ['單行推桿太短', true, 109, 400, false, true],
+  ['單行推桿夠長但名稱被截斷', true, 110, 400, true, false],
   ['兩行排列、很窄且名稱被截斷', false, 90, 199, true, true],
   ['兩行排列、夠寬', false, 90, 200, true, false],
 ])('橫向%s_是否只留圖示正確', (_case, oneLine, faderWidth, rowWidth, truncated, expected) => {

@@ -208,6 +208,34 @@ test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
   await expect(name).toBeVisible()
 })
 
+test('總覽橫向每列 3 組_預設視窗看得到名稱，更窄時一起只留圖示', async ({ page }) => {
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.updateSettings({ view: 'overview', columns: 3, title: 'both' })
+  })
+  /** 名稱的顯示數量，以及被截斷或超出群組的地方。改變大小後要等畫面重新量測。 */
+  const measureAt = async (width: number) => {
+    await page.setViewportSize({ width, height: 800 })
+    return page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done))
+      const titles = [...document.querySelectorAll<HTMLElement>('[data-title-text]')]
+      const visible = titles.filter((title) => title.offsetWidth > 0)
+      const cut = visible.filter((title) => title.scrollWidth > title.clientWidth + 1)
+      const outside = [...document.querySelectorAll('[data-row], [data-row] *')].filter((element) => {
+        const box = element.getBoundingClientRect()
+        return box.width > 0 && box.right > element.closest('.card')!.getBoundingClientRect().right
+      })
+      const shown = visible.length === titles.length ? '全部' : visible.length === 0 ? '圖示' : '部分'
+      return { shown, problems: [...cut.map((title) => title.innerText), ...outside.map((e) => e.className)] }
+    })
+  }
+  // 推桿剩約 150 與 130px，都還容易操作
+  for (const width of [1180, 1120]) {
+    expect(await measureAt(width), String(width)).toEqual({ shown: '全部', problems: [] })
+  }
+  expect(await measureAt(940)).toEqual({ shown: '圖示', problems: [] })
+})
+
 test('只用鍵盤_能走到每一種操作', async ({ page }) => {
   const reached = new Set<string>()
   for (let i = 0; i < 60; i++) {

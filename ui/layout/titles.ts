@@ -1,5 +1,5 @@
 /** 橫向推桿短於這個長度就難以操作，改成只顯示圖示來讓出空間。 */
-const SHORTEST_ROW_FADER = 140
+const SHORTEST_ROW_FADER = 110
 
 export interface TitleSize {
   hasIcon: boolean
