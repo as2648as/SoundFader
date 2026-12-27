@@ -40,6 +40,7 @@ export const zhTW = {
   editFailedConflict: '已經有其他項目使用了，請選別的。',
   showAgain: '重新顯示',
   locked: '已鎖定在這一格，其他推桿也不能移動它',
+  moveFader: '拖曳或用方向鍵調整順序',
   groupIsHidden: '這個群組已隱藏',
   columnsHint: '總覽每列放幾個群組',
   columnsAuto: '每列自動',

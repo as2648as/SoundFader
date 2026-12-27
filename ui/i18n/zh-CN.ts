@@ -41,6 +41,7 @@ export const zhCN: Messages = {
   editFailedConflict: '已经有其他项目使用了，请选别的。',
   showAgain: '重新显示',
   locked: '已锁定在这一格，其他推子也不能移动它',
+  moveFader: '拖动或用方向键调整顺序',
   groupIsHidden: '这个群组已隐藏',
   columnsHint: '总览每行放几个群组',
   columnsAuto: '每行自动',

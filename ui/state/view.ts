@@ -129,6 +129,11 @@ export interface ChannelEvents {
 export interface ChannelEditing {
   /** 側欄正在編輯的推桿。 */
   selected: string | null
+  /** 正在拖曳排序的推桿。 */
+  dragging: string | null
   select: (id: string) => void
   show: (id: string) => void
+  grab: (id: string, event: PointerEvent) => void
+  /** 往前或往後移一格。 */
+  nudge: (id: string, step: -1 | 1) => void
 }

@@ -8,9 +8,10 @@
     onmenu: (x: number, y: number) => void
     /** 編輯版面時，點名稱改成選取推桿。 */
     onselect?: () => void
+    onkeydown?: (event: KeyboardEvent) => void
   }
 
-  let { channel, onmenu, onselect }: Props = $props()
+  let { channel, onmenu, onselect, onkeydown }: Props = $props()
 
   const MENU_GAP = 4
 
@@ -32,6 +33,7 @@
   aria-label={note ? `${channel.title}, ${note}` : channel.title}
   aria-haspopup={onselect ? undefined : 'menu'}
   onclick={onselect ?? openMenu}
+  {onkeydown}
 >
   <span class="icon" data-title-icon><Icon icon={channel.icon} /></span>
   {#if channel.titleStyle !== 'icon'}<span class="text" data-title-text>{channel.title}</span>{/if}

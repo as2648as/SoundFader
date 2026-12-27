@@ -842,6 +842,15 @@ export class FakeCore implements Connection {
       if (!this.#state.faders[id]?.removable) throw new ApiError('unsupported', id)
       return this.#undoable(this.#removeFader(id))
     },
+    'fader.order': ({ group, ids }) => {
+      const order = this.#order.get(group)!
+      const next = ids.values()
+      this.#order.set(
+        group,
+        order.map((id) => (ids.includes(id) ? next.next().value! : id)),
+      )
+      return {}
+    },
     'group.update': ({ id, name, hidden }) => {
       const group = this.#state.groups[id]
       if (name !== undefined) group.name = name?.trim() || null

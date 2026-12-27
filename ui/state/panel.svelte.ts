@@ -193,7 +193,12 @@ export class Panel {
   }
 
   #visibleFaders(group: Group): Fader[] {
-    return group.faders
+    const { order } = this.editor
+    const ids =
+      order?.group === group.id
+        ? [...order.ids, ...group.faders.filter((id) => !order.ids.includes(id))]
+        : group.faders
+    return ids
       .map((id) => this.#data.faders[id])
       .filter((fader) => fader && (fader.master || this.#isShown(fader)))
   }

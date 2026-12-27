@@ -41,6 +41,7 @@ export const ja: Messages = {
   editFailedConflict: 'ほかの項目で使用中です。別のものを選んでください。',
   showAgain: '再表示',
   locked: 'この位置に固定中。ほかのフェーダーでも動きません',
+  moveFader: 'ドラッグまたは矢印キーで並べ替え',
   groupIsHidden: 'このグループは非表示です',
   columnsHint: '一覧で横に並べるグループ数',
   columnsAuto: '横 自動',

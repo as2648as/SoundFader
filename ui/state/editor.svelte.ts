@@ -1,3 +1,4 @@
+import { moveItem } from '../layout/order.ts'
 import {
   ApiError,
   type Connection,
@@ -48,6 +49,8 @@ export class Editor {
   failure = $state<ErrorCode | null>(null)
   /** 按鈕設定開著哪一頁；換另一顆按鈕時維持同一頁。 */
   padTab = $state<'actions' | 'look'>('actions')
+  /** 拖曳中，或已經放開、核心還沒確認的推桿順序。 */
+  #order = $state.raw<{ group: string; ids: string[] } | null>(null)
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -57,6 +60,10 @@ export class Editor {
 
   get active() {
     return this.#active
+  }
+
+  get order() {
+    return this.#order
   }
 
   get sources() {
@@ -156,6 +163,44 @@ export class Editor {
     const name = channelName(data().faders[id])
     const removed = await this.run(request('fader.remove', { id }))
     if (removed) this.select({ kind: 'deleted', what: 'fader', id, name, undo: removed.undo })
+  }
+
+  // ---- 推桿的順序 ----
+
+  /** 畫面上的順序；隱藏的推桿固定排在最後，不能移動。 */
+  #shown(group: string) {
+    const { groups, faders } = this.host.data()
+    const ids =
+      this.#order?.group === group
+        ? this.#order.ids
+        : groups[group].faders.filter((id) => faders[id].listed && (faders[id].master || !faders[id].hidden))
+    return ids.filter((id) => id in faders).map((id) => ({ id, lockedSlot: faders[id].slot }))
+  }
+
+  /** 移到另一支推桿前面，null 是最後；先只改畫面，放開後才送出。 */
+  moveFader(id: string, beforeId: string | null) {
+    const { group } = this.host.data().faders[id]
+    this.#order = { group, ids: moveItem(this.#shown(group), id, beforeId).map((item) => item.id) }
+  }
+
+  async commitOrder() {
+    const order = this.#order
+    if (!order) return
+    await this.run(this.host.request('fader.order', order))
+    if (this.#order === order) this.#order = null
+  }
+
+  cancelOrder() {
+    this.#order = null
+  }
+
+  /** 往前或往後移一格，跳過鎖定的推桿。 */
+  nudgeFader(id: string, step: -1 | 1) {
+    const free = this.#shown(this.host.data().faders[id].group).filter(({ lockedSlot }) => lockedSlot === null)
+    const index = free.findIndex((item) => item.id === id)
+    if (index < 0 || !free[index + step]) return
+    this.moveFader(id, free[step < 0 ? index - 1 : index + 2]?.id ?? null)
+    return this.commitOrder()
   }
 
   /** 復原剛才的刪除，並重新選取它。 */

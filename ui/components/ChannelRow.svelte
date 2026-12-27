@@ -4,6 +4,7 @@
   import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
   import ChannelTitle from './ChannelTitle.svelte'
   import { useMeters } from './context.ts'
+  import { arrowStep } from './edit/fader-drag.svelte.ts'
   import Grip from './edit/Grip.svelte'
   import Fader from './Fader.svelte'
   import LevelInput from './LevelInput.svelte'
@@ -21,6 +22,14 @@
 
   const board = useMeters()
   const disabled = $derived(!channel.enabled || channel.db === null)
+
+  /** 編輯版面時，在名稱上按 Alt + 方向鍵調整順序。 */
+  function ontitlekeydown(event: KeyboardEvent) {
+    const step = arrowStep(event)
+    if (!events.edit || !event.altKey || !step || channel.hidden) return
+    event.preventDefault()
+    events.edit.nudge(channel.id, step)
+  }
 </script>
 
 <section
@@ -35,6 +44,7 @@
       missing: channel.missing,
       hidden: channel.hidden,
       selected: events.edit?.selected === channel.id,
+      dragging: events.edit?.dragging === channel.id,
     },
   ]}
   data-channel={channel.id}
@@ -50,6 +60,7 @@
       {channel}
       onmenu={(x, y) => events.menu(channel.id, x, y)}
       onselect={events.edit && (() => events.edit!.select(channel.id))}
+      onkeydown={ontitlekeydown}
     />
   </div>
   <div class="fader"><Fader {channel} {look} {effects} {events} {disabled} {compact} horizontal /></div>
@@ -183,6 +194,12 @@
 
   .row.selected {
     border-color: var(--channel);
+  }
+
+  .dragging {
+    outline: 2px dashed var(--live);
+    outline-offset: -2px;
+    opacity: 0.55;
   }
 
   .row.hidden {

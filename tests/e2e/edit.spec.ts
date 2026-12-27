@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
@@ -228,5 +229,65 @@ test.describe('推桿與總推桿', () => {
       )
     })
     await expect(inspector.getByRole('alert')).toContainText('已經有其他項目使用了')
+  })
+})
+
+test.describe('推桿的順序', () => {
+  test.beforeEach(({ panel }) => panel.startEditing())
+
+  const order = (page: Page) =>
+    page.locator('[data-channel]').evaluateAll((channels) => channels.map((one) => (one as HTMLElement).dataset.channel))
+
+  for (const direction of ['vertical', 'horizontal'] as const) {
+    test(`${direction} 拖到另一支推桿之後_放開後送出，鎖定的留在原位`, async ({ panel, page }) => {
+      await page.evaluate((to) => window.panel.updateSettings({ directions: { single: to } }), direction)
+      await page.evaluate(() => window.panel.editor.updateFader('f2', { locked: true }))
+      const grip = (await panel.channel('f1').getByRole('button', { name: /調整順序/ }).boundingBox())!
+      const target = (await panel.channel('f3').boundingBox())!
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(target.x + target.width * 0.75, target.y + target.height * 0.75, { steps: 6 })
+      await expect.poll(() => order(page)).toEqual(['f3', 'f2', 'f1', 'f4', 'dac'])
+      expect((await panel.core()).groups.dac.faders).toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
+      await page.mouse.up()
+      await expect.poll(async () => (await panel.core()).groups.dac.faders).toEqual(['f3', 'f2', 'f1', 'f4', 'dac'])
+      expect(await order(page)).toEqual(['f3', 'f2', 'f1', 'f4', 'dac'])
+      // 拖曳圓點不會改變音量
+      expect(await panel.coreLevel('f1')).toBe(-12)
+    })
+  }
+
+  test('拖曳中按 Esc_恢復原本的順序，仍在編輯', async ({ panel, page }) => {
+    const grip = (await panel.channel('f1').getByRole('button', { name: /調整順序/ }).boundingBox())!
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + 5)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + 400, grip.y + 5, { steps: 6 })
+    await expect.poll(() => order(page)).not.toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    expect(await order(page)).toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
+    await expect(page.getByRole('button', { name: '完成' })).toBeVisible()
+  })
+
+  test('在名稱按 Alt + 方向鍵_連續移動並保留焦點', async ({ panel, page }) => {
+    const title = panel.channel('f1').locator('.title')
+    await title.focus()
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect.poll(() => order(page)).toEqual(['f2', 'f1', 'f3', 'f4', 'dac'])
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect.poll(() => order(page)).toEqual(['f2', 'f3', 'f1', 'f4', 'dac'])
+    await expect(title).toBeFocused()
+    await page.keyboard.press('Alt+ArrowLeft')
+    await expect.poll(async () => (await panel.core()).groups.dac.faders).toEqual(['f2', 'f1', 'f3', 'f4', 'dac'])
+  })
+
+  test('有隱藏的推桿_移到最後仍在它前面', async ({ panel, page }) => {
+    await page.evaluate(() => window.panel.editor.setHidden('f2', true))
+    await panel.channel('dac').getByRole('button', { name: /調整順序/ }).focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => order(page)).toEqual(['f1', 'f3', 'dac', 'f4', 'f2'])
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => order(page)).toEqual(['f1', 'f3', 'f4', 'dac', 'f2'])
   })
 })

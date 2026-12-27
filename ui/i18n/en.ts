@@ -41,6 +41,7 @@ export const en: Messages = {
   editFailedConflict: 'Something else already uses it. Pick another one.',
   showAgain: 'Show again',
   locked: 'Locked to this slot. Other faders cannot move it',
+  moveFader: 'Drag or use arrow keys to reorder',
   groupIsHidden: 'This group is hidden',
   columnsHint: 'Groups per row in the overview',
   columnsAuto: 'Auto fit',

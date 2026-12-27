@@ -5,6 +5,7 @@
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'
   import EditPanel from './edit/EditPanel.svelte'
+  import { FaderDrag } from './edit/fader-drag.svelte.ts'
   import HiddenGroup from './edit/HiddenGroup.svelte'
   import PadEditor from './edit/PadEditor.svelte'
   import GroupOptions from './GroupOptions.svelte'
@@ -23,6 +24,7 @@
   let { panel, menuPad, onchannelmenu, onpadmenu }: Props = $props()
 
   const { editor } = $derived(panel)
+  const drag = new FaderDrag(() => editor)
 
   const settings = $derived(panel.settings)
   const single = $derived(settings.view === 'single')
@@ -37,8 +39,11 @@
     edit: editor.active
       ? {
           selected: editor.selection?.kind === 'channel' ? editor.selection.id : null,
+          dragging: drag.dragging,
           select: (id) => editor.toggleChannel(id),
           show: (id) => void editor.setHidden(id, false),
+          grab: drag.grab,
+          nudge: drag.nudge,
         }
       : undefined,
   })
