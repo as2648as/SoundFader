@@ -1,0 +1,137 @@
+//! 規則需要的系統功能。真的實作在 [`crate::windows_audio`]，測試換成假的，就不會改到電腦的音效。
+
+use std::path::PathBuf;
+
+pub type SessionId = u64;
+
+/// 啟用中的播放裝置。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Device {
+    /// Windows 裝置識別碼
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeviceStatus {
+    /// 單位是 dB
+    pub volume: f64,
+    pub muted: bool,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// 程式在某個裝置上建立的一條音訊連線。同一個程式可以有很多條。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Session {
+    pub id: SessionId,
+    pub device: String,
+    pub process_id: u32,
+    pub program: Program,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Program {
+    /// 執行檔名稱的小寫。不用完整路徑，因為有些程式更新後會換資料夾
+    pub id: String,
+    /// 系統音效沒有名稱
+    pub name: Option<String>,
+    /// 執行檔與修改時間；讀不到時沒有圖示
+    pub icon: Option<(PathBuf, u64)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SessionStatus {
+    pub playing: bool,
+    /// 0 到 1 的振幅
+    pub volume: f32,
+    pub muted: bool,
+}
+
+/// 裝置的虛擬音效。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spatial {
+    /// 這個裝置可用的格式
+    pub formats: Vec<SpatialFormat>,
+    /// 使用中的格式代號；沒有開啟時是 `None`
+    pub current: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpatialFormat {
+    pub id: String,
+    /// 產品名稱，不翻譯；不認得的格式是 `None`
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SpatialError {
+    Denied,
+    License,
+    Unsupported,
+    Failed,
+}
+
+/// 程式被指定到哪裡播放。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Assigned {
+    Default,
+    Device(String),
+}
+
+/// 系統通知。只說明哪裡變了，目前的值一律重新讀取，才不會用到過期的內容。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// 裝置增減、改名，或換了預設裝置
+    DevicesChanged,
+    DeviceChanged(String),
+    SessionAdded(Session),
+    SessionChanged(SessionId),
+    SpatialChanged(String),
+    /// [`Audio::set_spatial`] 完成
+    SpatialFinished(String, Result<(), SpatialError>),
+}
+
+pub trait Audio {
+    /// 系統送出的原始通知，在工作執行緒轉成 [`Event`]。
+    type Signal: Send + 'static;
+
+    fn translate(&mut self, signal: Self::Signal) -> Option<Event>;
+
+    /// 目前的裝置；同時開始接收新裝置的通知。
+    fn devices(&mut self) -> Vec<Device>;
+    fn device_status(&self, device: &str) -> Option<DeviceStatus>;
+    fn default_device(&self) -> Option<String>;
+    /// 裝置上還沒結束的連線。重複呼叫時，同一條連線要有相同的編號。
+    fn sessions(&mut self, device: &str) -> Vec<Session>;
+    /// 連線已經結束時回傳 `None`。
+    fn session_status(&mut self, session: SessionId) -> Option<SessionStatus>;
+    fn is_running(&self, process_id: u32) -> bool;
+
+    fn set_device_volume(&mut self, device: &str, volume: f64) -> Result<(), String>;
+    fn set_device_mute(&mut self, device: &str, muted: bool) -> Result<(), String>;
+    fn set_session_volume(&mut self, session: SessionId, volume: f32) -> Result<(), String>;
+    fn set_session_mute(&mut self, session: SessionId, muted: bool) -> Result<(), String>;
+
+    /// 每個聲道的峰值，0 到 1。
+    fn device_peaks(&self, device: &str) -> Vec<f32>;
+    /// 還沒套用這條連線的音量與靜音。
+    fn session_peaks(&self, session: SessionId) -> Vec<f32>;
+
+    /// 這個版本的 Windows 不支援時是 `false`。
+    fn can_set_default(&self) -> bool;
+    fn set_default_device(&mut self, device: &str) -> Result<(), String>;
+
+    /// 這個版本的 Windows 不支援時回傳 `None`。
+    fn assigned_device(&self, process_id: u32) -> Option<Assigned>;
+    /// 成功只代表 Windows 接受了，程式不一定會移動。
+    fn assign_device(&mut self, process_id: u32, assigned: &Assigned) -> Result<(), String>;
+
+    /// 裝置不支援虛擬音效時回傳 `None`。
+    fn spatial(&self, device: &str) -> Option<Spatial>;
+    /// 開始切換，完成後送出 [`Event::SpatialFinished`]。
+    fn set_spatial(&mut self, device: &str, format: Option<&str>);
+
+    /// 執行檔的圖示，格式是 PNG。
+    fn icon(&self, program: &std::path::Path) -> Option<Vec<u8>>;
+}

@@ -1,0 +1,22 @@
+{
+  "option.default": "Windows 既定の出力",
+  "option.output": "出力先",
+  "option.spatial": "立体音響",
+  "output.default": "Windows の既定に従う",
+  "output.missing": "取り外されたデバイス",
+  "spatial.off": "オフ",
+  "spatial.other": "その他の形式",
+  "program.systemSounds": "システム音",
+  "notice.stranded.title": "{program} の音が出ない可能性があります",
+  "notice.stranded.body": "指定された出力デバイスが取り外されました。デバイスを接続し直すか、Windows の既定に従うようにしてください。",
+  "error.move": "Windows は変更を受け付けましたが、アプリは元のデバイスで再生しています。アプリ側でデバイスを選んでいる場合は、アプリの設定で変更してください。",
+  "error.default": "Windows の既定のデバイスは変更されませんでした",
+  "error.spatial": "立体音響を切り替えられませんでした",
+  "error.spatial.denied": "この形式はここでは切り替えられません。専用アプリで変更してください。",
+  "error.spatial.license": "この形式の有効なライセンスがありません。専用アプリで確認してください。",
+  "error.spatial.unsupported": "このデバイスはこの形式に対応していません",
+  "error.failed": "Windows が変更を拒否しました",
+  "error.device": "このデバイスは取り外されています",
+  "error.value": "この値には対応していません",
+  "error.unknown": "この項目はありません"
+}
