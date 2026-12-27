@@ -20,6 +20,7 @@ sf-host = { path = "../crates/sf-host" }
 sf-protocol = { path = "../crates/sf-protocol" }
 tauri = { version = "2.13.1", features = [] }
 tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
   "Win32_Graphics_Dwm",
   "Win32_Security",

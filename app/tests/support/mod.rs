@@ -335,6 +335,17 @@ impl App {
         fader["id"].as_str().unwrap().to_owned()
     }
 
+    /// 像畫面重新載入：新的連線取代原本的，再重新取得完整狀態。
+    pub fn reload(&mut self) {
+        let (sender, seen) = mpsc::unbounded_channel();
+        self.hub.disconnect(self.window);
+        let connected = self.hub.connect(Client::Window, Box::new(TestPort(sender)));
+        self.window = self.runtime.block_on(connected).unwrap();
+        self.seen = seen;
+        self.frames.clear();
+        self.state = self.run("state.subscribe", json!({}));
+    }
+
     /// 正常關閉。
     pub fn close(self) {
         self.runtime.block_on(self.hub.shutdown());

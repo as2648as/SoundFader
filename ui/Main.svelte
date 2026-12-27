@@ -19,7 +19,16 @@
   const showHidden = $derived(
     notice === 'edit' && panel.hasHidden ? { label: t('showHidden'), run: () => panel.showHidden() } : undefined,
   )
+
+  /** 重新載入畫面。瀏覽器自己的快捷鍵在正式版全部關閉，只有這個由我們提供；核心不受影響。 */
+  function onkeydown(event: KeyboardEvent) {
+    if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'r') return
+    event.preventDefault()
+    if (!event.repeat) location.reload()
+  }
 </script>
+
+<svelte:window {onkeydown} />
 
 <App {panel} {controls} onedit={() => (notice = 'edit')} onsettings={() => (notice = 'settings')} />
 {#if notice}

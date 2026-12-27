@@ -25,7 +25,7 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 ## 執行
 
-正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。同一份設定只能開一個，重複開啟會叫出原本的視窗。
+正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。同一份設定只能開一個，重複開啟會叫出原本的視窗。按 Ctrl+R 可以重新載入畫面，核心與插件不受影響。
 
 | 參數 | 用途 |
 |---|---|

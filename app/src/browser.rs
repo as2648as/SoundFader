@@ -1,0 +1,120 @@
+//! 關閉內嵌瀏覽器自己的選單、快捷鍵與換頁，畫面才像一般的桌面程式。
+//!
+//! Ctrl+R 重新載入畫面由介面自己處理，見 `ui/Main.svelte`。
+
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Url, WebviewWindow, WebviewWindowBuilder, Wry};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_11, ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Controller,
+};
+use webview2_com::{ContextMenuRequestedEventHandler, take_pwstr};
+use windows::core::{BOOL, Interface, PWSTR, Result};
+
+/// 文字輸入框的右鍵選單只留這些；名稱由 WebView2 定義，不會翻譯。
+const EDITING: [&str; 7] = [
+    "undo",
+    "redo",
+    "cut",
+    "copy",
+    "paste",
+    "pasteAndMatchStyle",
+    "selectAll",
+];
+
+/// 開發版保留開發人員工具，包含 F12 與選單的「檢查」。
+const IS_DEV: bool = cfg!(debug_assertions);
+
+/// 縮放與左右滑動換頁在 Tauri 預設就是關閉的；拖曳檔案進來由 Tauri 攔截。
+pub fn restrict<'a>(
+    builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    builder
+        .browser_accelerator_keys(IS_DEV)
+        .on_navigation(is_own_page)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+}
+
+fn is_own_page(url: &Url) -> bool {
+    match url.host_str() {
+        Some("tauri.localhost") => true,
+        Some("localhost") => tauri::is_dev(),
+        _ => false,
+    }
+}
+
+/// 沒有自訂選單的地方按右鍵沒有反應；文字輸入框只留編輯項目。
+pub fn limit_context_menu(window: &WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        if let Err(error) = watch_context_menu(&webview.controller()) {
+            eprintln!("無法關閉瀏覽器的右鍵選單：{error}");
+        }
+    })
+}
+
+fn watch_context_menu(controller: &ICoreWebView2Controller) -> Result<()> {
+    let handler = ContextMenuRequestedEventHandler::create(Box::new(|_, args| match args {
+        Some(args) => keep_allowed_items(&args),
+        None => Ok(()),
+    }));
+    let mut token = 0;
+    // SAFETY: with_webview 保證在建立 WebView2 的執行緒執行；token 在呼叫期間有效。
+    unsafe {
+        let webview: ICoreWebView2_11 = controller.CoreWebView2()?.cast()?;
+        webview.add_ContextMenuRequested(&handler, &mut token)
+    }
+}
+
+fn keep_allowed_items(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> Result<()> {
+    // SAFETY: WebView2 在同一個執行緒呼叫，args 在處理期間有效；輸出的指標都指向區域變數。
+    unsafe {
+        let mut is_editable = BOOL::default();
+        args.ContextMenuTarget()?.IsEditable(&mut is_editable)?;
+        let items = args.MenuItems()?;
+        let mut count = 0;
+        items.Count(&mut count)?;
+        let mut kept = 0;
+        for index in (0..count).rev() {
+            let mut name = PWSTR::null();
+            items.GetValueAtIndex(index)?.Name(&mut name)?;
+            if is_allowed(&take_pwstr(name), is_editable.as_bool()) {
+                kept += 1;
+            } else {
+                items.RemoveValueAtIndex(index)?;
+            }
+        }
+        if kept == 0 {
+            args.SetHandled(true)?;
+        }
+    }
+    Ok(())
+}
+
+fn is_allowed(item: &str, is_editable: bool) -> bool {
+    (is_editable && EDITING.contains(&item)) || (IS_DEV && item == "inspectElement")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 右鍵選單_輸入框只留編輯項目_其他地方都不留() {
+        for item in ["cut", "copy", "paste", "selectAll"] {
+            assert!(is_allowed(item, true), "{item}");
+            assert!(!is_allowed(item, false), "{item}");
+        }
+        for item in [
+            "reload", "saveAs", "print", "back", "forward", "share", "other", "",
+        ] {
+            assert!(!is_allowed(item, true), "{item}");
+        }
+    }
+
+    #[test]
+    fn 換頁_只能停在自己的畫面() {
+        let allowed = |url: &str| is_own_page(&Url::parse(url).unwrap());
+        assert!(allowed("http://tauri.localhost/index.html"));
+        assert!(!allowed("https://example.com/"));
+        assert!(!allowed("file:///C:/picture.png"));
+    }
+}

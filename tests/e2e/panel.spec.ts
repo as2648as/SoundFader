@@ -251,6 +251,13 @@ test.describe('右鍵選單', () => {
     await expect(page.getByRole('menu')).toHaveCount(0)
   })
 
+  test('選單開著時在沒有自訂選單的地方按右鍵_關閉選單', async ({ panel, page }) => {
+    await panel.slider('f1').click({ button: 'right' })
+    await expect(page.getByRole('menu')).toBeVisible()
+    await page.locator('header').click({ button: 'right', position: { x: 200, y: 10 } })
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  })
+
   test('點選單以外的地方_關閉選單', async ({ panel, page }) => {
     await panel.channel('f1').getByRole('button', { name: '麥克風', exact: true }).click()
     await expect(page.getByRole('menu')).toBeVisible()
@@ -440,6 +447,16 @@ test.describe('訊息', () => {
     await expect(page.getByRole('tooltip')).toContainText('Limit Remote Gain to 0dBfs')
     await expect(page.getByRole('tooltip')).toBeVisible()
   })
+})
+
+test('按 Ctrl+R_重新載入畫面；單獨按 R 不會', async ({ panel, page }) => {
+  await page.evaluate(() => (document.title = '重新載入前'))
+  await panel.slider('f1').focus()
+  await page.keyboard.press('r')
+  await expect(page).toHaveTitle('重新載入前')
+  await page.keyboard.press('Control+r')
+  await expect(page).not.toHaveTitle('重新載入前')
+  await expect(panel.channel('f1')).toBeVisible()
 })
 
 test.describe('還沒完成的功能', () => {

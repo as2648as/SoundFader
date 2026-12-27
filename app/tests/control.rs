@@ -266,3 +266,57 @@ fn 插件的文字與圖示_由主程式讀取() {
     assert_eq!(icon["type"], "image/png");
     app.close();
 }
+
+#[test]
+fn 重新載入畫面_獨奏與切換按鈕不變_按住的放開且恢復音量表() {
+    let world = World::new("reload");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let system = app.fader("VAIO1.IN", DAC);
+    let game = app.fader("VAIO2.IN", DAC);
+    let master = app.group(DAC);
+    let mut pad = |x: u8, mode: &str, fader: &str| {
+        let action = json!({ "type": "mute", "target": { "type": "faders", "ids": [fader] }, "value": "on" });
+        let added = app.run(
+            "pad.add",
+            json!({ "x": x, "y": 0, "w": 1, "h": 1, "text": mode, "mode": mode, "actions": [action] }),
+        );
+        added["id"].as_str().unwrap().to_owned()
+    };
+    let toggle = pad(0, "toggle", &master);
+    let hold = pad(1, "hold", &game);
+    app.run("fader.solo", json!({ "id": game, "solo": true }));
+    app.run("pad.press", json!({ "id": toggle }));
+    app.until(|state| point(&world, "VAIO1", 1).1 && state["pads"][&toggle]["lamp"] == "on");
+    app.run("pad.press", json!({ "id": hold }));
+    app.run("fader.hold", json!({ "id": game, "held": true }));
+    app.until(|_| point(&world, "VAIO2", 1).1);
+    let levels = [point(&world, "VAIO1", 1).0, point(&world, "VAIO2", 1).0];
+    world.matrix_writes();
+
+    app.reload();
+    app.until(|state| {
+        state["pads"][&hold]["lamp"] == "off" && state["faders"][&game]["mute"] == false
+    });
+    assert_eq!(app.state["faders"][&game]["heldBy"], Json::Null);
+    assert_eq!(app.state["faders"][&game]["solo"], true);
+    assert_eq!(app.state["faders"][&master]["mute"], true);
+    assert_eq!(app.state["pads"][&toggle]["lamp"], "on");
+    app.watch_meters();
+    app.frames(2);
+
+    assert_eq!(
+        levels,
+        [point(&world, "VAIO1", 1).0, point(&world, "VAIO2", 1).0]
+    );
+    // 只有放開按鈕時還原的靜音，沒有其他寫入
+    let writes = world.matrix_writes();
+    assert!(
+        writes
+            .iter()
+            .all(|write| write.contains("VAIO2.IN") && write.contains("Mute")),
+        "{writes:?}"
+    );
+    assert!(app.state["faders"][&system]["enabled"] == true);
+    app.close();
+}
