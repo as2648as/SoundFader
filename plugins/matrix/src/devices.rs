@@ -73,11 +73,13 @@ pub fn slot_names() -> impl Iterator<Item = String> {
     })
 }
 
-/// 使用中的一側，例如 `ASIO32.OUT`。
+/// 有聲道的一側，例如 `ASIO32.OUT`。
 #[derive(Clone, Debug, PartialEq)]
 pub struct ActiveSide {
     pub side: Side,
     pub channels: u16,
+    /// 裝置停止時仍列出聲道，但路由讀起來像沒有接通，也不能設定
+    pub running: bool,
     /// 選用的裝置；VAIO 與 VBAN 沒有
     pub device: Option<String>,
 }
@@ -122,16 +124,17 @@ impl Devices {
         self.sides.iter().find(|active| active.side == *side)
     }
 
+    /// 這個聲道存在，而且裝置在執行。
     pub fn has(&self, channel: &Channel) -> bool {
         self.find(&channel.side)
-            .is_some_and(|side| channel.number <= side.channels)
+            .is_some_and(|side| side.running && channel.number <= side.channels)
     }
 
     pub fn has_point(&self, point: &Point) -> bool {
         self.has(&point.input) && self.has(&point.output)
     }
 
-    /// 所有使用中的聲道。
+    /// 所有聲道，包含停止的裝置。
     pub fn channels(&self) -> impl Iterator<Item = Channel> {
         self.sides
             .iter()
@@ -198,10 +201,17 @@ impl Devices {
                     meters: meters("o", active, active.channels.min(GROUP_METERS), features),
                     channels: self.catalog_channels(active),
                     system_device: self.system_devices.get(&active.side).cloned(),
+                    availability: if active.running {
+                        Availability::Active
+                    } else {
+                        Availability::Absent
+                    },
                     ..Group::default()
                 })
                 .collect(),
+            // 來源沒有可用狀態的欄位，停止時不列出
             sources: sides(true)
+                .filter(|active| active.running)
                 .map(|active| Source {
                     id: active.side.to_string(),
                     name: self.name(active, 1, || active.side.to_string()),

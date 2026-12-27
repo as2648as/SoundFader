@@ -78,6 +78,8 @@
    - 和其他電平一樣，`watch` 指定時才查詢與回報。
 2. 使用者選好後，收到 `resolve`：`{"source":"…","group":"…"}`，可能另附聲道對應 `channels`。
 3. 回傳推桿，並在 `missing` 列出軟體裡還不存在的項目。同樣的路由要回傳同一個推桿代號。
+   - 裝置不在時，推桿的 `availability` 寫 `absent`，`missing` 留空，不能當成還沒接通。
+   - 裝置回來時送 `changed`，SoundFader 才會再查哪些路由已經接通。
 
 ## 選項、開關與指令
 

@@ -121,6 +121,7 @@ struct ScanBatch {
 #[derive(Default)]
 struct Scanned {
     info: BTreeMap<String, Option<(u16, u16)>>,
+    running: BTreeMap<String, bool>,
     devices: BTreeMap<String, Option<String>>,
     names: BTreeMap<Channel, String>,
 }
@@ -595,6 +596,9 @@ impl<S: System> Engine<S> {
             Query::Info(slot) => {
                 self.scanned.info.insert(slot, vban::parse_info(&value));
             }
+            Query::Running(slot) => {
+                self.scanned.running.insert(slot, value != "0");
+            }
             Query::Device(slot) => {
                 let name = vban::unquote(&value);
                 let name = (!vban::is_error(name)).then(|| name.to_owned());
@@ -805,7 +809,7 @@ impl<S: System> Engine<S> {
                 slots
                     .into_iter()
                     .filter(|slot| slot.contains("ASIO") || slot.contains("WIN"))
-                    .map(Query::Device),
+                    .flat_map(|slot| [Query::Running(slot.clone()), Query::Device(slot)]),
             );
         self.queue_scan(batches(queries));
         // 名稱很多而且很少改變，平常每次只更新一批
@@ -840,6 +844,7 @@ impl<S: System> Engine<S> {
                 }
             }
             self.scanned.info.clear();
+            self.scanned.running.clear();
             self.scanned.devices.clear();
         }
         for (channel, name) in std::mem::take(&mut self.scanned.names) {
@@ -890,9 +895,15 @@ impl<S: System> Engine<S> {
                             Some(device) => device.clone(),
                             None => current.and_then(|current| current.device.clone()),
                         };
+                        // 引擎停止時所有裝置都沒有執行，不代表裝置不在
+                        let running = match self.scanned.running.get(&slot) {
+                            Some(running) if self.engine.running => *running,
+                            _ => current.is_none_or(|current| current.running),
+                        };
                         (channels > 0).then_some(ActiveSide {
                             side,
                             channels,
+                            running,
                             device,
                         })
                     })
@@ -986,9 +997,10 @@ impl<S: System> Engine<S> {
             }
         }
 
-        // 還沒確認前不回報，SoundFader 的推桿才不會來回跳
+        // 還沒確認前不回報，SoundFader 的推桿才不會來回跳。
+        // 裝置離線時也會讀到沒有接通與沒有靜音，那不是使用者改的值
         if state.creating.is_none()
-            && let Some(reading) = reading
+            && let Some(reading) = reading.filter(|reading| reading.exists())
         {
             let gain = Item::Gain(point.clone());
             if state.gain_target.is_none()

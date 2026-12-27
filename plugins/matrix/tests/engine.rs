@@ -382,6 +382,69 @@ fn 裝置移除後再出現_推桿跟著變成不存在與使用中() {
     assert_eq!(states[0]["faders"][0]["availability"], "active");
 }
 
+/// 真機的螢幕還沒醒來時，`Info` 與裝置名稱都和執行中相同。
+#[test]
+fn 裝置停止但仍在清單中_推桿與群組不存在且拒絕設定() {
+    const SCREEN_GAIN: &str = "g:VAIO1.IN/1>WIN1.OUT/1";
+    let mut matrix = Matrix::default();
+    matrix.set_point("VAIO1.IN[1]", "WIN1.OUT[1]", -4.0, false);
+    matrix.stopped.insert("WIN1.OUT".into());
+    matrix.stopped.insert("ASIO64A".into());
+    let mut world = World::connected(matrix);
+    let availability = |world: &World, id: &str| {
+        let groups = world.list().groups;
+        groups
+            .into_iter()
+            .find(|group| group.id == id)
+            .unwrap()
+            .availability
+    };
+    let has_source = |world: &World| {
+        world
+            .list()
+            .sources
+            .iter()
+            .any(|source| source.id == "ASIO64A.IN")
+    };
+    assert_eq!(availability(&world, "WIN1.OUT"), Availability::Absent);
+    assert_eq!(availability(&world, "ASIO64A.OUT"), Availability::Absent);
+    assert_eq!(availability(&world, "ASIO32.OUT"), Availability::Active);
+    assert!(!has_source(&world));
+    for (source, group) in [("VAIO1.IN", "WIN1.OUT"), ("ASIO64A.IN", "ASIO32.OUT")] {
+        let route = world.resolve(source, group, &[("1", "1")]);
+        assert_eq!(route.fader.availability, Availability::Absent);
+    }
+    assert_eq!(
+        reasons(&world.set(&[(SCREEN_GAIN, level(-3.0), true)])),
+        ["error.device"]
+    );
+    world.messages();
+
+    world.matrix.stopped.clear();
+    world.run(2500);
+    let messages = world.messages();
+    let states: Vec<&Json> = messages
+        .iter()
+        .filter(|message| message["method"] == "state")
+        .collect();
+    assert_eq!(states[0]["params"]["faders"].as_array().unwrap().len(), 2);
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["method"] == "changed")
+    );
+    assert_eq!(availability(&world, "WIN1.OUT"), Availability::Active);
+    assert!(has_source(&world));
+    assert_eq!(
+        world
+            .resolve("VAIO1.IN", "WIN1.OUT", &[("1", "1")])
+            .missing
+            .len(),
+        0
+    );
+    assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
+}
+
 // ---- 雙向同步 ----
 
 #[test]
@@ -661,6 +724,39 @@ fn 詢問還沒接通的路由_列出不存在的項目且不改變Matrix() {
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
 
+/// 裝置換成聲道較少的，但插件還沒發現；真的 Matrix 對沒有的聲道回覆空白。
+#[test]
+fn 音量與靜音都回覆空白的聲道_不算接通() {
+    let mut world = World::connected(Matrix {
+        slots: [
+            ("VAIO1".into(), Slot::virtual_device(8)),
+            ("WIN1.OUT".into(), Slot::windows_output(8, "Monitor")),
+        ]
+        .into(),
+        ..Matrix::default()
+    });
+    for channel in 1..=8 {
+        let output = format!("WIN1.OUT[{channel}]");
+        world.matrix.set_point("VAIO1.IN[1]", &output, 0.0, false);
+    }
+    world.matrix.slots.get_mut("WIN1.OUT").unwrap().outputs = 2;
+    let route = world.resolve(
+        "VAIO1.IN",
+        "WIN1.OUT",
+        &[("1", "2"), ("1", "3"), ("1", "8")],
+    );
+    assert_eq!(route.fader.availability, Availability::Active);
+    assert_eq!(
+        route.missing,
+        [
+            "g:VAIO1.IN/1>WIN1.OUT/3",
+            "m:VAIO1.IN/1>WIN1.OUT/3",
+            "g:VAIO1.IN/1>WIN1.OUT/8",
+            "m:VAIO1.IN/1>WIN1.OUT/8",
+        ]
+    );
+}
+
 #[test]
 fn 沒有要求建立_不存在的路由列為失敗() {
     let mut world = World::connected(Matrix::default());
@@ -756,8 +852,15 @@ fn 重啟音訊引擎_期間拒絕操作_完成後恢復連線() {
     assert_eq!(world.matrix.take_commands(), ["Command.Restart = 1;"]);
     let failed = world.set(&[(GAIN, level(-3.0), false)]);
     assert_eq!(reasons(&failed), ["error.restarting"]);
+    assert_eq!(world.connections(), ["restarting"]);
     world.run(2000);
-    assert_eq!(world.connections(), ["restarting", "connected"]);
+    // 引擎停止時所有裝置都回報沒有執行，不能因此當成裝置不在
+    let methods: Vec<Json> = world
+        .messages()
+        .into_iter()
+        .map(|message| message["method"].clone())
+        .collect();
+    assert_eq!(methods, ["status"]);
     assert_eq!(world.set(&[(GAIN, level(-3.0), false)]), []);
 }
 

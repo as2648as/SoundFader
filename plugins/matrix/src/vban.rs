@@ -152,6 +152,8 @@ pub enum Query {
     Engine,
     /// 插槽的聲道數。Windows 插槽的名稱要包含方向，例如 `WIN1.OUT`
     Info(String),
+    /// 裝置是否在執行，只適用有裝置的插槽。停止時 `Info` 的聲道數不會變
+    Running(String),
     Device(String),
     Name(Channel),
     Gain(Point),
@@ -167,6 +169,7 @@ impl Query {
             Self::Version => "Command.Version".to_owned(),
             Self::Engine => "Command.Engine".to_owned(),
             Self::Info(slot) => format!("Slot({slot}).Info"),
+            Self::Running(slot) => format!("Slot({slot}).RunningStatus"),
             Self::Device(slot) => format!("Slot({slot}).Device"),
             Self::Name(channel) => format!(
                 "{}({}[{}]).Name",
@@ -188,7 +191,7 @@ impl Query {
             Self::Version | Self::Engine | Self::Device(_) => 80,
             Self::Info(_) => 50,
             Self::Name(_) => 40,
-            Self::Gain(_) | Self::Mute(_) => 10,
+            Self::Gain(_) | Self::Mute(_) | Self::Running(_) => 10,
             Self::Levels(_, first, last) => 10 * usize::from(last - first + 1),
         };
         self.target().len() + value
