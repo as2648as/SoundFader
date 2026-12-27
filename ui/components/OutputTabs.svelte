@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte.ts'
   import type { GroupView } from '../state/view.ts'
+  import AiMark from './AiMark.svelte'
   import { useMeters } from './context.ts'
   import Meter from './Meter.svelte'
 
@@ -47,6 +48,7 @@
       oncontextmenu={(event) => oncontextmenu(event, group)}
       {@attach (element) => board.overload(() => group.channels.map((channel) => channel.id), element)}
     >
+      {#if group.aiMark && group.id !== selected}<AiMark mark={group.aiMark} label={false} />{/if}
       <span class="name">{group.name}</span>
       {#if showEngineInfo && group.engineInfo}<small>{group.engineInfo}</small>{/if}
       <!-- 沒有總輸出時保留位置，各分頁的名稱才會對齊 -->
@@ -67,6 +69,8 @@
   }
 
   button {
+    position: relative;
+    isolation: isolate;
     flex: 1 0 104px;
     padding: 8px 12px 9px;
     border: 0;

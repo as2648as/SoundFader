@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use sf_api::{ApiError, Client, ErrorCode, Request};
 use sf_host::PluginLog;
-use sf_pipe::{Hello, Listener, PROTOCOL, Refusal, Welcome, read_line, write_line};
+use sf_pipe::{Hello, Listener, PROTOCOL, Refusal, Welcome, pipe_name, read_line, write_line};
 use tokio::io::{AsyncBufRead, AsyncWriteExt, BufReader, split};
 use tokio::net::windows::named_pipe::NamedPipeServer;
 use tokio::sync::{Notify, Semaphore, mpsc};
@@ -25,6 +25,24 @@ const MAX_REQUESTS: usize = 32;
 const MAX_UNREAD: usize = 1024;
 const HELLO_LIMIT: Duration = Duration::from_secs(5);
 const RETRY: Duration = Duration::from_secs(1);
+
+/// AI 工具要啟動的程式與參數，使用者會貼到 AI 工具的設定。
+pub fn setup(data: &Path) -> Result<Json, String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let command = program.with_file_name("soundfader-mcp.exe");
+    if !command.is_file() {
+        return Err(format!("找不到 {}", command.display()));
+    }
+    let usual = std::env::var_os("APPDATA").map(|dir| Path::new(&dir).join("SoundFader"));
+    // 用別的設定資料夾開啟時，連線程式也要用同一個才連得到
+    let args = if usual.is_some_and(|usual| pipe_name(&usual) == pipe_name(data)) {
+        Vec::new()
+    } else {
+        let data = std::path::absolute(data).map_err(|error| error.to_string())?;
+        vec!["--data".to_owned(), data.to_string_lossy().into_owned()]
+    };
+    Ok(json!({ "command": command, "args": args }))
+}
 
 /// 開始等待連線。要在 tokio runtime 內呼叫。失敗時只有其他程式不能連線，視窗照常使用。
 pub fn start(hub: &Hub, data: &Path) {

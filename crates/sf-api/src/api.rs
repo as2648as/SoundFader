@@ -123,8 +123,16 @@ pub enum AppAction {
     RemovePlugin(String),
     CheckPlugin(String),
     ChooseImage,
-    PluginTexts { plugin: String, language: String },
-    PluginIcon { plugin: String, icon: String },
+    /// AI 工具要啟動哪個程式
+    AccessSetup,
+    PluginTexts {
+        plugin: String,
+        language: String,
+    },
+    PluginIcon {
+        plugin: String,
+        icon: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -734,6 +742,9 @@ impl Api {
             }
             Operation::ImageChoose {} => {
                 return Ok(self.ask_app(caller, AppAction::ChooseImage));
+            }
+            Operation::AccessSetup {} => {
+                return Ok(self.ask_app(caller, AppAction::AccessSetup));
             }
             Operation::AccessSet { client, level } => {
                 self.set_access(client, level, time);

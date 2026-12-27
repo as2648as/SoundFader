@@ -139,6 +139,7 @@ operations! {
     "plugin.remove" Window PluginRemove { id: String }
     "image.choose" Window ImageChoose {}
     "access.set" Window AccessSet { client: String, level: AccessLevel }
+    "access.setup" Window AccessSetup {}
 }
 
 fn written<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>

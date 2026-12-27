@@ -25,6 +25,7 @@ use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
 use crate::listing::{Found, Pair, Progress, connected_routes};
+use crate::pipe;
 use crate::plugins::{Arrived, Installed, Keeper, ask, load_failure, translate};
 use crate::storage::{Storage, VERSION};
 use crate::texts;
@@ -508,6 +509,8 @@ impl Worker {
                 self.fetch_icon(ticket, &plugin, icon);
                 return Vec::new();
             }
+            AppAction::AccessSetup => pipe::setup(self.storage.dir())
+                .map_err(|error| ApiError::new(ErrorCode::Failed, error)),
             AppAction::AddPlugin
             | AppAction::RemovePlugin(_)
             | AppAction::CheckPlugin(_)

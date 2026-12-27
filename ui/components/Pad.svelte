@@ -2,6 +2,7 @@
   import { t } from '../i18n/index.svelte.ts'
   import { shownFontSize } from '../layout/pads.ts'
   import type { PadView } from '../state/view.ts'
+  import AiMark from './AiMark.svelte'
 
   interface Props {
     pad: PadView
@@ -125,6 +126,7 @@
       {/if}
     </span>
   {/if}
+  {#if pad.aiMark}<AiMark mark={pad.aiMark} />{/if}
   {#key pad.failures}{#if pad.failures}<span class="flash"></span>{/if}{/key}
 </button>
 

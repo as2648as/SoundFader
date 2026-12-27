@@ -29,10 +29,14 @@ struct Ai {
 impl Ai {
     /// `wait` 是每次最多等使用者幾秒。
     fn start(world: &World, wait: u32) -> Self {
-        let mut program = Command::new(example("test-mcp"))
-            .arg("--data")
-            .arg(world.dir.join("data"))
-            .args(["--approval-wait", &wait.to_string()])
+        let mut command = Command::new(example("test-mcp"));
+        command.arg("--data").arg(world.dir.join("data"));
+        command.args(["--approval-wait", &wait.to_string()]);
+        Self::launch(command)
+    }
+
+    fn launch(mut command: Command) -> Self {
+        let mut program = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -509,6 +513,26 @@ fn 套用後重新開啟SoundFader_仍可復原且AI自動重新連線() {
     let act = json!({ "id": applied.unwrap()["id"], "button": "undo" });
     app.run("message.act", act);
     app.until(|state| state["faders"][&system]["name"] == Json::Null);
+    app.close();
+}
+
+#[test]
+fn 照SoundFader提供的連線設定啟動_連到同一個SoundFader() {
+    let world = World::new("ai-setup");
+    let mut app = world.open();
+    allow(&mut app, "view");
+    let program = std::env::current_exe().unwrap();
+    std::fs::copy(
+        example("test-mcp"),
+        program.with_file_name("soundfader-mcp.exe"),
+    )
+    .unwrap();
+    let setup = app.run("access.setup", json!({}));
+    let mut command = Command::new(setup["command"].as_str().unwrap());
+    let args = setup["args"].as_array().unwrap();
+    command.args(args.iter().map(|arg| arg.as_str().unwrap()));
+    let mut ai = Ai::launch(command);
+    assert_eq!(ai.tool("get_state", json!({}))["access"], "view");
     app.close();
 }
 

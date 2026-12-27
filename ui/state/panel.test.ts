@@ -256,3 +256,36 @@ test('訊息項目的目標還不存在_沒有跳轉位置，套用後才有', a
   await settle()
   expect(panel.messages[0].items.map((item) => item.target?.id)).toEqual(['meeting', 'ai'])
 })
+
+test('同意 AI 的改動_標示被改的項目，保留後取消標示並留下結果', async () => {
+  connection.core.propose()
+  await panel.pressMessageButton(panel.toast!.id, 'accept')
+  const applied = panel.toast!
+  const pad = () => panel.pads.find(({ id }) => id === 'meeting')!
+  expect([fader('ai').aiMark?.flash, pad().aiMark?.flash, fader('f1').aiMark]).toEqual([true, true, null])
+  expect(panel.groups.filter((group) => group.aiMark).map((group) => group.id)).toEqual(['vmic'])
+
+  panel.updateSettings({ aiMark: 'tag' })
+  expect(fader('ai').aiMark?.flash).toBe(false)
+  panel.updateSettings({ aiMark: 'none' })
+  expect(fader('ai').aiMark).toBeNull()
+  panel.updateSettings({ aiMark: 'flash' })
+
+  await panel.pressMessageButton(applied.id, 'keep')
+  expect([fader('ai').aiMark, pad().aiMark, panel.toast]).toEqual([null, null, null])
+  const kept = panel.messages.find(({ id }) => id === applied.id)!
+  expect([kept.body, kept.items, kept.buttons]).toEqual(['已保留這些修改。', [], []])
+})
+
+test('等待同意的提案內容改變_再次跳出', async () => {
+  connection.core.propose()
+  const { id } = panel.toast!
+  panel.hideToast()
+  const { rev, messages } = await connection.core.request('state.get', {})
+  const change = (body: string) => ({
+    rev: rev + 1,
+    state: { messages: { [id]: { ...messages[id], body, items: messages[id].items.slice(1) } } },
+  })
+  connection.handlers.changed(change('面板改變了'))
+  expect(panel.toast).toMatchObject({ id, body: '面板改變了' })
+})

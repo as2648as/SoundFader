@@ -314,6 +314,9 @@ export interface Methods {
   'message.clear': [params: Nothing, result: Nothing]
   'message.act': [params: ById & { button: string }, result: Pressed]
   'settings.update': [params: SettingsChange, result: Nothing]
+  'access.set': [params: { client: string; level: Wholes['access'][string] }, result: Nothing]
+  /** AI 工具要啟動的程式。 */
+  'access.setup': [params: Nothing, result: { command: string; args: string[] }]
 }
 
 export type Method = keyof Methods

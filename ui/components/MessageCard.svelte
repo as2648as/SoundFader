@@ -18,11 +18,22 @@
   let { message, language, onbutton, ondismiss, onjump }: Props = $props()
 
   const FIRST_ITEMS = 5
+  /** 提案剛出現或內容剛改變時先不能同意，避免原本要按別的地方卻按到它。 */
+  const ACCEPT_DELAY_MS = 600
   const hourCycle = systemHourCycle()
 
   let expanded = $state(false)
   const confirming = new Confirming()
   onDestroy(() => confirming.stop())
+
+  const content = $derived(JSON.stringify([message.body, message.items]))
+  let canAccept = $state(false)
+  $effect(() => {
+    void content
+    canAccept = false
+    const timer = setTimeout(() => (canAccept = true), ACCEPT_DELAY_MS)
+    return () => clearTimeout(timer)
+  })
 
   async function press(button: string) {
     if ((await onbutton(button)) === 'confirm') confirming.start(button)
@@ -64,7 +75,7 @@
   {#if message.buttons.length > 0}
     <div class="buttons">
       {#each message.buttons as { id, label, primary } (id)}
-        <button type="button" class={{ primary }} onclick={() => press(id)}>
+        <button type="button" class={{ primary }} disabled={id === 'accept' && !canAccept} onclick={() => press(id)}>
           {id === confirming.id ? t('pressAgain') : label}
         </button>
       {/each}

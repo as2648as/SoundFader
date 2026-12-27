@@ -2,6 +2,7 @@
   import { t } from '../i18n/index.svelte.ts'
   import { clampDb } from '../layout/fader.ts'
   import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
+  import AiMark from './AiMark.svelte'
   import ChannelTitle from './ChannelTitle.svelte'
   import { useMeters } from './context.ts'
   import Fader from './Fader.svelte'
@@ -39,6 +40,7 @@
   style:--channel={channel.color}
   {@attach (element) => board.overload(() => [channel.id], element)}
 >
+  {#if channel.aiMark}<AiMark mark={channel.aiMark} />{/if}
   <ChannelTitle {channel} onmenu={(x, y) => events.menu(channel.id, x, y)} />
   <div class={['level', { silent: channel.silent }]}>
     {#if channel.missing === 'unbound'}
