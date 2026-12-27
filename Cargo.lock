@@ -2525,6 +2525,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-plugin-matrix"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sf-host",
+ "sf-matrix-sim",
+ "sf-plugin-check",
+ "sf-protocol",
+ "tokio",
+ "windows",
+]
+
+[[package]]
 name = "sf-protocol"
 version = "0.1.0"
 dependencies = [

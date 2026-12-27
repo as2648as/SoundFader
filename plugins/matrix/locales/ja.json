@@ -1,0 +1,21 @@
+{
+  "command.restart": "Matrix のオーディオを再起動",
+  "command.recheckLimit": "オフにしたので再確認",
+  "channel.left": "左",
+  "channel.right": "右",
+  "channel.number": "チャンネル {number}",
+  "notice.limited.title": "Matrix がリモートゲインを制限中",
+  "notice.limited.body": "Matrix の「Limit Remote Gain to 0dBfs」が有効なため、0 dB を超えられません。Matrix のメニューでオフにしてから再確認してください。",
+  "notice.oldVersion.title": "レベルメーターには新しい Matrix が必要です",
+  "notice.oldVersion.body": "Matrix {version} はレベルを取得できません。1.0.2.7 または 2.0.2.7 以降に更新するとメーターが表示されます。フェーダーとミュートは通常どおり使えます。",
+  "offline.notRunning": "VB-Audio Matrix が起動していません。起動すると自動で接続します。",
+  "offline.noReply": "Matrix は起動していますが応答がありません。VBAN 設定で VBAN-TEXT が有効か確認してください。",
+  "offline.engineStopped": "Matrix のオーディオエンジンが動作していません。",
+  "error.offline": "Matrix に接続していません",
+  "error.restarting": "Matrix を再起動しています",
+  "error.device": "このデバイスは現在 Matrix にありません",
+  "error.missing": "このルートは Matrix にありません",
+  "error.create": "ミュートを確認できないため、音量を設定しませんでした",
+  "error.value": "この値には対応していません",
+  "error.unknown": "この項目はありません"
+}

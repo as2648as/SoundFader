@@ -1,0 +1,21 @@
+{
+  "command.restart": "重启 Matrix 音频",
+  "command.recheckLimit": "已经关闭，重新检查",
+  "channel.left": "左",
+  "channel.right": "右",
+  "channel.number": "声道 {number}",
+  "notice.limited.title": "Matrix 限制了远程增益",
+  "notice.limited.body": "Matrix 开启了「Limit Remote Gain to 0dBfs」，所以推子无法超过 0 dB。请到 Matrix 的菜单关闭，再重新检查。",
+  "notice.oldVersion.title": "音量表需要较新的 Matrix",
+  "notice.oldVersion.body": "Matrix {version} 无法提供电平，更新到 1.0.2.7 或 2.0.2.7 以上才会显示音量表。推子与静音可照常使用。",
+  "offline.notRunning": "没有打开 VB-Audio Matrix。打开后会自动连接。",
+  "offline.noReply": "Matrix 已打开，但没有响应。请确认 VBAN 设置里的 VBAN-TEXT 已启用。",
+  "offline.engineStopped": "Matrix 的音频引擎没有运行。",
+  "error.offline": "Matrix 没有连接",
+  "error.restarting": "Matrix 正在重启",
+  "error.device": "Matrix 里目前没有这个设备",
+  "error.missing": "Matrix 里还没有这条路由",
+  "error.create": "Matrix 没有确认静音，所以没有设置音量",
+  "error.value": "不支持这个值",
+  "error.unknown": "没有这个项目"
+}
