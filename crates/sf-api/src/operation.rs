@@ -1,0 +1,176 @@
+//! 操作清單與每個操作需要的權限。
+
+use serde::Deserialize;
+use serde_json::{Value as Json, json};
+use sf_core::{Id, Key, NewFader, Pad, PadPlace, RouteRequest};
+use sf_protocol::Db;
+
+use crate::meters::MeterFormat;
+use crate::settings::AccessLevel;
+use crate::{ApiError, ErrorCode};
+
+/// 執行一個操作最低需要的權限。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Level {
+    View,
+    Control,
+    /// 改版面或設定；外部連線要由使用者同意
+    Edit,
+    /// 只能在本機的 SoundFader 視窗
+    Window,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Op {
+    pub method: String,
+    #[serde(default)]
+    pub params: Option<Json>,
+    /// 替新增的東西取代號，後面用 `"$代號"` 引用
+    #[serde(default, rename = "as")]
+    pub alias: Option<String>,
+}
+
+macro_rules! operations {
+    ($($method:literal $level:ident $variant:ident { $($fields:tt)* })*) => {
+        /// 參數多寫欄位時會拒絕，避免打錯字卻沒有反應。
+        #[derive(Clone, Debug, Deserialize)]
+        #[serde(tag = "method", content = "params", deny_unknown_fields)]
+        pub(crate) enum Operation {
+            $(#[serde(rename = $method)] $variant { $($fields)* },)*
+            // 這幾個的參數就是整個物件
+            #[serde(rename = "fader.update")]
+            FaderUpdate(Json),
+            #[serde(rename = "pad.update")]
+            PadUpdate(Json),
+            #[serde(rename = "settings.update")]
+            SettingsUpdate(Json),
+            #[serde(rename = "fader.add")]
+            FaderAdd(NewFader),
+            #[serde(rename = "pad.add")]
+            PadAdd(Pad),
+        }
+
+        impl Level {
+            /// 不認得的方法是 `None`。
+            pub fn of(method: &str) -> Option<Self> {
+                Some(match method {
+                    $($method => Self::$level,)*
+                    "fader.update" | "fader.add" | "pad.update" | "pad.add" | "settings.update" => {
+                        Self::Edit
+                    }
+                    _ => return None,
+                })
+            }
+        }
+    };
+}
+
+operations! {
+    "state.get" View StateGet {}
+    "state.subscribe" View StateSubscribe {}
+    "state.unsubscribe" View StateUnsubscribe {}
+    "meters.subscribe" View MetersSubscribe {
+        faders: Vec<Id>,
+        #[serde(default)]
+        sources: Vec<Key>,
+        #[serde(default)]
+        format: MeterFormat,
+    }
+    "meters.unsubscribe" View MetersUnsubscribe {}
+    "plugin.texts" View PluginTexts { plugin: String, language: String }
+    "plugin.icon" View PluginIcon { plugin: String, icon: String }
+    "plugin.check" View PluginCheck { id: String }
+    "route.probe" View RouteProbe { routes: Vec<RouteRequest> }
+    "activity.get" View ActivityGet {}
+    "changes.preview" View ChangesPreview { ops: Vec<Op> }
+
+    "fader.set" Control FaderSet { id: Id, db: Db }
+    "fader.mute" Control FaderMute { id: Id, mute: bool }
+    "fader.solo" Control FaderSolo { id: Id, solo: bool }
+    "fader.hold" Control FaderHold { id: Id, held: bool }
+    "pad.press" Control PadPress { id: Id }
+    "pad.release" Control PadRelease { id: Id }
+    "pad.choose" Control PadChoose { id: Id, option: usize }
+    "scene.apply" Control SceneApply { id: Id }
+    "option.set" Control OptionSet { id: Key, item: String }
+    "switch.set" Control SwitchSet { id: Key, on: bool }
+    "command.run" Control CommandRun { id: Key }
+    "message.read" Control MessageRead {
+        #[serde(default)]
+        ids: Option<Vec<String>>,
+    }
+    "message.dismiss" Control MessageDismiss { id: String }
+    "message.clear" Control MessageClear {}
+    "message.act" Control MessageAct { id: String, button: String }
+    "changes.apply" Control ChangesApply { ops: Vec<Op> }
+    "changes.undo" Control ChangesUndo {
+        #[serde(default)]
+        undo: Option<String>,
+    }
+
+    "fader.remove" Edit FaderRemove { id: Id }
+    "fader.order" Edit FaderOrder { group: Id, ids: Vec<Id> }
+    "group.update" Edit GroupUpdate {
+        id: Id,
+        #[serde(default, deserialize_with = "written")]
+        name: Option<Option<String>>,
+        #[serde(default)]
+        hidden: Option<bool>,
+    }
+    "group.order" Edit GroupOrder { ids: Vec<Id> }
+    "pad.place" Edit PadsPlace { pads: Vec<PadPlace> }
+    "pad.remove" Edit PadRemove { id: Id }
+    "scene.add" Edit SceneAdd { name: String }
+    "scene.update" Edit SceneUpdate {
+        id: Id,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        capture: bool,
+    }
+    "scene.remove" Edit SceneRemove { id: Id }
+    "plugin.enable" Edit PluginEnable { id: String }
+    "plugin.disable" Edit PluginDisable { id: String }
+
+    "plugin.restart" Window PluginRestart { id: String }
+    "plugin.add" Window PluginAdd {}
+    "plugin.remove" Window PluginRemove { id: String }
+    "image.choose" Window ImageChoose {}
+    "access.set" Window AccessSet { client: String, level: AccessLevel }
+}
+
+fn written<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer).map(Some)
+}
+
+impl Operation {
+    pub fn parse(method: &str, params: Option<Json>) -> Result<(Level, Self), ApiError> {
+        let Some(level) = Level::of(method) else {
+            return Err(ApiError::new(
+                ErrorCode::UnknownMethod,
+                format!("沒有 {method} 這個操作"),
+            ));
+        };
+        let params = params.unwrap_or_else(|| json!({}));
+        let operation = serde_json::from_value(json!({ "method": method, "params": params }))
+            .map_err(ApiError::invalid)?;
+        Ok((level, operation))
+    }
+
+    /// 可以放進整批、也能復原的控制操作。編輯操作全部可以。
+    pub fn batchable(method: &str) -> bool {
+        match Level::of(method) {
+            Some(Level::Edit) => !method.starts_with("plugin."),
+            Some(Level::Control) => matches!(
+                method,
+                "fader.set" | "fader.mute" | "scene.apply" | "option.set"
+            ),
+            _ => false,
+        }
+    }
+}

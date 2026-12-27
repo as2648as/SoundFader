@@ -1,3 +1,33 @@
 //! 控制接口：操作清單、狀態格式與權限檢查。
 //!
 //! 畫面、AI 與遠端共用這一套接口，所有修改都從這裡進入核心。
+//!
+//! 這裡不碰檔案、網路與插件程序：主程式把收到的內容交給 [`Api`]，再依序執行 [`Output`]。
+
+mod api;
+mod changes;
+mod error;
+mod execute;
+mod message;
+mod meters;
+mod operation;
+mod say;
+mod settings;
+mod undo;
+mod view;
+
+pub use api::{
+    Activity, Api, AppAction, Client, File, Files, Output, PluginInfo, PluginRequest, Request,
+    SessionFile, SettingsFile, Time,
+};
+pub use error::{ApiError, ErrorCode};
+pub use message::{Button, Jump, JumpKind, Message, MessageItem, MessagesFile, Outcome};
+pub use meters::{Column, MeterFormat, MeterTable};
+pub use operation::Level;
+pub use say::{Say, SayArg};
+pub use settings::{AccessLevel, Settings};
+pub use undo::UndoRecord;
+pub use view::Snapshot;
+
+/// 連線的編號，不會重複使用。
+pub type ConnectionId = u64;

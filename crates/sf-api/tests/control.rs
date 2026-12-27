@@ -1,0 +1,418 @@
+//! 狀態、權限、多人操作、即時音量與插件管理。
+#![allow(non_snake_case)]
+
+mod support;
+
+use serde_json::{Value as Json, json};
+use sf_api::{AppAction, Client, ErrorCode};
+use sf_core::{Phase, PluginEvent};
+use sf_protocol::{Connection, Db, Meter, MeterItem};
+use support::*;
+
+/// 介面合併變更的方式，見控制接口約定。
+fn merge(state: &mut Json, change: &Json) {
+    const RECORDS: [&str; 8] = [
+        "plugins", "groups", "faders", "pads", "options", "switches", "commands", "messages",
+    ];
+    state["rev"] = change["rev"].clone();
+    for (name, value) in change["state"].as_object().unwrap() {
+        if RECORDS.contains(&name.as_str()) {
+            let record = state[name].as_object_mut().unwrap();
+            for (id, entry) in value.as_object().unwrap() {
+                if entry.is_null() {
+                    record.remove(id);
+                } else {
+                    record.insert(id.clone(), entry.clone());
+                }
+            }
+        } else {
+            state[name] = value.clone();
+        }
+    }
+}
+
+#[test]
+fn 訂閱後依序合併變更_和完整快照相同() {
+    let mut rig = Rig::new();
+    let mut state = rig.run("state.subscribe", json!({}));
+    rig.start(MIXER);
+    rig.start(APPS);
+    let mic = rig.add("mic", "main");
+    let music = rig.add("music", "main");
+    let pad = rig.mute_pad(0, &mic);
+    rig.run("pad.press", json!({ "id": pad }));
+    rig.run("fader.solo", json!({ "id": mic, "solo": true }));
+    rig.run("scene.add", json!({ "name": "日常" }));
+    rig.run("settings.update", json!({ "step": 2 }));
+    rig.run("fader.remove", json!({ "id": music }));
+    rig.status(MIXER, Connection::Offline);
+
+    let notes = std::mem::take(&mut rig.notes);
+    for (index, (_, method, change)) in notes.iter().enumerate() {
+        assert_eq!(*method, "state.changed");
+        assert_eq!(
+            change["rev"],
+            state["rev"].as_u64().unwrap() + 1,
+            "第 {index} 筆"
+        );
+        merge(&mut state, change);
+    }
+    assert_eq!(state, rig.state());
+}
+
+#[test]
+fn 調整一支推桿_只送出那支推桿的變更() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    rig.add("music", "main");
+    rig.run("state.subscribe", json!({}));
+    rig.notes.clear();
+
+    let result = rig.run("fader.set", json!({ "id": mic, "db": -5.04 }));
+    assert_eq!(result, json!({ "db": -5.0 }));
+    let (_, _, change) = &rig.notes[0];
+    let state = change["state"].as_object().unwrap();
+    assert_eq!(state.keys().collect::<Vec<_>>(), ["faders"]);
+    let faders = state["faders"].as_object().unwrap();
+    assert_eq!(faders.keys().collect::<Vec<_>>(), [&mic]);
+    assert_eq!(faders[&mic]["db"], -5.0);
+}
+
+#[test]
+fn 不認得的操作與多寫的欄位_回報錯誤() {
+    let mut rig = Rig::new();
+    let window = rig.window;
+    let error = |rig: &mut Rig, method: &str, params: Json| {
+        rig.call(window, method, params).unwrap_err().code
+    };
+    assert_eq!(
+        error(&mut rig, "fader.sett", json!({})),
+        ErrorCode::UnknownMethod
+    );
+    assert_eq!(
+        error(
+            &mut rig,
+            "fader.set",
+            json!({ "id": "f1", "db": 0, "dB": 1 })
+        ),
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        error(
+            &mut rig,
+            "fader.update",
+            json!({ "id": "f1", "colour": null })
+        ),
+        ErrorCode::InvalidParams
+    );
+    assert_eq!(
+        error(&mut rig, "fader.set", json!({ "id": "f1", "db": 0 })),
+        ErrorCode::NotFound
+    );
+}
+
+#[test]
+fn 外部連線_依權限等級決定能做什麼() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let set = json!({ "id": mic, "db": -6 });
+    let rename = json!({ "id": mic, "name": "主麥" });
+    let expected = [
+        ("view", Some(ErrorCode::Denied), Some(ErrorCode::Denied)),
+        ("control", None, Some(ErrorCode::Denied)),
+        ("ask", None, None),
+    ];
+    for (level, control, edit) in expected {
+        rig.run("access.set", json!({ "client": "ai", "level": level }));
+        let ai = rig.ai();
+        assert!(rig.call(ai, "state.get", json!({})).is_ok(), "{level}");
+        let result = rig.call(ai, "fader.set", set.clone());
+        assert_eq!(result.err().map(|error| error.code), control, "{level}");
+        let result = rig.call(ai, "fader.update", rename.clone());
+        assert_eq!(result.err().map(|error| error.code), edit, "{level}");
+    }
+    assert_eq!(rig.state()["faders"][&mic]["name"], Json::Null);
+}
+
+#[test]
+fn 沒有設定過的外部連線_不能連線() {
+    let mut rig = Rig::new();
+    let result = rig.api.connect(Client::External("phone".to_owned()));
+    assert_eq!(result.unwrap_err().code, ErrorCode::Denied);
+}
+
+#[test]
+fn 權限改為關閉_中斷連線並放開按住的按鈕() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let mut hold = mute_pad(0, &mic);
+    hold["mode"] = json!("hold");
+    let pad = rig.run("pad.add", hold)["id"].clone();
+    let ai = rig.ai();
+    rig.call(ai, "pad.press", json!({ "id": pad })).unwrap();
+    assert_eq!(rig.state()["faders"][&mic]["mute"], true);
+
+    rig.run("access.set", json!({ "client": "ai", "level": "off" }));
+    assert_eq!(rig.closed, [ai]);
+    assert_eq!(rig.state()["faders"][&mic]["mute"], false);
+}
+
+#[test]
+fn 只能在視窗操作的項目_外部連線一律拒絕() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let ai = rig.ai();
+    for (method, params) in [
+        ("access.set", json!({ "client": "ai", "level": "ask" })),
+        ("plugin.enable", json!({ "id": "test.external" })),
+        ("plugin.restart", json!({ "id": MIXER })),
+        ("command.run", json!({ "id": format!("{MIXER}/restart") })),
+    ] {
+        let error = rig.call(ai, method, params).unwrap_err();
+        assert_eq!(error.code, ErrorCode::LocalOnly, "{method}");
+    }
+}
+
+#[test]
+fn 有風險的指令_再按一次才執行() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let command = json!({ "id": format!("{MIXER}/restart") });
+    assert_eq!(rig.run("command.run", command.clone())["status"], "confirm");
+    assert!(rig.software[MIXER].log.is_empty());
+    assert_eq!(rig.run("command.run", command)["status"], "done");
+    assert_eq!(rig.software[MIXER].log, ["restart"]);
+}
+
+#[test]
+fn 拖曳中的推桿_顯示是誰並拒絕其他人() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let ai = rig.ai();
+    rig.run("fader.hold", json!({ "id": mic, "held": true }));
+
+    assert_eq!(rig.state()["faders"][&mic]["heldBy"], "window");
+    let error = rig
+        .call(ai, "fader.set", json!({ "id": mic, "db": 0 }))
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Held);
+
+    let outputs = rig.api.disconnect(rig.window, rig.time);
+    rig.perform(outputs);
+    assert!(
+        rig.call(ai, "fader.set", json!({ "id": mic, "db": 0 }))
+            .is_ok()
+    );
+}
+
+#[test]
+fn 操作紀錄_記下是誰並合併連續的調整() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let ai = rig.ai();
+    for db in [-3, -4, -5] {
+        rig.call(ai, "fader.set", json!({ "id": mic, "db": db }))
+            .unwrap();
+    }
+    let entries = rig.run("activity.get", json!({}))["entries"].clone();
+    assert_eq!(entries[0]["actor"], "ai");
+    assert_eq!(entries[0]["target"], mic);
+    assert_eq!(entries[0]["count"], 3);
+    assert_eq!(entries[1]["actor"], "window");
+}
+
+#[test]
+fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
+    let mut rig = Rig::new();
+    let window = rig.window;
+    rig.run("settings.update", json!({ "image": { "zoom": 150 } }));
+    rig.run(
+        "settings.update",
+        json!({ "image": { "dim": 40 }, "language": "zh-TW" }),
+    );
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["image"]["dim"], 40);
+    assert_eq!(settings["image"]["zoom"], 150);
+    assert_eq!(settings["language"], "zh-TW");
+
+    for patch in [
+        json!({ "step": 2, "image": { "dim": 10 } }),
+        json!({ "heights": { "vertical": 700 } }),
+        json!({ "accent": "red" }),
+        json!({ "stepp": 1 }),
+    ] {
+        let error = rig.call(window, "settings.update", patch).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+    }
+    assert_eq!(rig.state()["settings"], settings);
+}
+
+#[test]
+fn 關閉獨奏按鈕_解除所有獨奏() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    rig.add("music", "main");
+    rig.run("fader.solo", json!({ "id": mic, "solo": true }));
+    assert_eq!(rig.software[MIXER].values["music>main.mute"], on(true));
+
+    rig.run("settings.update", json!({ "soloButton": false }));
+    assert_eq!(rig.software[MIXER].values["music>main.mute"], on(false));
+    let window = rig.window;
+    assert!(
+        rig.call(window, "fader.solo", json!({ "id": mic, "solo": true }))
+            .is_err()
+    );
+}
+
+fn meter(rig: &mut Rig, plugin: &str, items: &[(&str, f64)]) {
+    let items = items
+        .iter()
+        .map(|(id, value)| MeterItem {
+            id: (*id).to_owned(),
+            value: Db(*value),
+        })
+        .collect();
+    rig.api.meter(plugin, &Meter { items });
+}
+
+fn frame(rig: &Rig) -> (u32, Vec<f32>) {
+    let mut bytes = Vec::new();
+    assert!(rig.api.meter_frame(rig.window, &mut bytes));
+    let (version, levels) = bytes.split_at(4);
+    let (levels, rest) = levels.as_chunks::<4>();
+    assert!(rest.is_empty());
+    let levels = levels.iter().copied().map(f32::from_le_bytes).collect();
+    (u32::from_le_bytes(version.try_into().unwrap()), levels)
+}
+
+/// 讓瀏覽器有左右兩個聲道的電平。
+fn with_meters(rig: &mut Rig) {
+    let software = rig.software.get_mut(APPS).unwrap();
+    software.catalog.faders[0].meters = vec!["browser.l".to_owned(), "browser.r".to_owned()];
+}
+
+fn browser(rig: &mut Rig) -> String {
+    let state = rig.state();
+    let faders = state["faders"].as_object().unwrap();
+    faders
+        .values()
+        .find(|fader| fader["defaultNames"] == json!(["browser"]))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn 訂閱即時音量_依對照表的順序送出且離線時歸零() {
+    let mut rig = Rig::new();
+    with_meters(&mut rig);
+    rig.start(APPS);
+    let id = browser(&mut rig);
+    let table = rig.run(
+        "meters.subscribe",
+        json!({ "faders": [id], "format": "binary" }),
+    );
+    assert_eq!(
+        table["columns"],
+        json!([{ "id": id, "channel": 0 }, { "id": id, "channel": 1 }])
+    );
+
+    meter(&mut rig, APPS, &[("browser.r", -6.5), ("browser.l", -3.0)]);
+    let (version, levels) = frame(&rig);
+    assert_eq!(table["version"], version);
+    assert_eq!(levels, [-3.0, -6.5]);
+
+    rig.status(APPS, Connection::Offline);
+    assert_eq!(frame(&rig).1, [f32::NEG_INFINITY; 2]);
+}
+
+#[test]
+fn 推桿的電平改變_送出新的對照表且版本增加() {
+    let mut rig = Rig::new();
+    with_meters(&mut rig);
+    rig.start(APPS);
+    let id = browser(&mut rig);
+    let table = rig.run("meters.subscribe", json!({ "faders": [id] }));
+    rig.notes.clear();
+
+    let software = rig.software.get_mut(APPS).unwrap();
+    software.catalog.faders[0].meters.pop();
+    rig.event(APPS, PluginEvent::Changed);
+
+    let (_, method, next) = &rig.notes[0];
+    assert_eq!(*method, "meters.table");
+    assert!(next["version"].as_u64() > table["version"].as_u64());
+    assert_eq!(next["columns"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn 查詢路由_插件回覆後才回答() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let group = rig.group("main");
+    let route = |source: &str| json!({ "group": group, "source": format!("{MIXER}/{source}") });
+    let result = rig.run(
+        "route.probe",
+        json!({ "routes": [route("mic"), route("chat")] }),
+    );
+    assert_eq!(
+        result["results"],
+        json!([
+            { "exists": true, "usedBy": mic },
+            { "exists": false, "usedBy": null },
+        ])
+    );
+}
+
+#[test]
+fn 啟用外部插件_交給主程式執行並在完成後回覆() {
+    let mut rig = Rig::new();
+    let window = rig.window;
+    let params = json!({ "id": "test.external" });
+    assert_eq!(rig.send(window, "plugin.enable", params), None);
+    let (ticket, action) = rig.app.remove(0);
+    assert_eq!(action, AppAction::EnablePlugin("test.external".to_owned()));
+
+    let outputs = rig.api.finish(ticket, Ok(json!({})), rig.time);
+    rig.perform(outputs);
+    assert_eq!(rig.replies.len(), 1);
+    assert!(rig.api.settings_file().plugins.contains("test.external"));
+}
+
+#[test]
+fn 停用插件_先恢復獨奏造成的靜音再停用() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    rig.add("music", "main");
+    rig.run("fader.solo", json!({ "id": mic, "solo": true }));
+
+    let window = rig.window;
+    rig.send(window, "plugin.disable", json!({ "id": MIXER }));
+    assert_eq!(rig.software[MIXER].values["music>main.mute"], on(false));
+    rig.event(MIXER, PluginEvent::Stopped(Phase::Disabled));
+    let state = rig.state();
+    assert_eq!(state["plugins"][MIXER]["state"], "disabled");
+    assert_eq!(state["faders"], json!({}));
+}
+
+#[test]
+fn 結束程式_解除獨奏() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    rig.add("music", "main");
+    rig.run("fader.solo", json!({ "id": mic, "solo": true }));
+
+    let outputs = rig.api.shutdown(rig.time);
+    rig.perform(outputs);
+    assert_eq!(rig.software[MIXER].values["music>main.mute"], on(false));
+}

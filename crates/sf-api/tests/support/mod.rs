@@ -1,0 +1,255 @@
+//! 測試用的主程式：依序執行控制接口的輸出，插件換成 `sf-core` 測試的假軟體。
+#![allow(dead_code)]
+
+#[path = "../../../sf-core/tests/support/mod.rs"]
+pub mod core;
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use serde_json::{Value as Json, json};
+use sf_api::{
+    AccessLevel, Api, ApiError, AppAction, Client, ConnectionId, Files, Output, PluginInfo,
+    PluginRequest, Request, SessionFile, SettingsFile, Time,
+};
+use sf_core::{Effect, PluginEvent};
+use sf_protocol::{Connection, Status};
+
+pub use self::core::{APPS, MIXER, Software, on};
+
+pub struct Rig {
+    pub api: Api,
+    pub time: Time,
+    pub software: BTreeMap<String, Software>,
+    pub window: ConnectionId,
+    pub replies: Vec<(u64, Result<Json, ApiError>)>,
+    pub notes: Vec<(ConnectionId, &'static str, Json)>,
+    pub app: Vec<(u64, AppAction)>,
+    pub closed: Vec<ConnectionId>,
+    pub session: SessionFile,
+    /// 每次送出設定時，已經存檔的復原資料筆數
+    pub undo_before_set: Vec<usize>,
+    last_request: u64,
+    queue: VecDeque<Output>,
+    performing: bool,
+}
+
+pub fn plugins() -> Vec<PluginInfo> {
+    let info = |id: &str, builtin: bool| PluginInfo {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        version: "1.0".to_owned(),
+        builtin,
+    };
+    vec![
+        info(MIXER, true),
+        info(APPS, true),
+        info("test.external", false),
+    ]
+}
+
+impl Rig {
+    pub fn new() -> Self {
+        let settings = SettingsFile {
+            plugins: BTreeSet::from([MIXER.to_owned(), APPS.to_owned()]),
+            access: BTreeMap::from([("ai".to_owned(), AccessLevel::Ask)]),
+            ..SettingsFile::default()
+        };
+        Self::open(Files {
+            settings,
+            ..Files::default()
+        })
+    }
+
+    pub fn open(files: Files) -> Self {
+        let time = Time {
+            ticks: 1_000,
+            utc: 1_800_000_000_000,
+        };
+        let session = files.session.clone();
+        let mut api = Api::new(files, plugins(), time);
+        let window = api.connect(Client::Window).unwrap();
+        Self {
+            api,
+            time,
+            software: BTreeMap::from([
+                (MIXER.to_owned(), self::core::mixer()),
+                (APPS.to_owned(), self::core::apps()),
+            ]),
+            window,
+            replies: Vec::new(),
+            notes: Vec::new(),
+            app: Vec::new(),
+            closed: Vec::new(),
+            session,
+            undo_before_set: Vec::new(),
+            last_request: 0,
+            queue: VecDeque::new(),
+            performing: false,
+        }
+    }
+
+    /// 用存檔重新開啟；軟體保留目前的值。
+    pub fn reopen(self) -> Self {
+        let mut next = Self::open(Files {
+            layout: self.api.layout().clone(),
+            settings: self.api.settings_file(),
+            session: self.session,
+            messages: self.api.messages_file(),
+        });
+        next.software = self.software;
+        next
+    }
+
+    pub fn ai(&mut self) -> ConnectionId {
+        self.api.connect(Client::External("ai".to_owned())).unwrap()
+    }
+
+    pub fn event(&mut self, plugin: &str, event: PluginEvent) {
+        let outputs = self.api.plugin(plugin, event, self.time);
+        self.perform(outputs);
+    }
+
+    pub fn status(&mut self, plugin: &str, connection: Connection) {
+        let status = Status {
+            connection,
+            ..Status::default()
+        };
+        self.event(plugin, PluginEvent::Status(status));
+    }
+
+    pub fn start(&mut self, plugin: &str) {
+        self.event(plugin, PluginEvent::Starting);
+        self.status(plugin, Connection::Connected);
+    }
+
+    /// 依序執行；執行中又產生的輸出排在後面，和真正的主程式相同。
+    pub fn perform(&mut self, outputs: Vec<Output>) {
+        self.queue.extend(outputs);
+        if std::mem::replace(&mut self.performing, true) {
+            return;
+        }
+        while let Some(output) = self.queue.pop_front() {
+            match output {
+                Output::Reply { id, result, .. } => self.replies.push((id, result)),
+                Output::Notify {
+                    connection,
+                    method,
+                    params,
+                } => self.notes.push((connection, method, params)),
+                Output::SaveNow(session) => self.session = *session,
+                Output::Save(_) => {}
+                Output::App { ticket, action } => self.app.push((ticket, action)),
+                Output::Disconnect(connection) => self.closed.push(connection),
+                Output::Plugin { plugin, request } => {
+                    let name = plugin.clone();
+                    let effect = match request {
+                        PluginRequest::List => Effect::List { plugin },
+                        PluginRequest::Resolve { tag, request } => Effect::Resolve {
+                            plugin,
+                            tag,
+                            request,
+                        },
+                        PluginRequest::Watch(request) => Effect::Watch { plugin, request },
+                        PluginRequest::Set { batch, request } => {
+                            self.undo_before_set.push(self.session.undo.len());
+                            Effect::Set {
+                                plugin,
+                                batch,
+                                request,
+                            }
+                        }
+                        PluginRequest::Run { batch, request } => Effect::Run {
+                            plugin,
+                            batch,
+                            request,
+                        },
+                    };
+                    for event in self.software.get_mut(&name).unwrap().answer(effect) {
+                        self.event(&name, event);
+                    }
+                }
+            }
+        }
+        self.performing = false;
+    }
+
+    /// 送出操作；結果要稍後才有時是 `None`。
+    pub fn send(
+        &mut self,
+        connection: ConnectionId,
+        method: &str,
+        params: Json,
+    ) -> Option<Result<Json, ApiError>> {
+        self.last_request += 1;
+        let request = Request {
+            id: self.last_request,
+            method: method.to_owned(),
+            params: Some(params),
+        };
+        let outputs = self.api.handle(connection, request, self.time);
+        self.perform(outputs);
+        let at = self
+            .replies
+            .iter()
+            .position(|(id, _)| *id == self.last_request)?;
+        Some(self.replies.remove(at).1)
+    }
+
+    pub fn call(
+        &mut self,
+        connection: ConnectionId,
+        method: &str,
+        params: Json,
+    ) -> Result<Json, ApiError> {
+        self.send(connection, method, params).unwrap()
+    }
+
+    /// 視窗送出操作，並預期成功。
+    pub fn run(&mut self, method: &str, params: Json) -> Json {
+        self.call(self.window, method, params).unwrap()
+    }
+
+    pub fn state(&mut self) -> Json {
+        self.run("state.get", json!({}))
+    }
+
+    pub fn group(&mut self, name: &str) -> String {
+        let state = self.state();
+        let groups = state["groups"].as_object().unwrap();
+        groups
+            .iter()
+            .find(|(_, group)| group["defaultName"] == name)
+            .map(|(id, _)| id.clone())
+            .unwrap()
+    }
+
+    pub fn add(&mut self, source: &str, group: &str) -> String {
+        let group = self.group(group);
+        let routes = json!([{ "source": format!("{MIXER}/{source}") }]);
+        let added = self.run("fader.add", json!({ "group": group, "routes": routes }));
+        added["id"].as_str().unwrap().to_owned()
+    }
+
+    /// 靜音一支推桿的切換按鈕。
+    pub fn mute_pad(&mut self, x: u8, fader: &str) -> String {
+        let added = self.run("pad.add", mute_pad(x, fader));
+        added["id"].as_str().unwrap().to_owned()
+    }
+
+    pub fn messages(&mut self, kind: &str) -> Vec<Json> {
+        let state = self.state();
+        let messages = state["messages"].as_object().unwrap();
+        messages
+            .values()
+            .filter(|message| message["kind"] == kind)
+            .cloned()
+            .collect()
+    }
+}
+
+pub fn mute_pad(x: u8, fader: &str) -> Json {
+    json!({
+        "x": x, "y": 0, "w": 1, "h": 1, "text": "會議", "mode": "toggle",
+        "actions": [{ "type": "mute", "target": { "type": "faders", "ids": [fader] }, "value": "on" }],
+    })
+}

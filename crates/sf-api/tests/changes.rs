@@ -1,0 +1,465 @@
+//! 整批操作、使用者同意、復原與訊息。
+#![allow(non_snake_case)]
+
+mod support;
+
+use serde_json::{Value as Json, json};
+use sf_api::{ConnectionId, ErrorCode, Files, MessagesFile};
+use sf_core::{Phase, PluginEvent};
+use sf_protocol::{Connection, Level, Notice, NoticeAction, NoticeButton, Text, Withdraw};
+use support::{core, *};
+
+const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+
+/// AI 的「開會模式」：新增推桿與按鈕，並降低音樂。
+fn meeting(group: &str, music: &str) -> Json {
+    json!({ "ops": [
+        {
+            "method": "fader.add",
+            "params": { "group": group, "routes": [{ "source": format!("{MIXER}/chat") }] },
+            "as": "chat",
+        },
+        { "method": "pad.add", "params": mute_pad(0, "$chat") },
+        { "method": "fader.set", "params": { "id": music, "db": -20 } },
+    ]})
+}
+
+fn accept(rig: &mut Rig, ai: ConnectionId, changes: Json) -> Json {
+    let pending = rig.call(ai, "changes.apply", changes).unwrap();
+    assert_eq!(pending["status"], "pending");
+    rig.run(
+        "message.act",
+        json!({ "id": pending["message"], "button": "accept" }),
+    );
+    rig.messages("change.applied").remove(0)
+}
+
+fn keys(items: &Json) -> Vec<&str> {
+    items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["title"]["key"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn AI改版面_使用者同意後才套用並可復原() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let group = rig.group("main");
+    let ai = rig.ai();
+    let before = rig.state();
+
+    let changes = meeting(&group, &music);
+    let preview = rig.call(ai, "changes.preview", changes.clone()).unwrap();
+    assert_eq!(preview["needsApproval"], true);
+    assert_eq!(
+        keys(&preview["items"]),
+        ["change.pad.add", "change.fader.add", "change.fader.level"]
+    );
+    let pending = rig.call(ai, "changes.apply", changes).unwrap();
+    let state = rig.state();
+    assert_eq!(state["pads"], before["pads"]);
+    assert_eq!(state["faders"], before["faders"]);
+
+    let act = |button: &str| json!({ "id": pending["message"], "button": button });
+    let error = rig.call(ai, "message.act", act("accept")).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOnly);
+    rig.run("message.act", act("accept"));
+    let state = rig.state();
+    assert_eq!(state["pads"].as_object().unwrap().len(), 1);
+    assert_eq!(state["faders"][&music]["db"], -20.0);
+    let (to, method, params) = rig.notes.last().unwrap();
+    assert_eq!((*to, *method), (ai, "proposal.decided"));
+    assert_eq!(params["accepted"], true);
+
+    let applied = rig.messages("change.applied").remove(0);
+    rig.run(
+        "message.act",
+        json!({ "id": applied["id"], "button": "undo" }),
+    );
+    let after = rig.state();
+    for part in ["pads", "faders", "groups"] {
+        assert_eq!(after[part], before[part], "{part}");
+    }
+    assert_eq!(
+        after["messages"][applied["id"].as_str().unwrap()]["outcome"],
+        "undone"
+    );
+}
+
+#[test]
+fn 使用者拒絕提案_不套用並通知對方() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let ai = rig.ai();
+    let pending = rig
+        .call(ai, "fader.update", json!({ "id": music, "name": "音樂" }))
+        .unwrap();
+    rig.run(
+        "message.act",
+        json!({ "id": pending["message"], "button": "reject" }),
+    );
+    assert_eq!(rig.state()["faders"][&music]["name"], Json::Null);
+    assert_eq!(rig.notes.last().unwrap().2["accepted"], false);
+    assert!(rig.messages("change.proposal").is_empty());
+}
+
+#[test]
+fn 復原AI的改動_保留使用者之後的修改() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let ai = rig.ai();
+    let changes = json!({ "ops": [
+        { "method": "fader.update", "params": { "id": music, "name": "AI 取的名字", "color": "#112233" } },
+        { "method": "fader.set", "params": { "id": music, "db": -20 } },
+        { "method": "fader.mute", "params": { "id": music, "mute": true } },
+        { "method": "settings.update", "params": { "step": 3, "ticks": false } },
+    ]});
+    let applied = accept(&mut rig, ai, changes);
+
+    rig.run("fader.update", json!({ "id": music, "name": "音樂" }));
+    rig.run("fader.set", json!({ "id": music, "db": -8 }));
+    rig.run("settings.update", json!({ "step": 2 }));
+    let mic = rig.add("mic", "main");
+    rig.run(
+        "message.act",
+        json!({ "id": applied["id"], "button": "undo" }),
+    );
+
+    let state = rig.state();
+    let fader = &state["faders"][&music];
+    assert_eq!(fader["name"], "音樂");
+    assert_ne!(fader["color"], "#112233");
+    assert_eq!(fader["db"], -8.0);
+    assert_eq!(fader["mute"], false);
+    assert_eq!(state["settings"]["step"], 2.0);
+    assert_eq!(state["settings"]["ticks"], true);
+    assert!(state["faders"][&mic].is_object());
+}
+
+#[test]
+fn 整批其中一項不合法_全部不做並指出第幾項() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let before = rig.state();
+    let window = rig.window;
+    let error = rig
+        .call(
+            window,
+            "changes.apply",
+            json!({ "ops": [
+                { "method": "fader.set", "params": { "id": music, "db": 0 } },
+                { "method": "pad.add", "params": mute_pad(9, &music) },
+            ]}),
+        )
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::InvalidParams);
+    assert_eq!(error.target.as_deref(), Some("1"));
+    assert_eq!(rig.state(), before);
+    assert_eq!(
+        rig.software[MIXER].values["music>main.left"],
+        core::db(-6.0)
+    );
+}
+
+#[test]
+fn 只有控制操作的整批_可控制等級直接套用並可復原() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    rig.run("access.set", json!({ "client": "ai", "level": "control" }));
+    let ai = rig.ai();
+    let ops = json!({ "ops": [
+        { "method": "fader.set", "params": { "id": music, "db": -20 } },
+        { "method": "fader.mute", "params": { "id": music, "mute": true } },
+    ]});
+    let applied = rig.call(ai, "changes.apply", ops).unwrap();
+    assert_eq!(applied["status"], "applied");
+
+    rig.call(ai, "changes.undo", json!({})).unwrap();
+    let fader = rig.state()["faders"][&music].clone();
+    assert_eq!(fader["db"], -6.0);
+    assert_eq!(fader["mute"], false);
+}
+
+#[test]
+fn 外部連線_不能復原使用者的改動() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let undo = rig.run("fader.remove", json!({ "id": music }))["undo"].clone();
+    let ai = rig.ai();
+    let error = rig
+        .call(ai, "changes.undo", json!({ "undo": undo }))
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn 刪除推桿後復原_按鈕重新找到對象() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let pad = rig.mute_pad(0, &music);
+    let before = rig.state();
+
+    let undo = rig.run("fader.remove", json!({ "id": music }));
+    let broken = rig.state()["pads"][&pad]["broken"].clone();
+    assert_eq!(broken, json!([{ "option": null, "action": 0 }]));
+    rig.run("changes.undo", undo);
+    let after = rig.state();
+    assert_eq!(after["faders"], before["faders"]);
+    assert_eq!(after["pads"], before["pads"]);
+}
+
+#[test]
+fn 套用AI改動_先存復原資料再送出且重新開啟後仍可復原() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let ai = rig.ai();
+    rig.undo_before_set.clear();
+    let changes = json!({ "ops": [
+        { "method": "fader.set", "params": { "id": music, "db": -20 } },
+        { "method": "fader.update", "params": { "id": music, "name": "音樂" } },
+    ]});
+    let applied = accept(&mut rig, ai, changes);
+    assert_eq!(rig.undo_before_set, [1]);
+
+    let mut rig = rig.reopen();
+    rig.start(MIXER);
+    rig.run(
+        "message.act",
+        json!({ "id": applied["id"], "button": "undo" }),
+    );
+    let fader = rig.state()["faders"][&music].clone();
+    assert_eq!(fader["name"], Json::Null);
+    assert_eq!(fader["db"], -6.0);
+    assert!(rig.session.undo.is_empty());
+}
+
+#[test]
+fn AI新建的路由_使用者同意後AI仍不能解除靜音() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let group = rig.group("main");
+    let ai = rig.ai();
+    let routes = json!([{ "source": format!("{MIXER}/chat") }]);
+    let add = json!({ "method": "fader.add", "params": { "group": group, "routes": routes } });
+    let applied = accept(&mut rig, ai, json!({ "ops": [add] }));
+    let chat = applied["items"][0]["target"]["id"].clone();
+
+    let unmute = json!({ "id": chat, "mute": false });
+    let error = rig.call(ai, "fader.mute", unmute.clone()).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOnly);
+    rig.run("fader.mute", unmute);
+    assert_eq!(rig.software[MIXER].values["chat>main.mute"], on(false));
+}
+
+#[test]
+fn 插件離線_出現訊息且恢復連線後自動移除() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    rig.start(APPS);
+    rig.status(MIXER, Connection::Offline);
+    let message = rig.messages("plugin.offline").remove(0);
+    assert_eq!(message["level"], "warning");
+    assert_eq!(message["attention"], false);
+
+    rig.run("message.dismiss", json!({ "id": message["id"] }));
+    rig.status(MIXER, Connection::Offline);
+    assert!(rig.messages("plugin.offline").is_empty());
+    rig.status(MIXER, Connection::Connected);
+    rig.status(MIXER, Connection::Offline);
+    assert_eq!(rig.messages("plugin.offline").len(), 1);
+    rig.status(MIXER, Connection::Connected);
+    assert!(rig.messages("plugin.offline").is_empty());
+}
+
+#[test]
+fn 插件沒有回覆_提供重新啟動() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    rig.event(MIXER, PluginEvent::Unresponsive);
+    let message = rig.messages("plugin.unresponsive").remove(0);
+    assert!(rig.app.is_empty());
+
+    let window = rig.window;
+    let act = json!({ "id": message["id"], "button": "restart" });
+    assert_eq!(rig.send(window, "message.act", act), None);
+    assert_eq!(
+        rig.app[0].1,
+        sf_api::AppAction::RestartPlugin(MIXER.to_owned())
+    );
+}
+
+#[test]
+fn 插件提醒_亮黃燈且按鈕執行插件的指令() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let notice = Notice {
+        id: "limited".to_owned(),
+        level: Level::Warning,
+        title: Text::new("notice.limited"),
+        buttons: vec![NoticeButton {
+            label: Text::new("command.tap"),
+            action: NoticeAction::Command {
+                id: "tap".to_owned(),
+            },
+            primary: true,
+        }],
+        ..Notice::default()
+    };
+    rig.event(MIXER, PluginEvent::Notice(notice));
+    let message = rig.messages("plugin.notice").remove(0);
+    assert_eq!(
+        message["title"],
+        json!({ "key": "notice.limited", "plugin": MIXER })
+    );
+    assert_eq!(rig.state()["plugins"][MIXER]["warning"], true);
+
+    rig.run("message.act", json!({ "id": message["id"], "button": "0" }));
+    assert_eq!(rig.software[MIXER].log, ["tap"]);
+
+    let id = "limited".to_owned();
+    rig.event(MIXER, PluginEvent::Withdraw(Withdraw { id }));
+    assert!(rig.messages("plugin.notice").is_empty());
+}
+
+#[test]
+fn 按鈕動作失敗_列出項目並可重試() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let pad = rig.mute_pad(0, &music);
+    let refused = "music>main.mute".to_owned();
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.refused.insert(refused.clone());
+    rig.run("pad.press", json!({ "id": pad }));
+
+    let message = rig.messages("pad.failed").remove(0);
+    assert_eq!(message["target"], json!({ "type": "pad", "id": pad }));
+    assert_eq!(
+        message["items"][0]["body"],
+        json!([{ "key": "error.refused", "plugin": MIXER }])
+    );
+    rig.software
+        .get_mut(MIXER)
+        .unwrap()
+        .refused
+        .remove(&refused);
+    rig.run(
+        "message.act",
+        json!({ "id": message["id"], "button": "retry" }),
+    );
+    assert_eq!(rig.state()["faders"][&music]["mute"], true);
+    assert_eq!(rig.messages("pad.failed")[0]["outcome"], "retried");
+}
+
+#[test]
+fn 按鈕再按一次又失敗_只有最新的訊息可以重試() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let pad = rig.mute_pad(0, &music);
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.refused.insert("music>main.mute".to_owned());
+    rig.run("pad.press", json!({ "id": pad }));
+    rig.time.utc += 1;
+    rig.run("pad.press", json!({ "id": pad }));
+
+    let mut messages = rig.messages("pad.failed");
+    messages.sort_by_key(|message| message["time"].as_u64());
+    let buttons: Vec<_> = messages
+        .iter()
+        .map(|message| message["buttons"].as_array().unwrap().len())
+        .collect();
+    assert_eq!(buttons, [0, 1]);
+}
+
+#[test]
+fn 重新開啟程式_失敗的訊息只留紀錄且狀況重新判斷() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let pad = rig.mute_pad(0, &music);
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.refused.insert("music>main.mute".to_owned());
+    rig.run("pad.press", json!({ "id": pad }));
+    rig.event(MIXER, PluginEvent::Stopped(Phase::Failed));
+
+    let mut rig = rig.reopen();
+    assert_eq!(rig.messages("pad.failed")[0]["buttons"], json!([]));
+    assert!(rig.messages("plugin.failed").is_empty());
+}
+
+#[test]
+fn 保存的訊息_最多100則且不超過30天() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let pad = rig.mute_pad(0, &music);
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.refused.insert("music>main.mute".to_owned());
+    let start = rig.time.utc;
+    for day in 0..=130 {
+        rig.time.utc = start + day * DAY_MS / 4;
+        rig.run("pad.press", json!({ "id": pad }));
+    }
+    let messages = rig.api.messages_file().messages;
+    assert_eq!(messages.len(), 100);
+
+    let settings = rig.api.settings_file();
+    let mut rig = Rig::open(Files {
+        settings,
+        messages: MessagesFile {
+            version: 1,
+            messages: messages
+                .into_iter()
+                .map(|mut message| {
+                    message.time -= 45 * DAY_MS;
+                    message
+                })
+                .collect(),
+        },
+        ..Files::default()
+    });
+    let now = rig.time.utc;
+    let kept = rig.messages("pad.failed");
+    assert!(!kept.is_empty() && kept.len() < 100);
+    assert!(
+        kept.iter()
+            .all(|message| message["time"].as_u64().unwrap() + 30 * DAY_MS > now)
+    );
+}
+
+#[test]
+fn 清除訊息_留下還成立的狀況與還沒決定的提案() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let ai = rig.ai();
+    let rename = |name: &str| json!({ "ops": [{ "method": "fader.update", "params": { "id": music, "name": name } }] });
+    accept(&mut rig, ai, rename("音樂"));
+    rig.call(ai, "changes.apply", rename("歌")).unwrap();
+    rig.event(APPS, PluginEvent::Unresponsive);
+
+    rig.run("message.clear", json!({}));
+    let state = rig.state();
+    let mut kinds: Vec<_> = state["messages"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|message| message["kind"].as_str().unwrap())
+        .collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["change.proposal", "plugin.unresponsive"]);
+    assert_eq!(state["faders"][&music]["name"], "音樂");
+    assert!(rig.session.undo.is_empty());
+}

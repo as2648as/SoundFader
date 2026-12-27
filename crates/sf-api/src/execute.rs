@@ -1,0 +1,104 @@
+//! 執行可以放進整批的操作。直接操作與整批走同一段程式，檢查才會一致。
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value as Json, json};
+use sf_core::{By, Core, FaderPatch, Pad, Pressed};
+use sf_protocol::Db;
+
+use crate::ApiError;
+use crate::api::Time;
+use crate::operation::Operation;
+use crate::settings::Settings;
+
+/// 使用者能改變的全部內容；整批操作先在副本上執行，全部成功才換過來。
+#[derive(Clone, Debug)]
+pub(crate) struct State {
+    pub core: Core,
+    pub settings: Settings,
+}
+
+impl State {
+    pub fn edit(&mut self, by: By, operation: Operation, time: Time) -> Result<Json, ApiError> {
+        let core = &mut self.core;
+        match operation {
+            Operation::FaderSet { id, db } => {
+                let db: Db = core.set_volume(by, &id, db)?;
+                return Ok(json!({ "db": db }));
+            }
+            Operation::FaderMute { id, mute } => core.set_mute(by, &id, mute)?,
+            Operation::SceneApply { id } => core.apply_scene(by, &id)?,
+            Operation::OptionSet { id, item } => {
+                let pressed = core.set_option(by, &id, &item, time.ticks)?;
+                return Ok(press_result(pressed));
+            }
+            Operation::FaderAdd(new) => return Ok(json!({ "id": core.add_fader(by, new)? })),
+            Operation::FaderUpdate(params) => {
+                let (id, patch): (_, FaderPatch) = split_id(params)?;
+                core.update_fader(by, &id, patch)?;
+            }
+            Operation::FaderRemove { id } => core.remove_fader(&id)?,
+            Operation::FaderOrder { group, ids } => core.order_faders(&group, &ids)?,
+            Operation::GroupUpdate { id, name, hidden } => core.update_group(&id, name, hidden)?,
+            Operation::GroupOrder { ids } => core.order_groups(&ids)?,
+            Operation::PadAdd(pad) => return Ok(json!({ "id": core.add_pad(pad)? })),
+            Operation::PadUpdate(params) => {
+                let (id, patch): (String, Map<String, Json>) = split_id(params)?;
+                let pad = core
+                    .layout()
+                    .pads
+                    .get(&id)
+                    .ok_or_else(|| ApiError::not_found(&id))?;
+                let pad = patch_pad(pad, patch)?;
+                core.update_pad(&id, pad)?;
+            }
+            Operation::PadsPlace { pads } => core.place_pads(&pads)?,
+            Operation::PadRemove { id } => core.remove_pad(&id)?,
+            Operation::SceneAdd { name } => return Ok(json!({ "id": core.add_scene(name)? })),
+            Operation::SceneUpdate { id, name, capture } => {
+                core.update_scene(&id, name, capture)?;
+            }
+            Operation::SceneRemove { id } => core.remove_scene(&id)?,
+            Operation::SettingsUpdate(patch) => {
+                self.settings = self.settings.patched(&patch)?;
+                if !self.settings.solo_button {
+                    // 看不到 S 按鈕就無法解除獨奏
+                    core.clear_solos();
+                }
+            }
+            _ => return Err(ApiError::invalid("這個操作不能放進整批")),
+        }
+        Ok(json!({}))
+    }
+}
+
+pub(crate) fn press_result(pressed: Pressed) -> Json {
+    json!({ "status": match pressed {
+        Pressed::Done => "done",
+        Pressed::Confirm => "confirm",
+    }})
+}
+
+/// 取出 `id`，其餘是要改的欄位。
+fn split_id<T: DeserializeOwned>(params: Json) -> Result<(String, T), ApiError> {
+    let Json::Object(mut fields) = params else {
+        return Err(ApiError::invalid("參數要是物件"));
+    };
+    let Some(Json::String(id)) = fields.remove("id") else {
+        return Err(ApiError::invalid("缺少 id"));
+    };
+    let patch = T::deserialize(Json::Object(fields)).map_err(ApiError::invalid)?;
+    Ok((id, patch))
+}
+
+fn patch_pad(pad: &Pad, patch: Map<String, Json>) -> Result<Pad, ApiError> {
+    let mut json = serde_json::to_value(pad).map_err(ApiError::invalid)?;
+    for (name, value) in patch {
+        match (json.get_mut(&name), value) {
+            // 外觀也只要寫要改的欄位
+            (Some(Json::Object(style)), Json::Object(patch)) => style.extend(patch),
+            (_, value) => json[name] = value,
+        }
+    }
+    Pad::deserialize(json).map_err(ApiError::invalid)
+}

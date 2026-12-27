@@ -1,0 +1,887 @@
+//! 控制接口本體：連線、權限、訊息，以及把核心要做的事轉給主程式。
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, json};
+use sf_core::{By, Core, Effect, Failure, Id, Layout, Phase, PluginEvent, Session};
+use sf_protocol::{Resolve, Run, Set, Watch};
+
+use crate::changes::{self, describe};
+use crate::execute::{State, press_result};
+use crate::message::{Messages, MessagesFile};
+use crate::meters::{MeterFormat, MeterTable, Meters};
+use crate::operation::{Level, Op, Operation};
+use crate::settings::{AccessLevel, Settings};
+use crate::undo::UndoRecord;
+use crate::view::{Inputs, Snapshot};
+use crate::{ApiError, ConnectionId, ErrorCode, Say};
+
+mod approval;
+mod report;
+
+const MAX_ACTIVITY: usize = 200;
+const MAX_UNDO: usize = 20;
+const MAX_PROBES: usize = 200;
+const FILE_VERSION: u32 = 1;
+
+/// 由主程式傳入，測試不必等待。
+#[derive(Clone, Copy, Debug)]
+pub struct Time {
+    /// 單調遞增的毫秒，用來計算時限；不受使用者調整時鐘影響
+    pub ticks: u64,
+    /// UTC 毫秒，用來記錄訊息時間
+    pub utc: u64,
+}
+
+/// 誰連進來。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Client {
+    /// 本機的 SoundFader 視窗，權限全開
+    Window,
+    /// 外部連線的名稱，例如 `ai`；權限由使用者設定，預設關閉
+    External(String),
+}
+
+impl Client {
+    fn name(&self) -> &str {
+        match self {
+            Self::Window => "window",
+            Self::External(name) => name,
+        }
+    }
+
+    fn say(name: &str) -> Say {
+        match name {
+            "window" | "ai" => Say::key(format!("client.{name}")),
+            name => name.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Request {
+    pub id: u64,
+    pub method: String,
+    #[serde(default)]
+    pub params: Option<Json>,
+}
+
+/// 主程式要做的事，必須依序執行。
+#[derive(Clone, Debug, PartialEq)]
+pub enum Output {
+    Reply {
+        connection: ConnectionId,
+        id: u64,
+        result: Result<Json, ApiError>,
+    },
+    Notify {
+        connection: ConnectionId,
+        method: &'static str,
+        params: Json,
+    },
+    /// **寫入完成後才能處理後面的項目**
+    SaveNow(Box<SessionFile>),
+    /// 有變更，稍後用 [`Api`] 對應的方法取得內容再存檔即可
+    Save(File),
+    /// 回覆用 [`Api::plugin`] 交回來
+    Plugin {
+        plugin: String,
+        request: PluginRequest,
+    },
+    /// 完成後用 [`Api::finish`] 回覆
+    App { ticket: u64, action: AppAction },
+    /// 權限被關閉，要中斷連線
+    Disconnect(ConnectionId),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum File {
+    Layout,
+    Settings,
+    Messages,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PluginRequest {
+    List,
+    Resolve { tag: u64, request: Resolve },
+    Watch(Watch),
+    Set { batch: u64, request: Set },
+    Run { batch: u64, request: Run },
+}
+
+/// 需要檔案、視窗或插件管理員的操作，由主程式執行。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AppAction {
+    EnablePlugin(String),
+    DisablePlugin(String),
+    RestartPlugin(String),
+    AddPlugin,
+    RemovePlugin(String),
+    CheckPlugin(String),
+    ChooseImage,
+    PluginTexts { plugin: String, language: String },
+    PluginIcon { plugin: String, icon: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginInfo {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    /// 內建插件不需要另外同意
+    pub builtin: bool,
+}
+
+/// `settings.json` 的內容。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SettingsFile {
+    pub version: u32,
+    pub settings: Settings,
+    pub plugins: BTreeSet<String>,
+    pub access: BTreeMap<String, AccessLevel>,
+}
+
+/// `session.json` 裡和控制接口有關的內容。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SessionFile {
+    pub version: u32,
+    pub core: Session,
+    /// 還沒決定保留或復原的改動，重開後仍可復原
+    pub undo: Vec<UndoRecord>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Files {
+    pub layout: Layout,
+    pub settings: SettingsFile,
+    pub session: SessionFile,
+    pub messages: MessagesFile,
+}
+
+/// 誰改了什麼；連續的同一種操作合併成一筆。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Activity {
+    pub time: u64,
+    pub actor: String,
+    pub method: String,
+    pub target: Option<String>,
+    pub count: u32,
+}
+
+#[derive(Clone, Debug)]
+struct Connection {
+    client: Client,
+    subscribed: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Proposal {
+    connection: ConnectionId,
+    client: String,
+    ops: Vec<Op>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Ticket {
+    connection: ConnectionId,
+    request: u64,
+}
+
+pub struct Api {
+    state: State,
+    plugins: BTreeMap<String, PluginInfo>,
+    enabled: BTreeSet<String>,
+    access: BTreeMap<String, AccessLevel>,
+    messages: Messages,
+    proposals: BTreeMap<String, Proposal>,
+    /// 失敗訊息對應的按鈕與項目，用來重試；不存檔
+    failures: BTreeMap<String, (Id, Vec<Failure>)>,
+    undos: Vec<UndoRecord>,
+    undo_changed: bool,
+    connections: BTreeMap<ConnectionId, Connection>,
+    tickets: BTreeMap<u64, Ticket>,
+    activity: VecDeque<Activity>,
+    meters: Meters,
+    /// 上一次送給訂閱者的內容
+    snapshot: Snapshot,
+    rev: u64,
+    session: Session,
+    settings_changed: bool,
+    last_number: u64,
+    outputs: Vec<Output>,
+}
+
+/// 正在處理的要求。
+struct Caller {
+    connection: ConnectionId,
+    request: u64,
+    client: Client,
+    by: By,
+}
+
+/// 之後才會回覆，或立刻回覆的內容。
+enum Answer {
+    Now(Json),
+    Later,
+}
+
+impl Api {
+    pub fn new(files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
+        let session = files.session.core.clone();
+        let mut core = Core::new(files.layout, session.clone());
+        let enabled = files.settings.plugins;
+        for plugin in plugins.iter().filter(|plugin| enabled.contains(&plugin.id)) {
+            core.add_plugin(&plugin.id);
+        }
+        let mut access = files.settings.access;
+        access.entry("ai".to_owned()).or_insert(AccessLevel::Off);
+        let undoable = files
+            .session
+            .undo
+            .iter()
+            .filter_map(|undo| undo.message.clone())
+            .collect();
+        let numbers = files.session.undo.iter().filter_map(|undo| {
+            let number = undo.id.strip_prefix('u')?;
+            number.parse().ok()
+        });
+        Self {
+            state: State {
+                core,
+                settings: files.settings.settings,
+            },
+            plugins: plugins
+                .into_iter()
+                .map(|plugin| (plugin.id.clone(), plugin))
+                .collect(),
+            enabled,
+            access,
+            messages: Messages::load(files.messages, &undoable, time.utc),
+            proposals: BTreeMap::new(),
+            failures: BTreeMap::new(),
+            last_number: numbers.max().unwrap_or(0),
+            undos: files.session.undo,
+            undo_changed: false,
+            connections: BTreeMap::new(),
+            tickets: BTreeMap::new(),
+            activity: VecDeque::new(),
+            meters: Meters::default(),
+            snapshot: Snapshot::default(),
+            rev: 0,
+            session,
+            settings_changed: false,
+            outputs: Vec::new(),
+        }
+    }
+
+    pub fn layout(&self) -> &Layout {
+        self.state.core.layout()
+    }
+
+    pub fn settings_file(&self) -> SettingsFile {
+        SettingsFile {
+            version: FILE_VERSION,
+            settings: self.state.settings.clone(),
+            plugins: self.enabled.clone(),
+            access: self.access.clone(),
+        }
+    }
+
+    pub fn messages_file(&self) -> MessagesFile {
+        self.messages.file()
+    }
+
+    /// 主程式啟動時要執行的插件。
+    pub fn enabled_plugins(&self) -> impl Iterator<Item = &PluginInfo> {
+        self.plugins
+            .values()
+            .filter(|plugin| self.enabled.contains(&plugin.id))
+    }
+
+    /// 加入或更新一個插件；外部插件加入後預設不啟用。
+    pub fn install(&mut self, plugin: PluginInfo, time: Time) -> Vec<Output> {
+        self.plugins.insert(plugin.id.clone(), plugin);
+        self.flush(time)
+    }
+
+    pub fn uninstall(&mut self, plugin: &str, time: Time) -> Vec<Output> {
+        self.plugins.remove(plugin);
+        self.settings_changed |= self.enabled.remove(plugin);
+        self.state.core.remove_plugin(plugin);
+        self.meters.silence(plugin);
+        self.flush(time)
+    }
+
+    pub fn connect(&mut self, client: Client) -> Result<ConnectionId, ApiError> {
+        if self.access_of(&client) == Some(AccessLevel::Off) {
+            return Err(ApiError::new(ErrorCode::Denied, "這個連線沒有開放"));
+        }
+        self.last_number += 1;
+        let connection = Connection {
+            client,
+            subscribed: false,
+        };
+        self.connections.insert(self.last_number, connection);
+        Ok(self.last_number)
+    }
+
+    pub fn disconnect(&mut self, connection: ConnectionId, time: Time) -> Vec<Output> {
+        if self.connections.remove(&connection).is_some() {
+            self.state.core.release_actor(connection, time.ticks);
+            self.meters.unsubscribe(&mut self.state.core, connection);
+            self.tickets
+                .retain(|_, ticket| ticket.connection != connection);
+        }
+        self.flush(time)
+    }
+
+    /// `None` 是本機視窗，沒有限制。
+    fn access_of(&self, client: &Client) -> Option<AccessLevel> {
+        match client {
+            Client::Window => None,
+            Client::External(name) => {
+                Some(self.access.get(name).copied().unwrap_or(AccessLevel::Off))
+            }
+        }
+    }
+
+    pub fn handle(
+        &mut self,
+        connection: ConnectionId,
+        request: Request,
+        time: Time,
+    ) -> Vec<Output> {
+        let id = request.id;
+        let result = match self.dispatch(connection, request, time) {
+            Ok(Answer::Now(json)) => Some(Ok(json)),
+            Ok(Answer::Later) => None,
+            Err(error) => Some(Err(error)),
+        };
+        if let Some(result) = result {
+            self.outputs.push(Output::Reply {
+                connection,
+                id,
+                result,
+            });
+        }
+        self.flush(time)
+    }
+
+    /// 主程式完成 [`Output::App`] 的動作。
+    pub fn finish(
+        &mut self,
+        ticket: u64,
+        result: Result<Json, ApiError>,
+        time: Time,
+    ) -> Vec<Output> {
+        self.reply_later(ticket, result);
+        self.flush(time)
+    }
+
+    fn reply_later(&mut self, ticket: u64, result: Result<Json, ApiError>) {
+        if let Some(ticket) = self.tickets.remove(&ticket) {
+            self.outputs.push(Output::Reply {
+                connection: ticket.connection,
+                id: ticket.request,
+                result,
+            });
+        }
+    }
+
+    pub fn plugin(&mut self, plugin: &str, event: PluginEvent, time: Time) -> Vec<Output> {
+        self.state.core.plugin_event(plugin, event, time.ticks);
+        if self.state.core.phase(plugin) != Phase::Connected {
+            self.meters.silence(plugin);
+        }
+        self.flush(time)
+    }
+
+    /// 即時電平不經過狀態快照；用 [`Api::meter_frame`] 取出。
+    pub fn meter(&mut self, plugin: &str, meter: &sf_protocol::Meter) {
+        self.meters.update(plugin, meter);
+    }
+
+    /// 正在訂閱即時音量的連線；沒有人訂閱時主程式不必計時。
+    pub fn meter_subscribers(&self) -> impl Iterator<Item = (ConnectionId, MeterFormat)> {
+        self.meters.subscribers()
+    }
+
+    /// 二進位格式的一筆即時音量，寫進可以重複使用的 `frame`。沒有訂閱時回傳 false。
+    pub fn meter_frame(&self, connection: ConnectionId, frame: &mut Vec<u8>) -> bool {
+        self.meters.binary(connection, frame)
+    }
+
+    /// JSON 格式的一筆即時音量。
+    pub fn meter_json(&self, connection: ConnectionId) -> Option<Output> {
+        let (version, levels) = self.meters.levels(connection)?;
+        Some(Output::Notify {
+            connection,
+            method: "meters",
+            params: json!({ "version": version, "db": levels }),
+        })
+    }
+
+    /// 下一個需要呼叫 [`Api::tick`] 的時間。
+    pub fn next_deadline(&self) -> Option<u64> {
+        self.state.core.next_deadline()
+    }
+
+    pub fn tick(&mut self, time: Time) -> Vec<Output> {
+        self.state.core.tick(time.ticks);
+        self.flush(time)
+    }
+
+    /// 結束程式前解除獨奏與「按住」。主程式要等插件確認或逾時才關閉插件。
+    pub fn shutdown(&mut self, time: Time) -> Vec<Output> {
+        self.state.core.release_temporary(None);
+        self.flush(time)
+    }
+
+    fn dispatch(
+        &mut self,
+        connection: ConnectionId,
+        request: Request,
+        time: Time,
+    ) -> Result<Answer, ApiError> {
+        let Request {
+            id: request,
+            method,
+            params,
+        } = request;
+        let client = self
+            .connections
+            .get(&connection)
+            .map(|connection| connection.client.clone())
+            .ok_or_else(|| ApiError::new(ErrorCode::Denied, "連線已經結束"))?;
+        let target = params
+            .as_ref()
+            .and_then(|params| params.get("id")?.as_str())
+            .map(str::to_owned);
+        let (level, operation) = Operation::parse(&method, params.clone())?;
+        if let Some(access) = self.access_of(&client) {
+            let denied = || Err(ApiError::new(ErrorCode::Denied, "這個連線的權限不夠"));
+            match (level, access) {
+                (Level::Window, _) => return Err(ApiError::local_only()),
+                (_, AccessLevel::Off) => return denied(),
+                (Level::View, _) => {}
+                (_, AccessLevel::View) => return denied(),
+                (Level::Edit, AccessLevel::Control) => return denied(),
+                (Level::Edit, _) if method.starts_with("plugin.") => {
+                    return Err(ApiError::local_only());
+                }
+                (Level::Edit, _) => {
+                    let op = Op {
+                        method,
+                        params,
+                        alias: None,
+                    };
+                    let message = self.propose(connection, &client, vec![op], time)?;
+                    return Ok(Answer::Now(
+                        json!({ "status": "pending", "message": message }),
+                    ));
+                }
+                (Level::Control, _) => {}
+            }
+        }
+        let caller = Caller {
+            connection,
+            request,
+            by: By {
+                actor: connection,
+                local: client == Client::Window,
+            },
+            client,
+        };
+        let answer = self.execute(&caller, operation, time)?;
+        let quiet = method == "fader.hold" || method.starts_with("message.");
+        if matches!(level, Level::Control | Level::Edit) && !quiet {
+            self.record(caller.client.name(), method, target, time.utc);
+        }
+        Ok(answer)
+    }
+
+    fn execute(
+        &mut self,
+        caller: &Caller,
+        operation: Operation,
+        time: Time,
+    ) -> Result<Answer, ApiError> {
+        let Caller {
+            connection,
+            client,
+            by,
+            ..
+        } = caller;
+        let (connection, by) = (*connection, *by);
+        let core = &mut self.state.core;
+        let json = match operation {
+            Operation::StateGet {} => {
+                self.refresh_snapshot();
+                self.snapshot.json(self.rev)?
+            }
+            Operation::StateSubscribe {} => {
+                self.refresh_snapshot();
+                if let Some(connection) = self.connections.get_mut(&connection) {
+                    connection.subscribed = true;
+                }
+                self.snapshot.json(self.rev)?
+            }
+            Operation::StateUnsubscribe {} => {
+                if let Some(connection) = self.connections.get_mut(&connection) {
+                    connection.subscribed = false;
+                }
+                json!({})
+            }
+            Operation::MetersSubscribe {
+                faders,
+                sources,
+                format,
+            } => {
+                let table = self
+                    .meters
+                    .subscribe(core, connection, faders, sources, format);
+                serde_json::to_value(table).map_err(ApiError::invalid)?
+            }
+            Operation::MetersUnsubscribe {} => {
+                self.meters.unsubscribe(core, connection);
+                json!({})
+            }
+            Operation::RouteProbe { routes } => {
+                if routes.len() > MAX_PROBES {
+                    return Err(ApiError::invalid(format!("一次最多查 {MAX_PROBES} 條")));
+                }
+                let ticket = self.ticket(caller);
+                self.state.core.probe(ticket, &routes);
+                return Ok(Answer::Later);
+            }
+            Operation::ActivityGet {} => json!({ "entries": self.activity }),
+
+            Operation::FaderSolo { id, solo } => {
+                if solo && !self.state.settings.solo_button {
+                    return Err(ApiError::new(ErrorCode::Unsupported, "獨奏按鈕已經關閉"));
+                }
+                core.set_solo(&id, solo)?;
+                json!({})
+            }
+            Operation::FaderHold { id, held } => {
+                core.hold_fader(by, &id, held, time.ticks)?;
+                json!({})
+            }
+            Operation::PadPress { id } => {
+                let pressed = core.press_pad(by, &id, time.ticks)?;
+                self.retire_failures(&id);
+                press_result(pressed)
+            }
+            Operation::PadRelease { id } => {
+                core.release_pad(by, &id)?;
+                json!({})
+            }
+            Operation::PadChoose { id, option } => {
+                let pressed = core.choose_option(by, &id, option, time.ticks)?;
+                self.retire_failures(&id);
+                press_result(pressed)
+            }
+            Operation::SwitchSet { id, on } => {
+                core.set_switch(by, &id, on)?;
+                json!({})
+            }
+            Operation::CommandRun { id } => press_result(core.run_command(by, &id, time.ticks)?),
+
+            Operation::MessageRead { ids } => {
+                self.messages.read(ids.as_deref());
+                json!({})
+            }
+            Operation::MessageDismiss { id } => {
+                self.dismiss(&id)?;
+                json!({})
+            }
+            Operation::MessageClear {} => {
+                self.keep_all();
+                self.messages.clear();
+                json!({})
+            }
+            Operation::MessageAct { id, button } => {
+                return self.act(caller, &id, &button, time);
+            }
+
+            Operation::ChangesPreview { ops } => {
+                let mut next = self.state.clone();
+                changes::run(&mut next, by, &ops, time)?;
+                json!({
+                    "items": describe(&self.state, &next),
+                    "needsApproval": !by.local && needs_approval(&ops),
+                })
+            }
+            Operation::ChangesApply { ops } => {
+                if !by.local && needs_approval(&ops) {
+                    if self.access_of(client) != Some(AccessLevel::Ask) {
+                        return Err(ApiError::new(ErrorCode::Denied, "這個連線不能改版面"));
+                    }
+                    let message = self.propose(connection, client, ops, time)?;
+                    json!({ "status": "pending", "message": message })
+                } else {
+                    let undo = self.apply_batch(client.name(), by, &ops, None, time)?;
+                    json!({ "status": "applied", "undo": undo })
+                }
+            }
+            Operation::ChangesUndo { undo } => {
+                self.undo(client, by, undo.as_deref())?;
+                json!({})
+            }
+
+            Operation::PluginTexts { plugin, language } => {
+                self.installed(&plugin)?;
+                let action = AppAction::PluginTexts { plugin, language };
+                return Ok(self.ask_app(caller, action));
+            }
+            Operation::PluginIcon { plugin, icon } => {
+                self.installed(&plugin)?;
+                let action = AppAction::PluginIcon { plugin, icon };
+                return Ok(self.ask_app(caller, action));
+            }
+            Operation::PluginCheck { id } => {
+                self.installed(&id)?;
+                return Ok(self.ask_app(caller, AppAction::CheckPlugin(id)));
+            }
+            Operation::PluginEnable { id } => {
+                self.installed(&id)?;
+                if self.enabled.insert(id.clone()) {
+                    self.state.core.add_plugin(&id);
+                    self.settings_changed = true;
+                }
+                return Ok(self.ask_app(caller, AppAction::EnablePlugin(id)));
+            }
+            Operation::PluginDisable { id } => {
+                self.installed(&id)?;
+                // 停用後就無法再送出，先恢復獨奏與「按住」改掉的部分
+                self.state.core.release_temporary(Some(&id));
+                self.flush_effects(time);
+                self.settings_changed |= self.enabled.remove(&id);
+                return Ok(self.ask_app(caller, AppAction::DisablePlugin(id)));
+            }
+            Operation::PluginRestart { id } => {
+                self.installed(&id)?;
+                return Ok(self.ask_app(caller, AppAction::RestartPlugin(id)));
+            }
+            Operation::PluginAdd {} => {
+                return Ok(self.ask_app(caller, AppAction::AddPlugin));
+            }
+            Operation::PluginRemove { id } => {
+                if self.installed(&id)?.builtin {
+                    return Err(ApiError::new(ErrorCode::Unsupported, "內建插件不能移除"));
+                }
+                return Ok(self.ask_app(caller, AppAction::RemovePlugin(id)));
+            }
+            Operation::ImageChoose {} => {
+                return Ok(self.ask_app(caller, AppAction::ChooseImage));
+            }
+            Operation::AccessSet { client, level } => {
+                self.set_access(client, level, time);
+                json!({})
+            }
+
+            operation @ (Operation::FaderRemove { .. }
+            | Operation::PadRemove { .. }
+            | Operation::SceneRemove { .. }) => {
+                let before = self.state.clone();
+                self.state.edit(by, operation, time)?;
+                json!({ "undo": self.remember_undo(client.name(), &before, None)? })
+            }
+            operation => {
+                let settings = self.state.settings.clone();
+                let result = self.state.edit(by, operation, time)?;
+                self.settings_changed |= settings != self.state.settings;
+                result
+            }
+        };
+        Ok(Answer::Now(json))
+    }
+
+    fn installed(&self, id: &str) -> Result<&PluginInfo, ApiError> {
+        self.plugins.get(id).ok_or_else(|| ApiError::not_found(id))
+    }
+
+    /// 之後才能回覆的要求。
+    fn ticket(&mut self, caller: &Caller) -> u64 {
+        self.last_number += 1;
+        let ticket = Ticket {
+            connection: caller.connection,
+            request: caller.request,
+        };
+        self.tickets.insert(self.last_number, ticket);
+        self.last_number
+    }
+
+    fn ask_app(&mut self, caller: &Caller, action: AppAction) -> Answer {
+        let ticket = self.ticket(caller);
+        self.outputs.push(Output::App { ticket, action });
+        Answer::Later
+    }
+
+    fn set_access(&mut self, client: String, level: AccessLevel, time: Time) {
+        if level == AccessLevel::Off {
+            let closed: Vec<ConnectionId> = self
+                .connections
+                .iter()
+                .filter(|(_, connection)| connection.client == Client::External(client.clone()))
+                .map(|(id, _)| *id)
+                .collect();
+            for id in closed {
+                self.connections.remove(&id);
+                self.state.core.release_actor(id, time.ticks);
+                self.meters.unsubscribe(&mut self.state.core, id);
+                self.outputs.push(Output::Disconnect(id));
+            }
+        }
+        self.access.insert(client, level);
+        self.settings_changed = true;
+    }
+
+    fn record(&mut self, actor: &str, method: String, target: Option<String>, time: u64) {
+        if let Some(last) = self.activity.front_mut()
+            && last.actor == actor
+            && last.method == method
+            && last.target == target
+        {
+            last.time = time;
+            last.count += 1;
+            return;
+        }
+        self.activity.push_front(Activity {
+            time,
+            actor: actor.to_owned(),
+            method,
+            target,
+            count: 1,
+        });
+        self.activity.truncate(MAX_ACTIVITY);
+    }
+
+    /// 每次操作或收到訊息後，把結果依序交給主程式。
+    fn flush(&mut self, time: Time) -> Vec<Output> {
+        for (connection, table) in self.meters.rebuild(&mut self.state.core) {
+            self.notify_table(connection, &table);
+        }
+        self.flush_effects(time);
+        self.messages.sync_conditions(self.conditions(), time.utc);
+        if self.connections.values().any(|other| other.subscribed) {
+            self.refresh_snapshot();
+        }
+        if std::mem::take(&mut self.settings_changed) {
+            self.outputs.push(Output::Save(File::Settings));
+        }
+        if std::mem::take(&mut self.messages.changed) {
+            self.outputs.push(Output::Save(File::Messages));
+        }
+        std::mem::take(&mut self.outputs)
+    }
+
+    fn notify_table(&mut self, connection: ConnectionId, table: &MeterTable) {
+        self.outputs.push(Output::Notify {
+            connection,
+            method: "meters.table",
+            params: json!(table),
+        });
+    }
+
+    fn flush_effects(&mut self, time: Time) {
+        let effects = self.state.core.take_effects();
+        if std::mem::take(&mut self.undo_changed) {
+            let session = self.session.clone();
+            self.save_session(session);
+        }
+        for effect in effects {
+            let (plugin, request) = match effect {
+                Effect::Save(session) => {
+                    self.save_session(session);
+                    continue;
+                }
+                Effect::LayoutChanged => {
+                    self.outputs.push(Output::Save(File::Layout));
+                    continue;
+                }
+                Effect::Event(event) => {
+                    self.event(event, time);
+                    continue;
+                }
+                Effect::List { plugin } => (plugin, PluginRequest::List),
+                Effect::Resolve {
+                    plugin,
+                    tag,
+                    request,
+                } => (plugin, PluginRequest::Resolve { tag, request }),
+                Effect::Watch { plugin, request } => (plugin, PluginRequest::Watch(request)),
+                Effect::Set {
+                    plugin,
+                    batch,
+                    request,
+                } => (plugin, PluginRequest::Set { batch, request }),
+                Effect::Run {
+                    plugin,
+                    batch,
+                    request,
+                } => (plugin, PluginRequest::Run { batch, request }),
+            };
+            self.outputs.push(Output::Plugin { plugin, request });
+        }
+    }
+
+    fn save_session(&mut self, session: Session) {
+        self.session = session;
+        self.outputs.push(Output::SaveNow(Box::new(SessionFile {
+            version: FILE_VERSION,
+            core: self.session.clone(),
+            undo: self
+                .undos
+                .iter()
+                .filter(|undo| undo.message.is_some())
+                .cloned()
+                .collect(),
+        })));
+    }
+
+    /// 重算快照，並把有變的部分送給訂閱者。
+    fn refresh_snapshot(&mut self) {
+        let snapshot = self.build_snapshot();
+        // 都是自己定義的型別，不會有無法轉成 JSON 的內容
+        let Ok(Some(state)) = snapshot.changes(&self.snapshot) else {
+            return;
+        };
+        self.snapshot = snapshot;
+        self.rev += 1;
+        let params = json!({ "rev": self.rev, "state": state });
+        for (id, connection) in &self.connections {
+            if connection.subscribed {
+                self.outputs.push(Output::Notify {
+                    connection: *id,
+                    method: "state.changed",
+                    params: params.clone(),
+                });
+            }
+        }
+    }
+
+    fn build_snapshot(&self) -> Snapshot {
+        Snapshot::build(&Inputs {
+            core: &self.state.core,
+            plugins: &self.plugins,
+            enabled: &self.enabled,
+            messages: self.messages.entries(),
+            settings: &self.state.settings,
+            access: &self.access,
+            clients: &|connection| {
+                let connection = self.connections.get(&connection)?;
+                Some(connection.client.name().to_owned())
+            },
+        })
+    }
+}
+
+fn needs_approval(ops: &[Op]) -> bool {
+    ops.iter()
+        .any(|op| Level::of(&op.method) == Some(Level::Edit))
+}

@@ -1,0 +1,638 @@
+//! 狀態快照：畫面、AI 與遠端看到的內容。
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::Serialize;
+use serde_json::{Map, Value as Json, json};
+use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
+use sf_protocol::{
+    Availability, ChannelPair, ChoiceItem, Db, Label, Range, Source, SystemDevice, Value,
+};
+
+use crate::api::PluginInfo;
+use crate::message::Message;
+use crate::settings::{AccessLevel, Settings};
+use crate::{ApiError, ConnectionId, Say};
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snapshot {
+    pub plugins: BTreeMap<String, PluginView>,
+    pub groups: BTreeMap<Id, GroupView>,
+    pub faders: BTreeMap<Id, FaderView>,
+    pub pads: BTreeMap<Id, PadView>,
+    pub options: BTreeMap<String, OptionView>,
+    pub switches: BTreeMap<String, SwitchView>,
+    pub commands: BTreeMap<String, CommandView>,
+    pub messages: BTreeMap<String, Message>,
+    pub group_order: Vec<Id>,
+    pub scenes: Vec<SceneView>,
+    pub sources: Vec<SourceView>,
+    pub settings: Settings,
+    pub access: BTreeMap<String, AccessLevel>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginView {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub builtin: bool,
+    pub enabled: bool,
+    pub state: PluginState,
+    pub reason: Option<Say>,
+    pub warning: bool,
+    pub sample_rate: Option<u32>,
+    pub buffer_size: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PluginState {
+    Disabled,
+    Starting,
+    Connected,
+    Offline,
+    Restarting,
+    Unresponsive,
+    Failed,
+    Incompatible,
+}
+
+impl From<Phase> for PluginState {
+    fn from(phase: Phase) -> Self {
+        match phase {
+            Phase::Disabled => Self::Disabled,
+            Phase::Starting => Self::Starting,
+            Phase::Connected => Self::Connected,
+            Phase::Offline => Self::Offline,
+            Phase::Restarting => Self::Restarting,
+            Phase::Unresponsive => Self::Unresponsive,
+            Phase::Failed => Self::Failed,
+            Phase::Incompatible => Self::Incompatible,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GroupView {
+    pub id: Id,
+    pub plugin: String,
+    pub name: Option<String>,
+    pub default_name: Say,
+    pub icon: Option<IconView>,
+    pub hidden: bool,
+    pub listed: bool,
+    pub availability: Availability,
+    pub online: bool,
+    pub faders: Vec<Id>,
+    pub channels: Vec<ChannelView>,
+    pub system_device: Option<SystemDevice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChannelView {
+    pub id: String,
+    pub name: Say,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum IconView {
+    Builtin { builtin: String },
+    Plugin { plugin: String, id: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FaderView {
+    pub id: Id,
+    pub group: Id,
+    pub plugin: String,
+    pub master: bool,
+    pub name: Option<String>,
+    pub default_names: Vec<Say>,
+    pub color: String,
+    pub icon: Option<IconView>,
+    pub title: Option<Title>,
+    pub db: Option<Db>,
+    pub range: Option<RangeView>,
+    pub mute: Option<bool>,
+    pub solo: bool,
+    pub silent: bool,
+    pub enabled: bool,
+    pub availability: Availability,
+    pub hidden: bool,
+    pub listed: bool,
+    pub slot: Option<usize>,
+    pub identity: Option<String>,
+    pub removable: bool,
+    pub routes: Vec<RouteView>,
+    pub bound: bool,
+    pub channels: usize,
+    pub held_by: Option<String>,
+    pub guarded: bool,
+    /// VST 完成前固定是直通
+    pub path: &'static str,
+    pub effects: [Json; 0],
+}
+
+/// 協定的 `Range` 在負無限大時會省略 `min`，介面需要固定有兩個值。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct RangeView {
+    pub min: Db,
+    pub max: Db,
+}
+
+impl From<Range> for RangeView {
+    fn from(range: Range) -> Self {
+        Self {
+            min: range.min,
+            max: range.max,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RouteView {
+    pub source: String,
+    pub channels: Vec<ChannelPair>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PadView {
+    pub id: Id,
+    #[serde(flatten)]
+    pub pad: Pad,
+    pub lamp: LampView,
+    pub current: Option<usize>,
+    pub armed: bool,
+    pub enabled: bool,
+    pub risky: bool,
+    pub broken: Vec<BrokenView>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LampView {
+    None,
+    Off,
+    Half,
+    On,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BrokenView {
+    pub option: Option<usize>,
+    pub action: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionView {
+    pub id: String,
+    pub plugin: String,
+    pub name: Say,
+    pub items: Vec<OptionItemView>,
+    pub value: Option<String>,
+    pub pending: bool,
+    pub targets: Vec<Id>,
+    pub in_title: bool,
+    pub moves: bool,
+    pub risky: bool,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionItemView {
+    pub id: String,
+    pub name: Say,
+    pub system_device: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SwitchView {
+    pub id: String,
+    pub plugin: String,
+    pub name: Say,
+    pub on: Option<bool>,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct CommandView {
+    pub id: String,
+    pub plugin: String,
+    pub name: Say,
+    pub risky: bool,
+    pub enabled: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SceneView {
+    pub id: Id,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SourceView {
+    pub id: String,
+    pub plugin: String,
+    pub name: Say,
+    pub channels: Vec<ChannelView>,
+    pub meters: usize,
+}
+
+/// 來源的電平代號，每個聲道一個。
+///
+/// 協定的 `Source` 加上 `meters` 後，改成 `&source.meters` 即可；訂閱與對照表都已經接好。
+pub(crate) fn source_meters(_source: &Source) -> &[String] {
+    &[]
+}
+
+/// 選項的項目對應的系統裝置。
+///
+/// 協定的 `ChoiceItem` 加上 `systemDevice` 後，改成 `item.system_device.clone()` 即可。
+fn item_device(_item: &ChoiceItem) -> Option<String> {
+    None
+}
+
+pub(crate) struct Inputs<'a> {
+    pub core: &'a Core,
+    pub plugins: &'a BTreeMap<String, PluginInfo>,
+    pub enabled: &'a BTreeSet<String>,
+    pub messages: &'a BTreeMap<String, Message>,
+    pub settings: &'a Settings,
+    pub access: &'a BTreeMap<String, AccessLevel>,
+    /// 連線的名稱，用來顯示誰正在拖曳
+    pub clients: &'a dyn Fn(ConnectionId) -> Option<String>,
+}
+
+impl Snapshot {
+    pub(crate) fn build(from: &Inputs) -> Self {
+        let core = from.core;
+        let layout = core.layout();
+        let online = |plugin: &str| core.phase(plugin) == Phase::Connected;
+        // 停用的插件不顯示；版面仍保留，重新啟用時恢復
+        let shown = |plugin: &str| from.enabled.contains(plugin);
+        let mut snapshot = Self {
+            messages: from.messages.clone(),
+            settings: from.settings.clone(),
+            access: from.access.clone(),
+            ..Self::default()
+        };
+
+        for (id, info) in from.plugins {
+            let (reason, sample_rate, buffer_size) = core.status(id);
+            let enabled = shown(id);
+            let view = PluginView {
+                id: id.clone(),
+                name: info.name.clone(),
+                version: info.version.clone(),
+                builtin: info.builtin,
+                enabled,
+                state: if enabled {
+                    core.phase(id).into()
+                } else {
+                    PluginState::Disabled
+                },
+                reason: reason.map(|reason| Say::plugin_text(id, reason)),
+                warning: core
+                    .notices(id)
+                    .any(|notice| notice.level == sf_protocol::Level::Warning),
+                sample_rate,
+                buffer_size,
+            };
+            snapshot.plugins.insert(id.clone(), view);
+        }
+
+        for (id, group) in layout
+            .groups
+            .iter()
+            .filter(|(_, group)| shown(&group.plugin))
+        {
+            let state = core.strip(id);
+            let view = GroupView {
+                id: id.clone(),
+                plugin: group.plugin.clone(),
+                name: group.name.clone(),
+                default_name: Say::label(&group.plugin, &group.last.name),
+                icon: plugin_icon(&group.plugin, group.last.icon.as_ref()),
+                hidden: state.hidden,
+                listed: state.listed,
+                availability: state.availability,
+                online: online(&group.plugin),
+                faders: core.strip_order(id),
+                channels: channels(&group.plugin, &group.last.channels),
+                system_device: group.last.system_device.clone(),
+            };
+            if group.last.master.is_some() {
+                let master = FaderView {
+                    master: true,
+                    name: group.look.name.clone(),
+                    color: group
+                        .look
+                        .color
+                        .clone()
+                        .unwrap_or_else(|| "#dfe6f2".to_owned()),
+                    icon: builtin_icon(group.look.icon.as_ref()),
+                    title: group.look.title,
+                    slot: group.slot,
+                    ..strip_view(from, id, id, &group.plugin)
+                };
+                snapshot.faders.insert(id.clone(), master);
+            }
+            snapshot.groups.insert(id.clone(), view);
+        }
+        let (hidden, order): (Vec<_>, Vec<_>) = layout
+            .group_order
+            .iter()
+            .filter(|id| snapshot.groups.get(*id).is_some_and(|group| group.listed))
+            .cloned()
+            .partition(|id| snapshot.groups[id].hidden);
+        snapshot.group_order = order.into_iter().chain(hidden).collect();
+
+        for (id, fader) in layout
+            .faders
+            .iter()
+            .filter(|(_, fader)| shown(&fader.plugin))
+        {
+            snapshot
+                .faders
+                .insert(id.clone(), fader_view(from, id, fader));
+        }
+
+        for (id, pad) in &layout.pads {
+            let Some(state) = core.pad(id) else { continue };
+            let view = PadView {
+                id: id.clone(),
+                pad: pad.clone(),
+                lamp: match state.lamp {
+                    Lamp::None => LampView::None,
+                    Lamp::Off => LampView::Off,
+                    Lamp::Half => LampView::Half,
+                    Lamp::On => LampView::On,
+                },
+                current: state.current,
+                armed: state.armed,
+                enabled: state.enabled,
+                risky: state.risky,
+                broken: state
+                    .broken
+                    .into_iter()
+                    .map(|(option, action)| BrokenView { option, action })
+                    .collect(),
+            };
+            snapshot.pads.insert(id.clone(), view);
+        }
+
+        snapshot.scenes = layout
+            .scene_order
+            .iter()
+            .filter_map(|id| {
+                Some(SceneView {
+                    id: id.clone(),
+                    name: layout.scenes.get(id)?.name.clone(),
+                })
+            })
+            .collect();
+
+        for (plugin, catalog) in core.catalogs().filter(|(plugin, _)| shown(plugin)) {
+            for option in &catalog.options {
+                let key = Key::new(plugin, &option.id);
+                let tuning = core.tuning(&key);
+                let id = key.to_string();
+                let view = OptionView {
+                    id: id.clone(),
+                    plugin: plugin.to_owned(),
+                    name: Say::label(plugin, &option.name),
+                    items: option
+                        .items
+                        .iter()
+                        .map(|item| OptionItemView {
+                            id: item.id.clone(),
+                            name: Say::label(plugin, &item.name),
+                            system_device: item_device(item),
+                        })
+                        .collect(),
+                    value: match tuning.value {
+                        Some(Value::Choice(item)) => Some(item),
+                        _ => None,
+                    },
+                    pending: tuning.pending,
+                    targets: core
+                        .scope_strips(plugin, &option.scope)
+                        .into_iter()
+                        .filter(|id| {
+                            snapshot.faders.contains_key(id) || snapshot.groups.contains_key(id)
+                        })
+                        .collect(),
+                    in_title: option.in_title,
+                    moves: option.moves,
+                    risky: option.risky,
+                    enabled: tuning.ready,
+                };
+                snapshot.options.insert(id, view);
+            }
+            for switch in &catalog.switches {
+                let key = Key::new(plugin, &switch.id);
+                let tuning = core.tuning(&key);
+                let id = key.to_string();
+                let view = SwitchView {
+                    id: id.clone(),
+                    plugin: plugin.to_owned(),
+                    name: Say::label(plugin, &switch.name),
+                    on: match tuning.value {
+                        Some(Value::Switch(on)) => Some(on),
+                        _ => None,
+                    },
+                    enabled: tuning.ready,
+                };
+                snapshot.switches.insert(id, view);
+            }
+            for command in &catalog.commands {
+                let id = Key::new(plugin, &command.id).to_string();
+                let view = CommandView {
+                    id: id.clone(),
+                    plugin: plugin.to_owned(),
+                    name: Say::label(plugin, &command.name),
+                    risky: command.risky,
+                    enabled: online(plugin),
+                };
+                snapshot.commands.insert(id, view);
+            }
+            snapshot
+                .sources
+                .extend(catalog.sources.iter().map(|source| SourceView {
+                    id: Key::new(plugin, &source.id).to_string(),
+                    plugin: plugin.to_owned(),
+                    name: Say::label(plugin, &source.name),
+                    channels: channels(plugin, &source.channels),
+                    meters: source_meters(source).len(),
+                }));
+        }
+        snapshot
+    }
+
+    pub(crate) fn json(&self, rev: u64) -> Result<Json, ApiError> {
+        let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
+        json["rev"] = rev.into();
+        Ok(json)
+    }
+
+    /// 只列出有變的部分；沒有變化時是 `None`。
+    pub(crate) fn changes(&self, old: &Self) -> Result<Option<Json>, serde_json::Error> {
+        fn entries<T: PartialEq + Serialize>(
+            state: &mut Map<String, Json>,
+            name: &str,
+            old: &BTreeMap<String, T>,
+            new: &BTreeMap<String, T>,
+        ) -> Result<(), serde_json::Error> {
+            let mut changed = Map::new();
+            for (id, value) in new {
+                if old.get(id) != Some(value) {
+                    changed.insert(id.clone(), serde_json::to_value(value)?);
+                }
+            }
+            for id in old.keys().filter(|id| !new.contains_key(*id)) {
+                changed.insert(id.clone(), Json::Null);
+            }
+            if !changed.is_empty() {
+                state.insert(name.to_owned(), Json::Object(changed));
+            }
+            Ok(())
+        }
+        fn whole<T: PartialEq + Serialize>(
+            state: &mut Map<String, Json>,
+            name: &str,
+            old: &T,
+            new: &T,
+        ) -> Result<(), serde_json::Error> {
+            if old != new {
+                state.insert(name.to_owned(), serde_json::to_value(new)?);
+            }
+            Ok(())
+        }
+        let mut state = Map::new();
+        entries(&mut state, "plugins", &old.plugins, &self.plugins)?;
+        entries(&mut state, "groups", &old.groups, &self.groups)?;
+        entries(&mut state, "faders", &old.faders, &self.faders)?;
+        entries(&mut state, "pads", &old.pads, &self.pads)?;
+        entries(&mut state, "options", &old.options, &self.options)?;
+        entries(&mut state, "switches", &old.switches, &self.switches)?;
+        entries(&mut state, "commands", &old.commands, &self.commands)?;
+        entries(&mut state, "messages", &old.messages, &self.messages)?;
+        whole(
+            &mut state,
+            "groupOrder",
+            &old.group_order,
+            &self.group_order,
+        )?;
+        whole(&mut state, "scenes", &old.scenes, &self.scenes)?;
+        whole(&mut state, "sources", &old.sources, &self.sources)?;
+        whole(&mut state, "settings", &old.settings, &self.settings)?;
+        whole(&mut state, "access", &old.access, &self.access)?;
+        Ok((!state.is_empty()).then(|| json!(state)))
+    }
+}
+
+fn channels(plugin: &str, channels: &[sf_protocol::Channel]) -> Vec<ChannelView> {
+    channels
+        .iter()
+        .map(|channel| ChannelView {
+            id: channel.id.clone(),
+            name: Say::label(plugin, &channel.name),
+        })
+        .collect()
+}
+
+fn builtin_icon(icon: Option<&String>) -> Option<IconView> {
+    icon.map(|icon| IconView::Builtin {
+        builtin: icon.clone(),
+    })
+}
+
+fn plugin_icon(plugin: &str, icon: Option<&String>) -> Option<IconView> {
+    icon.map(|icon| IconView::Plugin {
+        plugin: plugin.to_owned(),
+        id: icon.clone(),
+    })
+}
+
+/// 沒有自訂名稱時使用，每個來源一個。
+pub(crate) fn default_names(fader: &FaderLayout) -> Vec<Say> {
+    let labels: Vec<&Label> = match &fader.origin {
+        Origin::Listed { fader } => vec![&fader.name],
+        Origin::Routes { routes } => routes.iter().map(|route| &route.name).collect(),
+    };
+    labels
+        .into_iter()
+        .map(|label| Say::label(&fader.plugin, label))
+        .collect()
+}
+
+fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
+    let state = from.core.strip(id);
+    FaderView {
+        id: id.to_owned(),
+        group: group.to_owned(),
+        plugin: plugin.to_owned(),
+        master: false,
+        name: None,
+        default_names: Vec::new(),
+        color: String::new(),
+        icon: None,
+        title: None,
+        db: state.db,
+        range: state.range.map(Into::into),
+        mute: state.mute,
+        solo: state.solo,
+        silent: state.silent,
+        enabled: state.ready,
+        availability: state.availability,
+        hidden: state.hidden,
+        listed: state.listed,
+        slot: None,
+        identity: None,
+        removable: false,
+        routes: Vec::new(),
+        bound: state.bound,
+        channels: state.channels,
+        held_by: state.held_by.and_then(from.clients),
+        guarded: false,
+        path: "direct",
+        effects: [],
+    }
+}
+
+fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
+    let offered = match &fader.origin {
+        Origin::Listed { fader } => fader.icon.as_ref(),
+        Origin::Routes { .. } => None,
+    };
+    FaderView {
+        name: fader.look.name.clone(),
+        default_names: default_names(fader),
+        color: fader.look.color.as_ref().unwrap_or(&fader.tint).clone(),
+        icon: builtin_icon(fader.look.icon.as_ref())
+            .or_else(|| plugin_icon(&fader.plugin, offered)),
+        title: fader.look.title,
+        slot: fader.slot,
+        identity: fader.identity().map(|key| key.to_string()),
+        removable: matches!(fader.origin, Origin::Routes { .. }),
+        routes: fader
+            .routes()
+            .iter()
+            .map(|route| RouteView {
+                source: Key::new(&fader.plugin, &route.source).to_string(),
+                channels: route.channels.clone(),
+            })
+            .collect(),
+        guarded: fader.guarded,
+        ..strip_view(from, id, &fader.group, &fader.plugin)
+    }
+}
