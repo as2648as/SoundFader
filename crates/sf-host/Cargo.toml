@@ -4,3 +4,22 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[dependencies]
+serde_json = { version = "1.0.157", features = ["raw_value"] }
+sf-protocol = { path = "../sf-protocol" }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+windows = { version = "0.62.2", features = [
+  "Win32_Security",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+] }
+
+# 測試用的假插件，故意做出各種錯誤；放在 bin 才能由測試取得執行檔位置
+[[bin]]
+name = "sf-host-fake-plugin"
+path = "tests/support/fake_plugin.rs"
+test = false
+doc = false
