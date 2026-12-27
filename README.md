@@ -92,6 +92,25 @@ cargo run -p sf-plugin-windows --example read_only -- 10    # 唯讀列出裝置
 
 不要用檢查工具檢查 `target/plugins/windows`：它會把目前的音量、預設裝置等設定寫回電腦。自動測試已用假的 Windows 音效檢查過。
 
+## AI 連接
+
+AI 工具啟動 `soundfader-mcp.exe`，它再透過本機的具名管道連到開著的 SoundFader。權限預設關閉，由使用者在 SoundFader 開放。
+
+```sh
+cargo build -p sf-mcp    # 產生 target/debug/soundfader-mcp.exe；pnpm build 會一起產生正式版
+```
+
+多數 AI 工具的設定寫法：
+
+```json
+{ "mcpServers": { "soundfader": { "command": "<資料夾>/soundfader-mcp.exe", "args": [] } } }
+```
+
+- 連到測試用的 SoundFader 時，`args` 加上相同的 `--data <資料夾>`。
+- 權限由主程式強制，連線程式不能放寬。沒有自動套用：改版面與設定一律由使用者在視窗同意。
+- `docs/ai-*.md` 會放進程式提供給 AI。範例由 `app/tests/ai.rs` 實際套用，新增範例時要一起加入。
+- 連線紀錄在設定資料夾的 `logs/connections.<日期>.log`。
+
 ## 檢查
 
 ```sh
@@ -111,6 +130,8 @@ pnpm check
 | `crates/sf-api/` | 控制接口，畫面、AI、遠端共用 |
 | `crates/sf-protocol/` | 插件訊息格式，不依賴核心 |
 | `crates/sf-host/` | 插件管理員 |
+| `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
+| `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
 | `plugins/demo/` | 範例插件，也是測試用的假軟體 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |
@@ -120,4 +141,4 @@ pnpm check
 | `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `scripts/` | 檢查工具 |
-| `docs/` | 插件開發說明與協定參考 |
+| `docs/` | 插件開發說明與協定參考，以及提供給 AI 的說明 |

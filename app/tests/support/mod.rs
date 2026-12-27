@@ -23,6 +23,19 @@ pub const MATRIX: &str = "soundfader.matrix";
 pub const WINDOWS: &str = "soundfader.windows";
 pub const SPEAKERS: &str = "{0.0.0.00000000}.{speakers}";
 
+/// 建置成範例的測試用程式，見 `app/Cargo.toml`。
+pub fn example(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("..")
+        .join(if cfg!(debug_assertions) {
+            "debug"
+        } else {
+            "release"
+        })
+        .join("examples")
+        .join(format!("{name}.exe"))
+}
+
 /// 一份設定、一組插件資料夾與一個假的 Matrix；可以重複開啟主程式。
 pub struct World {
     pub server: Server,
@@ -66,15 +79,7 @@ impl World {
             .join(name);
         let target = self.plugin(name);
         fs::create_dir_all(target.join("locales")).unwrap();
-        let built = Path::new(env!("CARGO_TARGET_TMPDIR"))
-            .join("..")
-            .join(if cfg!(debug_assertions) {
-                "debug"
-            } else {
-                "release"
-            })
-            .join("examples")
-            .join(format!("test-{name}-plugin.exe"));
+        let built = example(&format!("test-{name}-plugin"));
         fs::copy(&built, target.join(program)).expect("要用 cargo test 一起建置測試用的插件");
         for locale in fs::read_dir(source.join("locales")).unwrap() {
             let locale = locale.unwrap();

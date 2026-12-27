@@ -31,6 +31,7 @@ windows = { version = "0.62.2", features = [
 ] }
 
 [dev-dependencies]
+sf-mcp = { path = "../connectors/mcp" }
 sf-matrix-sim = { path = "../tools/matrix-sim" }
 sf-plugin-matrix = { path = "../plugins/matrix" }
 sf-plugin-windows = { path = "../plugins/windows" }
@@ -39,6 +40,10 @@ sf-plugin-windows = { path = "../plugins/windows" }
 [[example]]
 name = "test-matrix-plugin"
 path = "../plugins/matrix/src/main.rs"
+
+[[example]]
+name = "test-mcp"
+path = "../connectors/mcp/src/main.rs"
 
 [[example]]
 name = "test-windows-plugin"

@@ -1,0 +1,81 @@
+# 變更清單參考
+
+- 目的：查 `preview_changes` 與 `apply_changes` 的 `ops` 可以放什麼。
+- 內容索引：
+  - 「格式」：每一項的寫法與代號。
+  - 「推桿與輸出」「按鈕」「場景、選項與設定」：每個操作的參數。
+  - 「動作」「對象」：按鈕按下時做什麼、對誰做。
+
+`?` 代表可以省略。
+
+## 格式
+
+`ops` 依序執行，最多 200 項；其中一項不合法就全部不做。
+
+```text
+{"method": "pad.add", "params": {…}, "as"?: "代號"}
+```
+
+- `as` 替新增的東西取代號，後面的項目用 `"$代號"` 引用。
+- 音量單位是 dB，從 `"-inf"` 到推桿的上限。
+- 沒寫的欄位不變；名稱、顏色、圖示寫 `null` 恢復預設。
+- 同一批剛新增的推桿還沒接通，不能設定它的音量或靜音，但可以放進按鈕。
+
+## 推桿與輸出
+
+- `fader.set`：`{"id", "db"}`
+  - 設定音量。總推桿用輸出的識別碼。
+- `fader.mute`：`{"id", "mute": true}`
+- `fader.add`：`{"group": 輸出, "routes": [{"source": 來源}], "name"?, "color"?: "#rrggbb"}`
+  - 新增推桿。路由還不存在時會建立，並先保持靜音。
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "hidden"?, "locked"?, "routes"?}`
+- `fader.remove`：`{"id"}`
+  - 只限 `removable` 的推桿，其他的改用 `hidden`。
+- `fader.order`：`{"group", "ids": [依順序的推桿]}`
+- `group.update`：`{"id", "name"?, "hidden"?}`
+- `group.order`：`{"ids": [依順序的輸出]}`
+
+## 按鈕
+
+- `pad.add`：`{"text", "mode", "actions", "x"?, "y"?, "w"?, "h"?, "confirm"?, "style"?}`
+  - 按鈕區是 8 欄 4 列，`x` 與 `y` 從 0 開始。沒寫位置時自動找空位，預設寬 2 高 1。
+  - `multi` 不寫 `actions`，改寫 `"options": [{"name", "actions"}]`。
+  - `multi` 可加上 `"pick": "menu"` 開啟選單，或 `"next"` 換到下一個。
+  - `confirm` 只能用在 `tap`，按下後要再按一次才執行。
+- `pad.update`：`{"id", …要改的欄位}`
+- `pad.place`：`{"pads": [{"id", "x", "y", "w"?, "h"?}]}`
+  - 一次移動多顆，可以互換位置。
+- `pad.remove`：`{"id"}`
+
+## 場景、選項與設定
+
+- `scene.add`：`{"name"}`
+  - 存下目前的音量與靜音。
+- `scene.update`：`{"id", "name"?, "capture"?: true}`
+  - `capture` 改存目前的狀態。
+- `scene.remove`：`{"id"}`
+- `scene.apply`：`{"id"}`
+- `option.set`：`{"id": 選項, "item": 項目}`
+  - 例如更換輸出裝置。
+- `settings.update`：`{…要改的欄位}`
+  - 用 `get_state` 的 `settings: true` 查看現有欄位。
+
+## 動作
+
+- `{"type": "mute", "target": 對象, "value": "on"}`
+  - `value` 是 `on`、`off` 或 `toggle`。`toggle` 只能用在 `tap`。
+- `{"type": "volume", "target": 對象, "db": -20}`
+- `{"type": "adjust", "target": 對象, "by": -12}`
+  - 增減音量，不能用在 `multi`。
+- `{"type": "scene", "scene": 場景}`
+- `{"type": "option", "option": 選項, "item": 項目}`
+- `{"type": "switch", "switch": 開關, "value": "on"}`
+- `{"type": "command", "command": 指令}`
+  - 只能用在 `tap`。
+
+## 對象
+
+- `{"type": "faders", "ids": ["f1", "g1"]}`：指定的推桿，可以包含總推桿。
+- `{"type": "source", "id": 來源}`：這個來源在所有輸出的推桿。
+- `{"type": "identity", "id": 推桿的 identity}`：同一個程式在所有輸出的推桿。
+- `{"type": "masters"}`：所有總推桿。

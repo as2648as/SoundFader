@@ -11,6 +11,7 @@ members = [
   "plugins/windows",
   "tools/matrix-sim",
   "tools/plugin-check",
+  "connectors/mcp",
   "app",
 ]
 
