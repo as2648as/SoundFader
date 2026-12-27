@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
 use sf_core::{
-    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Mode, Origin, Pad, SceneValue, Switching,
-    Target,
+    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Layout, Mode, Origin, Pad, SceneValue,
+    Switching, Target,
 };
 use sf_protocol::{Db, Value};
 
@@ -113,7 +113,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
 
     for (id, fader) in &new.faders {
         let previous = old.faders.get(id);
-        let body = fader_changes(core, previous, fader);
+        let body = fader_changes(core, old, previous, fader);
         let key = match previous {
             None => "change.fader.add",
             Some(_) if !body.is_empty() => "change.fader.update",
@@ -454,7 +454,12 @@ fn say_action(core: &Core, action: &Action) -> Vec<Say> {
     }
 }
 
-fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) -> Vec<Say> {
+fn fader_changes(
+    core: &Core,
+    before: &Layout,
+    old: Option<&FaderLayout>,
+    fader: &FaderLayout,
+) -> Vec<Say> {
     let sources = |fader: &FaderLayout| -> Vec<Key> {
         fader
             .routes()
@@ -469,9 +474,14 @@ fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) ->
             .collect();
     };
     let mut body = look_changes(&old.look, &fader.look, old.slot, fader.slot);
-    let hidden = |fader: &FaderLayout| fader.hidden;
-    if hidden(old) != hidden(fader) {
-        body.push(Say::key(if fader.hidden == Some(true) {
+    // 同一個程式在每個群組的推桿一起隱藏，記在別的地方
+    let hidden = |layout: &Layout, fader: &FaderLayout| match fader.identity() {
+        Some(identity) => layout.hidden.get(&identity).copied(),
+        None => fader.hidden,
+    };
+    let now_hidden = hidden(core.layout(), fader);
+    if hidden(before, old) != now_hidden {
+        body.push(Say::key(if now_hidden == Some(true) {
             "field.hidden"
         } else {
             "field.shown"
@@ -543,11 +553,24 @@ fn look_changes(
 
 fn setting_changes(before: &State, after: &State) -> Vec<Say> {
     let json = |state: &State| serde_json::to_value(&state.settings).unwrap_or_default();
-    let (old, new) = (json(before), json(after));
-    new.as_object()
-        .into_iter()
-        .flatten()
-        .filter(|(name, value)| old.get(name) != Some(value))
-        .map(|(name, _)| Say::key("field.setting").with("name", name.clone()))
-        .collect()
+    let mut body = Vec::new();
+    list_settings("", &json(before), &json(after), &mut body);
+    body
+}
+
+/// 巢狀的設定逐項列出，例如 `image.dim`。
+fn list_settings(prefix: &str, old: &Json, new: &Json, body: &mut Vec<Say>) {
+    for (name, value) in new.as_object().into_iter().flatten() {
+        let before = &old[name];
+        let name = format!("{prefix}{name}");
+        if value.is_object() && before.is_object() {
+            list_settings(&format!("{name}."), before, value, body);
+        } else if before != value {
+            let value = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned);
+            let say = Say::key("field.setting").with("name", name);
+            body.push(say.with("value", value));
+        }
+    }
 }

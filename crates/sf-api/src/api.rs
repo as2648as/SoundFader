@@ -23,6 +23,8 @@ mod report;
 const MAX_ACTIVITY: usize = 200;
 const MAX_UNDO: usize = 20;
 const MAX_PROBES: usize = 200;
+/// 同一個外部連線名稱最多幾份等待決定的提案，避免洗掉畫面。
+const MAX_PROPOSALS: usize = 4;
 const FILE_VERSION: u32 = 1;
 
 /// 由主程式傳入，測試不必等待。
@@ -182,7 +184,15 @@ struct Connection {
 struct Proposal {
     connection: ConnectionId,
     client: String,
-    ops: Vec<Op>,
+    change: Change,
+}
+
+/// 等使用者同意的改動。
+#[derive(Clone, Debug)]
+enum Change {
+    Ops(Vec<Op>),
+    /// 復原先前的改動，內容是 [`UndoRecord::id`]
+    Undo(String),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -527,7 +537,8 @@ impl Api {
                         params,
                         alias: None,
                     };
-                    let message = self.propose(connection, &client, vec![op], time)?;
+                    let change = Change::Ops(vec![op]);
+                    let message = self.propose(connection, &client, change, time)?;
                     return Ok(Answer::Now(
                         json!({ "status": "pending", "message": message }),
                     ));
@@ -669,17 +680,14 @@ impl Api {
                     if self.access_of(client) != Some(AccessLevel::Ask) {
                         return Err(ApiError::new(ErrorCode::Denied, "這個連線不能改版面"));
                     }
-                    let message = self.propose(connection, client, ops, time)?;
+                    let message = self.propose(connection, client, Change::Ops(ops), time)?;
                     json!({ "status": "pending", "message": message })
                 } else {
-                    let undo = self.apply_batch(client.name(), by, &ops, None, time)?;
+                    let undo = self.apply_batch(client.name(), by, &ops, time)?;
                     json!({ "status": "applied", "undo": undo })
                 }
             }
-            Operation::ChangesUndo { undo } => {
-                self.undo(client, by, undo.as_deref())?;
-                json!({})
-            }
+            Operation::ChangesUndo { undo } => self.undo(caller, undo.as_deref(), time)?,
 
             Operation::PluginTexts { plugin, language } => {
                 self.installed(&plugin)?;
@@ -771,6 +779,10 @@ impl Api {
     }
 
     fn set_access(&mut self, client: String, level: AccessLevel, time: Time) {
+        // 要在中斷連線之前，對方才收得到通知
+        if level != AccessLevel::Ask {
+            self.close_proposals(&client);
+        }
         if level == AccessLevel::Off {
             let closed: Vec<ConnectionId> = self
                 .connections

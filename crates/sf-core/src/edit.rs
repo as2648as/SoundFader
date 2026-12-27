@@ -702,6 +702,8 @@ impl Core {
         if let Some(before) = before.mute
             && now.mute == after.mute
             && self.ready_prop(&mute)
+            // 先前靜音的推桿可能已經換成外部連線新建的路由
+            && (before || by.local || !self.layout.faders.get(id).is_some_and(|f| f.guarded))
         {
             self.apply(&mute, &Shift::Mute(before));
         }

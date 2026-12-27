@@ -232,6 +232,12 @@ pub(crate) fn check_color(color: &str) -> Result<(), Error> {
 }
 
 pub(crate) fn check_name(name: &str) -> Result<(), Error> {
+    // 換行與改變書寫方向的字元，會讓同意視窗看起來和實際內容不同
+    let is_misleading =
+        |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    if name.chars().any(is_misleading) {
+        return Err(Error::Invalid("文字不能有換行或控制字元"));
+    }
     if name.chars().count() <= 40 {
         Ok(())
     } else {

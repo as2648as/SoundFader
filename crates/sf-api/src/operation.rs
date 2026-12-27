@@ -96,12 +96,6 @@ operations! {
     "option.set" Control OptionSet { id: Key, item: String }
     "switch.set" Control SwitchSet { id: Key, on: bool }
     "command.run" Control CommandRun { id: Key }
-    "message.read" Control MessageRead {
-        #[serde(default)]
-        ids: Option<Vec<String>>,
-    }
-    "message.dismiss" Control MessageDismiss { id: String }
-    "message.clear" Control MessageClear {}
     "message.act" Control MessageAct { id: String, button: String }
     "changes.apply" Control ChangesApply { ops: Vec<Op> }
     "changes.undo" Control ChangesUndo {
@@ -133,6 +127,13 @@ operations! {
     "plugin.enable" Edit PluginEnable { id: String }
     "plugin.disable" Edit PluginDisable { id: String }
 
+    // 訊息是給使用者看的；外部連線不能替使用者標成看過，或藉由清除讓 AI 改動不能復原
+    "message.read" Window MessageRead {
+        #[serde(default)]
+        ids: Option<Vec<String>>,
+    }
+    "message.dismiss" Window MessageDismiss { id: String }
+    "message.clear" Window MessageClear {}
     "plugin.restart" Window PluginRestart { id: String }
     "plugin.add" Window PluginAdd {}
     "plugin.remove" Window PluginRemove { id: String }
