@@ -100,6 +100,7 @@
           }}>{label}</button
         >
       {/each}
+      <button type="button" onclick={() => core.addManyOutputs()}>12 個輸出</button>
       <button type="button" onclick={() => core.propose()}>AI 提出變更</button>
       <button type="button" onclick={() => core.addTalkPad()}>加入「按住說話」</button>
       <button type="button" onclick={() => core.showAll()}>重新顯示隱藏的項目</button>

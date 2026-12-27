@@ -21,7 +21,16 @@ import type {
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Texts } from './texts.svelte.ts'
-import type { ChannelView, GroupView, LampView, MenuItem, MenuView, MessageView, PadView } from './view.ts'
+import type {
+  ChannelView,
+  GroupView,
+  LampView,
+  MenuItem,
+  MenuView,
+  MessageView,
+  PadView,
+  TitleStyle,
+} from './view.ts'
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
 
@@ -192,11 +201,15 @@ export class Panel {
   #groupName = (group: Group) => group.name ?? this.#texts.say(group.defaultName)
 
   #groupView(group: Group): GroupView {
-    const { plugins } = this.#data
+    const { faders, plugins } = this.#data
     const options = this.#optionsOf(group.id)
+    const { icon } = group
     return {
       id: group.id,
       name: this.#groupName(group),
+      icon: this.#icons.view(icon),
+      titleStyle: this.#titleStyle(faders[group.id] ?? { title: null, icon }),
+      source: { id: group.plugin, name: plugins[group.plugin].name },
       online: group.online,
       absent: group.availability === 'absent',
       channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
@@ -218,17 +231,20 @@ export class Panel {
     }
   }
 
+  /** 自己的設定優先，其次是整體設定；都沒有時，有插件圖示的顯示圖示加文字。 */
+  #titleStyle({ title, icon }: Pick<Fader, 'title' | 'icon'>): TitleStyle {
+    return title ?? this.settings.title ?? (icon !== null && 'plugin' in icon ? 'both' : 'text')
+  }
+
   #channelView(fader: Fader): ChannelView {
-    const { icon } = fader
     const names = fader.defaultNames.map(this.#texts.say).join(' + ')
-    const pluginIcon = icon !== null && 'plugin' in icon
     const db = this.#levels.get(fader.id) ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
       isMaster: fader.master,
       title: fader.name ?? (fader.master ? t('master') : names),
-      icon: this.#icons.view(icon),
-      titleStyle: fader.title ?? this.settings.title ?? (pluginIcon ? 'both' : 'text'),
+      icon: this.#icons.view(fader.icon),
+      titleStyle: this.#titleStyle(fader),
       color: fader.color,
       db,
       maxDb: fader.range ? fromDb(fader.range.max) : 0,

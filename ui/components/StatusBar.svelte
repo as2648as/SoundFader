@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte.ts'
-  import type { Direction, ViewMode } from '../state/api.ts'
+  import type { Direction, Settings, ViewMode } from '../state/api.ts'
   import type { LampView } from '../state/view.ts'
   import Segmented from './base/Segmented.svelte'
   import StatusLamp from './StatusLamp.svelte'
@@ -15,9 +15,12 @@
     unreadWarning: boolean
     messagesOpen: boolean
     heightOpen: boolean
+    outputPosition: Settings['outputPosition']
+    positionOpen: boolean
     onmode: (mode: ViewMode) => void
     ondirection: (direction: Direction) => void
     onheight: () => void
+    onposition: () => void
     onedit: () => void
     onsettings: () => void
     onmessages: () => void
@@ -32,9 +35,12 @@
     unreadWarning,
     messagesOpen,
     heightOpen,
+    outputPosition,
+    positionOpen,
     onmode,
     ondirection,
     onheight,
+    onposition,
     onedit,
     onsettings,
     onmessages,
@@ -45,6 +51,14 @@
     overview: 'M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5H9z',
     vertical: 'M4 2v12M8 2v12M12 2v12M2.5 10h3M6.5 5h3M10.5 8h3',
     horizontal: 'M2 4h12M2 8h12M2 12h12M10 2.5v3M5 6.5v3M8 10.5v3',
+  }
+  /** 視窗外框加上輸出所在的那一側；自動時畫左側。 */
+  const LEFT = 'M2 3h12v10H2zM6 3v10M3.5 5.5h1M3.5 8h1'
+  const POSITIONS = {
+    auto: LEFT,
+    left: LEFT,
+    top: 'M2 3h12v10H2zM2 6h12',
+    right: 'M2 3h12v10H2zM10 3v10M11.5 5.5h1M11.5 8h1',
   }
 </script>
 
@@ -69,6 +83,18 @@
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M8 1.8v12.4M5.2 4.6 8 1.8l2.8 2.8M5.2 11.4 8 14.2l2.8-2.8" />
         </svg>
+      </button>
+    {:else}
+      <button
+        type="button"
+        class="tool"
+        data-opens="position"
+        aria-expanded={positionOpen}
+        title={t('outputPosition')}
+        aria-label={t('outputPosition')}
+        onclick={onposition}
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={POSITIONS[outputPosition]} /></svg>
       </button>
     {/if}
     <Segmented

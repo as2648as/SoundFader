@@ -183,6 +183,7 @@ test.describe('畫面切換', () => {
   })
 
   test('在分頁按方向鍵_切換輸出並移動焦點', async ({ panel, page }) => {
+    await page.evaluate(() => window.panel.updateSettings({ outputPosition: 'top' }))
     await page.getByRole('tab', { name: 'Topping DAC' }).focus()
     await page.keyboard.press('ArrowRight')
     await expect(page.getByRole('tab', { name: '螢幕' })).toBeFocused()

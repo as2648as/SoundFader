@@ -21,8 +21,11 @@ import {
 } from '../api.ts'
 import {
   DEFAULT_SETTINGS,
+  DEVICE_NAMES,
+  TWELVE_OUTPUTS,
   appIcon,
   defaultPads,
+  extraSections,
   fader as createFader,
   matrixSection,
   meetingPad,
@@ -509,6 +512,27 @@ export class FakeCore implements Connection {
     })
   }
 
+  /** 兩個插件共 12 個輸出，用來看清單、選擇列與分頁放不放得下。 */
+  addManyOutputs() {
+    if (!this.scenario.windows) this.setWindows(true)
+    this.#scene(() => {
+      const { groups, faders, options } = this.#state
+      for (const section of extraSections()) {
+        for (const group of section.groups) groups[group.id] = group
+        for (const fader of section.faders) faders[fader.id] = fader
+      }
+      for (const [id, [name, icon]] of Object.entries(DEVICE_NAMES)) {
+        groups[id].defaultName = name
+        this.#chooseIcon(id, icon)
+      }
+      const ofWindows = <T extends { plugin: string }>(items: Record<string, T>) =>
+        Object.values(items).filter((item) => item.plugin === 'windows')
+      const windows = { groups: ofWindows(groups), faders: ofWindows(faders) }
+      for (const option of windowsOptions(windows)) options[option.id] = option
+      this.#state.groupOrder = [...TWELVE_OUTPUTS]
+    })
+  }
+
   /** 移除一個裝置：Matrix 的推桿顯示虛線框，等裝置回來。 */
   setUnplugged(on: boolean) {
     this.#scene(() => {
@@ -598,7 +622,14 @@ export class FakeCore implements Connection {
   }
 
   setIcon(id: string, name: string) {
-    this.#scene(() => (this.#state.faders[id].icon = { builtin: name }))
+    this.#scene(() => this.#chooseIcon(id, name))
+  }
+
+  /** 群組和總推桿共用同一個圖示。 */
+  #chooseIcon(id: string, name: string) {
+    const { groups, faders } = this.#state
+    faders[id].icon = { builtin: name }
+    if (groups[id]) groups[id].icon = { builtin: name }
   }
 
   setPadText(id: string, text: string) {

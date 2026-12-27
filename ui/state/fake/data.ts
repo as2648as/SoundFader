@@ -233,6 +233,42 @@ export function windowsSection(): Section {
   )
 }
 
+/** 12 個輸出時另外加入的群組；名稱長短比照實際使用的電腦。 */
+export function extraSections(): Section[] {
+  return [
+    section(
+      'matrix',
+      [
+        ['m1', 'ASIO4ALL v2', 'speaker', 0],
+        ['m2', 'VAIO2.OUT', 'volume-high', 0],
+        ['m3', 'VAIO3.OUT', 'volume-high', 0],
+      ],
+      [fader('f14', 'm2', 'matrix', 'sys', -6), fader('f15', 'm3', 'matrix', 'chat', -6)],
+    ),
+    section(
+      'windows',
+      [
+        ['ws4', 'VBMatrix In 3 (VB-Audio Matrix VAIO)', 'volume-high', -4],
+        ['ws5', 'VBMatrix In 4 (VB-Audio Matrix VAIO)', 'volume-high', -4],
+      ],
+      [],
+    ),
+  ]
+}
+
+/** 12 個輸出時，原有的群組改用裝置名稱與圖示。 */
+export const DEVICE_NAMES: Record<string, [name: string, icon: IconName]> = {
+  dac: ['Topping USB Audio Device', 'headphones'],
+  win: ['XV272U (NVIDIA High Definition Audio)', 'monitor'],
+  vmic: ['VAIO1.OUT', 'microphone'],
+  phone: ['VBAN1.OUT', 'cellphone'],
+  ws: ['XV272U (NVIDIA High Definition Audio)', 'monitor'],
+  ws2: ['VBMatrix In 1 (VB-Audio Matrix VAIO)', 'volume-high'],
+  ws3: ['VBMatrix In 2 (VB-Audio Matrix VAIO)', 'volume-high'],
+}
+
+export const TWELVE_OUTPUTS = ['m1', 'dac', 'win', 'vmic', 'm2', 'm3', 'phone', 'ws', 'ws2', 'ws3', 'ws4', 'ws5']
+
 export function windowsOptions({ groups, faders }: Section): Option[] {
   const option = (
     id: string,

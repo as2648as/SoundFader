@@ -160,6 +160,17 @@ test('插件還沒連線_連線後才取得圖示', async () => {
   expect(icons()).toBe(1)
 })
 
+test('整體標題設定與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
+  const styles = () => panel.groups.slice(0, 2).map((group) => group.titleStyle)
+  expect(styles()).toEqual(['text', 'text'])
+  panel.updateSettings({ title: 'both' })
+  await settle()
+  const { rev, faders, groupOrder } = await connection.core.request('state.get', {})
+  const master = { ...faders[groupOrder[0]], title: 'icon' as const }
+  connection.handlers.changed({ rev: rev + 1, state: { faders: { [master.id]: master } } })
+  expect(styles()).toEqual(['icon', 'both'])
+})
+
 test('重新顯示隱藏的項目_推桿與群組都回來', async () => {
   await panel.chooseMenuItem('f1', 'hide')
   await panel.chooseMenuItem('dac', 'hide')
