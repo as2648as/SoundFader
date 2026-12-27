@@ -100,63 +100,75 @@
   <GroupOptions group={shown} onmenu={(x, y) => onchannelmenu(shown.id, x, y)} />
 {/snippet}
 
-<main class="scroll">
-  {#if single && group}{@render groupOptions(group)}{/if}
-  <div class={['frame', { fills }]}>
-    <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class={['view scroll', direction, { fixed: height !== null }]}
-      data-height={height === null ? 'auto' : 'fixed'}
-      style:--height={height === null ? undefined : `${height}px`}
-      style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
-      data-mode={settings.view}
-      {oncontextmenu}
-      onscroll={(event) => fadeEdges(event.currentTarget)}
-      {@attach arrange}
-    >
-      {#if !group}
-        <div class="empty">
-          <span>{t('allHidden')}</span>
-          <button type="button" onclick={onedit}>{t('editLayout')}</button>
-        </div>
-      {:else if single}
-        <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
-      {:else}
-        <div
-          class="cards"
-          data-cards
-          style:--card="{minCard}px"
-          style:grid-template-columns={columns}
-        >
-          {#each panel.groups as shown (shown.id)}
-            <section class="card" data-group={shown.id} aria-label={shown.name}>
-              <h3 style:text-align={settings.align}>
-                {shown.name}
-                {#if settings.engineInfo === 'group' && shown.engineInfo}<small>{shown.engineInfo}</small>{/if}
-              </h3>
-              {@render groupOptions(shown)}
-              <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
-            </section>
-          {/each}
-        </div>
-      {/if}
+<div class="content">
+  <main class="scroll">
+    {#if single && group}{@render groupOptions(group)}{/if}
+    <div class={['frame', { fills }]}>
+      <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class={['view scroll', direction, { fixed: height !== null }]}
+        data-height={height === null ? 'auto' : 'fixed'}
+        style:--height={height === null ? undefined : `${height}px`}
+        style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
+        data-mode={settings.view}
+        {oncontextmenu}
+        onscroll={(event) => fadeEdges(event.currentTarget)}
+        {@attach arrange}
+      >
+        {#if !group}
+          <div class="empty">
+            <span>{t('allHidden')}</span>
+            <button type="button" onclick={onedit}>{t('editLayout')}</button>
+          </div>
+        {:else if single}
+          <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
+        {:else}
+          <div
+            class="cards"
+            data-cards
+            style:--card="{minCard}px"
+            style:grid-template-columns={columns}
+          >
+            {#each panel.groups as shown (shown.id)}
+              <section class="card" data-group={shown.id} aria-label={shown.name}>
+                <h3 style:text-align={settings.align}>
+                  {shown.name}
+                  {#if settings.engineInfo === 'group' && shown.engineInfo}<small>{shown.engineInfo}</small>{/if}
+                </h3>
+                {@render groupOptions(shown)}
+                <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
+              </section>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </div>
-  </div>
-  {#if panel.pads.length > 0}
-    <PadArea
-      pads={panel.pads}
-      open={settings.padsOpen}
-      {menuPad}
-      ontoggle={() => panel.updateSettings({ padsOpen: !settings.padsOpen })}
-      onpress={(id) => panel.pressPad(id)}
-      onrelease={(id) => panel.releasePad(id)}
-      onmenu={onpadmenu}
-    />
-  {/if}
-</main>
+    {#if panel.pads.length > 0}
+      <PadArea
+        pads={panel.pads}
+        open={settings.padsOpen}
+        {menuPad}
+        ontoggle={() => panel.updateSettings({ padsOpen: !settings.padsOpen })}
+        onpress={(id) => panel.pressPad(id)}
+        onrelease={(id) => panel.releasePad(id)}
+        onmenu={onpadmenu}
+      />
+    {/if}
+  </main>
+</div>
 
 <style>
+  /* 裡面的元件只看這裡的寬度，不看整個面板，旁邊才放得下其他東西 */
+  .content {
+    container: content / inline-size;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
   main {
     display: flex;
     flex: 1;
@@ -291,7 +303,7 @@
     color: var(--dim);
   }
 
-  @container panel (max-width: 500px) {
+  @container content (max-width: 500px) {
     .frame {
       padding: 6px;
     }

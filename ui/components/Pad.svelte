@@ -270,7 +270,7 @@
     }
   }
 
-  @container panel (max-width: 640px) {
+  @container content (max-width: 640px) {
     .pad {
       padding: 2px 3px;
     }

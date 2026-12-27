@@ -100,7 +100,7 @@
     gap: 8px;
   }
 
-  @container panel (max-width: 640px) {
+  @container content (max-width: 640px) {
     .grid {
       column-gap: 4px;
     }

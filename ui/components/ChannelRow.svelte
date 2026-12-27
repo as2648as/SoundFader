@@ -168,7 +168,7 @@
     border-color: var(--line);
   }
 
-  @container panel (max-width: 440px) {
+  @container content (max-width: 440px) {
     .row:not(.compact) {
       grid-template-areas: 'title level buttons' 'fader fader fader';
       grid-template-columns: minmax(0, 1fr) 50px var(--buttons-width);

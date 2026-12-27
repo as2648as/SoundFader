@@ -55,7 +55,7 @@
     padding: 3px;
   }
 
-  @container panel (max-width: 500px) {
+  @container content (max-width: 500px) {
     .vertical:not(.compact) {
       gap: 4px;
       padding-inline: 0;

@@ -150,7 +150,7 @@
     min-height: var(--fader-min, 100px);
   }
 
-  @container panel (max-width: 500px) {
+  @container content (max-width: 500px) {
     .strip:not(.compact) {
       min-width: 60px;
       padding-inline: 3px;
