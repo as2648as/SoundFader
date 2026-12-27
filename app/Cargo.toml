@@ -5,14 +5,40 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[lib]
+name = "soundfader_app"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sf-api = { path = "../crates/sf-api" }
+sf-core = { path = "../crates/sf-core" }
+sf-host = { path = "../crates/sf-host" }
+sf-protocol = { path = "../crates/sf-protocol" }
 tauri = { version = "2.13.1", features = [] }
+tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
 windows = { version = "0.62.2", features = [
   "Win32_Graphics_Dwm",
+  "Win32_Security",
+  "Win32_System_Threading",
   "Win32_UI_HiDpi",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dev-dependencies]
+sf-matrix-sim = { path = "../tools/matrix-sim" }
+sf-plugin-matrix = { path = "../plugins/matrix" }
+sf-plugin-windows = { path = "../plugins/windows" }
+
+# 測試用的插件：用同一份原始碼建置成範例，測試才能取得執行檔位置
+[[example]]
+name = "test-matrix-plugin"
+path = "../plugins/matrix/src/main.rs"
+
+[[example]]
+name = "test-windows-plugin"
+path = "../plugins/windows/tests/support/fake_plugin.rs"

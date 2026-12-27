@@ -1,0 +1,238 @@
+//! 內建插件的位置，以及插件管理員和核心之間的訊息轉換。
+
+use std::path::{Path, PathBuf};
+
+use sf_api::{PluginInfo, PluginRequest};
+use sf_core::{Phase, PluginEvent};
+use sf_host::{
+    End, PackageError, Plugin, PluginEvents, PluginHost, PluginMessage, PluginPackage, RequestError,
+};
+use sf_protocol::{List, Text};
+use tokio::sync::{mpsc, oneshot};
+
+const MATRIX: &str = "soundfader.matrix";
+
+/// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。
+const BUILTIN: [(&str, &str, &str); 2] = [
+    (MATRIX, "matrix", "VB-Audio Matrix"),
+    ("soundfader.windows", "windows", "Windows Audio"),
+];
+
+/// 一個已安裝的插件。
+pub struct Installed {
+    pub info: PluginInfo,
+    dir: PathBuf,
+    /// 取代 `plugin.json` 的啟動參數
+    arguments: Option<Vec<String>>,
+}
+
+impl Installed {
+    /// 每次啟動時重新讀取，檔案修好後按「重新啟動」就能用。
+    pub fn load(&self) -> Result<PluginPackage, PackageError> {
+        let mut package = PluginPackage::load(&self.dir)?;
+        if package.manifest.id != self.info.id {
+            return Err(PackageError::Invalid(format!(
+                "id 應該是 {}，不是 {}",
+                self.info.id, package.manifest.id
+            )));
+        }
+        if let Some(arguments) = &self.arguments {
+            package.manifest.run.truncate(1);
+            package.manifest.run.extend(arguments.iter().cloned());
+        }
+        Ok(package)
+    }
+
+    pub fn locales(&self) -> PathBuf {
+        self.dir.join("locales")
+    }
+
+    pub fn default_locale(&self) -> String {
+        self.load()
+            .map_or_else(|_| "en".to_owned(), |package| package.manifest.locale)
+    }
+}
+
+/// 內建插件。資料夾有問題時仍然列出，才能顯示成無法啟動。
+pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
+    BUILTIN
+        .into_iter()
+        .map(|(id, folder, name)| {
+            let arguments = matrix_port
+                .filter(|_| id == MATRIX)
+                .map(|port| vec!["--port".to_owned(), port.to_string()]);
+            let mut installed = Installed {
+                info: PluginInfo {
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    version: String::new(),
+                    builtin: true,
+                },
+                dir: dir.join(folder),
+                arguments,
+            };
+            if let Ok(package) = installed.load() {
+                installed.info.name = package.manifest.name;
+                installed.info.version = package.manifest.version;
+            }
+            installed
+        })
+        .collect()
+}
+
+/// 無法載入時顯示的狀態。
+pub fn load_failure(error: &PackageError) -> PluginEvent {
+    PluginEvent::Stopped(match error {
+        PackageError::Incompatible { .. } => Phase::Incompatible,
+        PackageError::Unreadable(_) | PackageError::Invalid(_) => Phase::Failed,
+    })
+}
+
+/// 插件管理員送來的內容，依發生順序。
+pub enum Arrived {
+    /// 開始執行前先交出，之後用它送出要求
+    Handle(Plugin),
+    Event(sf_host::PluginEvent),
+}
+
+enum Order {
+    Start(PluginPackage),
+    Stop(String),
+    Shutdown(oneshot::Sender<()>),
+}
+
+/// 依序啟動與停止插件。停止最多要等 2 秒，所以放在另外的 task，不擋住其他插件的操作。
+pub struct Keeper(mpsc::UnboundedSender<Order>);
+
+impl Keeper {
+    pub fn new(mut host: PluginHost, arrived: mpsc::Sender<(String, Arrived)>) -> Self {
+        let (orders, mut received) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(order) = received.recv().await {
+                match order {
+                    Order::Start(package) => {
+                        let id = package.manifest.id.clone();
+                        // 重新啟動時先結束舊的
+                        host.stop(&id).await;
+                        if let Ok((plugin, events)) = host.start(package) {
+                            tokio::spawn(forward(id, plugin, events, arrived.clone()));
+                        }
+                    }
+                    Order::Stop(id) => host.stop(&id).await,
+                    Order::Shutdown(done) => {
+                        host.shutdown().await;
+                        let _ = done.send(());
+                        return;
+                    }
+                }
+            }
+        });
+        Self(orders)
+    }
+
+    /// 啟動或重新啟動。
+    pub fn start(&self, package: PluginPackage) {
+        let _ = self.0.send(Order::Start(package));
+    }
+
+    pub fn stop(&self, id: String) {
+        let _ = self.0.send(Order::Stop(id));
+    }
+
+    pub async fn shutdown(self) {
+        let (done, finished) = oneshot::channel();
+        let _ = self.0.send(Order::Shutdown(done));
+        let _ = finished.await;
+    }
+}
+
+/// 接收端來不及處理時在這裡等待，插件管理員就會暫停讀取這個插件。
+async fn forward(
+    id: String,
+    plugin: Plugin,
+    mut events: PluginEvents,
+    arrived: mpsc::Sender<(String, Arrived)>,
+) {
+    let mut next = Some(Arrived::Handle(plugin));
+    while let Some(content) = next {
+        if arrived.send((id.clone(), content)).await.is_err() {
+            return;
+        }
+        next = events.recv().await.map(Arrived::Event);
+    }
+}
+
+/// 轉成核心的事件。電平不經過核心，由呼叫端先處理。
+pub fn translate(event: sf_host::PluginEvent) -> Option<PluginEvent> {
+    Some(match event {
+        sf_host::PluginEvent::Starting => PluginEvent::Starting,
+        sf_host::PluginEvent::Restarting { .. } => PluginEvent::Restarting,
+        sf_host::PluginEvent::Ended(end) => PluginEvent::Stopped(match end {
+            End::Stopped { .. } => Phase::Disabled,
+            End::Incompatible { .. } => Phase::Incompatible,
+            End::GaveUp(_) => Phase::Failed,
+        }),
+        sf_host::PluginEvent::Message(message) => match message {
+            PluginMessage::State(state) => PluginEvent::State(state),
+            PluginMessage::Status(status) => PluginEvent::Status(status),
+            PluginMessage::Changed => PluginEvent::Changed,
+            PluginMessage::Notice(notice) => PluginEvent::Notice(notice),
+            PluginMessage::Withdraw(withdraw) => PluginEvent::Withdraw(withdraw),
+            PluginMessage::Meter(_) => return None,
+        },
+        // 可以送出要求了，但要等插件回報已經連到軟體
+        sf_host::PluginEvent::Running { .. } | sf_host::PluginEvent::Skipped { .. } => {
+            return None;
+        }
+    })
+}
+
+/// 沒有得到回覆的原因。
+enum NoAnswer {
+    /// 插件已經結束；之後會收到插件管理員的事件
+    Gone,
+    TimedOut,
+}
+
+/// 送出要求並等待回覆，轉成要交給核心的事件。
+pub async fn ask(plugin: Plugin, request: PluginRequest) -> Option<PluginEvent> {
+    match answer(&plugin, request).await {
+        Ok(event) => event,
+        Err(NoAnswer::Gone) => None,
+        Err(NoAnswer::TimedOut) => Some(PluginEvent::Unresponsive),
+    }
+}
+
+async fn answer(plugin: &Plugin, request: PluginRequest) -> Result<Option<PluginEvent>, NoAnswer> {
+    Ok(Some(match request {
+        PluginRequest::List => PluginEvent::Listed(settle(plugin.request(&List {}).await)?),
+        PluginRequest::Resolve { tag, request } => PluginEvent::Resolved {
+            tag,
+            result: settle(plugin.request(&request).await)?,
+        },
+        PluginRequest::Set { batch, request } => PluginEvent::SetDone {
+            batch,
+            result: settle(plugin.request(&request).await)?,
+        },
+        PluginRequest::Run { batch, request } => PluginEvent::RunDone {
+            batch,
+            result: settle(plugin.request(&request).await)?.map(|_| ()),
+        },
+        PluginRequest::Watch(request) => {
+            // 被拒絕時沒有其他補救方法，插件管理員已經記錄原因
+            let _ = settle(plugin.request(&request).await)?;
+            return Ok(None);
+        }
+    }))
+}
+
+/// 分成「有回覆」(包含拒絕與說明) 和「沒有回覆」。
+fn settle<T>(result: Result<T, RequestError>) -> Result<Result<T, Option<Text>>, NoAnswer> {
+    match result {
+        Ok(value) => Ok(Ok(value)),
+        Err(RequestError::Rejected(error)) => Ok(Err(error.data.and_then(|data| data.reason))),
+        Err(RequestError::Encode(_) | RequestError::InvalidReply(_)) => Ok(Err(None)),
+        Err(RequestError::Timeout) => Err(NoAnswer::TimedOut),
+        Err(RequestError::NotRunning | RequestError::Disconnected) => Err(NoAnswer::Gone),
+    }
+}

@@ -1,0 +1,377 @@
+//! 用真的插件程式執行主程式：Matrix 插件連到假的 Matrix，Windows 插件接上假的 Windows 音效。
+//!
+//! 測試只等「看得到的結果」，不等固定的時間；[`WATCHDOG`] 只用來避免卡住。
+#![allow(dead_code)]
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value as Json, json};
+use sf_api::{ApiError, Client, ConnectionId, Request};
+use sf_host::Timing;
+use sf_matrix_sim::{Matrix, Server};
+use soundfader_app::hub::{Config, Hub, Port, RECHECK};
+use soundfader_app::plugins;
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc;
+
+const WATCHDOG: Duration = Duration::from_secs(20);
+
+pub const MATRIX: &str = "soundfader.matrix";
+pub const WINDOWS: &str = "soundfader.windows";
+pub const SPEAKERS: &str = "{0.0.0.00000000}.{speakers}";
+
+/// 一份設定、一組插件資料夾與一個假的 Matrix；可以重複開啟主程式。
+pub struct World {
+    pub server: Server,
+    pub dir: PathBuf,
+    /// 要等到列完的測試可以改短
+    pub recheck: Duration,
+}
+
+impl World {
+    pub fn new(test: &str) -> Self {
+        Self::with(test, Matrix::default())
+    }
+
+    pub fn with(test: &str, matrix: Matrix) -> Self {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("app")
+            .join(test);
+        // 上一次測試中斷時，插件可能晚一點才結束
+        for _ in 0..100 {
+            if !dir.exists() || fs::remove_dir_all(&dir).is_ok() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let world = Self {
+            server: Server::start(matrix).unwrap(),
+            dir,
+            recheck: RECHECK,
+        };
+        // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
+        world.install("matrix", "soundfader-matrix.exe", &["--port", "1"]);
+        let journal = world.dir.join("windows.txt");
+        let journal = journal.to_str().unwrap();
+        world.install("windows", "soundfader-windows.exe", &["--journal", journal]);
+        world
+    }
+
+    fn install(&self, name: &str, program: &str, arguments: &[&str]) {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../plugins")
+            .join(name);
+        let target = self.plugin(name);
+        fs::create_dir_all(target.join("locales")).unwrap();
+        let built = Path::new(env!("CARGO_TARGET_TMPDIR"))
+            .join("..")
+            .join(if cfg!(debug_assertions) {
+                "debug"
+            } else {
+                "release"
+            })
+            .join("examples")
+            .join(format!("test-{name}-plugin.exe"));
+        fs::copy(&built, target.join(program)).expect("要用 cargo test 一起建置測試用的插件");
+        for locale in fs::read_dir(source.join("locales")).unwrap() {
+            let locale = locale.unwrap();
+            fs::copy(
+                locale.path(),
+                target.join("locales").join(locale.file_name()),
+            )
+            .unwrap();
+        }
+        let manifest = fs::read(source.join("plugin.json")).unwrap();
+        let mut manifest: Json = serde_json::from_slice(&manifest).unwrap();
+        manifest["run"] = json!([&[program], arguments].concat());
+        fs::write(target.join("plugin.json"), manifest.to_string()).unwrap();
+    }
+
+    pub fn plugin(&self, name: &str) -> PathBuf {
+        self.dir.join("plugins").join(name)
+    }
+
+    /// 開啟主程式，並像視窗一樣訂閱狀態。
+    pub fn open(&self) -> App {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (sender, seen) = mpsc::unbounded_channel();
+        let (hub, window) = runtime.block_on(async {
+            let hub = Hub::start(Config {
+                data: self.dir.join("data"),
+                plugins: plugins::builtin(&self.dir.join("plugins"), Some(self.server.port())),
+                timing: Timing::default(),
+                recheck: self.recheck,
+            })
+            .unwrap();
+            let window = hub.connect(Client::Window, Box::new(TestPort(sender)));
+            let window = window.await.unwrap();
+            (hub, window)
+        });
+        let mut app = App {
+            runtime,
+            hub,
+            window,
+            seen,
+            state: Json::Null,
+            frames: Vec::new(),
+            notes: Vec::new(),
+            last_request: 0,
+        };
+        app.state = app.run("state.subscribe", json!({}));
+        app
+    }
+
+    /// 送給假 Matrix 的設定與指令；查詢不算。
+    pub fn matrix_writes(&self) -> Vec<String> {
+        self.server.matrix().take_commands()
+    }
+
+    /// 到目前為止對假 Windows 音效的寫入。
+    pub fn windows_writes(&self) -> Vec<String> {
+        fs::read_to_string(self.dir.join("windows.txt"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| Some(line.strip_prefix("write\t")?.to_owned()))
+            .collect()
+    }
+
+    /// 程式出現或結束，例如 `start` 加上裝置、程序編號與執行檔。
+    pub fn windows_event(&self, fields: &[&str]) {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join("windows.txt"))
+            .unwrap();
+        let line = format!("event\t{}\n", fields.join("\t"));
+        file.write_all(line.as_bytes()).unwrap();
+    }
+
+    #[track_caller]
+    pub fn assert_no_writes(&self) {
+        assert_eq!(self.matrix_writes(), [""; 0]);
+        assert_eq!(self.windows_writes(), [""; 0]);
+    }
+}
+
+enum Seen {
+    Reply(u64, Result<Json, ApiError>),
+    Notify(String, Json),
+    Frame(Instant, Vec<u8>),
+}
+
+struct TestPort(mpsc::UnboundedSender<Seen>);
+
+impl Port for TestPort {
+    fn reply(&self, id: u64, result: Result<Json, ApiError>) {
+        let _ = self.0.send(Seen::Reply(id, result));
+    }
+
+    fn notify(&self, method: &str, params: Json) {
+        let _ = self.0.send(Seen::Notify(method.to_owned(), params));
+    }
+
+    fn meters(&self, frame: &[u8]) {
+        let _ = self.0.send(Seen::Frame(Instant::now(), frame.to_vec()));
+    }
+}
+
+pub struct App {
+    runtime: Runtime,
+    hub: Hub,
+    window: ConnectionId,
+    seen: mpsc::UnboundedReceiver<Seen>,
+    /// 合併變更後的完整狀態
+    pub state: Json,
+    pub frames: Vec<(Instant, Vec<u8>)>,
+    /// 狀態變更以外的通知
+    pub notes: Vec<(String, Json)>,
+    last_request: u64,
+}
+
+impl App {
+    fn next(&mut self) -> Option<(u64, Result<Json, ApiError>)> {
+        let seen = self.receive(WATCHDOG).expect("等不到預期的結果");
+        self.take(seen)
+    }
+
+    fn receive(&mut self, limit: Duration) -> Option<Seen> {
+        let seen = self
+            .runtime
+            .block_on(async { tokio::time::timeout(limit, self.seen.recv()).await });
+        seen.ok().map(|seen| seen.expect("主程式提早結束"))
+    }
+
+    fn take(&mut self, seen: Seen) -> Option<(u64, Result<Json, ApiError>)> {
+        match seen {
+            Seen::Reply(id, result) => return Some((id, result)),
+            Seen::Frame(at, frame) => self.frames.push((at, frame)),
+            Seen::Notify(method, params) if method == "state.changed" => {
+                merge(&mut self.state, &params);
+            }
+            Seen::Notify(method, params) => self.notes.push((method, params)),
+        }
+        None
+    }
+
+    pub fn call(&mut self, method: &str, params: Json) -> Result<Json, ApiError> {
+        self.last_request += 1;
+        let id = self.last_request;
+        let request = Request {
+            id,
+            method: method.to_owned(),
+            params: Some(params),
+        };
+        self.hub.request(self.window, request);
+        loop {
+            if let Some((reply, result)) = self.next()
+                && reply == id
+            {
+                return result;
+            }
+        }
+    }
+
+    pub fn run(&mut self, method: &str, params: Json) -> Json {
+        self.call(method, params).unwrap()
+    }
+
+    /// 等到狀態符合條件。條件也可以是軟體那一邊的值，它改變時不會有通知，所以要反覆確認。
+    #[track_caller]
+    pub fn until(&mut self, is_ready: impl Fn(&Json) -> bool) {
+        let limit = Instant::now() + WATCHDOG;
+        while !is_ready(&self.state) {
+            assert!(Instant::now() < limit, "狀態一直不符合{}", self.summary());
+            if let Some(seen) = self.receive(Duration::from_millis(5)) {
+                self.take(seen);
+            }
+        }
+    }
+
+    fn summary(&self) -> String {
+        let mut text = String::new();
+        for plugin in entries(&self.state, "plugins") {
+            text += &format!("\n{} {}", plugin["id"], plugin["state"]);
+        }
+        for fader in entries(&self.state, "faders") {
+            text += "\n";
+            for field in [
+                "id",
+                "plugin",
+                "group",
+                "defaultNames",
+                "db",
+                "mute",
+                "enabled",
+                "availability",
+            ] {
+                text += &format!("{field}={} ", fader[field]);
+            }
+        }
+        text
+    }
+
+    /// 等到再收到幾筆即時音量，用來確認這段時間沒有發生別的事。
+    pub fn frames(&mut self, count: usize) {
+        let end = self.frames.len() + count;
+        while self.frames.len() < end {
+            self.next();
+        }
+    }
+
+    /// 兩個插件都連線，而且所有推桿都能操作。裝置不在的群組不算。
+    #[track_caller]
+    pub fn until_ready(&mut self, matrix_faders: usize) {
+        self.until(|state| {
+            let faders = entries(state, "faders");
+            let of = |plugin: &str| {
+                let own = faders.iter().filter(|fader| fader["plugin"] == plugin);
+                own.filter(|fader| fader["enabled"] == true).count()
+            };
+            let masters = entries(state, "groups")
+                .iter()
+                .filter(|group| group["plugin"] == MATRIX && group["availability"] != "absent")
+                .count();
+            // 假的 Windows 音效有兩個裝置與兩個程式
+            of(MATRIX) == masters + matrix_faders && of(WINDOWS) == 4
+        });
+    }
+
+    /// 像畫面一樣訂閱所有推桿的即時音量。
+    pub fn watch_meters(&mut self) -> Json {
+        let faders: Vec<String> = self.state["faders"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect();
+        self.run(
+            "meters.subscribe",
+            json!({ "faders": faders, "format": "binary" }),
+        )
+    }
+
+    pub fn group(&self, name: &str) -> String {
+        let groups = entries(&self.state, "groups");
+        let group = groups.iter().find(|group| group["defaultName"] == name);
+        let group = group.unwrap_or_else(|| panic!("沒有群組 {name}"));
+        group["id"].as_str().unwrap().to_owned()
+    }
+
+    /// 群組裡某個名稱的推桿。
+    pub fn fader(&self, name: &str, group: &str) -> String {
+        let group = self.group(group);
+        let faders = entries(&self.state, "faders");
+        let fader = faders
+            .iter()
+            .find(|fader| fader["group"] == *group && fader["defaultNames"] == json!([name]));
+        let fader = fader.unwrap_or_else(|| panic!("沒有推桿 {name}"));
+        fader["id"].as_str().unwrap().to_owned()
+    }
+
+    /// 正常關閉。
+    pub fn close(self) {
+        self.runtime.block_on(self.hub.shutdown());
+        self.runtime.shutdown_timeout(WATCHDOG);
+    }
+
+    /// 像被工作管理員強制結束：沒有機會還原與存檔，插件也一起結束。
+    pub fn kill(self) {
+        self.runtime.shutdown_timeout(WATCHDOG);
+    }
+}
+
+pub fn entries<'a>(state: &'a Json, collection: &str) -> Vec<&'a Json> {
+    let entries = state[collection].as_object();
+    entries.map_or_else(Vec::new, |entries| entries.values().collect())
+}
+
+/// 介面合併變更的方式，見控制接口約定。
+fn merge(state: &mut Json, change: &Json) {
+    if state.is_null() {
+        return;
+    }
+    assert_eq!(change["rev"], state["rev"].as_u64().unwrap() + 1);
+    state["rev"] = change["rev"].clone();
+    for (name, value) in change["state"].as_object().unwrap() {
+        let wholes = ["groupOrder", "scenes", "sources", "settings", "access"];
+        if wholes.contains(&name.as_str()) {
+            state[name] = value.clone();
+            continue;
+        }
+        let record = state[name].as_object_mut().unwrap();
+        for (id, entry) in value.as_object().unwrap() {
+            if entry.is_null() {
+                record.remove(id);
+            } else {
+                record.insert(id.clone(), entry.clone());
+            }
+        }
+    }
+}

@@ -2635,8 +2635,18 @@ dependencies = [
 name = "soundfader"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "sf-api",
+ "sf-core",
+ "sf-host",
+ "sf-matrix-sim",
+ "sf-plugin-matrix",
+ "sf-plugin-windows",
+ "sf-protocol",
  "tauri",
  "tauri-build",
+ "tokio",
  "windows",
 ]
 

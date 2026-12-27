@@ -1,0 +1,336 @@
+//! 沒有使用者操作時，不能寫入任何音量、靜音、路由、裝置或虛擬音效。
+//!
+//! 假的 Matrix 與假的 Windows 音效都記錄收到的每一次寫入。
+#![allow(non_snake_case)]
+
+mod support;
+
+use std::fs;
+use std::time::Duration;
+
+use serde_json::{Value as Json, json};
+use sf_matrix_sim::Matrix;
+use support::*;
+
+/// 假的 Matrix 預設有 2 組左右聲道的路由。
+const ROUTES: usize = 2;
+const DAC: &str = "Studio DAC ASIO";
+/// 約 1 秒的即時音量，足夠讓插件重新查詢裝置與推桿好幾次。
+const IDLE_FRAMES: usize = 30;
+
+/// 等畫面準備好，再像平常一樣放著顯示音量表。
+fn idle(app: &mut App, routes: usize) {
+    app.until_ready(routes);
+    app.watch_meters();
+    app.frames(IDLE_FRAMES);
+}
+
+#[test]
+fn 第一次開啟_閒置與關閉_不寫入任何設定() {
+    let world = World::new("first");
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 調整後關閉再開啟_閒置與關閉_不寫入任何設定() {
+    let world = World::new("second");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let master = app.group(DAC);
+    let system = app.fader("VAIO1.IN", DAC);
+    let browser = app.fader("browser", "Speakers");
+    app.run("fader.set", json!({ "id": master, "db": -6 }));
+    app.run("fader.set", json!({ "id": system, "db": -3 }));
+    app.run("fader.mute", json!({ "id": master, "mute": true }));
+    app.run("fader.set", json!({ "id": browser, "db": -7.3 }));
+    app.close();
+    let windows = world.windows_writes().len();
+    assert_eq!(windows, 1);
+    world.matrix_writes();
+    // 關閉期間在 Matrix 改了其中一支
+    world
+        .server
+        .matrix()
+        .set_point("VAIO2.IN[1]", "ASIO32.OUT[1]", -20.0, false);
+
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    // 總推桿與推桿的位置都和關閉前相同
+    assert_eq!(app.state["faders"][&master]["db"], -6.0);
+    assert_eq!(app.state["faders"][&system]["db"], -3.0);
+    app.close();
+    assert_eq!(world.matrix_writes(), [""; 0]);
+    assert_eq!(world.windows_writes().len(), windows);
+}
+
+#[test]
+fn 沒有獨奏時被強制結束_再開啟不寫入任何設定() {
+    let world = World::new("killed");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let system = app.fader("VAIO1.IN", DAC);
+    app.run("fader.set", json!({ "id": system, "db": -9 }));
+    app.until(|state| state["faders"][&system]["db"] == -9.0);
+    app.kill();
+    world.matrix_writes();
+
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 獨奏中被強制結束_再開啟只還原自己改過的靜音() {
+    let mut matrix = Matrix::default();
+    matrix.set_point("VAIO3.IN[1]", "ASIO32.OUT[1]", -12.0, true);
+    matrix.set_point("VAIO3.IN[2]", "ASIO32.OUT[2]", -12.0, true);
+    matrix.set_point("VBAN1.IN[1]", "ASIO32.OUT[1]", -15.0, false);
+    matrix.set_point("VBAN1.IN[2]", "ASIO32.OUT[2]", -15.0, false);
+    let world = World::with("solo-killed", matrix);
+    let mut app = world.open();
+    app.until_ready(4);
+    let solo = app.fader("VAIO1.IN", DAC);
+    app.run("fader.solo", json!({ "id": solo, "solo": true }));
+    let muted = |input: &str| {
+        world
+            .server
+            .matrix()
+            .point(&format!("{input}.IN[1]"), "ASIO32.OUT[1]")
+            .1
+    };
+    app.until(|_| muted("VAIO2") && muted("VBAN1"));
+    app.kill();
+    world.matrix_writes();
+    assert!(muted("VAIO2"), "強制結束時沒有機會還原");
+    // 使用者自己在 Matrix 解除其中一支，之後不能再動它
+    for (input, output) in [
+        ("VBAN1.IN[1]", "ASIO32.OUT[1]"),
+        ("VBAN1.IN[2]", "ASIO32.OUT[2]"),
+    ] {
+        let mut matrix = world.server.matrix();
+        matrix.set_point(input, output, -15.0, false);
+    }
+
+    let mut app = world.open();
+    idle(&mut app, 4);
+    app.close();
+    let mut writes = world.matrix_writes();
+    writes.sort();
+    assert_eq!(
+        writes,
+        [
+            "Point(VAIO2.IN[1],ASIO32.OUT[1]).Mute = 0;",
+            "Point(VAIO2.IN[2],ASIO32.OUT[2]).Mute = 0;",
+        ]
+    );
+    // 已經還原過，下一次就不再寫入
+    let mut app = world.open();
+    idle(&mut app, 4);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 關閉期間路由在Matrix移除_顯示成不存在且不重新建立() {
+    let world = World::new("removed");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let mic = app.fader("VAIO2.IN", DAC);
+    app.close();
+    for channel in 1..=2 {
+        world.server.matrix().set_point(
+            &format!("VAIO2.IN[{channel}]"),
+            &format!("ASIO32.OUT[{channel}]"),
+            f64::NEG_INFINITY,
+            false,
+        );
+    }
+
+    let mut app = world.open();
+    idle(&mut app, 1);
+    assert_eq!(app.state["faders"][&mic]["availability"], "absent");
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 第一次開啟_只列出已經接通的路由() {
+    let mut matrix = Matrix::default();
+    // 單聲道的麥克風接到左右兩邊
+    matrix.set_point("ASIO64A.IN[1]", "WIN1.OUT[1]", -4.0, false);
+    matrix.set_point("ASIO64A.IN[1]", "WIN1.OUT[2]", -4.0, false);
+    let world = World::with("existing", matrix);
+    let mut app = world.open();
+    app.until_ready(ROUTES + 1);
+    let listed: Vec<(&Json, &Json)> = entries(&app.state, "faders")
+        .into_iter()
+        .filter(|fader| fader["plugin"] == MATRIX && fader["master"] == false)
+        .map(|fader| (&fader["defaultNames"][0], &fader["db"]))
+        .collect();
+    assert_eq!(listed.len(), ROUTES + 1, "{listed:?}");
+    let mic = app.fader("Desk Microphone ASIO", "Monitor (Display Audio)");
+    assert_eq!(app.state["faders"][&mic]["db"], -4.0);
+    let routes = &app.state["faders"][&mic]["routes"][0]["channels"];
+    assert_eq!(
+        *routes,
+        json!([{ "from": "1", "to": "1" }, { "from": "1", "to": "2" }])
+    );
+    // 左右音量不同時顯示較大聲的
+    let game = app.fader("VAIO2.IN", DAC);
+    assert_eq!(app.state["faders"][&game]["db"], -6.0);
+
+    // 使用者移除後，下次開啟不會又加回來
+    app.run("fader.remove", json!({ "id": mic }));
+    app.close();
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    let sources = entries(&app.state, "faders");
+    let is_mic = |fader: &&Json| fader["defaultNames"] == json!(["Desk Microphone ASIO"]);
+    assert_eq!(sources.into_iter().filter(is_mic).count(), 0);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 還沒列完路由就被強制結束_再開啟時繼續() {
+    let world = World::new("unlisted");
+    // 回覆很慢，所以版面存檔時還沒問完
+    world.server.matrix().delay = Duration::from_millis(80);
+    let mut app = world.open();
+    let layout = world.dir.join("data/layout.json");
+    app.until(|_| fs::read_to_string(&layout).is_ok_and(|text| text.contains("ASIO32.OUT")));
+    app.kill();
+    let layout: Json = serde_json::from_slice(&fs::read(layout).unwrap()).unwrap();
+    let routes = entries(&layout, "faders");
+    let listed = routes.iter().filter(|fader| fader["plugin"] == MATRIX);
+    assert_eq!(listed.count(), 0, "要在列完之前結束才測得到");
+    world.server.matrix().delay = Duration::ZERO;
+
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 程式關閉後重新出現_不套用上次的音量與靜音() {
+    let world = World::new("returns");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let chat = app.fader("chat", "Speakers");
+    app.run("fader.set", json!({ "id": chat, "db": -20 }));
+    app.run("fader.mute", json!({ "id": chat, "mute": true }));
+    app.until(|_| world.windows_writes().len() == 2);
+    world.windows_event(&["end", "20"]);
+    app.until(|state| state["faders"][&chat]["availability"] == "absent");
+
+    world.windows_event(&["start", SPEAKERS, "21", "chat.exe"]);
+    app.until(|state| state["faders"][&chat]["enabled"] == true);
+    let returned = &app.state["faders"][&chat];
+    assert_eq!(
+        (&returned["db"], &returned["mute"]),
+        (&json!(0.0), &json!(false))
+    );
+    app.watch_meters();
+    app.frames(IDLE_FRAMES);
+    app.close();
+    assert_eq!(world.windows_writes().len(), 2);
+}
+
+/// 使用者沒有操作時，唯一允許的寫入。
+#[test]
+fn 靜音中的程式新增聲音_只寫入新聲音的靜音() {
+    let world = World::new("mixed");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let browser = app.fader("browser", "Speakers");
+    app.run("fader.mute", json!({ "id": browser, "mute": true }));
+    app.until(|_| world.windows_writes().len() == 1);
+    idle(&mut app, ROUTES);
+    app.close();
+
+    // 重新開啟時已經是靜音，不必再按一次
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    assert_eq!(app.state["faders"][&browser]["mute"], true);
+    assert_eq!(world.windows_writes().len(), 1);
+    world.windows_event(&["start", SPEAKERS, "11", "browser.exe"]);
+    app.until(|_| world.windows_writes().len() == 2);
+    idle(&mut app, ROUTES);
+    assert_eq!(app.state["faders"][&browser]["mute"], true);
+    app.close();
+    assert_eq!(world.windows_writes()[1], "session-mute\t3\ttrue");
+    assert_eq!(world.matrix_writes(), [""; 0]);
+}
+
+#[test]
+fn 沒有開啟Matrix_程式照常開啟且Windows音效可以使用() {
+    let matrix = Matrix {
+        offline: true,
+        ..Matrix::default()
+    };
+    let world = World::with("no-matrix", matrix);
+    let mut app = world.open();
+    app.until(|state| {
+        state["plugins"][MATRIX]["state"] == "offline"
+            && state["plugins"][WINDOWS]["state"] == "connected"
+            && !entries(state, "faders").is_empty()
+    });
+    let browser = app.fader("browser", "Speakers");
+    app.until(|state| state["faders"][&browser]["enabled"] == true);
+    app.run("fader.set", json!({ "id": browser, "db": -6 }));
+    app.until(|_| world.windows_writes().len() == 1);
+
+    // 之後才開啟 Matrix，一樣只列出既有的路由
+    world.server.matrix().offline = false;
+    app.until_ready(ROUTES);
+    // 不論哪個插件先連上，Matrix 的群組都排在前面
+    let first = app.state["groupOrder"][0].as_str().unwrap();
+    assert_eq!(app.state["groups"][first]["plugin"], MATRIX);
+    app.close();
+    assert_eq!(world.matrix_writes(), [""; 0]);
+}
+
+#[test]
+fn 插件檔案遺失_顯示無法啟動且另一個照常使用() {
+    for (name, broken, works) in [("matrix", MATRIX, WINDOWS), ("windows", WINDOWS, MATRIX)] {
+        let world = World::new(&format!("missing-{name}"));
+        fs::remove_dir_all(world.plugin(name)).unwrap();
+        let mut app = world.open();
+        app.until(|state| {
+            state["plugins"][broken]["state"] == "failed"
+                && state["plugins"][works]["state"] == "connected"
+                && !entries(state, "faders").is_empty()
+        });
+        app.close();
+        world.assert_no_writes();
+    }
+}
+
+#[test]
+fn 版面檔案損壞_告訴使用者並用備份開啟() {
+    let world = World::new("damaged");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let system = app.fader("VAIO1.IN", DAC);
+    app.run("fader.update", json!({ "id": system, "name": "系統" }));
+    app.close();
+    // 每次開啟時備份上一次的內容
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.close();
+    fs::write(world.dir.join("data/layout.json"), "{").unwrap();
+
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    assert_eq!(app.state["faders"][&system]["name"], "系統");
+    let messages = entries(&app.state, "messages");
+    let message = messages.iter().find(|m| m["kind"] == "file.damaged");
+    assert_eq!(message.unwrap()["title"]["args"]["file"], "layout.json");
+    app.close();
+    world.assert_no_writes();
+}

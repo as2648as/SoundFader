@@ -8,8 +8,8 @@
   },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
-    "dev": "tauri dev",
-    "build": "tauri build",
+    "dev": "node scripts/dev.ts",
+    "build": "node scripts/build-app.ts",
     "dev:ui": "vite",
     "build:ui": "vite build",
     "build:preview": "node scripts/build-preview.ts",

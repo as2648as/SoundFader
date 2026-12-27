@@ -1,0 +1,740 @@
+//! 把控制接口、插件管理員與存檔接起來。
+//!
+//! 所有事情都在同一個 task 依序處理：先執行完一次操作的所有 [`Output`]，才處理下一件事。
+//! 需要等待的工作 (插件的回覆、停止插件) 放在其他 task，完成後再把結果送回來。
+
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::future::{Future, poll_fn};
+use std::io;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde_json::{Value as Json, json};
+use sf_api::{
+    Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, Output,
+    PluginRequest, Request, SessionFile, Time,
+};
+use sf_core::{Phase, PluginEvent, RouteSpec};
+use sf_host::{Plugin, PluginHost, PluginLog, PluginMessage, Timing};
+use sf_protocol::{GetIcon, OnReturn};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::AbortHandle;
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
+
+use crate::listing::{Found, Pair, Progress, connected_routes};
+use crate::plugins::{Arrived, Installed, Keeper, ask, load_failure, translate};
+use crate::storage::{Storage, VERSION};
+use crate::texts;
+
+/// 程式或裝置再次出現時，要不要重新套用 SoundFader 記住的音量與靜音。
+///
+/// 交給軟體自己決定，不套用。選項 (例如程式的輸出裝置) 的 `onReturn` 目前沒有處理，也不會重新套用。
+const LEVELS_ON_RETURN: OnReturn = OnReturn::Leave;
+
+const METER_INTERVAL: Duration = Duration::from_millis(33);
+/// 變更後多久存檔。
+const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// 結束或停用插件前，最多等多久讓還原的設定得到確認。
+const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
+/// 列完路由後，隔多久再查一次沒有接通的部分，並確認裝置還在。
+///
+/// 裝置剛離線或剛上線時，軟體的回覆可能和「沒有接通」相同，插件也要幾秒才會發現裝置變了。
+pub const RECHECK: Duration = Duration::from_secs(5);
+/// 還沒處理的插件訊息上限；超過時暫停讀取插件。
+const MAX_WAITING: usize = 256;
+
+pub struct Config {
+    pub data: PathBuf,
+    pub plugins: Vec<Installed>,
+    pub timing: Timing,
+    /// 平常是 [`RECHECK`]
+    pub recheck: Duration,
+}
+
+/// 一條連線的另一端，例如視窗。內容會依序送達。
+pub trait Port: Send + 'static {
+    fn reply(&self, id: u64, result: Result<Json, ApiError>);
+    fn notify(&self, method: &str, params: Json);
+    /// 二進位格式的即時音量。
+    fn meters(&self, frame: &[u8]);
+}
+
+enum Input {
+    Connect(
+        Client,
+        Box<dyn Port>,
+        oneshot::Sender<Result<ConnectionId, ApiError>>,
+    ),
+    Disconnect(ConnectionId),
+    Request(ConnectionId, Request),
+    /// 插件對要求的回覆；數字是送出時的 [`Slot::epoch`]
+    Answer(String, u64, Box<PluginEvent>),
+    Finish(u64, Result<Json, ApiError>),
+    /// 找到已經接通的路由；數字是 [`Slot::run`]
+    Listed(String, u64, Vec<Found>),
+    /// 這些組合全部列完
+    ListingDone(String, u64, Vec<Pair>),
+    Shutdown(oneshot::Sender<()>),
+}
+
+/// 送出操作的入口，可以複製到其他執行緒使用。
+#[derive(Clone)]
+pub struct Hub(mpsc::UnboundedSender<Input>);
+
+impl Hub {
+    /// 讀取存檔並啟動插件。要在 tokio runtime 內呼叫。
+    pub fn start(config: Config) -> io::Result<Self> {
+        let (sender, received) = mpsc::unbounded_channel();
+        let worker = Worker::new(config, sender.clone())?;
+        tokio::spawn(worker.run(received));
+        Ok(Self(sender))
+    }
+
+    pub async fn connect(
+        &self,
+        client: Client,
+        port: Box<dyn Port>,
+    ) -> Result<ConnectionId, ApiError> {
+        let (reply, connected) = oneshot::channel();
+        let _ = self.0.send(Input::Connect(client, port, reply));
+        connected
+            .await
+            .unwrap_or_else(|_| Err(ApiError::new(ErrorCode::Failed, "程式正在結束")))
+    }
+
+    pub fn disconnect(&self, connection: ConnectionId) {
+        let _ = self.0.send(Input::Disconnect(connection));
+    }
+
+    /// 結果由 [`Port::reply`] 送回。
+    pub fn request(&self, connection: ConnectionId, request: Request) {
+        let _ = self.0.send(Input::Request(connection, request));
+    }
+
+    /// 解除獨奏與「按住」、存檔並結束所有插件，完成後才返回。
+    pub async fn shutdown(&self) {
+        let (done, finished) = oneshot::channel();
+        let _ = self.0.send(Input::Shutdown(done));
+        let _ = finished.await;
+    }
+}
+
+struct Slot {
+    installed: Installed,
+    handle: Option<Plugin>,
+    /// 插件每次重新開始就加一，用來丟掉上一次執行時送出的要求
+    epoch: u64,
+    /// 第幾次列出路由；重新開始或停止後，先前送來的結果就不算
+    run: u64,
+    listing: Option<AbortHandle>,
+}
+
+/// 等還原的設定確認後才停止的插件。
+struct Stopping {
+    plugin: String,
+    ticket: u64,
+    deadline: Instant,
+}
+
+struct Worker {
+    api: Api,
+    storage: Storage,
+    session: SessionFile,
+    /// 和 `session` 存在同一個檔案
+    listed: Progress,
+    recheck: Duration,
+    slots: BTreeMap<String, Slot>,
+    /// 內建插件的順序
+    order: Vec<String>,
+    ports: HashMap<ConnectionId, Box<dyn Port>>,
+    keeper: Keeper,
+    arrived: mpsc::Receiver<(String, Arrived)>,
+    inputs: mpsc::UnboundedSender<Input>,
+    unsaved: Vec<File>,
+    save_at: Option<Instant>,
+    stopping: Vec<Stopping>,
+    log: Arc<PluginLog>,
+    started: Instant,
+    frame: Vec<u8>,
+}
+
+impl Worker {
+    fn new(config: Config, inputs: mpsc::UnboundedSender<Input>) -> io::Result<Self> {
+        let started = Instant::now();
+        let time = time_since(started);
+        let (storage, mut loaded) = Storage::open(&config.data, time.utc)?;
+        if loaded.is_new {
+            // 還沒選過插件，先啟用所有內建的
+            loaded.files.settings.plugins = config
+                .plugins
+                .iter()
+                .map(|plugin| plugin.info.id.clone())
+                .collect();
+        }
+        let logs = config.data.join("logs");
+        let log = Arc::new(PluginLog::new(&logs, "soundfader"));
+        let mut session = loaded.files.session.clone();
+        session.version = VERSION as u32;
+        let infos = config
+            .plugins
+            .iter()
+            .map(|plugin| plugin.info.clone())
+            .collect();
+        let mut api = Api::new(loaded.files, infos, time);
+        api.set_on_return(LEVELS_ON_RETURN);
+
+        let order = config
+            .plugins
+            .iter()
+            .map(|plugin| plugin.info.id.clone())
+            .collect();
+        let (arrivals, arrived) = mpsc::channel(MAX_WAITING);
+        let keeper = Keeper::new(PluginHost::new(logs, config.timing)?, arrivals);
+        let slots = config
+            .plugins
+            .into_iter()
+            .map(|installed| {
+                let slot = Slot {
+                    installed,
+                    handle: None,
+                    epoch: 0,
+                    run: 0,
+                    listing: None,
+                };
+                (slot.installed.info.id.clone(), slot)
+            })
+            .collect();
+        let mut worker = Self {
+            api,
+            storage,
+            session,
+            listed: loaded.listing,
+            recheck: config.recheck,
+            slots,
+            order,
+            ports: HashMap::new(),
+            keeper,
+            arrived,
+            inputs,
+            unsaved: Vec::new(),
+            save_at: None,
+            stopping: Vec::new(),
+            log,
+            started,
+            frame: Vec::new(),
+        };
+        if loaded.is_new {
+            worker.save_soon(File::Settings);
+        }
+        if loaded.is_converted {
+            worker.save_session();
+        }
+        for damaged in loaded.damaged {
+            worker
+                .log
+                .write("app", &format!("{} 讀不出來，已改名保留", damaged.file));
+            let time = worker.time();
+            let outputs = worker
+                .api
+                .report_damaged(&damaged.file, damaged.restored, time);
+            worker.perform(outputs);
+        }
+        let enabled: Vec<String> = worker
+            .api
+            .enabled_plugins()
+            .map(|plugin| plugin.id.clone())
+            .collect();
+        for id in enabled {
+            worker.start_plugin(&id);
+        }
+        Ok(worker)
+    }
+
+    fn time(&self) -> Time {
+        time_since(self.started)
+    }
+
+    async fn run(mut self, mut inputs: mpsc::UnboundedReceiver<Input>) {
+        let mut meters = interval(METER_INTERVAL);
+        // 電腦睡眠後不補送
+        meters.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let finished = loop {
+            let has_meters = self.api.meter_subscribers().next().is_some();
+            let wake = self.next_wake();
+            tokio::select! {
+                Some(input) = inputs.recv() => match input {
+                    Input::Shutdown(finished) => break finished,
+                    input => self.input(input).await,
+                },
+                Some((plugin, arrived)) = self.arrived.recv() => self.arrive(&plugin, arrived).await,
+                () = sleep_until(wake.unwrap_or_else(Instant::now)), if wake.is_some() => {
+                    self.wake().await;
+                }
+                _ = meters.tick(), if has_meters => self.send_meters(),
+            }
+            self.finish_stopping();
+        };
+        self.shutdown(inputs).await;
+        let _ = finished.send(());
+    }
+
+    async fn shutdown(mut self, mut inputs: mpsc::UnboundedReceiver<Input>) {
+        let time = self.time();
+        let outputs = self.api.shutdown(time);
+        self.run_outputs(outputs).await;
+        let limit = Instant::now() + SETTLE_LIMIT;
+        while Instant::now() < limit && !self.slots.keys().all(|id| self.api.is_settled(id)) {
+            let wake = self.next_wake().map_or(limit, |wake| wake.min(limit));
+            tokio::select! {
+                Some(input) = inputs.recv() => match input {
+                    // 只處理還沒回來的回覆，不再接受新的操作
+                    Input::Answer(..) | Input::Disconnect(_) => self.input(input).await,
+                    _ => {}
+                },
+                Some((plugin, arrived)) = self.arrived.recv() => self.arrive(&plugin, arrived).await,
+                () = sleep_until(wake) => self.wake().await,
+            }
+        }
+        self.save_all();
+        // 不再接收插件的訊息，否則插件管理員會等我們
+        drop(self.arrived);
+        self.keeper.shutdown().await;
+    }
+
+    async fn input(&mut self, input: Input) {
+        let time = self.time();
+        let outputs = match input {
+            Input::Connect(client, port, reply) => {
+                let connected = self.api.connect(client);
+                if let Ok(connection) = connected {
+                    self.ports.insert(connection, port);
+                }
+                let _ = reply.send(connected);
+                return;
+            }
+            Input::Disconnect(connection) => {
+                self.ports.remove(&connection);
+                self.api.disconnect(connection, time)
+            }
+            Input::Request(connection, request) => self.api.handle(connection, request, time),
+            Input::Finish(ticket, result) => self.api.finish(ticket, result, time),
+            Input::Answer(plugin, epoch, event) => {
+                if self.epoch(&plugin) != Some(epoch) {
+                    return;
+                }
+                let is_catalog = matches!(*event, PluginEvent::Listed(Ok(_)));
+                let groups = &self.api.layout().groups;
+                let is_new = !groups.values().any(|group| group.plugin == plugin);
+                let outputs = self.api.plugin(&plugin, *event, time);
+                self.run_outputs(outputs).await;
+                if !is_catalog {
+                    if !self.api.is_connected(&plugin) {
+                        self.stop_listing(&plugin);
+                    }
+                    return;
+                }
+                if is_new {
+                    let outputs = self.api.order_groups(&self.default_order(), time);
+                    self.run_outputs(outputs).await;
+                }
+                self.list_routes(&plugin);
+                return;
+            }
+            Input::Listed(plugin, run, found) => {
+                if self.slots.get(&plugin).map(|slot| slot.run) != Some(run) {
+                    return;
+                }
+                let routes = self.placed(&plugin, &found);
+                let outputs = self.api.adopt_routes(routes, time);
+                self.run_outputs(outputs).await;
+                // 先存下推桿再記錄；中途結束時寧可再查一次，也不能漏掉
+                self.save_all();
+                self.listed.add(found);
+                self.save_session();
+                return;
+            }
+            Input::ListingDone(plugin, run, pairs) => {
+                if self.slots.get(&plugin).map(|slot| slot.run) == Some(run) {
+                    self.listed.finish(&plugin, pairs);
+                    self.save_session();
+                }
+                return;
+            }
+            // 結束由 `run` 處理
+            Input::Shutdown(_) => return,
+        };
+        self.run_outputs(outputs).await;
+    }
+
+    async fn arrive(&mut self, plugin: &str, arrived: Arrived) {
+        let event = match arrived {
+            Arrived::Handle(handle) => {
+                if let Some(slot) = self.slots.get_mut(plugin) {
+                    slot.handle = Some(handle);
+                }
+                return;
+            }
+            Arrived::Event(sf_host::PluginEvent::Message(PluginMessage::Meter(meter))) => {
+                self.api.meter(plugin, &meter);
+                return;
+            }
+            Arrived::Event(event) => event,
+        };
+        let Some(event) = translate(event) else {
+            return;
+        };
+        if matches!(event, PluginEvent::Starting | PluginEvent::Restarting)
+            && let Some(slot) = self.slots.get_mut(plugin)
+        {
+            slot.epoch += 1;
+        }
+        let is_enabled = self.api.enabled_plugins().any(|info| info.id == plugin);
+        if matches!(event, PluginEvent::Stopped(Phase::Disabled)) && is_enabled {
+            // 重新啟動的中間過程，接著就會收到 Starting
+            return;
+        }
+        let time = self.time();
+        let outputs = self.api.plugin(plugin, event, time);
+        self.run_outputs(outputs).await;
+        if !self.api.is_connected(plugin) {
+            // 軟體正在重新啟動時查到的不能算數；恢復連線後會再收到清單
+            self.stop_listing(plugin);
+        }
+    }
+
+    fn epoch(&self, plugin: &str) -> Option<u64> {
+        self.slots.get(plugin).map(|slot| slot.epoch)
+    }
+
+    // ---- 執行輸出 ----
+
+    async fn run_outputs(&mut self, outputs: Vec<Output>) {
+        for request in self.perform(outputs) {
+            self.send_request(request).await;
+        }
+    }
+
+    /// 依序執行。要送給插件的要求照順序回傳，由呼叫端送出。
+    ///
+    /// 存檔在這裡同步完成，所以一定早於後面的要求。
+    fn perform(&mut self, outputs: Vec<Output>) -> Vec<(String, PluginRequest)> {
+        let mut queue = VecDeque::from(outputs);
+        let mut requests = Vec::new();
+        while let Some(output) = queue.pop_front() {
+            match output {
+                Output::Reply {
+                    connection,
+                    id,
+                    result,
+                } => {
+                    if let Some(port) = self.ports.get(&connection) {
+                        port.reply(id, result);
+                    }
+                }
+                Output::Notify {
+                    connection,
+                    method,
+                    params,
+                } => {
+                    if let Some(port) = self.ports.get(&connection) {
+                        port.notify(method, params);
+                    }
+                }
+                Output::SaveNow(session) => {
+                    self.session = *session;
+                    self.save_session();
+                }
+                Output::Save(file) => self.save_soon(file),
+                Output::Plugin { plugin, request } => requests.push((plugin, request)),
+                Output::App { ticket, action } => queue.extend(self.act(ticket, action)),
+                Output::Disconnect(connection) => {
+                    self.ports.remove(&connection);
+                }
+            }
+        }
+        requests
+    }
+
+    /// 送出要求後不等回覆。
+    async fn send_request(&mut self, (plugin, request): (String, PluginRequest)) {
+        let Some((handle, epoch)) = self
+            .slots
+            .get(&plugin)
+            .and_then(|slot| Some((slot.handle.clone()?, slot.epoch)))
+        else {
+            return;
+        };
+        let inputs = self.inputs.clone();
+        let mut work: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(async move {
+            if let Some(event) = ask(handle, request).await {
+                let _ = inputs.send(Input::Answer(plugin, epoch, Box::new(event)));
+            }
+        });
+        // 先推進一次，讓要求排進插件的佇列；直接交給其他 task 時，先後順序不固定
+        let is_finished = poll_fn(|context| Poll::Ready(work.as_mut().poll(context).is_ready()));
+        if !is_finished.await {
+            tokio::spawn(work);
+        }
+    }
+
+    fn act(&mut self, ticket: u64, action: AppAction) -> Vec<Output> {
+        let time = self.time();
+        let done = Ok(json!({}));
+        let result = match action {
+            AppAction::EnablePlugin(id) | AppAction::RestartPlugin(id) => {
+                self.start_plugin(&id);
+                done
+            }
+            AppAction::DisablePlugin(plugin) => {
+                self.stopping.push(Stopping {
+                    plugin,
+                    ticket,
+                    deadline: Instant::now() + SETTLE_LIMIT,
+                });
+                return Vec::new();
+            }
+            AppAction::PluginTexts { plugin, language } => match self.slots.get(&plugin) {
+                Some(Slot { installed, .. }) => {
+                    texts::load(&installed.locales(), &installed.default_locale(), &language)
+                        .map(|texts| json!({ "texts": texts }))
+                        .map_err(|error| ApiError::new(ErrorCode::Failed, error))
+                }
+                None => Err(ApiError::new(ErrorCode::NotFound, plugin)),
+            },
+            AppAction::PluginIcon { plugin, icon } => {
+                self.fetch_icon(ticket, &plugin, icon);
+                return Vec::new();
+            }
+            AppAction::AddPlugin
+            | AppAction::RemovePlugin(_)
+            | AppAction::CheckPlugin(_)
+            | AppAction::ChooseImage => Err(ApiError::new(
+                ErrorCode::Unsupported,
+                "這一版還沒有這個功能",
+            )),
+        };
+        self.api.finish(ticket, result, time)
+    }
+
+    fn start_plugin(&mut self, id: &str) {
+        // 剛要求停用又啟用時，不能再停止它
+        for stopping in self
+            .stopping
+            .extract_if(.., |stopping| stopping.plugin == id)
+        {
+            let _ = self
+                .inputs
+                .send(Input::Finish(stopping.ticket, Ok(json!({}))));
+        }
+        let Some(slot) = self.slots.get(id) else {
+            return;
+        };
+        match slot.installed.load() {
+            Ok(package) => self.keeper.start(package),
+            Err(error) => {
+                self.log.write("app", &format!("無法啟動 {id}：{error}"));
+                let event = load_failure(&error);
+                let _ = self
+                    .inputs
+                    .send(Input::Answer(id.to_owned(), slot.epoch, Box::new(event)));
+            }
+        }
+    }
+
+    /// 還原的設定都確認後，才停止插件。
+    fn finish_stopping(&mut self) {
+        let (api, now) = (&self.api, Instant::now());
+        let ready = self.stopping.extract_if(.., |stopping| {
+            api.is_settled(&stopping.plugin) || stopping.deadline <= now
+        });
+        for Stopping { plugin, ticket, .. } in ready {
+            self.keeper.stop(plugin);
+            let _ = self.inputs.send(Input::Finish(ticket, Ok(json!({}))));
+        }
+    }
+
+    fn fetch_icon(&self, ticket: u64, plugin: &str, icon: String) {
+        let handle = self.slots.get(plugin).and_then(|slot| slot.handle.clone());
+        let inputs = self.inputs.clone();
+        tokio::spawn(async move {
+            let failed = |reason: String| ApiError::new(ErrorCode::Failed, reason);
+            let result = match handle {
+                Some(handle) => match handle.request(&GetIcon { id: icon }).await {
+                    // 內容來自插件，確認大小與格式後才交給畫面
+                    Ok(icon) => icon.decode().map_err(failed).and_then(|_| {
+                        serde_json::to_value(&icon).map_err(|e| failed(e.to_string()))
+                    }),
+                    Err(error) => Err(failed(error.to_string())),
+                },
+                None => Err(ApiError::new(ErrorCode::Offline, "插件沒有在執行")),
+            };
+            let _ = inputs.send(Input::Finish(ticket, result));
+        });
+    }
+
+    // ---- 列出既有的路由 ----
+
+    /// 依內建插件的順序排列，先連上的插件才不會每次都不同。同一個插件內維持原本的順序。
+    fn default_order(&self) -> Vec<String> {
+        let layout = self.api.layout();
+        let mut order = layout.group_order.clone();
+        order.sort_by_key(|id| {
+            let plugin = layout.groups.get(id).map(|group| &group.plugin);
+            self.order.iter().position(|other| Some(other) == plugin)
+        });
+        order
+    }
+
+    /// 每次收到清單時呼叫。清單變了就重新開始，所以列到一半不見的裝置不會算列完。
+    fn list_routes(&mut self, plugin: &str) {
+        self.stop_listing(plugin);
+        if !self.api.is_connected(plugin) {
+            return;
+        }
+        let Some(catalog) = self.api.catalog(plugin) else {
+            return;
+        };
+        let (mut pairs, rounds) = self.listed.pending(plugin, catalog);
+        if pairs.is_empty() {
+            return;
+        }
+        let Some(slot) = self.slots.get_mut(plugin) else {
+            return;
+        };
+        let Some(handle) = slot.handle.clone() else {
+            return;
+        };
+        let (plugin, run) = (plugin.to_owned(), slot.run);
+        let (inputs, recheck) = (self.inputs.clone(), self.recheck);
+        let work = tokio::spawn(async move {
+            let found = |routes| {
+                let _ = inputs.send(Input::Listed(plugin.clone(), run, routes));
+            };
+            // 中途斷線時不算列完，下次連線再重新開始
+            let Ok(first) = connected_routes(&plugin, rounds, &handle, found).await else {
+                return;
+            };
+            sleep(recheck).await;
+            let Ok(second) = connected_routes(&plugin, first.rounds, &handle, found).await else {
+                return;
+            };
+            // 裝置不在的組合不算查過；它回來時插件會更新清單，再重新開始
+            pairs.retain(|pair| !first.absent.contains(pair) && !second.absent.contains(pair));
+            let _ = inputs.send(Input::ListingDone(plugin.clone(), run, pairs));
+        });
+        slot.listing = Some(work.abort_handle());
+    }
+
+    fn stop_listing(&mut self, plugin: &str) {
+        if let Some(slot) = self.slots.get_mut(plugin) {
+            slot.run += 1;
+            if let Some(listing) = slot.listing.take() {
+                listing.abort();
+            }
+        }
+    }
+
+    /// 把插件的群組代號換成版面的識別碼。
+    fn placed(&self, plugin: &str, found: &[Found]) -> Vec<(String, RouteSpec)> {
+        let groups = &self.api.layout().groups;
+        found
+            .iter()
+            .filter_map(|found| {
+                let (id, _) = groups
+                    .iter()
+                    .find(|(_, group)| group.plugin == plugin && group.last.id == found.group)?;
+                Some((id.clone(), found.route.clone()))
+            })
+            .collect()
+    }
+
+    // ---- 時間 ----
+
+    fn next_wake(&self) -> Option<Instant> {
+        let deadline = self
+            .api
+            .next_deadline()
+            .map(|ticks| self.started + Duration::from_millis(ticks));
+        let stopping = self.stopping.iter().map(|stopping| stopping.deadline);
+        deadline
+            .into_iter()
+            .chain(self.save_at)
+            .chain(stopping)
+            .min()
+    }
+
+    async fn wake(&mut self) {
+        if self.save_at.is_some_and(|at| at <= Instant::now()) {
+            self.save_all();
+        }
+        let time = self.time();
+        if self.api.next_deadline().is_some_and(|at| at <= time.ticks) {
+            let outputs = self.api.tick(time);
+            self.run_outputs(outputs).await;
+        }
+    }
+
+    fn send_meters(&mut self) {
+        let mut json = Vec::new();
+        for (connection, format) in self.api.meter_subscribers() {
+            match format {
+                MeterFormat::Binary => {
+                    if self.api.meter_frame(connection, &mut self.frame)
+                        && let Some(port) = self.ports.get(&connection)
+                    {
+                        port.meters(&self.frame);
+                    }
+                }
+                MeterFormat::Json => json.extend(self.api.meter_json(connection)),
+            }
+        }
+        // 只有通知，不會有要送給插件的要求
+        self.perform(json);
+    }
+
+    // ---- 存檔 ----
+
+    fn save_soon(&mut self, file: File) {
+        if !self.unsaved.contains(&file) {
+            self.unsaved.push(file);
+        }
+        self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
+    }
+
+    fn save_all(&mut self) {
+        self.save_at = None;
+        for file in std::mem::take(&mut self.unsaved) {
+            let result = match file {
+                File::Layout => self.storage.save_layout(self.api.layout()),
+                File::Settings => self.storage.save_settings(&self.api.settings_file()),
+                File::Messages => self.storage.save_messages(&self.api.messages_file()),
+            };
+            self.report_save(result);
+        }
+    }
+
+    fn save_session(&mut self) {
+        let result = self.storage.save_session(&self.session, &self.listed);
+        self.report_save(result);
+    }
+
+    /// 存不進去時仍照常控制：使用者的操作不該因為硬碟滿了而沒有反應。
+    fn report_save(&self, result: io::Result<()>) {
+        if let Err(error) = result {
+            self.log.write("app", &format!("存檔失敗：{error}"));
+        }
+    }
+}
+
+fn time_since(started: Instant) -> Time {
+    let utc = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    Time {
+        ticks: started.elapsed().as_millis() as u64,
+        utc: utc.as_millis() as u64,
+    }
+}
