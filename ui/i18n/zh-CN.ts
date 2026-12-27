@@ -12,7 +12,7 @@ export const zhCN: Messages = {
   solo: '独奏',
   master: '总输出',
   unbound: '未绑定',
-  removed: '设备已移除',
+  removed: '设备离线或已移除',
   buttons: '按钮',
   minimize: '最小化',
   maximize: '最大化',
@@ -40,6 +40,9 @@ export const zhCN: Messages = {
   offline: '{name} 离线，推子已锁定',
   starting: '{name} 启动中…',
   restarting: '{name} 重启中…',
+  showHidden: '重新显示隐藏的项目',
+  editNotReady: '编辑布局还在开发中，目前可以调整音量、静音与独奏。',
+  settingsNotReady: '设置页还在开发中，目前使用默认外观。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
@@ -64,6 +67,9 @@ export const zhCN: Messages = {
   'button.keep': '保留',
   'reason.noReply': '没有响应',
   'reason.notApplied': '设置没有生效',
+  'file.damaged': '无法读取 {file}',
+  'file.damaged.restored': '已用最近的备份恢复，原来的文件另外保留。',
+  'file.damaged.reset': '没有可用的备份，已改用默认值，原来的文件另外保留。',
   'client.window': '这个窗口',
   'client.ai': 'AI',
   'name.fader': '{fader} → {group}',

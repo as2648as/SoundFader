@@ -2,7 +2,7 @@
 
 Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個支援的軟體是 VB-Audio Matrix。
 
-目前開啟的視窗只有標題列，還沒有推桿功能。介面元件、插件協定、插件管理員、Matrix 插件與 Windows 音效插件已完成，但主程式還沒有把它們接起來。
+目前可以控制 Matrix 與 Windows 音效的音量、靜音與獨奏，並顯示即時音量。編輯版面、按鈕、場景、設定頁、背景與系統匣還沒完成。
 
 ## 需要的工具
 
@@ -16,8 +16,38 @@ Windows 桌面程式，用推桿與按鈕控制其他軟體的音量。第一個
 ```sh
 pnpm install
 pnpm dev      # 開啟開發版視窗，修改介面會立即更新
-pnpm build    # 產生 target/release/SoundFader.exe
+pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 ```
+
+`pnpm dev` 會連到假的 Matrix，設定存在 `target/dev-data/`，並可在終端機輸入假 Matrix 的指令，例如 `offline`。Windows 音效是真的，操作它的推桿會改變電腦的音量。
+
+正式版正在執行時檔案不能覆寫，先設定 `CARGO_TARGET_DIR` 再執行 `pnpm build`，會放到那個資料夾的 `release/`。
+
+## 執行
+
+正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。同一份設定只能開一個，重複開啟會叫出原本的視窗。
+
+| 參數 | 用途 |
+|---|---|
+| `--matrix-port <連接埠>` | 連到假的 Matrix，不連真的 |
+| `--data <資料夾>` | 設定與 WebView2 的資料存到別的地方 |
+| `--plugins <資料夾>` | 使用別的內建插件，預設是執行檔旁邊的 `plugins` |
+
+用正式版測試時，前兩個參數都要加：
+
+```sh
+cargo run -p sf-matrix-sim    # 印出連接埠
+target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
+```
+
+開啟、閒置與關閉都不會寫入任何音量或靜音；例外是還原 SoundFader 自己用獨奏改過的靜音，以及靜音中的程式新增聲音。`app/tests/safety.rs` 與 `app/tests/devices.rs` 用假的 Matrix 與假的 Windows 音效確認這一點，後者包含裝置在使用中停止與恢復。
+
+來源與輸出第一次出現時，會列出已經接通的路由；之後才在 Matrix 接通的不會自動加入。裝置停止時不算查過，恢復後會補列。查過的組合存在 `session.json` 的 `queried`。
+
+### 程式的靜音與音量
+
+- 在 SoundFader 靜音的程式，之後新增聲音時會自動跟著靜音，直到解除。在 Windows 音量混音程式解除也算，不會再靜音回去。
+- 程式完全關閉後重新開啟，以 Windows 目前的音量與靜音為準，不套用 SoundFader 記住的值。
 
 ## 介面
 
@@ -49,7 +79,7 @@ pnpm schema               # 修改協定後，更新 docs/plugin-protocol.schema
 插件沒有預設的連線對象，避免開發時動到使用中的 Matrix。平常連到假的 Matrix：
 
 ```sh
-cargo run -p sf-matrix-sim                # 印出連接埠，並可輸入指令模擬離線、限制增益等狀況
+cargo run -p sf-matrix-sim                # 印出連接埠，並可輸入指令模擬 Matrix 離線、裝置停止、限制增益等狀況
 pnpm build:plugin matrix --port <連接埠>
 pnpm build:plugin matrix --real           # 連到真的 Matrix，會控制使用中的聲音
 ```

@@ -117,6 +117,59 @@ test('變更通知跳號_重新取得完整狀態', async () => {
   expect(connection.sent.at(-1)![0]).toBe('state.get')
 })
 
+test('變更比快照先送達_重新取得完整狀態', async () => {
+  const late = new Recorder()
+  const next = new Panel({ connection: late, languages: ['zh-TW'], nextFrame: () => {}, now: () => 0 })
+  const stop = next.start()
+  // 核心送出快照後馬上又有變更；快照比較大，畫面可能先收到變更
+  late.core.changeElsewhere('f1', -40)
+  late.handlers.changed({ rev: 50, state: {} })
+  await settle()
+  expect(late.sent.map(([method]) => method)).toContain('state.get')
+  stop()
+})
+
+test('視窗看不到時_停止更新音量表，看得到後再恢復', async () => {
+  const meters = () => connection.sent.map(([method]) => method).filter((method) => method.startsWith('meters.'))
+  expect(meters()).toEqual(['meters.subscribe'])
+  panel.setVisible(false)
+  // 看不到的期間推桿有增減，也不能恢復訂閱
+  connection.core.setWindows(true)
+  await settle()
+  expect(meters()).toEqual(['meters.subscribe', 'meters.unsubscribe'])
+  panel.setVisible(true)
+  await settle()
+  expect(meters().at(-1)).toBe('meters.subscribe')
+})
+
+test('插件還沒連線_連線後才取得圖示', async () => {
+  const icons = () => connection.sent.filter(([method]) => method === 'plugin.icon').length
+  const { rev } = await connection.core.request('state.get', {})
+  const core = await connection.core.request('state.get', {})
+  const plugin = { ...Object.values(core.plugins)[0], id: 'late', state: 'starting' as const }
+  const icon = { plugin: 'late', id: 'app' }
+  connection.handlers.changed({
+    rev: rev + 1,
+    state: { plugins: { late: plugin }, faders: { f1: { ...core.faders.f1, icon } } },
+  })
+  await settle()
+  expect(icons()).toBe(0)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  connection.handlers.changed({ rev: rev + 2, state: { plugins: { late: { ...plugin, state: 'connected' } } } })
+  await settle()
+  expect(icons()).toBe(1)
+})
+
+test('重新顯示隱藏的項目_推桿與群組都回來', async () => {
+  await panel.chooseMenuItem('f1', 'hide')
+  await panel.chooseMenuItem('dac', 'hide')
+  await settle()
+  expect([panel.hasHidden, fader('f1')]).toEqual([true, undefined])
+  panel.showHidden()
+  await settle()
+  expect([panel.hasHidden, fader('f1').id]).toEqual([false, 'f1'])
+})
+
 test('按鈕被移除_畫面不再顯示', async () => {
   const ids = () => panel.pads.map((pad) => pad.id)
   connection.core.propose()

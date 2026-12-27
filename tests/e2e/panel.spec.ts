@@ -132,6 +132,22 @@ test.describe('推桿', () => {
     await expect(panel.level('w1')).toHaveValue('-5.0')
   })
 
+  test('輸出的裝置停止_分頁與推桿變淡並鎖住', async ({ panel, page }) => {
+    const tab = page.getByRole('tab').first()
+    await expect(tab).toHaveCSS('opacity', '1')
+    await page.evaluate(() => (async () => {
+      const { groupOrder } = await window.fakeCore.request('state.get', {})
+      window.fakeCore.setStopped(groupOrder[0], true)
+    })())
+    await expect(tab).toHaveCSS('opacity', '0.55')
+    await expect(tab).toHaveAttribute('title', /裝置離線或已移除/)
+    await expect(panel.channel('f1')).toHaveCSS('opacity', '0.45')
+    await expect(panel.channel('f1')).toHaveCSS('border-style', 'dashed')
+    for (const button of await panel.channel('f1').getByRole('button', { name: /靜音|獨奏/ }).all())
+      await expect(button).toBeDisabled()
+    await expect(panel.level('f1')).toBeDisabled()
+  })
+
   test('裝置被移除_顯示虛線框並鎖住', async ({ panel, page }) => {
     await page.evaluate(() => window.fakeCore.setUnplugged(true))
     await expect(panel.channel('f1')).toHaveCSS('border-style', 'dashed')
@@ -422,5 +438,20 @@ test.describe('訊息', () => {
     await page.getByRole('img', { name: 'Matrix 限制了遠端增益' }).focus()
     await expect(page.getByRole('tooltip')).toContainText('Limit Remote Gain to 0dBfs')
     await expect(page.getByRole('tooltip')).toBeVisible()
+  })
+})
+
+test.describe('還沒完成的功能', () => {
+  test('按設定_說明還在開發中', async ({ page }) => {
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: '設定頁還在開發中' })).toBeVisible()
+  })
+
+  test('隱藏推桿後按編輯版面_可以重新顯示', async ({ page }) => {
+    await page.evaluate(() => window.panel.chooseMenuItem('f1', 'hide'))
+    await expect(page.locator('[data-channel=f1]')).toHaveCount(0)
+    await page.getByRole('button', { name: '編輯版面', exact: true }).click()
+    await page.getByRole('button', { name: '重新顯示隱藏的項目' }).click()
+    await expect(page.locator('[data-channel=f1]')).toBeVisible()
   })
 })

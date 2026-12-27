@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte.ts'
   import type { GroupView } from '../state/view.ts'
   import { useMeters } from './context.ts'
   import Meter from './Meter.svelte'
@@ -37,10 +38,10 @@
     <button
       type="button"
       role="tab"
-      class={{ offline: !group.online }}
+      class={{ offline: !group.online || group.absent }}
       aria-selected={group.id === selected}
       tabindex={group.id === selected ? 0 : -1}
-      title={group.name}
+      title={group.absent ? `${group.name} · ${t('removed')}` : group.name}
       onclick={() => onselect(group.id)}
       onkeydown={(event) => onkeydown(event, index)}
       oncontextmenu={(event) => oncontextmenu(event, group)}

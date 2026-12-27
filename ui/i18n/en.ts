@@ -12,7 +12,7 @@ export const en: Messages = {
   solo: 'Solo',
   master: 'Master',
   unbound: 'Unbound',
-  removed: 'Device removed',
+  removed: 'Device offline or removed',
   buttons: 'Buttons',
   minimize: 'Minimize',
   maximize: 'Maximize',
@@ -40,6 +40,9 @@ export const en: Messages = {
   offline: '{name} offline, faders locked',
   starting: '{name} starting…',
   restarting: '{name} restarting…',
+  showHidden: 'Show hidden items',
+  editNotReady: 'Layout editing is still in development. Volume, mute and solo work now.',
+  settingsNotReady: 'Settings are still in development. The default look is used for now.',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} not found',
@@ -64,6 +67,9 @@ export const en: Messages = {
   'button.keep': 'Keep',
   'reason.noReply': 'No reply',
   'reason.notApplied': 'The change did not take effect',
+  'file.damaged': 'Could not read {file}',
+  'file.damaged.restored': 'Restored from the latest backup. The original file was kept.',
+  'file.damaged.reset': 'No usable backup, so defaults are used. The original file was kept.',
   'client.window': 'This window',
   'client.ai': 'AI',
   'name.fader': '{fader} → {group}',

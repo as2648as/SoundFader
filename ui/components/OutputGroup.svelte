@@ -20,7 +20,7 @@
 </script>
 
 <div
-  class={['group', direction, 'scroll', { compact, offline: !group.online }]}
+  class={['group', direction, 'scroll', { compact, offline: !group.online || group.absent }]}
   data-rows={direction === 'horizontal' ? '' : undefined}
   data-two-lines={direction === 'vertical' && twoLines ? '' : undefined}
 >

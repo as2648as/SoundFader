@@ -11,7 +11,7 @@ export const zhTW = {
   solo: '獨奏',
   master: '總輸出',
   unbound: '未綁定',
-  removed: '裝置已移除',
+  removed: '裝置離線或已移除',
   buttons: '按鈕',
   minimize: '最小化',
   maximize: '最大化',
@@ -39,6 +39,9 @@ export const zhTW = {
   offline: '{name} 離線，推桿已鎖定',
   starting: '{name} 啟動中…',
   restarting: '{name} 重啟中…',
+  showHidden: '重新顯示隱藏的項目',
+  editNotReady: '編輯版面還在開發中，目前可以調整音量、靜音與獨奏。',
+  settingsNotReady: '設定頁還在開發中，目前使用預設的外觀。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
@@ -63,6 +66,9 @@ export const zhTW = {
   'button.keep': '保留',
   'reason.noReply': '沒有回應',
   'reason.notApplied': '設定沒有生效',
+  'file.damaged': '{file} 讀不出來',
+  'file.damaged.restored': '已經用最近的備份恢復，原本的檔案另外保留。',
+  'file.damaged.reset': '沒有可用的備份，已改用預設值，原本的檔案另外保留。',
   'client.window': '這個視窗',
   'client.ai': 'AI',
   'name.fader': '{fader} → {group}',

@@ -288,6 +288,7 @@ type ById = { id: string }
 export interface Methods {
   'state.subscribe': [params: Nothing, result: Snapshot]
   'state.get': [params: Nothing, result: Snapshot]
+  'meters.unsubscribe': [params: Nothing, result: Nothing]
   'meters.subscribe': [params: { faders: string[]; sources?: string[]; format?: 'binary' | 'json' }, result: MeterTable]
   'plugin.texts': [params: { plugin: string; language: string }, result: { texts: Record<string, string> }]
   'plugin.icon': [

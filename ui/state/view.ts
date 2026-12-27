@@ -29,6 +29,8 @@ export interface GroupView {
   id: string
   name: string
   online: boolean
+  /** 裝置停止或已移除。 */
+  absent: boolean
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前符合的系統裝置選項，例如預設輸出。 */

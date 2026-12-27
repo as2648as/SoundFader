@@ -12,7 +12,7 @@ export const ja: Messages = {
   solo: 'ソロ',
   master: 'マスター',
   unbound: '未割当',
-  removed: 'デバイスが外されました',
+  removed: 'デバイスがオフライン、または外されています',
   buttons: 'ボタン',
   minimize: '最小化',
   maximize: '最大化',
@@ -40,6 +40,9 @@ export const ja: Messages = {
   offline: '{name} オフライン (操作不可)',
   starting: '{name} 起動中…',
   restarting: '{name} 再起動中…',
+  showHidden: '非表示の項目を再表示',
+  editNotReady: 'レイアウト編集は開発中です。音量・ミュート・ソロは操作できます。',
+  settingsNotReady: '設定ページは開発中です。現在は標準の外観を使用します。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} が見つかりません',
@@ -64,6 +67,9 @@ export const ja: Messages = {
   'button.keep': 'このまま使う',
   'reason.noReply': '応答がありません',
   'reason.notApplied': '設定が反映されませんでした',
+  'file.damaged': '{file} を読み込めません',
+  'file.damaged.restored': '最新のバックアップから復元しました。元のファイルは残してあります。',
+  'file.damaged.reset': '使えるバックアップがないため初期値に戻しました。元のファイルは残してあります。',
   'client.window': 'このウィンドウ',
   'client.ai': 'AI',
   'name.fader': '{fader} → {group}',

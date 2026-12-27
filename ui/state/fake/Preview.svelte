@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import App from '../../App.svelte'
+  import Main from '../../Main.svelte'
   import ColorPicker from '../../components/base/ColorPicker.svelte'
   import Field from '../../components/base/Field.svelte'
   import IconPicker from '../../components/base/IconPicker.svelte'
@@ -84,7 +85,7 @@
 </script>
 
 {#if bare}
-  <App {panel} {controls} />
+  <Main {panel} {controls} />
 {:else}
   <div class="page">
     <div class="scenarios">

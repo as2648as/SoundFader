@@ -80,14 +80,20 @@ export class Panel {
     return stop
   }
 
-  async #load(method: 'state.subscribe' | 'state.get') {
-    this.#replace(await this.#options.connection.request(method, {}))
+  /** 等待快照時收到的最新變更編號；比快照新的變更無法合併，要再取得一次。 */
+  #latestRev = 0
+
+  async #load(method: 'state.subscribe' | 'state.get'): Promise<void> {
+    this.#latestRev = 0
+    const snapshot = await this.#options.connection.request(method, {})
+    this.#replace(snapshot)
+    if (this.#latestRev > snapshot.rev) return this.#load('state.get')
     await this.#subscribeMeters()
   }
 
   #apply({ rev, state }: Changed) {
     const current = this.#snapshot
-    // 還沒拿到快照時收到的變更，已經包含在快照裡
+    this.#latestRev = Math.max(this.#latestRev, rev)
     if (!current || rev <= current.rev) return
     if (rev !== current.rev + 1) {
       void this.#load('state.get')
@@ -108,13 +114,30 @@ export class Panel {
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const plugin of Object.values(snapshot.plugins)) if (plugin.enabled) void this.#texts.load(plugin.id)
     for (const { icon } of [...Object.values(snapshot.groups), ...Object.values(snapshot.faders)]) {
-      if (icon && 'plugin' in icon) void this.#icons.load(icon.plugin, icon.id)
+      // 插件連線後才問得到；再次開啟時，版面會比插件先準備好
+      if (icon && 'plugin' in icon && snapshot.plugins[icon.plugin]?.state === 'connected') {
+        void this.#icons.load(icon.plugin, icon.id)
+      }
     }
   }
 
-  #metersFor = ''
+  #metersFor: string | null = null
+  #visible = true
+
+  /** 看不到畫面時停止更新音量表，插件也不再查詢電平。 */
+  setVisible(visible: boolean) {
+    if (visible === this.#visible) return
+    this.#visible = visible
+    if (visible) {
+      if (this.ready) void this.#subscribeMeters()
+    } else {
+      this.#metersFor = null
+      this.#send(this.#request('meters.unsubscribe', {}))
+    }
+  }
 
   async #subscribeMeters() {
+    if (!this.#visible) return
     // 分頁要顯示其他輸出的音量與過載，所以訂閱所有看得到的推桿，不只目前的分頁
     const faders = this.#visibleGroups.flatMap((group) => this.#visibleFaders(group).map((fader) => fader.id))
     const wanted = faders.join('\n')
@@ -175,6 +198,7 @@ export class Panel {
       id: group.id,
       name: this.#groupName(group),
       online: group.online,
+      absent: group.availability === 'absent',
       channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
@@ -451,6 +475,29 @@ export class Panel {
       this.#send(this.#request(this.#data.groups[id] ? 'group.update' : 'fader.update', { id, hidden: true }))
     }
     return 'done'
+  }
+
+  // ---- 隱藏的項目 ----
+
+  get #hidden(): { groups: Group[]; faders: Fader[] } {
+    const { groups, faders } = this.#data
+    return {
+      groups: Object.values(groups).filter((group) => group.hidden),
+      faders: Object.values(faders).filter((fader) => fader.hidden && !fader.master),
+    }
+  }
+
+  hasHidden: boolean = $derived.by(() => {
+    if (!this.#snapshot) return false
+    const { groups, faders } = this.#hidden
+    return groups.length + faders.length > 0
+  })
+
+  /** 重新顯示所有隱藏的群組與推桿。 */
+  showHidden() {
+    const { groups, faders } = this.#hidden
+    for (const { id } of groups) this.#send(this.#request('group.update', { id, hidden: false }))
+    for (const { id } of faders) this.#send(this.#request('fader.update', { id, hidden: false }))
   }
 
   // ---- 訊息 ----

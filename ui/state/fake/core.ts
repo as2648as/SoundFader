@@ -517,6 +517,15 @@ export class FakeCore implements Connection {
     })
   }
 
+  /** 輸出的裝置停止：總輸出與底下的推桿都不能操作。 */
+  setStopped(group: string, on: boolean) {
+    this.#scene(() => {
+      const { groups, faders } = this.#state
+      for (const item of [groups[group], ...groups[group].faders.map((id) => faders[id])])
+        item.availability = on ? 'absent' : 'active'
+    })
+  }
+
   setHot(on: boolean) {
     this.scenario.hot = on
   }
@@ -617,6 +626,10 @@ export class FakeCore implements Connection {
   #methods: Handlers = {
     'state.subscribe': () => this.#state,
     'state.get': () => this.#state,
+    'meters.unsubscribe': () => {
+      this.#meterIds = []
+      return {}
+    },
     'meters.subscribe': ({ faders }) => {
       this.#meterIds = faders
       this.#meterVersion++
