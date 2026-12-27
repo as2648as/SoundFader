@@ -1,0 +1,268 @@
+//! 寫插件用的共用程式：處理收發、版本交換與錯誤，插件只需要實作 [`Plugin`]。
+
+use std::io::{self, BufRead, Write};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use serde::Serialize;
+use serde_json::value::RawValue;
+
+use crate::wire::{self, EncodeError, Incoming, Line, LineDecoder, MAX_MESSAGE_BYTES};
+use crate::{
+    Catalog, Done, GetIcon, Icon, Initialize, Initialized, List, Notification, PROTOCOL_VERSION,
+    Request, Resolve, Resolved, RpcError, Run, Set, SetFailure, SetItem, SetResult, Shutdown,
+    Watch,
+};
+
+pub type Result<T, E = RpcError> = std::result::Result<T, E>;
+
+/// 插件要提供的功能。每個方法都要盡快返回，耗時的工作放到其他執行緒。
+pub trait Plugin {
+    /// 目前可以控制的內容；內容改變時送出 [`crate::Changed`]，SoundFader 會再問一次。
+    fn list(&mut self) -> Catalog;
+
+    /// 改變要回報的項目，並馬上用 [`crate::State`] 回報每個項目目前的值。
+    fn watch(&mut self, watch: Watch);
+
+    /// 設定項目並回傳做不到的部分；之後要用 [`crate::State`] 回報實際的值。
+    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure>;
+
+    fn run(&mut self, command: &str) -> Result<()> {
+        Err(RpcError::invalid_params(format!(
+            "unknown command {command}"
+        )))
+    }
+
+    /// 有提供來源時才需要實作。
+    fn resolve(&mut self, _route: Resolve) -> Result<Resolved> {
+        Err(RpcError::method_not_found(Resolve::METHOD))
+    }
+
+    /// 有提供圖示代號時才需要實作。
+    fn icon(&mut self, _id: &str) -> Result<Icon> {
+        Err(RpcError::method_not_found(GetIcon::METHOD))
+    }
+
+    /// 結束前的收尾；超過 2 秒會被強制關閉。
+    fn shutdown(&mut self) {}
+}
+
+/// 主動送出通知，可以複製到其他執行緒使用。
+#[derive(Clone)]
+pub struct Notifier(Arc<Mutex<dyn Write + Send>>);
+
+impl Notifier {
+    pub fn send<N: Notification>(&self, params: &N) {
+        self.write(N::METHOD, wire::notification(params));
+    }
+
+    fn reply<T: Serialize>(&self, id: u64, result: Result<T>) {
+        self.write("回覆", wire::reply(id, result.as_ref()));
+    }
+
+    fn write(&self, name: &str, line: Result<Vec<u8>, EncodeError>) {
+        match line {
+            Ok(line) => {
+                let mut output = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+                // 寫入失敗代表 SoundFader 已經結束，讀取端會收到同樣的訊號並離開
+                let _ = output.write_all(&line).and_then(|()| output.flush());
+            }
+            Err(error) => eprintln!("{name} 沒有送出：{error}"),
+        }
+    }
+}
+
+/// 開始服務，直到 SoundFader 要求結束。
+///
+/// 完成版本交換後才呼叫 `build`，所以可以在裡面連線到軟體並開始送出通知。
+/// 標準輸出專門用來傳訊息，偵錯文字請用 `eprintln!`，會寫進 SoundFader 的紀錄檔。
+pub fn serve<P: Plugin>(build: impl FnOnce(Notifier) -> P) -> io::Result<()> {
+    run(
+        &mut io::stdin().lock(),
+        Notifier(Arc::new(Mutex::new(io::stdout()))),
+        build,
+    )
+}
+
+fn run<P: Plugin>(
+    input: &mut impl BufRead,
+    notifier: Notifier,
+    build: impl FnOnce(Notifier) -> P,
+) -> io::Result<()> {
+    let mut decoder = LineDecoder::new(MAX_MESSAGE_BYTES);
+    let mut build = Some(build);
+    let mut plugin = None;
+
+    while let Some(line) = wire::read_line(input, &mut decoder)? {
+        let line = match line {
+            Line::Text(line) if line.trim_ascii().is_empty() => continue,
+            Line::Text(line) => line,
+            Line::TooLong(length) => {
+                eprintln!("略過 {length} bytes 的訊息，上限是 1 MB");
+                continue;
+            }
+        };
+        let (id, method, params) = match wire::parse(&line) {
+            Ok(Incoming::Call { id, method, params }) => (id, method, params),
+            Ok(Incoming::Reply { .. }) => {
+                eprintln!("略過不需要的回覆");
+                continue;
+            }
+            Err(error) => {
+                eprintln!("略過無法解讀的訊息：{error}");
+                continue;
+            }
+        };
+
+        match (id, &mut plugin) {
+            (None, Some(plugin)) if method == Shutdown::METHOD => {
+                Plugin::shutdown(plugin);
+                return Ok(());
+            }
+            (None, None) if method == Shutdown::METHOD => return Ok(()),
+            (None, _) => eprintln!("略過不認得的通知 {method}"),
+            (Some(id), Some(plugin)) => dispatch(plugin, &notifier, id, &method, params),
+            (Some(id), None) if method == Initialize::METHOD => {
+                notifier.reply(
+                    id,
+                    Ok(Initialized {
+                        protocol: PROTOCOL_VERSION.to_owned(),
+                    }),
+                );
+                plugin = build.take().map(|build| build(notifier.clone()));
+            }
+            (Some(id), None) => notifier.reply::<Done>(
+                id,
+                Err(RpcError::new(
+                    RpcError::INVALID_REQUEST,
+                    "initialize must be the first request",
+                )),
+            ),
+        }
+    }
+    Ok(())
+}
+
+fn dispatch(
+    plugin: &mut impl Plugin,
+    notifier: &Notifier,
+    id: u64,
+    method: &str,
+    params: Option<&RawValue>,
+) {
+    fn handle<R: Request>(
+        notifier: &Notifier,
+        id: u64,
+        params: Option<&RawValue>,
+        action: impl FnOnce(R) -> Result<R::Result>,
+    ) {
+        let result = wire::params(params)
+            .map_err(RpcError::invalid_params)
+            .and_then(action);
+        notifier.reply(id, result);
+    }
+
+    match method {
+        List::METHOD => handle(notifier, id, params, |List {}| Ok(plugin.list())),
+        Resolve::METHOD => handle(notifier, id, params, |route| plugin.resolve(route)),
+        Watch::METHOD => handle(notifier, id, params, |watch| {
+            plugin.watch(watch);
+            Ok(Done {})
+        }),
+        Set::METHOD => handle(notifier, id, params, |Set { items }| {
+            let count = items.len();
+            let failed = plugin.set(items);
+            Ok(SetResult {
+                sent: count.saturating_sub(failed.len()),
+                failed,
+            })
+        }),
+        Run::METHOD => handle(notifier, id, params, |Run { command }| {
+            plugin.run(&command).map(|()| Done {})
+        }),
+        GetIcon::METHOD => handle(notifier, id, params, |GetIcon { id }| plugin.icon(&id)),
+        _ => notifier.reply::<Done>(id, Err(RpcError::method_not_found(method))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value as Json, json};
+
+    use super::*;
+
+    struct Fake;
+
+    impl Plugin for Fake {
+        fn list(&mut self) -> Catalog {
+            Catalog::default()
+        }
+
+        fn watch(&mut self, _: Watch) {}
+
+        fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
+            items
+                .into_iter()
+                .filter(|item| item.id == "unknown")
+                .map(|item| SetFailure {
+                    id: item.id,
+                    reason: None,
+                })
+                .collect()
+        }
+    }
+
+    /// 完成版本交換後送出幾行訊息，取得插件之後的回覆。
+    fn replies_after_initialize(lines: &[&str]) -> Vec<Json> {
+        let mut input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":"0.1","host":{"name":"test","version":"0"}}}"#.to_vec();
+        for line in lines {
+            input.push(b'\n');
+            input.extend_from_slice(line.as_bytes());
+        }
+        let output = Arc::new(Mutex::new(Vec::new()));
+        run(&mut input.as_slice(), Notifier(output.clone()), |_| Fake).unwrap();
+
+        let output = output.lock().unwrap();
+        let mut replies = output
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice(line).unwrap());
+        assert_eq!(
+            replies.next(),
+            Some(json!({"jsonrpc":"2.0","id":1,"result":{"protocol":"0.1"}}))
+        );
+        replies.collect()
+    }
+
+    #[test]
+    fn 收到壞訊息_略過後照常回應下一個要求() {
+        let replies =
+            replies_after_initialize(&["{oops", r#"{"jsonrpc":"2.0","id":2,"method":"list"}"#]);
+        assert_eq!(replies, [json!({"jsonrpc":"2.0","id":2,"result":{}})]);
+    }
+
+    #[test]
+    fn 不認得的方法_回覆找不到方法() {
+        let replies =
+            replies_after_initialize(&[r#"{"jsonrpc":"2.0","id":2,"method":"dance","params":{}}"#]);
+        assert_eq!(replies[0]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn 參數格式錯誤_回覆參數錯誤() {
+        let replies = replies_after_initialize(&[
+            r#"{"jsonrpc":"2.0","id":2,"method":"set","params":{"items":7}}"#,
+        ]);
+        assert_eq!(replies[0]["error"]["code"], -32602);
+    }
+
+    #[test]
+    fn 部分項目設定失敗_回覆送出的數量與失敗的項目() {
+        let replies = replies_after_initialize(&[
+            r#"{"jsonrpc":"2.0","id":2,"method":"set","params":{"items":[{"id":"a","value":-6},{"id":"unknown","value":true}]}}"#,
+        ]);
+        assert_eq!(
+            replies[0]["result"],
+            json!({"sent":1,"failed":[{"id":"unknown"}]})
+        );
+    }
+}

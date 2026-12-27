@@ -1,0 +1,490 @@
+//! 每個方法的參數與結果。
+
+use std::fmt;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Serialize};
+
+use crate::{Availability, Catalog, Db, Fader, Scope, Text, Value, is_default};
+
+/// SoundFader 送出、等待插件回覆的方法。
+pub trait Request: Serialize + DeserializeOwned {
+    const METHOD: &'static str;
+    type Result: Serialize + DeserializeOwned;
+}
+
+/// 不需要回覆的通知。
+pub trait Notification: Serialize + DeserializeOwned {
+    const METHOD: &'static str;
+}
+
+macro_rules! requests {
+    ($($params:ty => $method:literal, $result:ty;)*) => {
+        $(impl Request for $params {
+            const METHOD: &'static str = $method;
+            type Result = $result;
+        })*
+    };
+}
+
+macro_rules! notifications {
+    ($($params:ty => $method:literal;)*) => {
+        $(impl Notification for $params {
+            const METHOD: &'static str = $method;
+        })*
+    };
+}
+
+requests! {
+    Initialize => "initialize", Initialized;
+    List => "list", Catalog;
+    Resolve => "resolve", Resolved;
+    Watch => "watch", Done;
+    Set => "set", SetResult;
+    Run => "run", Done;
+    GetIcon => "icon", Icon;
+}
+
+notifications! {
+    Shutdown => "shutdown";
+    State => "state";
+    Meter => "meter";
+    Status => "status";
+    Changed => "changed";
+    Notice => "notice";
+    Withdraw => "withdraw";
+}
+
+/// 啟動後的第一個訊息，交換協定版本。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Initialize {
+    pub protocol: String,
+    pub host: HostInfo,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct HostInfo {
+    pub name: String,
+    pub version: String,
+}
+
+/// 插件使用的協定版本；不相容時由 SoundFader 結束插件並說明原因。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Initialized {
+    pub protocol: String,
+}
+
+/// 取得群組、推桿、來源、開關、選項與指令。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct List {}
+
+/// 把「來源 → 群組」換成一支可控制的推桿。只查詢，不能改變軟體的設定。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Resolve {
+    pub source: String,
+    pub group: String,
+    /// 聲道怎麼對應；沒寫時由插件決定
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub channels: Vec<ChannelPair>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChannelPair {
+    /// 來源的聲道代號
+    pub from: String,
+    /// 群組的聲道代號
+    pub to: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Resolved {
+    /// 同樣的來源、群組與聲道，每次都要回報同一個推桿代號
+    pub fader: Fader,
+    /// 軟體裡還沒有的項目；設定它們要加上 `"create": true`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub missing: Vec<String>,
+}
+
+/// 指定要回報哪些項目，取代上一次的指定。插件要馬上用 `state` 回報每個項目目前的值。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct Watch {
+    /// 音量、靜音、開關與選項的代號；不認得的略過
+    pub items: Vec<String>,
+    /// 電平的代號；不認得的略過
+    pub meters: Vec<String>,
+}
+
+/// 設定一批項目。之後不論值有沒有改變，都要用 `state` 回報實際的值。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Set {
+    pub items: Vec<SetItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SetItem {
+    pub id: String,
+    pub value: Value,
+    /// 允許建立還不存在的路由。插件必須先靜音再建立；沒寫時不能建立，要列入 `failed`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub create: bool,
+}
+
+/// 只代表送出去了，實際結果以 `state` 為準。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SetResult {
+    /// 送出去的項目數量
+    pub sent: usize,
+    #[serde(default)]
+    pub failed: Vec<SetFailure>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SetFailure {
+    pub id: String,
+    /// 顯示給使用者的原因
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reason: Option<Text>,
+}
+
+/// 執行指令。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Run {
+    pub command: String,
+}
+
+/// 完成，沒有其他內容。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(from = "IgnoredAny")]
+pub struct Done {}
+
+impl From<IgnoredAny> for Done {
+    fn from(_: IgnoredAny) -> Self {
+        Self {}
+    }
+}
+
+/// 依代號取得圖示內容。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct GetIcon {
+    pub id: String,
+}
+
+/// 圖示內容，解碼後最大 256 KB。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Icon {
+    #[serde(rename = "type")]
+    pub kind: IconKind,
+    /// base64
+    pub data: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum IconKind {
+    #[serde(rename = "image/png")]
+    Png,
+    #[serde(rename = "image/svg+xml")]
+    Svg,
+}
+
+impl Icon {
+    pub const MAX_BYTES: usize = 256 * 1024;
+
+    pub fn png(bytes: &[u8]) -> Self {
+        Self {
+            kind: IconKind::Png,
+            data: BASE64.encode(bytes),
+        }
+    }
+
+    pub fn svg(source: &str) -> Self {
+        Self {
+            kind: IconKind::Svg,
+            data: BASE64.encode(source),
+        }
+    }
+
+    /// 取得圖檔內容，並確認大小與格式。
+    pub fn decode(&self) -> Result<Vec<u8>, String> {
+        // 先看編碼後的長度，太大就不必解碼
+        if self.data.len() > Self::MAX_BYTES.div_ceil(3) * 4 {
+            return Err("圖示超過 256 KB".to_owned());
+        }
+        let bytes = BASE64
+            .decode(&self.data)
+            .map_err(|error| format!("圖示不是正確的 base64：{error}"))?;
+        if bytes.len() > Self::MAX_BYTES {
+            return Err("圖示超過 256 KB".to_owned());
+        }
+        let valid = match self.kind {
+            IconKind::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            IconKind::Svg => std::str::from_utf8(&bytes).is_ok_and(|text| text.contains("<svg")),
+        };
+        if valid {
+            Ok(bytes)
+        } else {
+            Err("圖示內容和標示的格式不符".to_owned())
+        }
+    }
+}
+
+/// 準備結束；插件要在 2 秒內自行結束。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Shutdown {}
+
+/// 實際的值，以及推桿與群組的狀態。只需要列出有變動的部分。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default)]
+pub struct State {
+    /// `watch` 指定的項目，以及剛才 `set` 的項目 (不論有沒有在 `watch` 裡)
+    #[serde(skip_serializing_if = "is_default")]
+    pub items: Vec<StateItem>,
+    /// 不受 `watch` 限制，改變時就回報
+    #[serde(skip_serializing_if = "is_default")]
+    pub faders: Vec<AvailabilityItem>,
+    /// 不受 `watch` 限制，改變時就回報
+    #[serde(skip_serializing_if = "is_default")]
+    pub groups: Vec<AvailabilityItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct StateItem {
+    pub id: String,
+    pub value: Value,
+    /// 值和剛才的設定不同時，顯示給使用者的原因
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reason: Option<Text>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct AvailabilityItem {
+    pub id: String,
+    pub availability: Availability,
+}
+
+/// 即時電平，單位是 dBFS；0 以上視為過載。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Meter {
+    pub items: Vec<MeterItem>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MeterItem {
+    pub id: String,
+    pub value: Db,
+}
+
+/// 被控制軟體的連線狀態。`initialize` 之後要主動送一次，改變時再送。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub connection: Connection,
+    /// 離線的原因與解法
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reason: Option<Text>,
+    /// 取樣率，單位是 Hz
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub sample_rate: Option<u32>,
+    /// 緩衝，單位是 samples
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub buffer_size: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum Connection {
+    Connected,
+    #[default]
+    Offline,
+    Restarting,
+}
+
+/// 清單變了，請重新 `list`，並重新 `resolve` 用到的路由。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Changed {}
+
+/// 狀況出現時送出提醒；同一個代號再送一次會取代原本的內容，插件結束時自動收回。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Notice {
+    pub id: String,
+    pub level: Level,
+    pub title: Text,
+    /// 沒有項目時使用
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub body: Option<Text>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub items: Vec<NoticeItem>,
+    /// 最多兩個，其中一個可設為主要
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[cfg_attr(feature = "schema", schemars(length(max = 2)))]
+    pub buttons: Vec<NoticeButton>,
+    /// 影響範圍
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub scope: Scope,
+}
+
+/// 決定燈號顏色。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum Level {
+    #[default]
+    Info,
+    Warning,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NoticeItem {
+    pub title: Text,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub body: Option<Text>,
+    /// 點了要跳到哪裡
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub target: Option<Scope>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NoticeButton {
+    pub label: Text,
+    pub action: NoticeAction,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub primary: bool,
+}
+
+/// 按鈕只能對應 `list` 已提供的指令或選項。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum NoticeAction {
+    Command { id: String },
+    Option { id: String, item: String },
+}
+
+/// 狀況解除，收回提醒。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Withdraw {
+    pub id: String,
+}
+
+/// JSON-RPC 的錯誤。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct RpcError {
+    pub code: i32,
+    /// 給開發者看的說明，只寫進紀錄檔
+    pub message: String,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub data: Option<ErrorData>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ErrorData {
+    /// 顯示給使用者的原因
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub reason: Option<Text>,
+}
+
+impl RpcError {
+    pub const INVALID_REQUEST: i32 = -32600;
+    pub const METHOD_NOT_FOUND: i32 = -32601;
+    pub const INVALID_PARAMS: i32 = -32602;
+    pub const INTERNAL: i32 = -32603;
+    /// 要求正確，但軟體做不到
+    pub const FAILED: i32 = -32000;
+
+    pub fn new(code: i32, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+            data: None,
+        }
+    }
+
+    pub fn method_not_found(method: &str) -> Self {
+        Self::new(
+            Self::METHOD_NOT_FOUND,
+            format!("method not found: {method}"),
+        )
+    }
+
+    pub fn invalid_params(message: impl fmt::Display) -> Self {
+        Self::new(Self::INVALID_PARAMS, format!("invalid params: {message}"))
+    }
+
+    /// 軟體做不到，並附上顯示給使用者的原因。
+    pub fn failed(message: impl Into<String>, reason: Text) -> Self {
+        Self {
+            data: Some(ErrorData {
+                reason: Some(reason),
+            }),
+            ..Self::new(Self::FAILED, message)
+        }
+    }
+}
+
+impl fmt::Display for RpcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} ({})", self.message, self.code)
+    }
+}
+
+impl std::error::Error for RpcError {}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 圖示符合標示的格式_取得原本的內容() {
+        let source = "<svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+        assert_eq!(Icon::svg(source).decode().unwrap(), source.as_bytes());
+    }
+
+    #[test]
+    fn 圖示內容和標示的格式不符_拒絕() {
+        assert!(Icon::png(b"<svg/>").decode().is_err());
+    }
+
+    #[test]
+    fn 圖示超過256KB_拒絕() {
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.resize(256 * 1024, 0);
+        assert!(Icon::png(&png).decode().is_ok());
+        png.push(0);
+        assert!(Icon::png(&png).decode().is_err());
+    }
+}

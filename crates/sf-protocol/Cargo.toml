@@ -4,3 +4,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+
+[features]
+# 只有匯出 JSON Schema 時需要，插件不必編譯
+schema = ["dep:schemars"]
+
+[dependencies]
+base64 = "0.23.1"
+schemars = { version = "0.8.22", optional = true }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["raw_value"] }

@@ -41,3 +41,4 @@ pnpm check
 | `app/` | Tauri 主程式 |
 | `ui/` | Svelte 介面 |
 | `scripts/` | 檢查工具 |
+| `docs/` | 插件開發說明與協定參考 |

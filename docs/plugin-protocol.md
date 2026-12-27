@@ -1,0 +1,125 @@
+# 插件協定參考
+
+- 目的：查 SoundFader 與插件之間每一種訊息的格式、時機與時限。
+- 內容索引：
+  - 「傳輸」：每行一則的規則與上限。
+  - 「一次完整的對話」：實際往來的內容。
+  - 「SoundFader 送給插件」「插件送給 SoundFader」：所有方法。
+  - 「值」「錯誤」：音量、開關、選項與錯誤代碼的寫法。
+  - 「啟動、重啟與結束」「版本」：時限與相容規則。
+
+這份是協定 0.1。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)。
+
+## 傳輸
+
+- 使用標準輸入輸出與 JSON-RPC 2.0，每則訊息一行，UTF-8，結尾是換行。
+- 單則上限 1 MB (1,048,576 bytes)，不支援批次。
+- 標準輸出只能傳訊息。偵錯文字寫到標準錯誤，會存進這個插件的紀錄檔。
+- 格式錯誤、不認得或超過上限的訊息會被略過，原因寫進紀錄檔。
+- 紀錄檔依日期分檔，每天最多 10 MB，保留 7 天。
+- 插件送得太快時，SoundFader 會暫停讀取，寫入標準輸出可能因此等待。
+- 看不懂的欄位要忽略，不要當成錯誤。
+
+## 一次完整的對話
+
+`→` 是 SoundFader 送出，`←` 是插件送出：
+
+```text
+→ {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocol":"0.1","host":{"name":"SoundFader","version":"0.1.0"}}}
+← {"jsonrpc":"2.0","id":0,"result":{"protocol":"0.1"}}
+← {"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}
+→ {"jsonrpc":"2.0","id":1,"method":"list","params":{}}
+← {"jsonrpc":"2.0","id":1,"result":{"groups":[{"id":"main","name":"My software"}],"faders":[{"id":"master","group":"main","name":"Volume","range":{"max":0.0},"volumes":["volume"]}]}}
+→ {"jsonrpc":"2.0","id":2,"method":"watch","params":{"items":["volume"],"meters":[]}}
+← {"jsonrpc":"2.0","method":"state","params":{"items":[{"id":"volume","value":-10.0}]}}
+← {"jsonrpc":"2.0","id":2,"result":{}}
+→ {"jsonrpc":"2.0","id":3,"method":"set","params":{"items":[{"id":"volume","value":-20.0}]}}
+← {"jsonrpc":"2.0","method":"state","params":{"items":[{"id":"volume","value":-20.0}]}}
+← {"jsonrpc":"2.0","id":3,"result":{"sent":1,"failed":[]}}
+→ {"jsonrpc":"2.0","method":"shutdown","params":{}}
+```
+
+## SoundFader 送給插件
+
+| 方法 | 用途 | 結果 |
+|---|---|---|
+| `initialize` | 第一個訊息，交換版本 | `{"protocol":"0.1"}` |
+| `list` | 取得能控制的內容 | 群組、推桿、來源、開關、選項與指令 |
+| `resolve` | 把「來源 → 群組」換成一支推桿 | `{"fader":{…},"missing":[…]}` |
+| `watch` | 指定要回報的項目與電平，取代上一次的指定 | `{}` |
+| `set` | 設定一批項目 | `{"sent":1,"failed":[{"id":"…","reason":{…}}]}` |
+| `run` | 執行指令：`{"command":"…"}` | `{}` |
+| `icon` | 依代號取得圖示：`{"id":"…"}` | `{"type":"image/svg+xml","data":"<base64>"}` |
+| `shutdown` | 準備結束；沒有 `id`，不用回覆 | 2 秒內自行結束 |
+
+- 每個要求都要在 5 秒內回覆。耗時的工作先回覆，結果再用 `state` 或 `status` 通知。
+- `resolve` 只查詢，不能改變軟體。
+- 用不到 `resolve` 或 `icon`，或收到不認得的方法時，回覆錯誤 `-32601`。
+- `set` 的回覆只代表已經送給軟體，實際結果以 `state` 為準。
+- `set` 的項目有 `"create": true` 時，才能建立還不存在的路由，而且要先靜音再建立。
+  - 例外：沒有 `"create": true` 時不能建立，要列入 `failed`。
+
+## 插件送給 SoundFader
+
+| 方法 | 用途 | 什麼時候送 |
+|---|---|---|
+| `status` | 和軟體的連線狀態 | `initialize` 之後送一次，改變時再送 |
+| `state` | 實際的值，以及推桿與群組的狀態 | 見下方 |
+| `meter` | 即時電平 | 有 `watch` 電平時，建議每秒 30 次 |
+| `changed` | 清單變了 | 清單有任何改變時；SoundFader 會重新詢問 |
+| `notice` | 提醒使用者 | 狀況出現時 |
+| `withdraw` | 收回提醒：`{"id":"…"}` | 狀況解除時 |
+
+- 插件不能送出要求，只能回覆與通知。
+- `status` 的 `connection` 是 `connected`、`offline` 或 `restarting`。
+  - 可附原因 `reason`、取樣率 `sampleRate` (Hz) 與緩衝 `bufferSize` (samples)。
+- `state` 的 `items` 在三種時候送出：
+  - 收到 `watch` 後，馬上回報每個項目目前的值。
+  - `watch` 的項目改變時。
+  - 每次 `set` 之後，不論值有沒有改變、有沒有在 `watch` 裡。
+- `state` 的 `faders` 與 `groups` 回報使用中、閒置或不存在，不受 `watch` 限制。
+
+## 值
+
+| 種類 | JSON | 例子 |
+|---|---|---|
+| 音量與電平 | 數字，單位 dB；負無限大寫成 `"-inf"` | `-6.5` |
+| 靜音與開關 | `true`、`false` | `true` 是靜音 |
+| 選項 | 項目的代號 | `"hall"` |
+
+- 收到超過範圍的音量時，套用上下限再設定。
+- `state` 要回報從軟體讀回來的值，不是剛才收到的值。
+- 讀回的值和設定不同時，可在該項附 `reason`，說明為什麼沒有照設定改變。
+- 電平在 0 dB 以上視為過載。
+
+## 錯誤
+
+| 代碼 | 意思 |
+|---|---|
+| `-32600` | 還沒 `initialize` 就收到其他要求 |
+| `-32601` | 不認得的方法 |
+| `-32602` | 參數不正確，或指令不存在 |
+| `-32000` | 要求正確，但軟體做不到 |
+
+`message` 是給開發者看的。要讓使用者看到原因時，加上 `data`：
+
+```json
+{"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"device busy","data":{"reason":{"key":"error.busy"}}}}
+```
+
+## 啟動、重啟與結束
+
+- 啟動後 5 秒內要完成 `initialize`。
+- 插件意外結束時會自動重啟，依序等 1、2、5、10、30 秒。
+  - 穩定執行 5 分鐘後，重新從 1 秒算起。
+  - 停止：5 分鐘內失敗 5 次就不再重啟，由使用者重新啟動。
+- 重啟後 SoundFader 會重新 `list`、`resolve` 與 `watch`，不會補送先前的設定。
+- 被控制的軟體沒有開啟時，插件要繼續執行並回報 `offline`，自己等它回來。
+  - 停止：離線時收到的 `set` 要列入 `failed`，不能存起來等恢復後補送。
+- 標準輸入關閉代表 SoundFader 已經結束，插件也要結束。
+- SoundFader 結束時，Windows 會一併關閉插件和它開啟的程式。
+
+## 版本
+
+- 0.x 是試行期，次版號不同就不相容，SoundFader 會說明需要更新插件。
+- 接入第二個真實軟體並確認夠用後，才定為 1.0；之後只增加、不破壞。
