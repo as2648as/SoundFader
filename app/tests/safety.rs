@@ -268,6 +268,42 @@ fn 靜音中的程式新增聲音_只寫入新聲音的靜音() {
 }
 
 #[test]
+fn 裝置重建後程式重新連線_推桿的外觀與順序不變且不寫入() {
+    let world = World::new("rebuilt");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let browser = app.fader("browser", "Speakers");
+    let chat = app.fader("chat", "Speakers");
+    app.run(
+        "fader.update",
+        json!({ "id": browser, "name": "瀏覽器", "color": "#123456" }),
+    );
+    app.run("fader.update", json!({ "id": chat, "hidden": true }));
+    let look = |app: &App| {
+        let group = app.group("Speakers");
+        let order = app.state["groups"][&group]["faders"].clone();
+        let of = |id: &String| {
+            let fader = &app.state["faders"][id];
+            ["name", "color", "hidden", "db", "mute"].map(|field| fader[field].clone())
+        };
+        (order, of(&browser), of(&chat))
+    };
+    let before = look(&app);
+
+    world.windows_event(&["rebuild", SPEAKERS]);
+    world.windows_event(&["start", SPEAKERS, "10", "browser.exe"]);
+    world.windows_event(&["start", SPEAKERS, "20", "chat.exe"]);
+    idle(&mut app, ROUTES);
+    app.frames(3 * IDLE_FRAMES);
+    assert_eq!(look(&app), before);
+    // 重新連線後仍能操作
+    assert_eq!(world.windows_writes(), [""; 0]);
+    app.run("fader.mute", json!({ "id": browser, "mute": true }));
+    app.until(|_| world.windows_writes().len() == 1);
+    app.close();
+}
+
+#[test]
 fn 沒有開啟Matrix_程式照常開啟且Windows音效可以使用() {
     let matrix = Matrix {
         offline: true,

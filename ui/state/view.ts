@@ -40,9 +40,9 @@ export interface GroupView {
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前符合的系統裝置選項，例如預設輸出。 */
-  badges: { id: string; label: string; note: string }[]
+  badges: { id: string; label: string; note: string; symbol: string | null }[]
   /** 插件要求直接顯示在標題的選項。 */
-  titleOptions: { id: string; label: string; name: string }[]
+  titleOptions: { id: string; label: string; note: string; symbol: string | null; off: boolean }[]
   engineInfo: string | null
 }
 
@@ -85,6 +85,8 @@ export interface MenuItem {
   id: string
   label: string
   note: string
+  /** 名稱前面的小圖示。 */
+  symbol?: string | null
   kind: 'radio' | 'check' | 'action'
   checked: boolean
   enabled: boolean

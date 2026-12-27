@@ -133,6 +133,9 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         if option.items.is_empty() {
             problems.push(format!("選項「{id}」沒有項目"));
         }
+        if option.items.iter().filter(|item| item.off).count() > 1 {
+            problems.push(format!("選項「{id}」有多個項目代表關閉"));
+        }
         let mut devices = BTreeSet::new();
         for item in &option.items {
             if item.id.is_empty() || item.id == "-inf" {
@@ -219,7 +222,11 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
     }
     for option in &catalog.options {
         labels.push(&option.name);
-        labels.extend(option.items.iter().map(|item| &item.name));
+        labels.extend(&option.short_name);
+        for item in &option.items {
+            labels.push(&item.name);
+            labels.extend(&item.short_name);
+        }
     }
     labels.extend(catalog.faders.iter().map(|fader| &fader.name));
     labels.extend(catalog.switches.iter().map(|switch| &switch.name));

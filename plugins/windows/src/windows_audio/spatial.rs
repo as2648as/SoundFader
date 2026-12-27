@@ -19,23 +19,49 @@ const OFF: &str = "{00000000-0000-0000-0000-000000000000}";
 type Subtype = fn() -> Result<HSTRING>;
 
 /// Windows 提供的格式。名稱是產品名稱，所以不翻譯。
-const FORMATS: [(Subtype, &str); 7] = [
-    (Format::WindowsSonic, "Windows Sonic for Headphones"),
-    (
-        Format::DolbyAtmosForHeadphones,
-        "Dolby Atmos for Headphones",
-    ),
-    (
-        Format::DolbyAtmosForHomeTheater,
-        "Dolby Atmos for home theater",
-    ),
-    (
-        Format::DolbyAtmosForSpeakers,
-        "Dolby Atmos for built-in speakers",
-    ),
-    (Format::DTSHeadphoneX, "DTS Headphone:X"),
-    (Format::DTSXUltra, "DTS:X Ultra"),
-    (Format::DTSXForHomeTheater, "DTS:X for home theater"),
+struct KnownFormat {
+    subtype: Subtype,
+    name: &'static str,
+    /// 顯示在標題；同一個裝置只會用到其中一種，所以不寫用途
+    short: &'static str,
+}
+
+const FORMATS: [KnownFormat; 7] = [
+    KnownFormat {
+        subtype: Format::WindowsSonic,
+        name: "Windows Sonic for Headphones",
+        short: "Windows Sonic",
+    },
+    KnownFormat {
+        subtype: Format::DolbyAtmosForHeadphones,
+        name: "Dolby Atmos for Headphones",
+        short: "Dolby Atmos",
+    },
+    KnownFormat {
+        subtype: Format::DolbyAtmosForHomeTheater,
+        name: "Dolby Atmos for home theater",
+        short: "Dolby Atmos",
+    },
+    KnownFormat {
+        subtype: Format::DolbyAtmosForSpeakers,
+        name: "Dolby Atmos for built-in speakers",
+        short: "Dolby Atmos",
+    },
+    KnownFormat {
+        subtype: Format::DTSHeadphoneX,
+        name: "DTS Headphone:X",
+        short: "DTS Headphone:X",
+    },
+    KnownFormat {
+        subtype: Format::DTSXUltra,
+        name: "DTS:X Ultra",
+        short: "DTS:X Ultra",
+    },
+    KnownFormat {
+        subtype: Format::DTSXForHomeTheater,
+        name: "DTS:X for home theater",
+        short: "DTS:X",
+    },
 ];
 
 pub struct SpatialDevice {
@@ -76,13 +102,16 @@ impl SpatialDevice {
             return Ok(None);
         }
         let mut formats = Vec::new();
-        for (format, name) in FORMATS {
+        for known in FORMATS {
             // 較舊的 Windows 沒有某些格式，讀取時會失敗
-            let Ok(format) = format() else { continue };
+            let Ok(format) = (known.subtype)() else {
+                continue;
+            };
             if self.device.IsSpatialAudioFormatSupported(&format)? {
                 formats.push(SpatialFormat {
                     id: format.to_string_lossy(),
-                    name: Some(name.to_owned()),
+                    name: Some(known.name.to_owned()),
+                    short_name: Some(known.short.into()),
                 });
             }
         }
@@ -102,6 +131,7 @@ impl SpatialDevice {
 
     /// 開始切換，完成時送出通知。
     pub fn start_change(&self, format: Option<&str>) -> Result<()> {
+        let requested = format.map(str::to_owned);
         let format = HSTRING::from(format.unwrap_or(OFF));
         let (id, signals) = (self.id.clone(), self.signals.clone());
         self.device
@@ -116,7 +146,7 @@ impl SpatialDevice {
                     Ok(Status::NotSupportedOnAudioEndpoint) => Err(SpatialError::Unsupported),
                     Ok(_) | Err(_) => Err(SpatialError::Failed),
                 };
-                signals.send(Signal::SpatialFinished(id, result));
+                signals.send(Signal::SpatialFinished(id, requested, result));
             })
     }
 }

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
-use sf_core::{By, Core, Effect, Failure, Id, Layout, Phase, PluginEvent, RouteSpec, Session};
+use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, RouteSpec, Session};
 use sf_protocol::{Catalog, OnReturn, Resolve, Run, Set, Watch};
 
 use crate::changes::{self, describe};
@@ -200,6 +200,8 @@ pub struct Api {
     proposals: BTreeMap<String, Proposal>,
     /// 失敗訊息對應的按鈕與項目，用來重試；不存檔
     failures: BTreeMap<String, (Id, Vec<Failure>)>,
+    /// 失敗訊息對應的隱藏項目，用來重新顯示；不存檔
+    hidden_items: BTreeMap<String, Vec<(Key, String)>>,
     undos: Vec<UndoRecord>,
     undo_changed: bool,
     connections: BTreeMap<ConnectionId, Connection>,
@@ -263,6 +265,7 @@ impl Api {
             messages: Messages::load(files.messages, &undoable, time.utc),
             proposals: BTreeMap::new(),
             failures: BTreeMap::new(),
+            hidden_items: BTreeMap::new(),
             last_number: numbers.max().unwrap_or(0),
             undos: files.session.undo,
             undo_changed: false,

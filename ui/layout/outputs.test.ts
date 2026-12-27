@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { listWidth, placementFor, sectionsOf, shortName, stepListWidth } from './outputs.ts'
+import { listWidth, placementFor, sectionsOf, stepListWidth } from './outputs.ts'
 
 describe('選用的擺法', () => {
   test.each([
@@ -45,15 +45,4 @@ test('輸出來自不同插件_依插件第一次出現的順序分段，段內�
     ['x', 'x 名稱', ['a', 'c']],
     ['y', 'y 名稱', ['b']],
   ])
-})
-
-test.each([
-  ['XV272U (NVIDIA High Definition Audio)', 'XV272U'],
-  ['喇叭 (Realtek(R) Audio)', '喇叭'],
-  ['Topping USB Audio Device', 'Topping USB Audio Device'],
-  ['A (B) C', 'A (B) C'],
-  ['(未命名)', '(未命名)'],
-  ['少一個括號)', '少一個括號)'],
-])('名稱「%s」_縮短成「%s」', (name, expected) => {
-  expect(shortName(name)).toBe(expected)
 })

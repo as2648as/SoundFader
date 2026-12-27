@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { shortName } from '../layout/outputs.ts'
+  import { shortName } from '../layout/names.ts'
   import type { GroupView, OutputShape } from '../state/view.ts'
   import Icon from './base/Icon.svelte'
   import Meter from './Meter.svelte'

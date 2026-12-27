@@ -56,6 +56,79 @@ for (const language of LANGUAGES) {
   })
 }
 
+test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且不重疊', async ({ page }) => {
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.updateSettings({ view: 'overview' })
+    for (const id of ['ws', 'ws2', 'ws3']) window.panel.chooseMenuItem(id, `option\nwindows/spatial-${id}\ndolby`)
+    window.panel.chooseMenuItem('ws', 'option\nwindows/communications\nws')
+  })
+  for (const columns of [null, 1, 2, 3, 4]) {
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 640 })
+      await page.evaluate((count) => window.panel.updateSettings({ columns: count }), columns)
+      const problems = await page.evaluate(() =>
+        [...document.querySelectorAll('.group-title')].flatMap((title) => {
+          const box = title.getBoundingClientRect()
+          // 兩個標籤加一個按鈕的圖示就要 80px，每列 4 組又是最小的視窗時放不下
+          if (box.width < 80) return []
+          let left = box.left - 1
+          return [...title.querySelectorAll('h3, .badge, button')].flatMap((element) => {
+            const item = element.getBoundingClientRect()
+            const fits = item.left >= left - 1 && item.right <= box.right + 1
+            left = item.right
+            const inside = item.top >= box.top - 1 && item.bottom <= box.bottom + 1
+            return box.height === 24 && fits && inside ? [] : [`${title.textContent} ${box.width}`]
+          })
+        }),
+      )
+      expect(problems, `${width} 每列 ${columns}`).toEqual([])
+    }
+  }
+})
+
+test('群組變窄_標籤依序只留圖示，提示保留完整名稱', async ({ page }) => {
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.updateSettings({ view: 'overview', columns: 1 })
+    window.panel.chooseMenuItem('ws', 'option\nwindows/spatial-ws\ndolby')
+  })
+  const card = page.locator('[data-group=ws]')
+  const badge = card.getByRole('img', { name: '目前是Windows 預設輸出' })
+  const spatial = card.getByRole('button', { name: '虛擬音效：Dolby Atmos for Headphones' })
+  await page.setViewportSize({ width: 640, height: 640 })
+  await expect(badge.getByText('預設')).toBeVisible()
+  await page.setViewportSize({ width: 440, height: 640 })
+  await expect(badge.getByText('預設')).toBeHidden()
+  await expect(spatial.getByText('Dolby Atmos')).toBeVisible()
+  await page.evaluate(() => window.panel.updateSettings({ columns: 2 }))
+  await page.setViewportSize({ width: 560, height: 640 })
+  await expect(spatial.getByText('Dolby Atmos')).toBeHidden()
+  await expect(spatial).toBeVisible()
+})
+
+test('視窗最小時_有應用圖示的名稱與 M、S 按鈕完整顯示', async ({ page }) => {
+  await page.setViewportSize({ width: 620, height: 520 })
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.updateSettings({ title: 'both' })
+    window.panel.selectGroup('ws')
+  })
+  const problems = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.strip')].flatMap((strip) => {
+        const box = strip.getBoundingClientRect()
+        const title = strip.querySelector('.title')!
+        const text = title.querySelector('[data-title-text]')!.getBoundingClientRect()
+        const last = [...strip.querySelectorAll('button')].at(-1)!.getBoundingClientRect()
+        const isCut = text.bottom > title.getBoundingClientRect().bottom + 1
+        return isCut || box.bottom - last.bottom < 8 ? [strip.getAttribute('aria-label')] : []
+      }),
+    )
+  await expect(page.locator('.strip').first()).toBeVisible()
+  await expect.poll(problems).toEqual([])
+})
+
 test('視窗最小時_單一輸出的五支推桿與名稱完整顯示', async ({ panel, page }) => {
   await page.setViewportSize({ width: 400, height: 520 })
   for (const id of ['f1', 'f2', 'f3', 'f4', 'dac']) {

@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use sf_protocol::Label;
+
 pub type SessionId = u64;
 
 /// 啟用中的播放裝置。
@@ -62,6 +64,8 @@ pub struct SpatialFormat {
     pub id: String,
     /// 產品名稱，不翻譯；不認得的格式是 `None`
     pub name: Option<String>,
+    /// 顯示在群組標題的短名稱
+    pub short_name: Option<Label>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +74,15 @@ pub enum SpatialError {
     License,
     Unsupported,
     Failed,
+}
+
+/// 預設裝置的用途。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// 一般與多媒體，兩者一起設定
+    General,
+    /// 通話
+    Communications,
 }
 
 /// 程式被指定到哪裡播放。
@@ -85,11 +98,14 @@ pub enum Event {
     /// 裝置增減、改名，或換了預設裝置
     DevicesChanged,
     DeviceChanged(String),
+    /// 裝置的格式改變，Windows 重建了它的音訊；原本取得的介面可能都失效了
+    DeviceReset(String),
     SessionAdded(Session),
     SessionChanged(SessionId),
     SpatialChanged(String),
     /// [`Audio::set_spatial`] 完成
-    SpatialFinished(String, Result<(), SpatialError>),
+    /// 切換這個裝置的格式 (`None` 是關閉) 有結果了
+    SpatialFinished(String, Option<String>, Result<(), SpatialError>),
 }
 
 pub trait Audio {
@@ -100,8 +116,10 @@ pub trait Audio {
 
     /// 目前的裝置；同時開始接收新裝置的通知。
     fn devices(&mut self) -> Vec<Device>;
+    /// 重新取得這個裝置的所有介面，不改變任何設定。失敗時沿用原本的。
+    fn reopen(&mut self, device: &str);
     fn device_status(&self, device: &str) -> Option<DeviceStatus>;
-    fn default_device(&self) -> Option<String>;
+    fn default_device(&self, role: Role) -> Option<String>;
     /// 裝置上還沒結束的連線。重複呼叫時，同一條連線要有相同的編號。
     fn sessions(&mut self, device: &str) -> Vec<Session>;
     /// 連線已經結束時回傳 `None`。
@@ -120,7 +138,8 @@ pub trait Audio {
 
     /// 這個版本的 Windows 不支援時是 `false`。
     fn can_set_default(&self) -> bool;
-    fn set_default_device(&mut self, device: &str) -> Result<(), String>;
+    /// 只更改這個用途。
+    fn set_default_device(&mut self, device: &str, role: Role) -> Result<(), String>;
 
     /// 這個版本的 Windows 不支援時回傳 `None`。
     fn assigned_device(&self, process_id: u32) -> Option<Assigned>;

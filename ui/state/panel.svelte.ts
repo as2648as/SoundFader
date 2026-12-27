@@ -216,16 +216,26 @@ export class Panel {
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
         .filter(({ option, item }) => option.value === item.id)
-        .map(({ option }) => {
-          const name = this.#texts.say(option.name)
-          return { id: option.id, label: name, note: t('currentDevice', { name }) }
-        }),
+        .map(({ option }) => ({
+          id: option.id,
+          label: this.#texts.say(option.shortName ?? option.name),
+          note: t('currentDevice', { name: this.#texts.say(option.name) }),
+          symbol: option.symbol,
+        })),
       titleOptions: options
         .filter((option) => option.inTitle)
         .map((option) => {
-          const name = this.#texts.say(option.name)
+          const { say } = this.#texts
+          const name = say(option.name)
           const item = option.items.find(({ id }) => id === option.value)
-          return { id: option.id, name, label: `${name}：${item ? this.#texts.say(item.name) : '—'}` }
+          const off = item?.off ?? true
+          return {
+            id: option.id,
+            label: off ? say(option.shortName ?? option.name) : say(item!.shortName ?? item!.name),
+            note: `${name}：${item ? say(item.name) : '—'}`,
+            symbol: option.symbol,
+            off,
+          }
         }),
       engineInfo: engineInfo(plugins[group.plugin]),
     }
@@ -420,7 +430,7 @@ export class Panel {
     if (!group.systemDevice) return []
     const device = group.systemDevice.id
     return Object.values(this.#data.options).flatMap((option) => {
-      const item = option.items.find(({ systemDevice }) => systemDevice === device)
+      const item = option.items.find(({ systemDevice, hidden }) => systemDevice === device && !hidden)
       return item ? [{ option, item }] : []
     })
   }
@@ -455,7 +465,7 @@ export class Panel {
     for (const option of this.#optionsOf(id)) {
       sections.push({
         heading: { text: this.#texts.say(option.name), source: this.#data.plugins[option.plugin]?.name ?? '' },
-        items: option.items.map(({ id: itemId, name }) =>
+        items: option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name }) =>
           item(
             'radio',
             `${MENU.option}\n${option.id}\n${itemId}`,
@@ -470,7 +480,8 @@ export class Panel {
       const items = this.#deviceItems(group).map(({ option, item: { id: itemId } }) => {
         const current = option.value === itemId
         const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
-        return item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        return { ...choice, symbol: option.symbol }
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }

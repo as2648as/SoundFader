@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Session, SessionId, SessionStatus, Spatial,
+    Assigned, Audio, Device, DeviceStatus, Event, Role, Session, SessionId, SessionStatus, Spatial,
 };
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::windows_audio::{Signal, WindowsAudio};
@@ -33,11 +33,14 @@ impl Audio for ReadOnly {
     fn devices(&mut self) -> Vec<Device> {
         self.0.devices()
     }
+    fn reopen(&mut self, device: &str) {
+        self.0.reopen(device);
+    }
     fn device_status(&self, device: &str) -> Option<DeviceStatus> {
         self.0.device_status(device)
     }
-    fn default_device(&self) -> Option<String> {
-        self.0.default_device()
+    fn default_device(&self, role: Role) -> Option<String> {
+        self.0.default_device(role)
     }
     fn sessions(&mut self, device: &str) -> Vec<Session> {
         self.0.sessions(device)
@@ -79,7 +82,7 @@ impl Audio for ReadOnly {
     fn set_session_mute(&mut self, _: SessionId, _: bool) -> Refused {
         refuse()
     }
-    fn set_default_device(&mut self, _: &str) -> Refused {
+    fn set_default_device(&mut self, _: &str, _: Role) -> Refused {
         refuse()
     }
     fn assign_device(&mut self, _: u32, _: &Assigned) -> Refused {

@@ -266,6 +266,17 @@ pub struct State {
     /// 不受 `watch` 限制，改變時就回報
     #[serde(skip_serializing_if = "is_default")]
     pub groups: Vec<AvailabilityItem>,
+    /// 剛才嘗試後才知道在這裡不能用的項目，例如沒有授權
+    #[serde(skip_serializing_if = "is_default")]
+    pub unusable: Vec<UnusableItem>,
+}
+
+/// 選項的一個項目在這裡不能用。SoundFader 會把它從清單隱藏，使用者可以重新顯示。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct UnusableItem {
+    pub option: String,
+    pub item: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

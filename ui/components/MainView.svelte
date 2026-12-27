@@ -3,8 +3,9 @@
   import { locale, t } from '../i18n/index.svelte.ts'
   import { cardWidth } from '../layout/overview.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import type { ChannelEvents, GroupView, OutputEvents } from '../state/view.ts'
+  import type { ChannelEvents, OutputEvents } from '../state/view.ts'
   import GroupOptions from './GroupOptions.svelte'
+  import GroupTitle from './GroupTitle.svelte'
   import OutputGroup from './OutputGroup.svelte'
   import OutputNav from './OutputNav.svelte'
   import PadArea from './PadArea.svelte'
@@ -91,10 +92,6 @@
   }
 </script>
 
-{#snippet groupOptions(shown: GroupView)}
-  <GroupOptions group={shown} onmenu={(x, y) => onchannelmenu(shown.id, x, y)} />
-{/snippet}
-
 <OutputNav
   groups={panel.groups}
   selected={single && group ? group.id : null}
@@ -108,7 +105,7 @@
 >
   <div class="content">
     <main class="scroll">
-      {#if single && group}{@render groupOptions(group)}{/if}
+      {#if single && group}<GroupOptions {group} onmenu={(x, y) => onchannelmenu(group.id, x, y)} />{/if}
       <div class={['frame', { fills }]}>
         <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -138,11 +135,11 @@
             >
               {#each panel.groups as shown (shown.id)}
                 <section class="card" data-group={shown.id} aria-label={shown.name}>
-                  <h3 style:text-align={settings.align}>
-                    {shown.name}
-                    {#if settings.engineInfo === 'group' && shown.engineInfo}<small>{shown.engineInfo}</small>{/if}
-                  </h3>
-                  {@render groupOptions(shown)}
+                  <GroupTitle
+                    group={shown}
+                    showEngineInfo={settings.engineInfo === 'group'}
+                    onmenu={(x, y) => onchannelmenu(shown.id, x, y)}
+                  />
                   <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
                 </section>
               {/each}
@@ -205,8 +202,8 @@
 
   /* 標題有選項時多佔一行，推桿讓出同樣的高度，最小的視窗才不用捲動 */
   main:has(> :global(.options)) .fills {
-    --fader-flex: 1 1 84px;
-    --fader-min: 84px;
+    --fader-flex: 1 1 68px;
+    --fader-min: 68px;
 
     min-height: 255px;
   }
@@ -262,19 +259,6 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background: var(--panel);
-  }
-
-  h3 {
-    margin: 0 0 4px;
-    font-size: 14px;
-  }
-
-  small {
-    display: block;
-    color: var(--dim);
-    font-size: 11px;
-    font-weight: 400;
-    line-height: 14px;
   }
 
   /* 直向且自動高度：卡片填滿視窗，推桿至少 150px，空間不足才捲動 */

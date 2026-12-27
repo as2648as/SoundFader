@@ -199,6 +199,8 @@ pub struct OptionView {
     pub pending: bool,
     pub targets: Vec<Id>,
     pub in_title: bool,
+    pub short_name: Option<Say>,
+    pub symbol: Option<String>,
     pub moves: bool,
     pub risky: bool,
     pub enabled: bool,
@@ -209,6 +211,10 @@ pub struct OptionView {
 pub struct OptionItemView {
     pub id: String,
     pub name: Say,
+    pub short_name: Option<Say>,
+    pub off: bool,
+    /// 不列在選單；使用中的一律是 `false`
+    pub hidden: bool,
     pub system_device: Option<String>,
 }
 
@@ -402,6 +408,13 @@ impl Snapshot {
                         .map(|item| OptionItemView {
                             id: item.id.clone(),
                             name: Say::label(plugin, &item.name),
+                            short_name: item
+                                .short_name
+                                .as_ref()
+                                .map(|name| Say::label(plugin, name)),
+                            off: item.off,
+                            hidden: layout.is_item_hidden(&key, &item.id)
+                                && !matches!(&tuning.value, Some(Value::Choice(value)) if *value == item.id),
                             system_device: item.system_device.clone(),
                         })
                         .collect(),
@@ -418,6 +431,11 @@ impl Snapshot {
                         })
                         .collect(),
                     in_title: option.in_title,
+                    short_name: option
+                        .short_name
+                        .as_ref()
+                        .map(|name| Say::label(plugin, name)),
+                    symbol: option.symbol.clone(),
                     moves: option.moves,
                     risky: option.risky,
                     enabled: tuning.ready,
