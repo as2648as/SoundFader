@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use sf_protocol::{ChannelPair, Value};
+use sf_protocol::{Availability, ChannelPair, Value};
 
 use crate::catalog::RouteRequest;
 use crate::core::Core;
@@ -102,6 +102,20 @@ impl Core {
         Ok(id)
     }
 
+    /// 列出軟體裡已經接通的路由，不會建立新的；加入前就已經中斷時，顯示成不存在。
+    pub fn adopt_routes(&mut self, group: &str, route: RouteSpec) -> Result<Id, Error> {
+        let routes = self.check_routes(group, &[route], None)?;
+        let plugin = self.plugin_of(group).map(str::to_owned).unwrap_or_default();
+        let id = self.layout.new_id('f');
+        let fader = self.new_fader(&plugin, group, Origin::Routes { routes });
+        self.layout.faders.insert(id.clone(), fader);
+        self.join_group(group, &id);
+        self.layout_changed = true;
+        self.missing.insert(id.clone());
+        self.resolve_fader(&id);
+        Ok(id)
+    }
+
     fn start_route(&mut self, id: &str, by: By) {
         self.layout_changed = true;
         self.missing.remove(id);
@@ -124,7 +138,9 @@ impl Core {
         let plugin = self
             .plugins
             .get(&group.plugin)
-            .filter(|plugin| plugin.connected() && !self.missing.contains(group_id))
+            .filter(|plugin| {
+                plugin.connected() && self.availability(group_id) != Availability::Absent
+            })
             .ok_or_else(|| Error::Offline(group_id.to_owned()))?;
         if group.last.channels.is_empty() {
             return Err(Error::Unsupported("這個群組不能新增推桿"));

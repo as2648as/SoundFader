@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{Resolve, Run, Set, SetItem, Text, Value, Watch};
+use sf_protocol::{OnReturn, Resolve, Run, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
 use crate::catalog::{Lacking, Resolving};
@@ -183,6 +183,7 @@ pub struct Core {
     pub(crate) lacking: BTreeMap<Id, Lacking>,
     /// 重新出現的推桿，要套用記住的音量，不採用軟體目前的值
     pub(crate) returning: BTreeSet<Id>,
+    pub(crate) on_return: OnReturn,
     pub(crate) solo: BTreeSet<Id>,
     pub(crate) engaged: Vec<Engaged>,
     pub(crate) held: BTreeMap<Id, u64>,
@@ -256,6 +257,11 @@ impl Core {
             })
             .collect();
         core
+    }
+
+    /// 程式或裝置再次出現時，要不要套用上次記住的音量與靜音。預設不套用，以軟體目前的值為準。
+    pub fn set_on_return(&mut self, on_return: OnReturn) {
+        self.on_return = on_return;
     }
 
     pub fn layout(&self) -> &Layout {
@@ -525,6 +531,16 @@ impl Core {
             }
         }
         self.plugins = plugins;
+    }
+
+    /// 送出的設定與指令是否都有結果。關閉插件前要先等到，否則最後的還原可能沒送到軟體。
+    pub fn is_settled(&self, plugin: &str) -> bool {
+        self.plugins.get(plugin).is_none_or(|plugin| {
+            !plugin.connected()
+                || plugin.in_flight.is_none()
+                    && plugin.queue.is_empty()
+                    && plugin.items.values().all(|item| item.pending.is_none())
+        })
     }
 
     /// 下一個需要呼叫 [`Core::tick`] 的時間。

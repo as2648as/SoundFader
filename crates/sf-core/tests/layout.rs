@@ -6,7 +6,7 @@ mod support;
 use std::collections::BTreeSet;
 
 use sf_core::{Effect, Error, Event, FaderPatch, Key, Mode, RouteRequest, RouteSpec};
-use sf_protocol::{Choice, Db, Direction, Scope, SystemDevice, Value};
+use sf_protocol::{Availability, Choice, Db, Direction, Scope, SystemDevice, Value};
 use support::*;
 
 fn hide(desk: &mut Desk, id: &str, hidden: bool) {
@@ -77,6 +77,28 @@ fn 重新連線後路由已不在軟體裡_不自動建立() {
     desk.connect(MIXER);
     assert!(desk.sent(MIXER).is_empty());
     assert!(!desk.core.strip(&mic).ready);
+}
+
+#[test]
+fn 列出已經接通的路由_採用目前的值且不送出設定() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let music = desk.adopt("music", "main");
+
+    assert_eq!(desk.shown(&music), Some(-6.0));
+    assert!(desk.core.strip(&music).ready);
+    assert!(desk.sent(MIXER).is_empty());
+}
+
+#[test]
+fn 列出路由前已經在軟體裡移除_不建立並顯示成不存在() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let chat = desk.adopt("chat", "main");
+
+    let strip = desk.core.strip(&chat);
+    assert_eq!(strip.availability, Availability::Absent);
+    assert!(desk.sent(MIXER).is_empty());
 }
 
 #[test]

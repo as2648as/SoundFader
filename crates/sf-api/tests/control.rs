@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{AppAction, Client, ErrorCode};
+use sf_api::{AppAction, Client, ErrorCode, Output, Request};
 use sf_core::{Phase, PluginEvent};
 use sf_protocol::{Connection, Db, Meter, MeterItem};
 use support::*;
@@ -77,6 +77,24 @@ fn 調整一支推桿_只送出那支推桿的變更() {
     let faders = state["faders"].as_object().unwrap();
     assert_eq!(faders.keys().collect::<Vec<_>>(), [&mic]);
     assert_eq!(faders[&mic]["db"], -5.0);
+}
+
+#[test]
+fn 調整推桿_先送出變更再回覆() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    rig.run("state.subscribe", json!({}));
+    let request = Request {
+        id: 99,
+        method: "fader.set".to_owned(),
+        params: Some(json!({ "id": mic, "db": -5 })),
+    };
+    let outputs = rig.api.handle(rig.window, request, rig.time);
+    let at = |wanted: fn(&Output) -> bool| outputs.iter().position(wanted).unwrap();
+    let changed = at(|output| matches!(output, Output::Notify { .. }));
+    let reply = at(|output| matches!(output, Output::Reply { .. }));
+    assert!(changed < reply);
 }
 
 #[test]
@@ -449,4 +467,19 @@ fn 結束程式_解除獨奏() {
     let outputs = rig.api.shutdown(rig.time);
     rig.perform(outputs);
     assert_eq!(rig.software[MIXER].values["music>main.mute"], on(false));
+}
+
+#[test]
+fn 還原獨奏的設定還沒確認_插件還不能關閉() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    rig.add("music", "main");
+    rig.run("fader.solo", json!({ "id": mic, "solo": true }));
+    assert!(rig.api.is_settled(MIXER));
+
+    let outputs = rig.api.shutdown(rig.time);
+    assert!(!rig.api.is_settled(MIXER));
+    rig.perform(outputs);
+    assert!(rig.api.is_settled(MIXER));
 }

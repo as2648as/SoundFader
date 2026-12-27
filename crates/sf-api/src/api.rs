@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
-use sf_core::{By, Core, Effect, Failure, Id, Layout, Phase, PluginEvent, Session};
-use sf_protocol::{Resolve, Run, Set, Watch};
+use sf_core::{By, Core, Effect, Failure, Id, Layout, Phase, PluginEvent, RouteSpec, Session};
+use sf_protocol::{Catalog, OnReturn, Resolve, Run, Set, Watch};
 
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
@@ -361,14 +361,16 @@ impl Api {
             Ok(Answer::Later) => None,
             Err(error) => Some(Err(error)),
         };
+        let mut outputs = self.flush(time);
+        // 變更通知先送，畫面收到回覆時就已經有新的值，不會閃回舊的
         if let Some(result) = result {
-            self.outputs.push(Output::Reply {
+            outputs.push(Output::Reply {
                 connection,
                 id,
                 result,
             });
         }
-        self.flush(time)
+        outputs
     }
 
     /// 主程式完成 [`Output::App`] 的動作。
@@ -394,7 +396,7 @@ impl Api {
 
     pub fn plugin(&mut self, plugin: &str, event: PluginEvent, time: Time) -> Vec<Output> {
         self.state.core.plugin_event(plugin, event, time.ticks);
-        if self.state.core.phase(plugin) != Phase::Connected {
+        if !self.is_connected(plugin) {
             self.meters.silence(plugin);
         }
         self.flush(time)
@@ -433,6 +435,52 @@ impl Api {
     pub fn tick(&mut self, time: Time) -> Vec<Output> {
         self.state.core.tick(time.ticks);
         self.flush(time)
+    }
+
+    /// 見 [`Core::set_on_return`]。
+    pub fn set_on_return(&mut self, on_return: OnReturn) {
+        self.state.core.set_on_return(on_return);
+    }
+
+    /// 列出軟體裡已經接通的路由，不會建立新的。已經有推桿的略過。
+    pub fn adopt_routes(
+        &mut self,
+        routes: impl IntoIterator<Item = (Id, RouteSpec)>,
+        time: Time,
+    ) -> Vec<Output> {
+        for (group, route) in routes {
+            // 查詢期間使用者可能已經自己加入，或裝置剛移除
+            let _ = self.state.core.adopt_routes(&group, route);
+        }
+        self.flush(time)
+    }
+
+    /// 存檔讀不出來時告訴使用者；`restored` 代表已經用備份恢復。
+    pub fn report_damaged(&mut self, file: &str, restored: bool, time: Time) -> Vec<Output> {
+        self.post_damaged(file, restored, time);
+        self.flush(time)
+    }
+
+    /// 調整群組的預設順序；不算使用者的操作，所以沒有紀錄。
+    pub fn order_groups(&mut self, ids: &[Id], time: Time) -> Vec<Output> {
+        // 沒有這個群組時維持原本的順序
+        let _ = self.state.core.order_groups(ids);
+        self.flush(time)
+    }
+
+    /// 是否已經連到軟體。
+    pub fn is_connected(&self, plugin: &str) -> bool {
+        self.state.core.phase(plugin) == Phase::Connected
+    }
+
+    /// 插件最後一次的清單。
+    pub fn catalog(&self, plugin: &str) -> Option<&Catalog> {
+        self.state.core.catalog(plugin)
+    }
+
+    /// 送出的設定是否都有結果；結束或停用插件前要先等到。
+    pub fn is_settled(&self, plugin: &str) -> bool {
+        self.state.core.is_settled(plugin)
     }
 
     /// 結束程式前解除獨奏與「按住」。主程式要等插件確認或逾時才關閉插件。

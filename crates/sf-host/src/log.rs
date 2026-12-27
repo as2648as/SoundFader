@@ -13,6 +13,7 @@ const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// 避免一直輸出錯誤的插件寫滿硬碟。
 const MAX_BYTES_PER_DAY: u64 = 10 * 1024 * 1024;
 
+/// 主程式自己的紀錄也用它，`plugin_id` 就是檔名的開頭。
 pub struct PluginLog {
     dir: PathBuf,
     plugin_id: String,

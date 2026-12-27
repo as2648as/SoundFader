@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sf_protocol::{
-    Availability, AvailabilityItem, Catalog, ChannelPair, Db, Fader, Resolve, Resolved, Text, Watch,
+    Availability, AvailabilityItem, Catalog, ChannelPair, Db, Fader, OnReturn, Resolve, Resolved,
+    Text, Watch,
 };
 
 use crate::Key;
@@ -262,8 +263,9 @@ impl Core {
         let remembers = self
             .level(id)
             .is_some_and(|level| level.db.is_some() || level.mute.is_some());
-        // 剛連線時採用軟體目前的值；之後才出現的程式，套用上次記住的音量
-        if !absent && gone && !first && remembers {
+        // 剛連線時一律採用軟體目前的值；之後才出現的程式依設定處理
+        let reapply = self.on_return == OnReturn::Reapply && !first;
+        if !absent && gone && reapply && remembers {
             self.returning.insert(id.to_owned());
         }
     }

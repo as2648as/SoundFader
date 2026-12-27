@@ -275,6 +275,18 @@ impl Desk {
         self.try_add(ME, source, group).unwrap()
     }
 
+    /// 列出已經接通的路由，不建立新的。
+    pub fn adopt(&mut self, source: &str, group: &str) -> Id {
+        let group = self.group(MIXER, group);
+        let route = RouteSpec {
+            source: Key::new(MIXER, source),
+            channels: Vec::new(),
+        };
+        let id = self.core.adopt_routes(&group, route).unwrap();
+        self.run();
+        id
+    }
+
     pub fn volume(&mut self, id: &str, value: f64) {
         self.core.set_volume(ME, id, Db(value)).unwrap();
         self.run();

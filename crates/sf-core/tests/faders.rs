@@ -4,7 +4,7 @@
 mod support;
 
 use sf_core::{Error, FaderPatch};
-use sf_protocol::{Availability, AvailabilityItem, Db, State, Value, WhenAbsent};
+use sf_protocol::{Availability, AvailabilityItem, Db, OnReturn, State, Value, WhenAbsent};
 use support::*;
 
 #[test]
@@ -458,9 +458,10 @@ fn 插件沒有回覆_鎖住推桿直到重新啟動() {
     assert!(desk.core.strip(&mic).ready);
 }
 
-#[test]
-fn 程式關閉後重新出現_套用上次的音量與靜音() {
+/// 瀏覽器設為 -20 dB 並靜音後關閉，再以 0 dB、沒有靜音的狀態重新出現。
+fn browser_returns(on_return: OnReturn) -> Desk {
     let mut desk = Desk::new();
+    desk.core.set_on_return(on_return);
     desk.connect(APPS);
     let browser = desk.listed("browser");
     desk.volume(&browser, -20.0);
@@ -479,9 +480,24 @@ fn 程式關閉後重新出現_套用上次的音量與靜音() {
     software.values.insert("browser.volume".to_owned(), db(0.0));
     software.values.insert("browser.mute".to_owned(), on(false));
     desk.relist(APPS);
+    desk
+}
 
+#[test]
+fn 設定為重新套用時程式關閉後重新出現_套用上次的音量與靜音() {
+    let desk = browser_returns(OnReturn::Reapply);
     assert_eq!(*desk.value(APPS, "browser.volume"), db(-20.0));
     assert_eq!(*desk.value(APPS, "browser.mute"), on(true));
+}
+
+#[test]
+fn 沒有設定重新套用時程式關閉後重新出現_採用軟體目前的值且不送出設定() {
+    let desk = browser_returns(OnReturn::Leave);
+    let browser = desk.listed("browser");
+    assert_eq!(desk.shown(&browser), Some(0.0));
+    assert!(!desk.muted(&browser));
+    // 只有關閉前使用者自己調整的那兩次
+    assert_eq!(desk.sent(APPS).len(), 2);
 }
 
 #[test]

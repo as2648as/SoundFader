@@ -167,6 +167,19 @@ impl Api {
         }
     }
 
+    pub(super) fn post_damaged(&mut self, file: &str, restored: bool, time: Time) {
+        let title = Say::key("file.damaged").with("file", file);
+        let mut message = Message::new("file.damaged", title);
+        message.level = MessageLevel::Warning;
+        message.attention = true;
+        message.body = Some(Say::key(if restored {
+            "file.damaged.restored"
+        } else {
+            "file.damaged.reset"
+        }));
+        self.messages.post(message, time.utc);
+    }
+
     pub(super) fn retire_failures(&mut self, pad: &str) {
         let target = Jump::new(JumpKind::Pad, pad);
         for id in self.messages.retire("pad.failed", &target) {
