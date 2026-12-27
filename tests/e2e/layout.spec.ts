@@ -56,6 +56,56 @@ for (const language of LANGUAGES) {
   })
 }
 
+/** 找出編輯側欄裡被切掉，或讓側欄可以橫向捲動的地方。 */
+const findPanelProblems = (page: Page) =>
+  page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>('aside')!
+    const { left, right } = panel.getBoundingClientRect()
+    const problems: string[] = []
+    if (/\{\w+\}|undefined|\[object/.test(panel.innerText)) problems.push('有沒代入的文字')
+    if (left < 0 || right > innerWidth) problems.push('側欄超出視窗')
+    for (const element of panel.querySelectorAll<HTMLElement>('button, h2, h3, p, label, legend')) {
+      const box = element.getBoundingClientRect()
+      const cut = element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0
+      if (cut || box.left < left || box.right > right) problems.push(`超出範圍：${element.tagName} ${element.innerText}`)
+    }
+    return problems
+  })
+
+for (const language of LANGUAGES) {
+  test(`編輯版面 ${language}_各種寬度的側欄都放得下`, async ({ page }) => {
+    await page.evaluate((to) => {
+      window.panel.updateSettings({ language: to })
+      window.fakeCore.setWindows(true)
+      window.panel.editor.enter()
+    }, language)
+    const selections = [
+      { kind: 'channel', id: 'f2' },
+      { kind: 'channel', id: 'dac' },
+      { kind: 'newFader' },
+      { kind: 'pad', id: 'restart' },
+      { kind: 'pad', id: 'listen' },
+      { kind: 'newPad', x: 0, y: 1 },
+    ] as const
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const selection of selections) {
+        await page.evaluate((to) => window.panel.editor.select(to), selection)
+        const where = `${width} ${JSON.stringify(selection)}`
+        await expect.poll(() => findPanelProblems(page), where).toEqual([])
+        await expect.poll(() => findProblems(page), where).toEqual([])
+      }
+      for (const tab of ['look', 'actions'] as const) {
+        await page.evaluate((to) => {
+          window.panel.editor.select({ kind: 'pad', id: 'micall' })
+          window.panel.editor.padTab = to
+        }, tab)
+        await expect.poll(() => findPanelProblems(page), `${width} ${tab}`).toEqual([])
+      }
+    }
+  })
+}
+
 test('視窗最小時_單一輸出的五支推桿與名稱完整顯示', async ({ panel, page }) => {
   await page.setViewportSize({ width: 400, height: 520 })
   for (const id of ['f1', 'f2', 'f3', 'f4', 'dac']) {
