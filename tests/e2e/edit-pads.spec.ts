@@ -34,6 +34,20 @@ test.describe('移動與大小', () => {
     expect((await panel.core()).faders.f1.mute).toBe(false)
   })
 
+  test('編輯時按按鈕或空白鍵_只選取，不執行', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.addTalkPad())
+    const levels = async () => Object.values((await panel.core()).faders).map(({ mute, db }) => [mute, db])
+    const before = await levels()
+    for (const id of ['micall', 'talk']) {
+      await panel.pad(id).click()
+      await expect(panel.pad(id)).toHaveAttribute('aria-pressed', 'true')
+      await page.keyboard.press('Space')
+      await page.keyboard.down('Enter')
+      expect(await levels()).toEqual(before)
+      await page.keyboard.up('Enter')
+    }
+  })
+
   test('拖到另一顆按鈕上_對調位置', async ({ panel, page }) => {
     await drag(page, await center(page, '[data-pad=micall]'), await center(page, '[data-pad=restart]'))
     await expect.poll(() => place(panel, 'micall')).toEqual([4, 0, 2, 1])

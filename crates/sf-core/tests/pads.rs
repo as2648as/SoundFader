@@ -698,6 +698,21 @@ fn 選項有風險_不隨場景改變() {
 }
 
 #[test]
+fn 選項存檔後才變成有風險_套用場景時不改變() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let scene = desk.core.add_scene("日常".to_owned()).unwrap();
+    desk.change(APPS, "effect", choice("hall"));
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.options[0].risky = true;
+    desk.relist(APPS);
+
+    desk.apply_scene(&scene);
+
+    assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
+}
+
+#[test]
 fn 舊版存檔的場景沒有選項_音量仍讀得出來() {
     let scene: sf_core::Scene = serde_json::from_str(
         r#"{ "name": "日常", "values": { "f1": { "db": -3.0, "mute": true } } }"#,
