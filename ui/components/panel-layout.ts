@@ -25,15 +25,31 @@ export function fitTitles(view: HTMLElement) {
 
   fitColumn()
   const cut = (parent: Element) => [...parent.querySelectorAll('[data-title-text]')].some(isCut)
-  const strips = [...view.querySelectorAll<HTMLElement>('[data-strip]')]
-  // 總覽的排法可以同時有直向與橫向的群組
-  const iconsOnly =
-    (rows.length > 0 && showIconsOnly({ layout: 'rows', ...measureRow(rows[0]), truncated: rows.some(cut) })) ||
-    showIconsOnly({ layout: 'strips', strips: strips.map((strip) => ({ width: strip.offsetWidth, truncated: cut(strip) })) })
-  if (iconsOnly) {
-    view.setAttribute('data-icons-only', '')
-    fitColumn()
+  let iconsOnly = false
+  for (const group of view.querySelectorAll<HTMLElement>('.group')) {
+    group.removeAttribute('data-icons-only')
+    const groupRows = [...group.querySelectorAll<HTMLElement>('[data-row]')]
+    const groupStrips = [...group.querySelectorAll<HTMLElement>('[data-strip]')]
+    const iconKeys = [...group.querySelectorAll<HTMLElement>('[data-title-icon]')].map((icon) => {
+      const rendered = icon.firstElementChild
+      return rendered?.tagName === 'IMG'
+        ? `image:${rendered.getAttribute('src') ?? ''}`
+        : `svg:${rendered?.querySelector('path')?.getAttribute('d') ?? ''}`
+    })
+    const useIcons =
+      (groupRows.length > 0 &&
+        showIconsOnly({ layout: 'rows', ...measureRow(groupRows[0]), truncated: groupRows.some(cut) }, iconKeys)) ||
+      (groupStrips.length > 0 &&
+        showIconsOnly(
+          { layout: 'strips', strips: groupStrips.map((strip) => ({ width: strip.offsetWidth, truncated: cut(strip) })) },
+          iconKeys,
+        ))
+    if (useIcons) {
+      group.setAttribute('data-icons-only', '')
+      iconsOnly = true
+    }
   }
+  if (iconsOnly) fitColumn()
 }
 
 function measureRow(row: HTMLElement) {

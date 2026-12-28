@@ -39,3 +39,13 @@ test.each([
 ])('橫向%s_是否只留圖示正確', (_case, oneLine, faderWidth, rowWidth, truncated, expected) => {
   expect(showIconsOnly({ layout: 'rows', oneLine, faderWidth, rowWidth, truncated })).toBe(expected)
 })
+test('同群組有重複圖示_名稱保留文字', () => {
+  expect(showIconsOnly({ layout: 'rows', oneLine: true, faderWidth: 80, rowWidth: 300, truncated: true }, ['speaker', 'speaker'])).toBe(false)
+})
+test('直向同群組有重複圖示_名稱保留文字', () => {
+  expect(showIconsOnly({ layout: 'strips', strips: [{ width: 60, truncated: true }] }, ['speaker', 'speaker'])).toBe(false)
+})
+
+test('同群組圖示各不相同_保留只顯示圖示的排法', () => {
+  expect(showIconsOnly({ layout: 'rows', oneLine: true, faderWidth: 80, rowWidth: 300, truncated: true }, ['speaker', 'app-a'])).toBe(true)
+})

@@ -489,3 +489,32 @@ test.describe('排法不能用', () => {
     expect((await panel.core()).settings.layout).toBe('from-the-future')
   })
 })
+
+test('橫向同群組圖示重複_窄時保留文字且約三百二十七像素時推桿夠寬', async ({ page }) => {
+  await page.setViewportSize({ width: 1044, height: 800 })
+  await page.evaluate(async () => {
+    window.fakeCore.addManyOutputs()
+    const matrix = window.panel.groups.find(({ id }) => id === 'dac')!
+    await Promise.all(matrix.channels.map(({ id }) => window.fakeCore.request('fader.update', { id, icon: 'volume-high' })))
+    const ids = window.panel.groups.map(({ id }) => id)
+    await Promise.all(ids.slice(9).map((id) => window.fakeCore.request('group.update', { id, hidden: true })))
+    window.panel.updateSettings({ view: 'overview', layout: 'fill', directions: { overview: 'horizontal' } })
+  })
+  await arranged(page)
+  const width = await card(page, 'dac').evaluate((element) => element.getBoundingClientRect().width)
+  const faderWidth = await card(page, 'dac').locator('[role=slider]').first().evaluate((element) => element.getBoundingClientRect().width)
+  expect(width).toBe(328)
+  expect(faderWidth).toBeGreaterThanOrEqual(110)
+  await expect(card(page, 'dac').locator('[data-title-text]').first()).toBeVisible()
+
+  await page.setViewportSize({ width: 620, height: 520 })
+  await page.evaluate(async () => {
+    await Promise.all(window.panel.groups.map(({ id }) => window.fakeCore.request('group.update', { id, hidden: false })))
+    window.panel.updateSettings({ layout: 'pack', layoutOptions: { pack: { columns: '3' } } })
+  })
+  await arranged(page)
+  const narrowWidth = await card(page, 'dac').evaluate((element) => element.getBoundingClientRect().width)
+  expect(narrowWidth).toBeLessThan(200)
+  await expect(card(page, 'dac').locator('.group')).not.toHaveAttribute('data-icons-only')
+  await expect(card(page, 'dac').locator('[data-title-text]').first()).toBeVisible()
+})
