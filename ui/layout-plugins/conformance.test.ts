@@ -14,6 +14,7 @@ test.each<[string, Partial<LayoutPlugin>, string]>([
   ['重疊', { arrange: ({ groups }) => ({ height: 900, boxes: Object.fromEntries(groups.map(({ id }) => [id, { x: 0, y: 0, width: 90, height: 900, form: 'rows' }])) }) }, '重疊'],
   ['修改輸入', { arrange: (input) => { input.groups.reverse(); return FALLBACK_LAYOUT.arrange(input) } }, 'TypeError'],
   ['每次結果不同', { arrange: (input) => ({ ...FALLBACK_LAYOUT.arrange(input), guides: { columns: Math.random(), rowHeight: 1 } }) }, '結果不同'],
+  ['挑到別的群組的推桿', { select: ({ groups }) => (groups[1] ? { [groups[0].id]: [groups[1].faders[0].id] } : {}) }, '沒有推桿'],
   ['看不懂存的內容', { arrange: (input) => { if (input.shared !== null) throw new Error('壞掉'); return FALLBACK_LAYOUT.arrange(input) } }, '壞掉'],
 ])('%s_檢查列出原因', (_, change, reason) => {
   const plugin = { ...FALLBACK_LAYOUT, ...change }

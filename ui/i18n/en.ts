@@ -48,6 +48,8 @@ export const en: Messages = {
   foldOthers: 'Collapse other groups',
   unfoldAll: 'Expand all groups',
   foldedFaders: '{count} faders',
+  concealedFaders: 'Faders not shown',
+  concealedCount: '{count} not shown',
   hideHint: 'Show it again while editing',
   hideEverywhere: 'The same item in every group',
   allHidden: 'All groups are hidden',

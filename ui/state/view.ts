@@ -118,6 +118,8 @@ export interface MenuItem {
   kind: 'radio' | 'check' | 'action'
   checked: boolean
   enabled: boolean
+  /** 選了只跳到這裡，不執行其他操作。 */
+  jump?: Jump
 }
 
 export interface MenuView {

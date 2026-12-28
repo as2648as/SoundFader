@@ -27,6 +27,11 @@ export interface LayoutPlugin {
   edit?: Edit
   /** 是否適用「推桿高度」設定。 */
   usesFaderHeight: boolean
+  /**
+   * 挑選各群組要顯示的推桿與順序；只列要改變的群組，沒列的用預設：展開時全部，折疊時只有總輸出。
+   * 在 `arrange` 之前執行，主程式依結果算出 `forms`。
+   */
+  select?(input: SelectInput): Record<string, string[]>
   arrange(input: Input): Result
   change?(input: Input, action: Action): Change
 }
@@ -49,7 +54,7 @@ export type OptionValue = string | boolean | number
 
 export type Direction = 'vertical' | 'horizontal'
 
-/** 直向推桿、橫向推桿，以及只有一行的總輸出 (只有折疊的群組可以用)。 */
+/** 直向推桿、橫向推桿，以及只有一行的總輸出 (折疊後只顯示總輸出的群組才有)。 */
 export type Form = 'strips' | 'rows' | 'line'
 
 export interface Size {
@@ -83,13 +88,20 @@ export interface Input {
   shared: Json | null
 }
 
+/** 挑選推桿時還不知道大小，才不會大小決定推桿、推桿又決定大小。 */
+export interface SelectInput extends Pick<Input, 'direction' | 'options' | 'shared'> {
+  groups: Omit<Group, 'forms' | 'shown'>[]
+}
+
 export interface Group {
   id: string
-  /** 使用者折疊了這個群組；目前只顯示總輸出。 */
+  /** 使用者折疊了這個群組。 */
   folded: boolean
   /** 依畫面順序，包含總輸出。折疊時仍列出全部，不含使用者隱藏的。 */
   faders: Fader[]
-  /** 這個群組可以用的呈現方式。`strips` 與 `rows` 一定有。 */
+  /** 目前顯示哪些推桿：`select` 挑選的，沒有挑選時是預設的。 */
+  shown: string[]
+  /** 這個群組可以用的呈現方式，大小依顯示的推桿計算。`strips` 與 `rows` 一定有。 */
   forms: Partial<Record<Form, Sizes>>
   /** 這個插件上次替它存的內容；看不懂時要自行補上合理的結果。 */
   data: Json | null

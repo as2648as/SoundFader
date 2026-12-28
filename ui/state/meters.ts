@@ -159,13 +159,17 @@ export class MeterBoard {
 
   /** 任一個過載時，在元素加上 data-overload。 */
   overload(ids: () => readonly string[], element: HTMLElement): () => void {
-    let shown = element.hasAttribute('data-overload')
-    return this.#register(() => {
+    let shown = false
+    const stop = this.#register(() => {
       const overloaded = ids().some((id) => this.isOverloaded(id))
       if (overloaded === shown) return
       shown = overloaded
       element.toggleAttribute('data-overload', overloaded)
     })
+    return () => {
+      stop()
+      element.toggleAttribute('data-overload', false)
+    }
   }
 
   /** 靜音鈕的明暗。CSS 無限動畫會讓 CPU 從約 1% 升到 4%，所以和音量表一起更新。 */

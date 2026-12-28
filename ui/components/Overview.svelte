@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import type { LayoutPlugin } from '../layout-plugins/api.ts'
+  import type { Fader, LayoutPlugin } from '../layout-plugins/api.ts'
   import { formFor } from '../layout/fallback.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -23,6 +23,9 @@
 
   let { panel, events, onmenu, onproblem }: Props = $props()
 
+  /** 操作推桿時，每隔這麼久看一次停下來了沒有。 */
+  const STILL_MS = 300
+
   const { editor } = $derived(panel)
   const settings = $derived(panel.settings)
   const plugin = $derived(panel.layout)
@@ -42,12 +45,17 @@
       groups: panel.groups.map((group) => ({
         id: group.id,
         hidden: group.hidden,
-        faders: fadersOf(group),
-        content: contentOf(group),
+        folded: group.folded,
+        faders: steadyFaders(group),
+        contentOf: (picked) => contentOf(group, picked),
         data: group.layoutData,
       })),
     }),
-    { problem: (failed) => onproblem(failed), ran: (layout) => panel.layoutRan(layout) },
+    {
+      problem: (failed) => onproblem(failed),
+      ran: (layout) => panel.layoutRan(layout),
+      picked: (picked) => (panel.picked = picked),
+    },
   )
   const drag = new GroupDrag({
     editor: () => editor,
@@ -55,13 +63,55 @@
     settle: () => layout.update(cards, true),
   })
 
-  const contentOf = (group: GroupView) => ({
-    folded: group.folded,
-    strips: splitFaders(group).shown.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
-    fixed: {
-      vertical: direction === 'vertical' ? height : null,
-      horizontal: direction === 'horizontal' ? height : null,
+  function contentOf(group: GroupView, picked: string[] | undefined) {
+    const { shown, masterOnly } = splitFaders(group, picked)
+    return {
+      masterOnly,
+      strips: shown.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
+      fixed: {
+        vertical: direction === 'vertical' ? height : null,
+        horizontal: direction === 'horizontal' ? height : null,
+      },
+    }
+  }
+
+  /** 正在拖曳音量的推桿；滑鼠可能已經離開它。 */
+  const held = new Set<string>()
+  const channelEvents: ChannelEvents = $derived({
+    ...events,
+    hold: (id, isHeld) => {
+      if (isHeld) held.add(id)
+      else held.delete(id)
+      events.hold(id, isHeld)
     },
+  })
+  /** 正在拖曳、輸入數值，或滑鼠停在推桿上。 */
+  const isOperating = () =>
+    held.size > 0 ||
+    drag.active !== null ||
+    editor.order !== null ||
+    cards.querySelector('[data-channel]:hover, [data-channel] input:focus') !== null
+
+  const faders = $derived(panel.groups.flatMap(fadersOf))
+  /** 轉成文字比較，音量改變時不變。 */
+  const states = $derived(JSON.stringify(faders))
+  /** 排法看到的推桿狀態。操作推桿時先不更新，避免操作到一半推桿跑掉；停下後才跟上。 */
+  let steady = $state.raw<ReadonlyMap<string, Fader>>(new Map())
+  const steadyFaders = (group: GroupView) => fadersOf(group).map((fader) => steady.get(fader.id) ?? fader)
+
+  $effect(() => {
+    void states
+    const accept = () => (steady = new Map(untrack(() => faders).map((fader) => [fader.id, fader])))
+    if (!untrack(isOperating)) {
+      accept()
+      return
+    }
+    const timer = setInterval(() => {
+      if (isOperating()) return
+      clearInterval(timer)
+      accept()
+    }, STILL_MS)
+    return () => clearInterval(timer)
   })
 
   /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗與推桿高度時不播。 */
@@ -84,7 +134,7 @@
       panel.groups.map((group) => [
         group.name,
         group.titleOptions,
-        fadersOf(group),
+        steadyFaders(group),
         group.channels.map(({ title, titleStyle, missing }) => [title, titleStyle, missing]),
       ]),
     ]),
@@ -163,7 +213,7 @@
     ></div>
   {/if}
   {#each panel.groups as group (group.id)}
-    {const { shown, concealed } = $derived(splitFaders(group))}
+    {const { shown, concealed, masterOnly } = $derived(splitFaders(group, panel.picked[group.id]))}
     {const form = $derived(layout.forms[group.id] ?? formFor(direction))}
     <section
       class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.id === group.id }]}
@@ -187,9 +237,9 @@
         direction={form === 'strips' ? 'vertical' : 'horizontal'}
         look={settings}
         effects={settings.effects}
-        {events}
+        events={channelEvents}
         compact
-        folded={group.folded}
+        folded={masterOnly}
       />
       {#if edit.resize && !group.hidden}
         <span

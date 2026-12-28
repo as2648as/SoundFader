@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
 import layouts from '../../plugins/layouts/layouts.ts'
-import { actionsFor, brokenCases, casesFor } from '../../ui/layout-plugins/conformance.ts'
+import { actionsFor, brokenCases, casesFor, selectInputOf } from '../../ui/layout-plugins/conformance.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
-import type { Job } from './layout-worker.ts'
+import { runJob, type Job } from './layout-job.ts'
 
 let script: string
 
@@ -28,8 +28,9 @@ for (const plugin of [...layouts, createTestCells()]) {
     })
     await page.goto('http://layouts.test/')
     const some = casesFor(plugin).filter((_, index) => index % 5 === 0)
-    const cases = [...some, ...some.slice(0, 30).flatMap(brokenCases)]
+    const cases = [...some, ...some.slice(0, 30).flatMap((one) => brokenCases(plugin, one))]
     const jobs = cases.flatMap(({ input }): Job[] => [
+      ...(plugin.select ? [{ plugin: plugin.id, select: selectInputOf(input) }] : []),
       { plugin: plugin.id, input },
       ...actionsFor(plugin, input).map((action) => ({ plugin: plugin.id, input, action })),
     ])
@@ -44,6 +45,6 @@ for (const plugin of [...layouts, createTestCells()]) {
         }),
       JSON.stringify(jobs),
     )
-    expect(results).toEqual(jobs.map(({ input, action }) => (action ? plugin.change!(input, action) : plugin.arrange(input))))
+    expect(results).toEqual(jobs.map((job) => runJob(plugin, job)))
   })
 }

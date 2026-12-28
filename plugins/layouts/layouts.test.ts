@@ -21,6 +21,7 @@ const sizes = (min: number, natural: [number, number], max: [number, number]): S
 const group = (id: string, { width = 200, height = 200, folded = false } = {}): Group => ({
   id,
   folded,
+  shown: [],
   faders: Array.from({ length: Math.round((height - 58) / 46) }, (_, index) => ({
     id: `${id}-${index}`,
     master: index === 0,

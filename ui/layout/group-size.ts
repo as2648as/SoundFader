@@ -9,7 +9,8 @@ export interface StripKind {
 export interface Content {
   /** 目前顯示的推桿。 */
   strips: readonly StripKind[]
-  folded: boolean
+  /** 折疊後只剩總輸出。 */
+  masterOnly: boolean
   /** 使用者固定的推桿高度；null 是自動。 */
   fixed: { vertical: number | null; horizontal: number | null }
 }
@@ -28,29 +29,29 @@ const WIDTHS: Record<Form, { min: number; natural: number; max: number }> = {
 }
 const HIGHEST = 560
 
-function widthsOf(form: Form, { strips, folded }: Content) {
+function widthsOf(form: Form, { strips, masterOnly }: Content) {
   if (form !== 'strips') return WIDTHS[form]
   const { min, natural: title, max } = WIDTHS.strips
   const wanted = strips.reduce(
     (width, { isMaster, iconOnly }) => width + STRIP.gap + (isMaster ? STRIP.master : iconOnly ? STRIP.icon : STRIP.text),
     STRIP.edges,
   )
-  const natural = folded ? title : Math.max(title, wanted)
-  return { min: folded ? 84 : min, natural, max: natural * max }
+  const natural = masterOnly ? title : Math.max(title, wanted)
+  return { min: masterOnly ? 84 : min, natural, max: natural * max }
 }
 
-function estimatedHeight(form: Form, { strips, folded, fixed }: Content): number {
+function estimatedHeight(form: Form, { strips, masterOnly, fixed }: Content): number {
   if (form === 'line') return 78
   if (form === 'strips') return 188 + (fixed.vertical ?? FADER.usual)
-  if (folded) return 84
+  if (masterOnly) return 84
   const masters = strips.filter(({ isMaster }) => isMaster).length
   return ROW.title + strips.length * (fixed.horizontal ?? ROW.usual) + masters * ROW.master
 }
 
 /** 直向只有推桿可以縮短，橫向放不下時在群組裡捲動；其他的再矮就會被切掉。 */
-function leastHeight(form: Form, { folded, fixed }: Content, height: number): number {
+function leastHeight(form: Form, { masterOnly, fixed }: Content, height: number): number {
   if (form === 'strips' && fixed.vertical === null) return height - (FADER.usual - FADER.least)
-  if (form === 'rows' && !folded) return Math.min(height, ROW.title + ROW.usual)
+  if (form === 'rows' && !masterOnly) return Math.min(height, ROW.title + ROW.usual)
   return height
 }
 
@@ -60,13 +61,13 @@ export function sizesOf(form: Form, content: Content, height = estimatedHeight(f
   return {
     min: { width: min, height: leastHeight(form, content, height) },
     natural: { width: natural, height },
-    max: { width: max, height: content.folded && form !== 'strips' ? height : Math.max(height, highest) },
+    max: { width: max, height: content.masterOnly && form !== 'strips' ? height : Math.max(height, highest) },
   }
 }
 
-/** 折疊後只剩總輸出，才可以縮成一行。 */
+/** 只剩總輸出才可以縮成一行。 */
 export const formsOf = (content: Content): Group['forms'] => ({
   strips: sizesOf('strips', content),
   rows: sizesOf('rows', content),
-  ...(content.folded && { line: sizesOf('line', content) }),
+  ...(content.masterOnly && { line: sizesOf('line', content) }),
 })

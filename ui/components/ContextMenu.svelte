@@ -2,6 +2,7 @@
   import { t } from '../i18n/index.svelte.ts'
   import { Confirming } from './confirming.svelte.ts'
   import { placeMenu } from '../layout/popup.ts'
+  import type { Jump } from '../state/api.ts'
   import type { MenuView } from '../state/view.ts'
   import Menu from './base/Menu.svelte'
 
@@ -13,10 +14,12 @@
     onchoose: (id: string) => Promise<'done' | 'confirm'>
     /** 進入編輯並關閉選單。 */
     onedit: () => void
+    /** 跳到看得到目標的畫面並關閉選單。 */
+    onjump: (target: Jump) => void
     onclose: () => void
   }
 
-  let { menu, x, y, onchoose, onedit, onclose }: Props = $props()
+  let { menu, x, y, onchoose, onedit, onjump, onclose }: Props = $props()
 
   const EDIT = 'edit'
 
@@ -33,6 +36,8 @@
 
   async function choose(id: string) {
     if (id === EDIT) return onedit()
+    const { jump } = menu.sections.flatMap(({ items }) => items).find((item) => item.id === id)!
+    if (jump) return onjump(jump)
     if ((await onchoose(id)) === 'done') {
       onclose()
       return

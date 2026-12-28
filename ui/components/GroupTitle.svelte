@@ -8,7 +8,7 @@
 
   interface Props {
     group: GroupView
-    /** 折疊後看不到的推桿。 */
+    /** 折疊或被排法藏起來，看不到的推桿。 */
     concealed: ChannelView[]
     soloButton: boolean
     onmenu: (x: number, y: number) => void
@@ -27,9 +27,11 @@
   const soloed = $derived(soloButton && concealed.some((fader) => fader.soloed))
   const action = $derived(t(folded ? 'unfoldGroup' : 'foldGroup'))
   const count = $derived(concealed.length > 0 ? concealed.length : null)
+  const note = $derived(count === null ? '' : t(folded ? 'foldedFaders' : 'concealedCount', { count }))
 
   /** 看不到裡面的推桿時，改由箭頭表示過載。 */
-  const overload = (element: HTMLElement) => board.overload(() => group.channels.map(({ id }) => id), element)
+  const overload = (element: HTMLElement) =>
+    board.overload(() => (folded ? group.channels : concealed).map(({ id }) => id), element)
 
   function onclick(event: MouseEvent) {
     if (!(event.target as Element).closest('.options, [data-group-tool]')) ontoggle()
@@ -49,14 +51,14 @@
 
 <!-- 點標題任何地方只是捷徑，鍵盤用箭頭操作 -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class={['group-title', { folded, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
+<div class={['group-title', { folded, counted: count !== null, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
   <button
     type="button"
     class="arrow"
     aria-expanded={!folded}
-    aria-label="{group.name}：{action}{count === null ? '' : ` (${t('foldedFaders', { count })})`}"
-    title={action}
-    {@attach folded && overload}
+    aria-label="{group.name}：{action}{note && ` (${note})`}"
+    title={folded || !note ? action : `${action} (${note})`}
+    {@attach (folded || count !== null) && overload}
   >
     <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" /></svg>
     {#if count !== null}<span>{count}</span>{/if}
@@ -114,6 +116,9 @@
 
     &.folded {
       margin-bottom: var(--folded-title-margin, 2px);
+    }
+
+    &:is(.folded, .counted) {
       padding: 0 38px;
     }
 
@@ -191,7 +196,7 @@
     }
   }
 
-  .folded .arrow:global([data-overload]) {
+  .arrow:global([data-overload]) {
     color: var(--hot);
   }
 
@@ -244,7 +249,7 @@
 
   @container card (max-width: 290px) {
     .group-title,
-    .group-title.folded {
+    .group-title:is(.folded, .counted) {
       gap: 5px;
       padding-right: 0;
     }
@@ -264,11 +269,16 @@
       overflow: hidden;
     }
 
+    .group-title.counted:not(.folded, .movable) {
+      padding-left: 28px;
+      overflow: hidden;
+    }
+
     .arrow {
       min-width: 14px;
       padding: 0 1px;
 
-      > span {
+      .folded & > span {
         display: none;
       }
     }

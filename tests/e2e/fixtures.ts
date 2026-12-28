@@ -58,6 +58,52 @@ export const arranged = (page: Page) =>
     await new Promise((done) => requestAnimationFrame(done))
   })
 
+/** 總覽的一個群組。 */
+export const card = (page: Page, id: string) => page.locator(`[data-group=${id}]`)
+
+/** 打開總覽並選方向。 */
+export const overview = (page: Page, direction: 'vertical' | 'horizontal') =>
+  page.evaluate((to) => window.panel.updateSettings({ view: 'overview', directions: { overview: to } }), direction)
+
+/** 記下之後送到核心的操作。 */
+export const recordRequests = (page: Page) =>
+  page.evaluateHandle(() => {
+    const sent: { method: string; params: unknown }[] = []
+    const { fakeCore } = window
+    const request = fakeCore.request.bind(fakeCore)
+    fakeCore.request = (method, params) => {
+      sent.push({ method, params: structuredClone(params) })
+      return request(method, params)
+    }
+    return sent
+  })
+
+/** 找出重疊、超出，或內容被切掉的群組。 */
+export async function findProblems(page: Page): Promise<string[]> {
+  await arranged(page)
+  return page.evaluate(() => {
+    const view = document.querySelector('.view')!
+    const area = view.getBoundingClientRect()
+    const problems = view.scrollWidth > view.clientWidth + 1 ? ['出現橫向捲軸'] : []
+    const cards = [...view.querySelectorAll<HTMLElement>('.card')].map((element) => ({
+      element,
+      id: element.dataset.group!,
+      box: element.getBoundingClientRect(),
+    }))
+    for (const [index, { element, id, box }] of cards.entries()) {
+      if (box.left < area.left - 1 || box.right > area.left + view.clientWidth + 1) problems.push(`${id} 超出區域`)
+      if (element.scrollHeight > element.clientHeight + 1) problems.push(`${id} 少了 ${element.scrollHeight - element.clientHeight}px`)
+      for (const other of cards.slice(index + 1)) {
+        const [a, b] = [box, other.box]
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) {
+          problems.push(`${id} 和 ${other.id} 重疊`)
+        }
+      }
+    }
+    return problems
+  })
+}
+
 /** 每個測試都從同樣的面板開始，並確認過程中沒有任何錯誤，包含被內容安全政策擋下的樣式。 */
 export const test = base.extend<{ panel: PanelPage }>({
   panel: [async ({ page }, use) => {

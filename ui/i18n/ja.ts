@@ -48,6 +48,8 @@ export const ja: Messages = {
   foldOthers: 'ほかのグループを折りたたむ',
   unfoldAll: 'すべて展開',
   foldedFaders: 'フェーダー {count} 本',
+  concealedFaders: '表示されていないフェーダー',
+  concealedCount: '{count} 本は非表示',
   hideHint: '編集中に再表示できます',
   hideEverywhere: 'すべてのグループの同じ項目',
   allHidden: 'すべてのグループが非表示です',

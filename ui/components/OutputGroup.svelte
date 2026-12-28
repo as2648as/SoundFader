@@ -14,15 +14,19 @@
     direction: Direction
     /** 單一輸出的尺寸較大，總覽放在卡片內。 */
     compact: boolean
-    /** 總覽折疊的群組。 */
+    /** 總覽折疊後只剩總輸出的群組。 */
     folded?: boolean
   }
 
   let { group, channels = group.channels, look, effects, events, direction, compact, folded = false }: Props = $props()
 
-  // 看不到的推桿被 AI 改過時，標示在總推桿上
+  // 看不到的推桿被 AI 改過時，標示在總推桿上；沒有總推桿時標示在第一支
+  const mark = $derived(
+    folded ? group.aiMark : group.channels.find((channel) => channel.aiMark && !channels.includes(channel))?.aiMark,
+  )
+  const holder = $derived(channels.find(({ isMaster }) => isMaster) ?? channels[0])
   const marked = $derived(
-    folded ? channels.map((channel) => (channel.isMaster ? { ...channel, aiMark: group.aiMark } : channel)) : channels,
+    mark ? channels.map((channel) => (channel === holder ? { ...channel, aiMark: channel.aiMark ?? mark } : channel)) : channels,
   )
   const twoLines = $derived(channels.some((channel) => channel.titleStyle === 'both'))
 </script>

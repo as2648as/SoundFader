@@ -1,6 +1,6 @@
 /** 測試用的排法，接在內建的後面。 */
 import type { Page } from '@playwright/test'
-import type { Input, LayoutPlugin } from '../../ui/layout-plugins/api.ts'
+import type { Box, Input, LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
 import { openPanel } from './setup.ts'
 
@@ -23,6 +23,20 @@ function install(cells: LayoutPlugin) {
         return cells.arrange(input)
       },
     },
+    {
+      ...failing('test-hooks', 'Hooks', ({ area, direction, gap, groups }) => {
+        const form = direction === 'vertical' ? 'strips' : 'rows'
+        const boxes: Record<string, Box> = {}
+        let y = 0
+        for (const { id, forms } of groups) {
+          const { width, height } = forms[form]!.natural
+          boxes[id] = { x: 0, y, width: Math.min(width, area.width), height, form }
+          y += height + gap
+        }
+        return { height: y, boxes }
+      }),
+      select: (input) => window.layoutHooks?.select?.(input) ?? {},
+    },
     failing('test-throws', 'Throws', () => {
       throw new Error('測試')
     }),
@@ -43,6 +57,8 @@ declare global {
     slowRuns?: number
     /** 測試格子最後一次收到的內容。 */
     layoutInput?: Input
+    /** `test-hooks` 每個群組各佔一列，其他能力由各個測試決定。 */
+    layoutHooks?: Pick<LayoutPlugin, 'select'>
   }
 }
 

@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { openWithFakes } from './fake-layouts.ts'
-import { arranged, chooseLayout, expect, test } from './fixtures.ts'
+import { arranged, card, chooseLayout, expect, findProblems, overview, recordRequests, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
 declare global {
@@ -14,53 +14,10 @@ declare global {
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
-const card = (page: Page, id: string) => page.locator(`[data-group=${id}]`)
 const grip = (page: Page, id: string) => card(page, id).locator('[data-group-grip]')
 const shownOrder = (page: Page) =>
   page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).dataset.group!))
 const openPopup = (page: Page) => page.getByRole('button', { name: '總覽排法' }).click()
-
-const overview = (page: Page, direction: 'vertical' | 'horizontal') =>
-  page.evaluate((to) => window.panel.updateSettings({ view: 'overview', directions: { overview: to } }), direction)
-
-/** 記下之後送到核心的操作。 */
-const recordRequests = (page: Page) =>
-  page.evaluateHandle(() => {
-    const sent: { method: string; params: unknown }[] = []
-    const { fakeCore } = window
-    const request = fakeCore.request.bind(fakeCore)
-    fakeCore.request = (method, params) => {
-      sent.push({ method, params: structuredClone(params) })
-      return request(method, params)
-    }
-    return sent
-  })
-
-/** 找出重疊、超出，或內容被切掉的群組。 */
-async function findProblems(page: Page): Promise<string[]> {
-  await arranged(page)
-  return page.evaluate(() => {
-    const view = document.querySelector('.view')!
-    const area = view.getBoundingClientRect()
-    const problems = view.scrollWidth > view.clientWidth + 1 ? ['出現橫向捲軸'] : []
-    const cards = [...view.querySelectorAll<HTMLElement>('.card')].map((element) => ({
-      element,
-      id: element.dataset.group!,
-      box: element.getBoundingClientRect(),
-    }))
-    for (const [index, { element, id, box }] of cards.entries()) {
-      if (box.left < area.left - 1 || box.right > area.left + view.clientWidth + 1) problems.push(`${id} 超出區域`)
-      if (element.scrollHeight > element.clientHeight + 1) problems.push(`${id} 少了 ${element.scrollHeight - element.clientHeight}px`)
-      for (const other of cards.slice(index + 1)) {
-        const [a, b] = [box, other.box]
-        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) {
-          problems.push(`${id} 和 ${other.id} 重疊`)
-        }
-      }
-    }
-    return problems
-  })
-}
 
 for (const [name, prepare] of [
   ['4 個輸出', () => {}],

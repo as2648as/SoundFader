@@ -26,6 +26,7 @@ function watched<T>(run: () => T): T {
 
 const watch = (layout: LayoutPlugin): LayoutPlugin => ({
   ...layout,
+  ...(layout.select && { select: (input) => watched(() => layout.select!(input)) }),
   arrange: (input) => watched(() => layout.arrange(input)),
   ...(layout.change && { change: (input, action) => watched(() => layout.change!(input, action)) }),
 })

@@ -2,8 +2,10 @@ import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Json, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
+import type { Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
+import { splitFaders } from '../layout/group-faders.ts'
 import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
@@ -59,6 +61,7 @@ const MENU = {
   unfoldAll: 'unfoldAll',
   hide: 'hide',
   option: 'option',
+  find: 'find',
 } as const
 
 const fromDb = (db: Db) => (db === '-inf' ? -Infinity : db)
@@ -91,6 +94,8 @@ interface Sending {
 export class Panel {
   readonly meters = new MeterBoard()
   readonly editor: Editor
+  /** 總覽的排法挑選的推桿；沒有列出的群組用預設的。 */
+  picked = $state.raw<Picked>({})
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
@@ -695,12 +700,32 @@ export class Panel {
         items.push(item('action', MENU[kind], t(kind), false, true))
       }
       sections.push({ heading: null, items })
+      const concealed = this.#concealedItems(id)
+      if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
     const { hidden } = isGroup ? group : fader
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
     const hideNote = hidden ? '' : t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
     sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), note: hideNote }] })
     return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
+  }
+
+  /** 被總覽的排法藏起來的推桿；選了就跳到看得到它的畫面。因為折疊而看不到的，展開就有，不用列。 */
+  #concealedItems(group: string): MenuItem[] {
+    const picked = this.picked[group]
+    const view = this.groups.find(({ id }) => id === group)
+    if (!picked || !view) return []
+    return splitFaders(view, picked)
+      .concealed.filter(({ hidden }) => !hidden)
+      .map(({ id, title, soloed }) => ({
+        id: `${MENU.find}\n${id}`,
+        label: title,
+        note: soloed ? t('solo') : '',
+        kind: 'action',
+        checked: false,
+        enabled: true,
+        jump: { type: 'fader', id },
+      }))
   }
 
   /** 執行選單項目。回傳 `confirm` 時，要在 3 秒內再選一次才會執行。 */

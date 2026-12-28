@@ -1,5 +1,7 @@
 /** 總覽的主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, Box, Change, Input, Json, LayoutPlugin, Option, OptionValue, Result, Text } from '../layout-plugins/api.ts'
+import type { Action, Box, Change, Input, Json, LayoutPlugin, Option, OptionValue, Result, SelectInput, Text } from '../layout-plugins/api.ts'
+import { defaultShown } from './group-faders.ts'
+import { formsOf, type Content } from './group-size.ts'
 
 /** 和核心的限制相同。 */
 const MAX_DATA = 2048
@@ -26,6 +28,58 @@ function accepts(option: Option, value: unknown): boolean {
   if (option.type === 'choice') return option.choices.some((choice) => choice.value === value)
   if (option.type === 'toggle') return typeof value === 'boolean'
   return Number.isFinite(value) && (value as number) >= option.min && (value as number) <= option.max
+}
+
+export type Picked = Record<string, string[]>
+
+/** 挑選一個群組的推桿哪裡不正確；null 是可以使用。 */
+function pickProblem({ groups }: SelectInput, id: string, picked: unknown): string | null {
+  const group = groups.find((one) => one.id === id)
+  if (!group) return `沒有 ${id}`
+  if (!Array.isArray(picked) || picked.length === 0) return `${id} 至少要顯示一支推桿`
+  if (new Set(picked).size !== picked.length) return `${id} 的推桿重複`
+  const other: unknown = picked.find((fader) => !group.faders.some((one) => one.id === fader))
+  return other === undefined ? null : `${id} 沒有推桿 ${String(other)}`
+}
+
+/** 執行排法挑選推桿；不正確的群組不列在 `picked`，改用預設的。算太久時拋出 {@link TooSlow}。 */
+export function runSelect(plugin: LayoutPlugin, input: SelectInput): { picked: Picked; problems: string[] } {
+  const picked: Picked = {}
+  if (!plugin.select) return { picked, problems: [] }
+  let result: unknown
+  try {
+    result = timed(() => plugin.select!(input))
+  } catch (error) {
+    if (error instanceof TooSlow) throw error
+    return { picked, problems: [String(error)] }
+  }
+  if (typeof result !== 'object' || result === null) return { picked, problems: ['select 要傳回物件'] }
+  const problems: string[] = []
+  for (const [id, faders] of Object.entries(result)) {
+    const problem = pickProblem(input, id, faders)
+    if (problem === null) picked[id] = [...(faders as string[])]
+    else problems.push(problem)
+  }
+  return { picked, problems }
+}
+
+/** 還沒有推桿大小的輸入。 */
+export type Unsized = Omit<Input, 'groups'> & Pick<SelectInput, 'groups'>
+
+/** 先挑選推桿，再依挑選的算出大小，組成 `arrange` 的輸入。`contentOf` 傳回群組要畫的內容。 */
+export function prepare(
+  plugin: LayoutPlugin,
+  { groups, ...rest }: Unsized,
+  contentOf: (id: string, picked: string[] | undefined) => Content,
+): { input: Input; picked: Picked; problems: string[] } {
+  const { direction, options, shared } = rest
+  const { picked, problems } = runSelect(plugin, { direction, options, shared, groups })
+  const complete = groups.map((group) => ({
+    ...group,
+    shown: picked[group.id] ?? defaultShown(group),
+    forms: formsOf(contentOf(group.id, picked[group.id])),
+  }))
+  return { input: { ...rest, groups: complete }, picked, problems }
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */

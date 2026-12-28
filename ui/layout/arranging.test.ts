@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest'
-import type { Change, Input, LayoutPlugin, Result, Sizes } from '../layout-plugins/api.ts'
-import { optionsOf, runArrange, runChange, settle } from './arranging.ts'
+import type { Change, Fader, Input, LayoutPlugin, Result, SelectInput, Sizes } from '../layout-plugins/api.ts'
+import { optionsOf, runArrange, runChange, runSelect, settle } from './arranging.ts'
 
 const sizes: Sizes = {
   min: { width: 100, height: 80 },
   natural: { width: 200, height: 100 },
   max: { width: 400, height: 300 },
 }
-const group = (id: string) => ({ id, folded: false, faders: [], forms: { strips: sizes, rows: sizes }, data: null })
+const group = (id: string) => ({ id, folded: false, faders: [], shown: [], forms: { strips: sizes, rows: sizes }, data: null })
 const input: Input = {
   area: { width: 500, height: 300 },
   gap: 10,
@@ -46,6 +46,21 @@ test.each<[string, object, RegExp]>([
   ['整體高度不是數字', { height: Infinity }, /整體高度/],
 ])('排法的結果%s_不使用', (_case, change, reason) => {
   expect(() => runArrange(plugin({ ...good, ...change }), input)).toThrow(reason)
+})
+
+test('挑選推桿_不正確的群組用預設的並列出原因，其他群組照用', () => {
+  const faders = ['x', 'y'].map((id) => ({ id }) as Fader)
+  const groups = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, folded: false, faders, data: null }))
+  const input: SelectInput = { direction: 'vertical', options: {}, shared: null, groups }
+  const run = (select: () => unknown) => runSelect({ ...plugin(good), select: select as LayoutPlugin['select'] }, input)
+  const { picked, problems } = run(() => ({ a: ['y', 'x'], b: [], c: ['x', 'x'], d: ['z'], e: 'x', f: ['x'] }))
+  expect(picked).toEqual({ a: ['y', 'x'] })
+  expect(problems).toEqual(['b 至少要顯示一支推桿', 'c 的推桿重複', 'd 沒有推桿 z', 'e 至少要顯示一支推桿', '沒有 f'])
+  const thrown = run(() => {
+    throw new Error('壞掉')
+  })
+  expect(thrown).toEqual({ picked: {}, problems: ['Error: 壞掉'] })
+  expect(run(() => null).problems).toHaveLength(1)
 })
 
 test('區域比最小的還窄_可以縮到區域的寬度', () => {

@@ -40,7 +40,7 @@ function checkOption(where: string, option: unknown): asserts option is Option {
 
 function readLayout(plugin: string, value: unknown): LayoutPlugin {
   if (!isObject(value)) fail('匯出的陣列裡有不是排法的內容')
-  const { api, id, name, icon, options = [], edit = {}, usesFaderHeight, arrange, change } = value
+  const { api, id, name, icon, options = [], edit = {}, usesFaderHeight, select, arrange, change } = value
   if (typeof id !== 'string' || !/^[a-z0-9-]{1,32}$/.test(id)) fail(`代號「${String(id)}」只能用小寫英數與連字號，最多 32 個字`)
   const where = `排法 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
@@ -51,6 +51,7 @@ function readLayout(plugin: string, value: unknown): LayoutPlugin {
   for (const option of options as unknown[]) checkOption(where, option)
   if (new Set((options as Option[]).map(({ key }) => key)).size !== options.length) fail(`${where}的選項 key 重複`)
   if (typeof arrange !== 'function') fail(`${where}沒有 arrange`)
+  if (select !== undefined && typeof select !== 'function') fail(`${where}的 select 要是函式`)
   if (!isObject(edit)) fail(`${where}的 edit 要是物件`)
   const { move, resize, direction, reset } = edit as Edit
   if (move !== undefined && move !== 'order' && move !== 'free') fail(`${where}的 edit.move 要是 order 或 free`)
@@ -60,6 +61,7 @@ function readLayout(plugin: string, value: unknown): LayoutPlugin {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
     ...(JSON.parse(JSON.stringify({ api, name, icon, options, edit, usesFaderHeight })) as LayoutPlugin),
     id: `${plugin}/${id}`,
+    ...(select !== undefined && { select: (input) => layout.select!(input) }),
     arrange: (input) => layout.arrange(input),
     ...(typeof change === 'function' && { change: (input, action) => layout.change!(input, action) }),
   }

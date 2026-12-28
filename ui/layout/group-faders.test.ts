@@ -25,6 +25,19 @@ test('折疊的群組_只顯示總輸出，其餘都算看不到', () => {
   expect(split(true)).toEqual([['out'], ['a', 'b']])
 })
 
+test('排法挑選推桿_依它的順序，沒挑的算看不到；編輯時列出的隱藏推桿仍接在最後', () => {
+  const channels = [channel('a'), channel('b'), master, channel('c', { hidden: true })]
+  const split = (folded: boolean, picked: string[]) => {
+    const { shown, concealed, masterOnly } = splitFaders(group(channels, { folded }), picked)
+    return [ids(shown), ids(concealed), masterOnly]
+  }
+  expect(split(false, ['out', 'b'])).toEqual([['out', 'b', 'c'], ['a'], false])
+  expect(split(true, ['out', 'a'])).toEqual([['out', 'a'], ['b', 'c'], false])
+  expect(split(true, ['out'])).toEqual([['out'], ['a', 'b', 'c'], true])
+  // 剛移除的推桿，排法還沒重新挑選
+  expect(split(false, ['gone', 'a'])).toEqual([['a', 'c'], ['b', 'out'], false])
+})
+
 test('交給排法的推桿_依畫面順序，折疊時仍列出全部，不含使用者隱藏的', () => {
   const channels = [channel('b'), channel('a', { hidden: true }), master, channel('c')]
   for (const folded of [false, true]) expect(ids(fadersOf(group(channels, { folded })))).toEqual(['b', 'out', 'c'])

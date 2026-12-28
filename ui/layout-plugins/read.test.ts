@@ -24,6 +24,7 @@ test.each<[string, unknown, string]>([
   ['名稱沒有英文', { default: [{ ...cells, name: { ja: 'あ' } }] }, '英文'],
   ['沒有 arrange', { default: [{ ...cells, arrange: undefined }] }, 'arrange'],
   ['可以自由移動卻沒有 change', { default: [{ ...cells, change: undefined }] }, 'change'],
+  ['select 不是函式', { default: [{ ...cells, select: {} }] }, 'select'],
   ['預設值不在選項裡', { default: [{ ...cells, ...option({ default: '2' }) }] }, 'default'],
   ['不認得的選項類型', { default: [{ ...cells, ...option({ type: 'color' }) }] }, 'type'],
   ['數字的範圍相反', { default: [{ ...cells, ...option({ type: 'number', min: 5, max: 1, step: 1, default: 3 }) }] }, 'min'],

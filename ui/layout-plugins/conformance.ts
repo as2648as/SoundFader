@@ -1,8 +1,8 @@
 /** 每種排法都要通過的檢查；測試、檢查指令與 Web Worker 用同一組輸入。 */
-import { problemOf, runChange } from '../layout/arranging.ts'
-import { fadersOf, splitFaders } from '../layout/group-faders.ts'
-import { formsOf, sizesOf } from '../layout/group-size.ts'
-import type { Action, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result } from './api.ts'
+import { prepare, problemOf, runChange, runSelect, type Unsized } from '../layout/arranging.ts'
+import { fadersOf } from '../layout/group-faders.ts'
+import { sizesOf } from '../layout/group-size.ts'
+import type { Action, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
 
 const AREAS = [
   [90, 200],
@@ -41,20 +41,46 @@ export interface Case {
   input: Input
 }
 
-function group(index: number, count: number, folded: boolean, fixed: number | null): Group {
+function group(index: number, count: number, folded: boolean): Unsized['groups'][number] {
   const channels = Array.from({ length: count }, (_, order) => ({
     id: `g${index}-${order}`,
     isMaster: order === count - 1,
-    iconOnly: order % 3 === 2,
     muted: order % 2 === 0,
     soloed: order % 5 === 1,
     idle: order % 4 === 3,
     missing: order % 7 === 4 ? ('removed' as const) : null,
     hidden: false,
   }))
-  const content = { strips: splitFaders({ folded, channels }).shown, folded, fixed: { vertical: fixed && fixed * 4, horizontal: fixed } }
-  return { id: `g${index}`, folded, faders: fadersOf({ absent: false, channels }), forms: formsOf(content), data: null }
+  return { id: `g${index}`, folded, faders: fadersOf({ absent: false, channels }), data: null }
 }
+
+const isMasterOnly = ({ folded, faders, shown }: Pick<Group, 'folded' | 'faders' | 'shown'>) =>
+  folded && shown.every((id) => faders.find((fader) => fader.id === id)!.master)
+
+const ROW_HEIGHT = 80
+
+/** 和主程式一樣，先讓排法挑選推桿，再依挑選的填上大小；挑選不正確時用預設的，由另一項檢查列出原因。 */
+export function sized(plugin: LayoutPlugin, input: Unsized): Input {
+  const fixed = input.fixedHeight ? { vertical: ROW_HEIGHT * 4, horizontal: ROW_HEIGHT } : { vertical: null, horizontal: null }
+  return prepare(plugin, input, (id, picked) => {
+    const { faders, folded } = input.groups.find((one) => one.id === id)!
+    const all = faders.map((fader, index) => ({ id: fader.id, isMaster: fader.master, iconOnly: index % 3 === 2 }))
+    const shown = picked ?? all.filter(({ isMaster }) => isMaster || !folded).map((fader) => fader.id)
+    return {
+      strips: shown.map((fader) => all.find((one) => one.id === fader)!),
+      masterOnly: isMasterOnly({ faders, folded, shown }),
+      fixed,
+    }
+  }).input
+}
+
+/** `select` 收到的內容，沒有大小。 */
+export const selectInputOf = ({ direction, options, shared, groups }: Unsized): SelectInput => ({
+  direction,
+  options,
+  shared,
+  groups: groups.map(({ id, folded, faders, data }) => ({ id, folded, faders, data })),
+})
 
 /** 選項的每一種組合；數字用兩端與預設值。 */
 function optionSets({ options = [] }: LayoutPlugin): Record<string, OptionValue>[] {
@@ -79,11 +105,12 @@ export function casesFor(plugin: LayoutPlugin): Case[] {
       for (const [width, height] of AREAS) {
         for (const counts of GROUPS) {
           for (const [fold, isFolded] of Object.entries(FOLDS)) {
-            for (const fixed of plugin.usesFaderHeight ? [null, 80] : [null]) {
-              const groups = counts.map((count, index) => group(index, count, isFolded(index), fixed))
+            for (const fixedHeight of plugin.usesFaderHeight ? [false, true] : [false]) {
+              const groups = counts.map((count, index) => group(index, count, isFolded(index)))
+              const area = { width, height }
               cases.push({
-                name: `${direction} ${width} x ${height}, ${counts.length} groups, fold ${fold}, height ${fixed}, ${JSON.stringify(options)}`,
-                input: { area: { width, height }, gap: 10, direction, fixedHeight: fixed !== null, options, groups, shared: null },
+                name: `${direction} ${width} x ${height}, ${counts.length} groups, fold ${fold}, height ${fixedHeight ? ROW_HEIGHT : null}, ${JSON.stringify(options)}`,
+                input: sized(plugin, { area, gap: 10, direction, fixedHeight, options, groups, shared: null }),
               })
             }
           }
@@ -95,17 +122,20 @@ export function casesFor(plugin: LayoutPlugin): Case[] {
 }
 
 /** 每個群組與共用的內容都看不懂。 */
-export const brokenCases = ({ name, input }: Case): Case[] =>
-  BROKEN.map((data) => ({
-    name: `${name}, data ${JSON.stringify(data).slice(0, 40)}`,
-    input: { ...input, groups: input.groups.map((one) => ({ ...one, data: structuredClone(data) })), shared: structuredClone(data) },
-  }))
+export const brokenCases = (plugin: LayoutPlugin, { name, input }: Case): Case[] =>
+  BROKEN.map((data) => {
+    const groups = input.groups.map((one) => ({ ...one, data: structuredClone(data) }))
+    return {
+      name: `${name}, data ${JSON.stringify(data).slice(0, 40)}`,
+      input: sized(plugin, { ...input, groups, shared: structuredClone(data) }),
+    }
+  })
 
 /** 量到的高度和估計的不同；每個群組差得不一樣多。 */
 export const measured = (input: Input): Input => ({
   ...input,
   groups: input.groups.map((one, index) => {
-    const content = { strips: [], folded: one.folded, fixed: { vertical: null, horizontal: null } }
+    const content = { strips: [], masterOnly: isMasterOnly(one), fixed: { vertical: null, horizontal: null } }
     const forms = Object.entries(one.forms).map(([form, { min, natural, max }]) => {
       const height = natural.height + ((index * 37) % 90)
       const least = sizesOf(form as keyof Group['forms'], content, height).min.height
@@ -138,10 +168,10 @@ export function actionsFor({ edit = {} }: LayoutPlugin, { groups, area }: Input)
 }
 
 /** 套用編輯的結果，和主程式存檔後再讀回來相同。 */
-export function applied(input: Input, { data = {}, shared = input.shared, order }: Change): Input {
+export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared = input.shared, order }: Change): Input {
   const groups = input.groups.map((one) => (Object.hasOwn(data, one.id) ? { ...one, data: data[one.id] } : one))
   if (order) groups.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
-  return { ...input, groups, shared }
+  return sized(plugin, { ...input, groups, shared })
 }
 
 /** 前面的群組不能排到後面的右下方；橫向每欄各自保留順序。 */
@@ -204,6 +234,19 @@ const fewCases = (plugin: LayoutPlugin) => casesFor(plugin).filter((_, index) =>
 /** 沒有回傳任何問題就是通過。 */
 export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[] = [
   {
+    name: '挑選推桿_只挑群組裡的、不重複、至少一支，重複執行的結果相同，存的內容壞掉也一樣',
+    run: (plugin) => {
+      if (!plugin.select) return []
+      const cases = [...casesFor(plugin), ...fewCases(plugin).flatMap((one) => brokenCases(plugin, one))]
+      return problems(cases, (input) => {
+        const actual = frozen(selectInputOf(input))
+        const { problems: wrong } = runSelect(plugin, actual)
+        if (wrong.length > 0) return wrong.join('、')
+        return isSame(json(plugin.select!(json(actual))), plugin.select!(actual)) ? null : '再執行一次的結果不同，或不能轉成 JSON'
+      })
+    },
+  },
+  {
     name: '各種大小、方向、折疊與選項_不重疊、不超出、保留順序，也不修改輸入',
     run: (plugin) => problems(casesFor(plugin), (input) => arrange(plugin, input)),
   },
@@ -231,19 +274,19 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
   },
   {
     name: '存的內容壞掉_仍然排得出來',
-    run: (plugin) => problems(fewCases(plugin).flatMap(brokenCases), (input) => arrange(plugin, input)),
+    run: (plugin) => problems(fewCases(plugin).flatMap((one) => brokenCases(plugin, one)), (input) => arrange(plugin, input)),
   },
   {
     name: '每一種編輯動作_結果可以存檔，套用後仍然正確',
     run: (plugin) => {
       if (!plugin.change) return []
       const few = fewCases(plugin)
-      return problems([...few, ...few.slice(0, 20).flatMap(brokenCases)], (input) => {
+      return problems([...few, ...few.slice(0, 20).flatMap((one) => brokenCases(plugin, one))], (input) => {
         for (const action of actionsFor(plugin, input)) {
           const change = runChange(plugin, input, frozen(action))
           const again = plugin.change!(json(input), action)
           if (!isSame(again, plugin.change!(input, action))) return `${JSON.stringify(action)} 再執行一次的結果不同`
-          const problem = arrange(plugin, frozen(applied(input, change)))
+          const problem = arrange(plugin, frozen(applied(plugin, input, change)))
           if (problem) return `${JSON.stringify(action)} ${problem}`
         }
         return null

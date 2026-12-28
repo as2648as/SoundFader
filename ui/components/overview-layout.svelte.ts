@@ -1,8 +1,8 @@
 import { flushSync } from 'svelte'
-import type { Box, Direction, Fader, Form, Group, Input, Json, LayoutPlugin, OptionValue, Result } from '../layout-plugins/api.ts'
-import { optionsOf, runArrange, settle, TooSlow } from '../layout/arranging.ts'
+import type { Box, Direction, Fader, Form, Input, Json, LayoutPlugin, OptionValue, Result } from '../layout-plugins/api.ts'
+import { optionsOf, prepare, runArrange, settle, TooSlow, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
-import { formsOf, sizesOf, type Content } from '../layout/group-size.ts'
+import { sizesOf, type Content } from '../layout/group-size.ts'
 import { Glide } from './glide.ts'
 import { fitTitles } from './panel-layout.ts'
 
@@ -16,7 +16,24 @@ export interface Wanted {
   direction: Direction
   fixedHeight: boolean
   shared: Json
-  groups: { id: string; hidden: boolean; faders: Fader[]; content: Content; data: Json }[]
+  groups: {
+    id: string
+    hidden: boolean
+    folded: boolean
+    faders: Fader[]
+    /** 顯示排法挑選的推桿時要畫的內容；沒有挑選時是預設的。 */
+    contentOf: (picked: string[] | undefined) => Content
+    data: Json
+  }[]
+}
+
+interface Events {
+  /** 某種排法第一次沒有算出正確的結果；每種只有一次。 */
+  problem: (plugin: LayoutPlugin) => void
+  /** 每次執行後都呼叫。 */
+  ran: (plugin: LayoutPlugin) => void
+  /** 排法挑選的推桿改變了，要馬上照著畫。 */
+  picked: (picked: Picked) => void
 }
 
 /** 目前畫面上的排列。 */
@@ -31,7 +48,7 @@ const cardsIn = (cards: HTMLElement) =>
   new Map([...cards.querySelectorAll<HTMLElement>(':scope > [data-group]')].map((card) => [card.dataset.group!, card]))
 
 /**
- * 總覽的排列流程：先決定寬度與呈現方式，依此畫出來並量出高度，最後放到定位。
+ * 總覽的排列流程：先挑選推桿，再決定寬度與呈現方式，依此畫出來並量出高度，最後放到定位。
  * 寬度不受高度影響，所以固定算兩次就會完成，不會反覆重算。
  */
 export class OverviewLayout {
@@ -40,17 +57,16 @@ export class OverviewLayout {
   guides = $state.raw<Result['guides']>()
   placed: Placed | null = null
   #wanted: () => Wanted
-  #onproblem: (plugin: LayoutPlugin) => void
-  #onran: (plugin: LayoutPlugin) => void
+  #on: Events
+  /** 畫面上的呈現方式與推桿。 */
+  #drawn = ''
   #glide = new Glide()
   #reported = new Set<string>()
   #slow = new Set<string>()
 
-  /** `onproblem` 在某種排法第一次改用備援時呼叫，每種只有一次；`onran` 每次執行後都呼叫。 */
-  constructor(wanted: () => Wanted, on: { problem: (plugin: LayoutPlugin) => void; ran: (plugin: LayoutPlugin) => void }) {
+  constructor(wanted: () => Wanted, on: Events) {
     this.#wanted = wanted
-    this.#onproblem = on.problem
-    this.#onran = on.ran
+    this.#on = on
   }
 
   /** `dragged` 正跟著滑鼠移動，不播放動畫。 */
@@ -72,17 +88,20 @@ export class OverviewLayout {
       try {
         return this.#place(plugin, wanted, view, cards, elements)
       } catch (error) {
-        console.warn(`排法 ${plugin.id} 沒有算出正確的結果`, error)
         if (error instanceof TooSlow) this.#slow.add(plugin.id)
-        if (!this.#reported.has(plugin.id)) {
-          this.#reported.add(plugin.id)
-          this.#onproblem(plugin)
-        }
+        this.#report(plugin, error)
       } finally {
-        this.#onran(plugin)
+        this.#on.ran(plugin)
       }
     }
     return this.#place(FALLBACK_LAYOUT, wanted, view, cards, elements)
+  }
+
+  #report(plugin: LayoutPlugin, reason: unknown) {
+    console.warn(`排法 ${plugin.id} 沒有算出正確的結果`, reason)
+    if (this.#reported.has(plugin.id)) return
+    this.#reported.add(plugin.id)
+    this.#on.problem(plugin)
   }
 
   #place(
@@ -93,33 +112,38 @@ export class OverviewLayout {
     elements: Map<string, HTMLElement>,
   ): Record<string, Box> {
     const area = { width: view.clientWidth, height: view.clientHeight }
-    const contents = new Map(groups.map(({ id, content }) => [id, content]))
+    const contents = new Map<string, Content>()
+    const contentOf = (id: string, picked: string[] | undefined) => {
+      const content = groups.find((group) => group.id === id)!.contentOf(picked)
+      contents.set(id, content)
+      return content
+    }
     const part = (plugin: LayoutPlugin, chosenOptions: Wanted['options'], isHidden: boolean) => ({
       plugin,
-      input: {
-        area,
-        gap: GAP,
-        direction,
-        fixedHeight,
-        options: optionsOf(plugin, chosenOptions),
-        groups: groups
-          .filter(({ hidden }) => hidden === isHidden)
-          .map(({ id, faders, content, data }): Group => ({
-            id,
-            folded: content.folded,
-            faders,
-            forms: formsOf(content),
-            data: plugin === chosen ? data : null,
-          })),
-        shared: plugin === chosen && !isHidden ? saved : null,
-      } satisfies Input,
+      ...prepare(
+        plugin,
+        {
+          area,
+          gap: GAP,
+          direction,
+          fixedHeight,
+          options: optionsOf(plugin, chosenOptions),
+          groups: groups
+            .filter(({ hidden }) => hidden === isHidden)
+            .map(({ id, folded, faders, data }) => ({ id, folded, faders, data: plugin === chosen ? data : null })),
+          shared: plugin === chosen && !isHidden ? saved : null,
+        },
+        contentOf,
+      ),
     })
     // 編輯時列出的隱藏群組不交給排法，固定接在最後面
     const parts = [part(plugin, plugin === chosen ? options : undefined, false), part(FALLBACK_LAYOUT, undefined, true)]
+    const [{ picked, problems }] = parts
+    if (problems.length > 0) this.#report(plugin, problems)
     const firsts = parts.map(({ plugin, input }) => runArrange(plugin, input))
     const wanted = Object.fromEntries(firsts.flatMap(({ boxes }) => Object.entries(boxes)))
 
-    this.#draw(wanted)
+    this.#draw(wanted, picked)
     for (const [id, card] of elements) {
       card.style.width = `${wanted[id].width}px`
       card.style.removeProperty('height')
@@ -152,11 +176,14 @@ export class OverviewLayout {
     return boxes
   }
 
-  /** 呈現方式改變時，先畫出來才量得到高度。 */
-  #draw(boxes: Record<string, Box>) {
-    const ids = Object.keys(boxes)
-    if (ids.length === Object.keys(this.forms).length && ids.every((id) => boxes[id].form === this.forms[id])) return
-    this.forms = Object.fromEntries(ids.map((id) => [id, boxes[id].form]))
+  /** 呈現方式或推桿改變時，先畫出來才量得到高度。 */
+  #draw(boxes: Record<string, Box>, picked: Picked) {
+    const forms = Object.fromEntries(Object.entries(boxes).map(([id, { form }]) => [id, form]))
+    const next = JSON.stringify([forms, picked])
+    if (next === this.#drawn) return
+    this.#drawn = next
+    this.forms = forms
+    this.#on.picked(picked)
     flushSync()
   }
 }
