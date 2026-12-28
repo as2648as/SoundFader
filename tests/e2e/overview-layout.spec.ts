@@ -186,6 +186,27 @@ test.describe('換順序的排法', () => {
     await expect.poll(async () => (await panel.core()).groupOrder).toEqual(['win', 'dac', 'vmic', 'phone'])
   })
 
+  test('橫向拖曳後_依新順序由左到右再往下排列', async ({ panel, page }) => {
+    await overview(page, 'horizontal')
+    await arranged(page)
+    await page.evaluate(() => window.panel.setFolded(window.panel.groups.map(({ id }) => id), true))
+    await arranged(page)
+    await dragOnto(page, 'phone', 'dac')
+    await expect.poll(() => shownOrder(page)).toEqual(['phone', 'dac', 'win', 'vmic'])
+    await page.mouse.up()
+    await expect.poll(async () => (await panel.core()).groupOrder).toEqual(['phone', 'dac', 'win', 'vmic'])
+    await arranged(page)
+    const visual = await page.locator('.card').evaluateAll((cards) =>
+      cards
+        .map((element) => {
+          const { x, y } = element.getBoundingClientRect()
+          return { id: (element as HTMLElement).dataset.group!, x, y }
+        })
+        .sort((a, b) => a.y - b.y || a.x - b.x)
+        .map(({ id }) => id),
+    )
+    expect(visual).toEqual(['phone', 'dac', 'win', 'vmic'])
+  })
   test('點標題_仍然折疊；完成編輯後沒有圓點，拖曳也不換順序', async ({ panel, page }) => {
     await card(page, 'win').getByRole('heading').click()
     await expect(card(page, 'win')).toHaveAttribute('data-folded')
@@ -518,3 +539,4 @@ test('橫向同群組圖示重複_窄時保留文字且約三百二十七像素�
   await expect(card(page, 'dac').locator('.group')).not.toHaveAttribute('data-icons-only')
   await expect(card(page, 'dac').locator('[data-title-text]').first()).toBeVisible()
 })
+

@@ -8,6 +8,7 @@ import {
   linesOf,
   naturalHeight,
   shortestLimit,
+  shortestColumnsOf,
   sum,
   tallest,
   widthIn,
@@ -71,7 +72,7 @@ function stretchColumns(items: Item[], { x, y, width, height, gap, fixedHeight }
   const share = (width - gap * (count - 1)) / count
   const wide = Math.floor(Math.min(share, ...items.map(({ max }) => max.width)))
 
-  const columns = columnsOf(items, shortestLimit(items, count, gap, naturalHeight), gap, naturalHeight)
+  const columns = shortestColumnsOf(items, count, gap, naturalHeight)
   const longest = Math.max(...columns.map((column) => sum(column.map(naturalHeight))))
   const boxes: Boxes = {}
   columns.forEach((column, index) => {

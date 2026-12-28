@@ -1,4 +1,4 @@
-/** 內建排法共用的計算：依序由左到右、由上到下放。 */
+/** 內建排法共用的尺寸與排列計算。 */
 import type { Direction, Form, Group, Result, Size, Sizes } from '../api.ts'
 
 export type Boxes = Result['boxes']
@@ -56,6 +56,22 @@ export function columnsOf(items: readonly Item[], limit: number, gap: number, he
     }
     columns.at(-1)!.push(item)
     bottom += height + gap
+  }
+  return columns
+}
+
+/** 橫向：每個群組放到目前最短的一欄；等高時先放左邊。 */
+export function shortestColumnsOf(items: readonly Item[], count: number, gap: number, heightOf: HeightOf): Item[][] {
+  const length = Math.min(count, items.length)
+  if (length === 0) return []
+  const columns = Array.from({ length }, () => [] as Item[])
+  const bottoms = Array(length).fill(0) as number[]
+  for (const item of items) {
+    let shortest = 0
+    for (let index = 1; index < length; index++) if (bottoms[index] < bottoms[shortest]) shortest = index
+    const column = columns[shortest]
+    bottoms[shortest] += heightOf(item) + (column.length === 0 ? 0 : gap)
+    column.push(item)
   }
   return columns
 }

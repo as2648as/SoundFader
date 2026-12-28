@@ -31,10 +31,14 @@ const group = (id: string, { width = 200, height = 200, folded = false } = {}): 
   data: null,
 })
 
-function places(plugin: LayoutPlugin, groups: Group[], change: Partial<Input> = {}) {
+function arrange(plugin: LayoutPlugin, groups: Group[], change: Partial<Input> = {}) {
   const defaults = Object.fromEntries((plugin.options ?? []).map((option) => [option.key, option.default]))
   const input = { area: { width: 700, height: 650 }, gap: 10, direction: 'vertical' as const, fixedHeight: false, groups, shared: null, ...change }
-  const { boxes } = plugin.arrange({ ...input, options: { ...defaults, ...change.options } })
+  return plugin.arrange({ ...input, options: { ...defaults, ...change.options } })
+}
+
+function places(plugin: LayoutPlugin, groups: Group[], change: Partial<Input> = {}) {
+  const { boxes } = arrange(plugin, groups, change)
   return groups.map(({ id }) => {
     const { x, y, width, height } = boxes[id]
     return [x, y, width, height]
@@ -59,8 +63,8 @@ test('靠左貼齊橫向_放滿看得到的高度才換欄', () => {
   const area = { width: 700, height: 420 }
   expect(places(pack, tall(200, 200, 150), { direction: 'horizontal', area })).toEqual([
     [0, 0, 340, 200],
-    [0, 210, 340, 200],
-    [350, 0, 340, 150],
+    [350, 0, 340, 200],
+    [0, 210, 340, 150],
   ])
 })
 
@@ -82,6 +86,30 @@ test('靠左貼齊橫向每列兩組_平分寬度，後面的補到最短的一�
     [355, 0, 345, 100],
     [355, 110, 345, 150],
   ])
+})
+
+test('橫向三種主畫面_依最短欄放置，等高時先放左邊', () => {
+  const groups = tall(200, 200, 200)
+  const area = { width: 700, height: 420 }
+  const positions = (plugin: LayoutPlugin, options: Record<string, OptionValue> = {}) =>
+    places(plugin, groups, { direction: 'horizontal', area, options }).map(([x, y]) => [x, y])
+
+  expect(positions(pack)).toEqual([[0, 0], [350, 0], [0, 210]])
+  expect(positions(pack, { columns: '2' })).toEqual([[0, 0], [355, 0], [0, 210]])
+  expect(positions(fill)).toEqual([[0, 0], [355, 0], [0, 214]])
+  expect(positions(side)).toEqual(positions(fill))
+})
+
+test('橫向填滿_放大群組後欄位不變', () => {
+  const groups = tall(200, 200, 200, 200)
+  ;[300, 100, 300, 100].forEach((height, index) => {
+    groups[index].forms.rows!.natural.height = height
+  })
+  const positions = places(fill, groups, {
+    direction: 'horizontal',
+    area: { width: 700, height: 650 },
+  })
+  expect(positions.map(([x]) => x)).toEqual([0, 355, 355, 0])
 })
 
 test('填滿空間直向_同樣的比例加寬並拉高，都有上限', () => {

@@ -144,12 +144,13 @@ export function applied(input: Input, { data = {}, shared = input.shared, order 
   return { ...input, groups, shared }
 }
 
-/** 前面的群組不能整個跑到後面的群組的右下方。折疊與展開的可以分開放。 */
-function orderProblem({ groups }: Input, { boxes }: Result): string | null {
+/** 前面的群組不能排到後面的右下方；橫向每欄各自保留順序。 */
+function orderProblem({ direction, groups }: Input, { boxes }: Result): string | null {
   for (const [index, later] of groups.entries()) {
     const before = groups.slice(0, index).find(({ id, folded }) => {
       const [a, b] = [boxes[id], boxes[later.id]]
-      return folded === later.folded && a.x >= b.x && a.y >= b.y
+      const sameColumn = direction !== 'horizontal' || a.x === b.x
+      return folded === later.folded && sameColumn && a.x >= b.x && a.y >= b.y
     })
     if (before) return `${later.id} 排到 ${before.id} 前面`
   }

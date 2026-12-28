@@ -8,6 +8,7 @@ import {
   linesOf,
   naturalHeight,
   shortestLimit,
+  shortestColumnsOf,
   sum,
   tallest,
   widthIn,
@@ -118,7 +119,8 @@ function packColumns(items: Item[], columns: number | null, input: Input): Boxes
   const widest = Math.min(...items.map(({ natural, max }) => (columns === null ? natural : max).width))
   const width = Math.floor(Math.min(widest, (area.width - gap * (most - 1)) / most))
   const limit = Math.max(area.height, shortestLimit(items, most, gap, naturalHeight))
-  const placed = columns === null ? columnsOf(items, limit, gap, naturalHeight) : shortestFirst(items, columns, gap)
+  const count = columns === null ? columnsOf(items, limit, gap, naturalHeight).length : columns
+  const placed = shortestColumnsOf(items, count, gap, naturalHeight)
   const left = indent(input, placed.length * (width + gap) - gap)
   const boxes: Boxes = {}
   placed.forEach((column, index) => {
@@ -131,13 +133,3 @@ function packColumns(items: Item[], columns: number | null, input: Input): Boxes
   return boxes
 }
 
-function shortestFirst(items: readonly Item[], count: number, gap: number): Item[][] {
-  const columns: Item[][] = Array.from({ length: count }, () => [])
-  const bottoms = columns.map(() => 0)
-  for (const item of items) {
-    const index = bottoms.indexOf(Math.min(...bottoms))
-    columns[index].push(item)
-    bottoms[index] += item.natural.height + gap
-  }
-  return columns
-}
