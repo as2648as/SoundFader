@@ -288,6 +288,9 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
     let vaio = &catalog.sources[1];
     assert_eq!((vaio.id.as_str(), vaio.channels.len()), ("VAIO1.IN", 8));
     assert_eq!(vaio.meters[0], "i:VAIO1.IN/1");
+    let vaio = &catalog.groups[3];
+    assert_eq!(vaio.meters.len(), 8);
+    assert_eq!(vaio.meters[7], "o:VAIO1.OUT/8");
     world.run(5000);
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }

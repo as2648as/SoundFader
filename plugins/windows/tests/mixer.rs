@@ -24,6 +24,12 @@ const BROWSER_OUTPUT: &str = "app:browser.exe:output";
 const CHAT_OUTPUT: &str = "app:chat.exe:output";
 
 impl FakeWindows {
+    pub fn set_channels(&mut self, id: &str, channels: usize) {
+        let device = self.device(id);
+        device.status.channels = channels;
+        device.peaks = vec![0.0; channels];
+    }
+
     pub fn remove_device(&mut self, id: &str) {
         self.devices.retain(|device| device.device.id != id);
         self.sessions
@@ -287,7 +293,7 @@ fn 列出裝置與程式_沒在播放的程式閒置() {
             "range": {"max": 0.0},
             "volumes": [BROWSER_VOLUME],
             "mutes": [BROWSER_MUTE],
-            "meters": ["app:browser.exe:left", "app:browser.exe:right"],
+            "meters": ["app:browser.exe:1", "app:browser.exe:2"],
             "whenAbsent": "unlisted",
             "identity": "browser.exe",
         })
@@ -631,17 +637,65 @@ fn 音量表_多條連線取最大值並套用各自的音量() {
     windows.session(20, SPEAKERS).status.muted = true;
     let mut world = World::new(windows);
     world.messages();
-    let right = format!("device:{SPEAKERS}:right");
-    world.watch(&[], &["app:browser.exe:left", "app:chat.exe:left", &right]);
+    let right = format!("device:{SPEAKERS}:2");
+    world.watch(&[], &["app:browser.exe:1", "app:chat.exe:1", &right]);
     world.mixer.tick_meters();
     assert_eq!(
         world.notifications("meter"),
         [json!({"items":[
-            {"id":"app:browser.exe:left","value":-20.0},
-            {"id":"app:chat.exe:left","value":"-inf"},
+            {"id":"app:browser.exe:1","value":-20.0},
+            {"id":"app:chat.exe:1","value":"-inf"},
             {"id":right,"value":-12.04},
         ]})]
     );
+}
+
+#[test]
+fn 八聲道的裝置_每個聲道都有音量表() {
+    let mut windows = FakeWindows::default();
+    windows.set_channels(HEADPHONES, 8);
+    windows.device(HEADPHONES).peaks[5] = 1.0;
+    windows.add_session(HEADPHONES, 30, "game.exe", true);
+    windows.session(30, HEADPHONES).status.channels = 6;
+    let mut world = World::new(windows);
+    let meters = world.list().groups[1].meters.clone();
+    assert_eq!(meters.len(), 8);
+    assert_eq!(world.fader("app:game.exe").unwrap().meters.len(), 6);
+
+    world.messages();
+    world.watch(&[], &[&meters[0], &meters[5]]);
+    world.mixer.tick_meters();
+    assert_eq!(
+        world.notifications("meter"),
+        [json!({"items":[{"id":meters[0],"value":"-inf"},{"id":meters[5],"value":0.0}]})]
+    );
+}
+
+/// Windows 對沒在播放的連線回報 0 個聲道。
+#[test]
+fn 程式停止播放後讀不到聲道數_沿用原本的不更新清單() {
+    let mut windows = FakeWindows::default();
+    windows.session(10, SPEAKERS).status.channels = 6;
+    windows.session(20, SPEAKERS).status.channels = 0;
+    let mut world = World::new(windows);
+    world.messages();
+    let count = |world: &World, id: &str| world.fader(id).unwrap().meters.len();
+    assert_eq!(count(&world, "app:chat.exe"), 2);
+    world.windows().session(10, SPEAKERS).status.channels = 0;
+    world.play(10, SPEAKERS, false);
+    assert_eq!(count(&world, "app:browser.exe"), 6);
+    assert_eq!(world.notifications("changed").len(), 0);
+}
+
+#[test]
+fn 裝置改成單聲道_音量表跟著變成一個() {
+    let mut world = World::new(FakeWindows::default());
+    world.messages();
+    world.windows().set_channels(SPEAKERS, 1);
+    world.signal(Event::DeviceReset(SPEAKERS.into()));
+    world.run(200);
+    assert_eq!(world.notifications("changed").len(), 1);
+    assert_eq!(world.list().groups[0].meters.len(), 1);
 }
 
 // ---- 移動程式 ----
@@ -1071,17 +1125,17 @@ fn 裝置重建後_音量靜音音量表與虛擬音效都能用() {
     world.run(10_000);
     let volume = format!("device:{SPEAKERS}:volume");
     let mute = format!("device:{SPEAKERS}:mute");
-    let left = format!("device:{SPEAKERS}:left");
+    let left = format!("device:{SPEAKERS}:1");
     assert_eq!(world.set(&volume, Value::Level(Db(-20.0))), [""; 0]);
     assert_eq!(world.set(&mute, Value::Switch(true)), [""; 0]);
     assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
     assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
     world.messages();
-    world.watch(&[], &[&left, "app:browser.exe:left"]);
+    world.watch(&[], &[&left, "app:browser.exe:1"]);
     world.mixer.tick_meters();
     assert_eq!(
         world.notifications("meter"),
-        [json!({"items":[{"id":left,"value":-6.02},{"id":"app:browser.exe:left","value":-26.02}]})]
+        [json!({"items":[{"id":left,"value":-6.02},{"id":"app:browser.exe:1","value":-26.02}]})]
     );
     world.choose(&spatial(SPEAKERS), SONIC);
     world.run(50);

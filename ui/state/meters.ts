@@ -21,8 +21,8 @@ interface Level {
 
 export interface MeterTarget {
   id: string
-  /** 沒有指定時顯示各聲道中最大的。 */
-  channel?: 0 | 1
+  /** 從 0 開始；沒有指定時顯示各聲道中最大的。 */
+  channel?: number
   /** `fader` 和推桿共用同一把尺；`linear` 是獨立的線性刻度。 */
   scale: 'fader' | 'linear'
   horizontal: boolean
@@ -40,12 +40,10 @@ function scaled(db: number, scale: MeterTarget['scale']): number {
   return Math.min(1, Math.max(0, (db - SILENCE) / -SILENCE))
 }
 
-/** 對照表中的一支推桿：各聲道在訊框裡的位置，以及要更新的三個電平。 */
+/** 對照表中的一支推桿：合併的電平，以及各聲道在訊框裡的位置與電平。 */
 interface Source {
-  indexes: number[]
   combined: Level
-  left: Level
-  right: Level
+  channels: { index: number; level: Level }[]
 }
 
 function update(level: Level, db: number, now: number) {
@@ -79,12 +77,14 @@ export class MeterBoard {
       indexes[channel] = index
       byId.set(id, indexes)
     })
-    this.#sources = [...byId].map(([id, indexes]) => ({
-      indexes,
-      combined: level(key(id)),
-      left: level(key(id, 0)),
-      right: level(key(id, 1)),
-    }))
+    this.#sources = [...byId].map(([id, indexes]) => {
+      // 單聲道的左右兩條相同
+      const shown = indexes.length === 1 ? [indexes[0], indexes[0]] : indexes
+      return {
+        combined: level(key(id)),
+        channels: shown.map((index, channel) => ({ index, level: level(key(id, channel)) })),
+      }
+    })
     this.#version = version
     this.#paint(this.#now)
   }
@@ -94,13 +94,14 @@ export class MeterBoard {
     // 對照表剛換過時，會先收到用舊表編號的資料
     if (view.getUint32(0, true) !== this.#version) return
     const read = (index: number) => view.getFloat32(HEADER_BYTES + index * 4, true)
-    for (const { indexes, combined, left, right } of this.#sources) {
+    for (const { combined, channels } of this.#sources) {
       let loudest = -Infinity
-      for (const index of indexes) loudest = Math.max(loudest, read(index))
+      for (const { index, level } of channels) {
+        const db = read(index)
+        loudest = Math.max(loudest, db)
+        update(level, db, now)
+      }
       update(combined, loudest, now)
-      update(left, read(indexes[0]), now)
-      // 單聲道的左右兩條相同
-      update(right, read(indexes[1] ?? indexes[0]), now)
     }
     this.#paint(now)
   }

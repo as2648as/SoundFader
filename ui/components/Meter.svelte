@@ -1,25 +1,37 @@
 <script lang="ts">
+  import { lanesWidth } from '../layout/lanes.ts'
   import { useMeters } from './context.ts'
 
   interface Props {
     id: string
     scale: 'fader' | 'linear'
-    split: boolean
+    /** 分開顯示的聲道；沒有時合併成一條。 */
+    lanes?: readonly number[]
     horizontal?: boolean
   }
 
-  let { id, scale, split, horizontal = false }: Props = $props()
+  let { id, scale, lanes = [], horizontal = false }: Props = $props()
 
   const board = useMeters()
-  const channels = $derived(split ? ([0, 1] as const) : [undefined])
+  /** 兩個聲道一定放得下，不用量。 */
+  const isMany = $derived(lanes.length > 2)
+  let across = $state(0)
+  const split = $derived(isMany ? across >= lanesWidth(lanes.length) : lanes.length > 0)
+  const channels = $derived(split ? lanes : [undefined])
 
-  const attach = (channel: 0 | 1 | undefined) => (bar: HTMLElement) => {
+  function measure(meter: HTMLElement) {
+    const observer = new ResizeObserver(() => (across = horizontal ? meter.clientHeight : meter.clientWidth))
+    observer.observe(meter)
+    return () => observer.disconnect()
+  }
+
+  const attach = (channel: number | undefined) => (bar: HTMLElement) => {
     const [cover, peak] = bar.children as Iterable<HTMLElement | undefined>
     return board.meter({ id, channel, scale, horizontal }, cover!, peak ?? null)
   }
 </script>
 
-<span class={['meter', scale, { horizontal, split }]} aria-hidden="true">
+<span class={['meter', scale, { horizontal, split, many: isMany }]} aria-hidden="true" {@attach isMany && measure}>
   {#each channels as channel (channel)}
     <span class="bar" {@attach attach(channel)}>
       <span class="cover"></span>
@@ -41,6 +53,10 @@
     flex-direction: column;
   }
 
+  .many {
+    gap: 1px;
+  }
+
   /* 圓角邊緣是半透明的，遮罩蓋不滿就會漏出漸層的紅色。所以漸層內縮 2px，遮罩外擴 1px */
   .bar {
     --colors: #1fae8f 0 60%, #d9c84a 80%, #ff5d77 97%;
@@ -56,6 +72,10 @@
 
   .split .bar {
     border-radius: 2px;
+  }
+
+  .many.split .bar {
+    border-radius: 1px;
   }
 
   .fader .bar {

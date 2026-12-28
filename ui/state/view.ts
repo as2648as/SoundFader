@@ -16,6 +16,8 @@ export interface ChannelView {
   /** 最底是 -Infinity；null 是還沒讀到，或沒有音量。 */
   db: number | null
   maxDb: number
+  /** 音量表各聲道分開時要畫的聲道，從 0 開始。 */
+  lanes: number[]
   /** null 是沒有靜音功能。 */
   muted: boolean | null
   soloed: boolean

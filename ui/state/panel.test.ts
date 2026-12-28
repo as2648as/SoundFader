@@ -267,6 +267,13 @@ test('標題的選項顯示短名稱，關閉時顯示選項名稱，提示一�
   expect(title()).toMatchObject({ label: 'Dolby Atmos', note: '虛擬音效：Dolby Atmos for Headphones', off: false })
 })
 
+test('輸出有八個聲道_分開時只畫推桿用到的', async () => {
+  connection.core.addSurround()
+  await settle()
+  expect(fader('theater').lanes).toEqual([0, 1, 2, 3, 4, 5, 6, 7])
+  expect(fader('recorder').lanes).toEqual([0, 1, 2, 3])
+})
+
 test('隱藏的項目不列在選單，重新顯示後回到原位', async () => {
   connection.core.setWindows(true)
   await settle()

@@ -96,7 +96,7 @@
     <button type="button" aria-pressed={!!routeOf(source)} disabled={isBlocked(source)} onclick={() => toggle(source)}>
       {host.say(source.name)}
       <span class="meter">
-        {#if source.meters > 0}<Meter id={source.id} scale="linear" split={false} horizontal />{/if}
+        {#if source.meters > 0}<Meter id={source.id} scale="linear" horizontal />{/if}
       </span>
       <small>{isBlocked(source) ? t('hasFader') : '\u00a0'}</small>
     </button>

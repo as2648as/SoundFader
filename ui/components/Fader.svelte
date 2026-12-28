@@ -28,6 +28,7 @@
   const position = $derived(positionOf(level))
   const meterInside = $derived(look.faderStyle !== 'split')
   const split = $derived(look.meterChannels === 'split')
+  const lanes = $derived(split ? channel.lanes : [])
 
   let track: HTMLElement
   let drag: { last: number; position: number; length: number } | null = null
@@ -131,7 +132,7 @@
   >
     <span class="track" bind:this={track}>
       {#if meterInside}
-        <span class="inner-meter"><Meter {id} scale="fader" {split} {horizontal} /></span>
+        <span class="inner-meter"><Meter {id} scale="fader" {lanes} {horizontal} /></span>
       {/if}
       {#if look.ticks}<span class="ticks" style:background={tickBackground(horizontal)}></span>{/if}
       {#if look.faderStyle !== 'meterFirst'}
@@ -142,7 +143,7 @@
     </span>
   </div>
   {#if !meterInside}
-    <span class={['outer-meter', { split }]}><Meter {id} scale="linear" {split} {horizontal} /></span>
+    <span class={['outer-meter', { split }]}><Meter {id} scale="linear" {lanes} {horizontal} /></span>
   {/if}
 </div>
 

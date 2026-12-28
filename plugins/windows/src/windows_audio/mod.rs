@@ -294,6 +294,7 @@ impl DeviceHandle {
                 muted: self.volume.GetMute()?.as_bool(),
                 min: min.into(),
                 max: max.into(),
+                channels: self.meter.GetMeteringChannelCount()? as usize,
             })
         }
     }
@@ -427,6 +428,7 @@ impl Audio for WindowsAudio {
                     playing: state == AudioSessionStateActive,
                     volume: handle.volume.GetMasterVolume()?,
                     muted: handle.volume.GetMute()?.as_bool(),
+                    channels: handle.meter.GetMeteringChannelCount()? as usize,
                 }))
             })
         };

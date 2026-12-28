@@ -44,6 +44,18 @@ test('單聲道來源_左右兩條相同', () => {
   expect(right.style.transform).toBe('scaleX(0.5)')
 })
 
+test('第三聲道以後過載_合併的音量表與過載標示都看得出來', () => {
+  const board = boardWith([['a', 0], ['a', 1], ['a', 2], ['a', 3]])
+  const [strip, combined, third] = [element(), element(), element()]
+  board.overload(() => ['a'], html(strip))
+  board.meter({ id: 'a', scale: 'linear', horizontal: false }, html(combined), null)
+  board.meter({ id: 'a', channel: 2, scale: 'linear', horizontal: false }, html(third), null)
+  board.receive(frame(1, [-30, -30, 0, -30]), 0)
+  expect(strip.hasAttribute('data-overload')).toBe(true)
+  expect(combined.style.transform).toBe('scaleY(0)')
+  expect(third.style.transform).toBe('scaleY(0)')
+})
+
 test('音量表在推桿內_和推桿共用同一把尺', () => {
   const board = boardWith([['a', 0]])
   const cover = element()

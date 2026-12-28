@@ -17,6 +17,8 @@ use crate::audio::{
 };
 
 /// 移動程式後，多久內要在新裝置上播放。
+/// 還沒播放過、不知道有幾個聲道的程式
+const STEREO: usize = 2;
 const MOVE_TIMEOUT: Duration = Duration::from_secs(2);
 /// 剛移動完，舊裝置上的播放狀態還不可信。
 const MOVE_SETTLE: Duration = Duration::from_millis(200);
@@ -705,9 +707,12 @@ impl<A: Audio> Mixer<A> {
         if self.sessions().any(|state| state.session.id == session.id) {
             return;
         }
-        let Some(status) = self.audio.session_status(session.id) else {
+        let Some(mut status) = self.audio.session_status(session.id) else {
             return;
         };
+        if status.channels == 0 {
+            status.channels = STEREO;
+        }
         self.stranded.remove(&session.program.id);
         self.refresh_assigned(&session.program.id, session.process_id);
         if let Some(device) = self.device_mut(&session.device) {
@@ -725,7 +730,7 @@ impl<A: Audio> Mixer<A> {
     }
 
     fn refresh_session(&mut self, id: SessionId) {
-        let Some(status) = self.audio.session_status(id) else {
+        let Some(mut status) = self.audio.session_status(id) else {
             self.end_session(id);
             return;
         };
@@ -734,6 +739,9 @@ impl<A: Audio> Mixer<A> {
             .iter_mut()
             .flat_map(|state| &mut state.sessions);
         if let Some(state) = sessions.find(|state| state.session.id == id) {
+            if status.channels == 0 {
+                status.channels = state.status.channels;
+            }
             state.status = status;
             state.lost = None;
         }
@@ -1142,10 +1150,8 @@ impl<A: Audio> Mixer<A> {
             .iter()
             .map(|(id, meter)| {
                 let peaks = &peaks[&meter.source];
-                // 單聲道的左右兩條相同
-                let peak = peaks.get(meter.channel).or(peaks.first());
                 // 沒有聲音時仍可能讀到極小的值
-                let peak = peak.filter(|peak| **peak > 1e-5);
+                let peak = peaks.get(meter.channel).filter(|peak| **peak > 1e-5);
                 MeterItem {
                     id: id.clone(),
                     value: peak.map_or(Db::SILENCE, |peak| decibels(*peak)),
@@ -1269,7 +1275,8 @@ impl<A: Audio> Mixer<A> {
             .insert(volume.clone(), Target::DeviceVolume(id.clone()));
         view.items
             .insert(mute.clone(), Target::DeviceMute(id.clone()));
-        let meters = add_meters(view, &group, &MeterSource::Device(id.clone()));
+        let source = MeterSource::Device(id.clone());
+        let meters = add_meters(view, &group, &source, state.status.channels);
         view.catalog.groups.push(Group {
             name: state.device.name.clone().into(),
             master: Some(Master::Plugin {
@@ -1370,7 +1377,9 @@ impl<A: Audio> Mixer<A> {
             view.items
                 .insert(mute.clone(), Target::ProgramMute(place.clone()));
             let playing = self.visible(place).any(|state| state.status.playing);
-            let meters = add_meters(view, &id, &MeterSource::Program(place.clone()));
+            let channels = self.visible(place).map(|state| state.status.channels).max();
+            let source = MeterSource::Program(place.clone());
+            let meters = add_meters(view, &id, &source, channels.unwrap_or_default());
             view.catalog.faders.push(Fader {
                 group: group_id(&place.device),
                 name: match &program.name {
@@ -1485,12 +1494,10 @@ fn icon_id(program: &Program) -> Option<String> {
     Some(format!("icon:{}:{modified}", program.id))
 }
 
-fn add_meters(view: &mut View, id: &str, source: &MeterSource) -> Vec<String> {
-    ["left", "right"]
-        .into_iter()
-        .enumerate()
-        .map(|(channel, side)| {
-            let meter = format!("{id}:{side}");
+fn add_meters(view: &mut View, id: &str, source: &MeterSource, channels: usize) -> Vec<String> {
+    (0..channels)
+        .map(|channel| {
+            let meter = format!("{id}:{}", channel + 1);
             let source = source.clone();
             view.meters
                 .insert(meter.clone(), MeterTarget { source, channel });

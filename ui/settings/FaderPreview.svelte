@@ -23,6 +23,7 @@
     color: '#35e0c2',
     db: -6,
     maxDb: 12,
+    lanes: [0, 1],
     muted: false,
     soloed: false,
     silent: false,
@@ -55,14 +56,16 @@
     ]
   })
   const masterId = $derived(channels[1].id)
+  const masterChannels = $derived(Math.max(...channels[1].lanes) + 1)
 
   /** 過載的電平是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
   $effect(() => {
     if (!overloaded || !settings.previewOpen) return
-    demo.setTable({ version: 0, columns: [{ id: masterId, channel: 0 }] })
-    const frame = new DataView(new ArrayBuffer(8))
-    frame.setFloat32(4, OVERLOAD_DB, true)
+    const columns = Array.from({ length: masterChannels }, (_, channel) => ({ id: masterId, channel }))
+    demo.setTable({ version: 0, columns })
+    const frame = new DataView(new ArrayBuffer(4 + columns.length * 4))
+    for (const index of columns.keys()) frame.setFloat32(4 + index * 4, OVERLOAD_DB, true)
     const show = () => demo.receive(frame.buffer, performance.now())
     show()
     const timer = setInterval(show, FRAME_MS)

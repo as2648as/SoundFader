@@ -43,7 +43,7 @@
     {#if showEngineInfo && group.engineInfo}<small class="engine">{group.engineInfo}</small>{/if}
     <!-- 沒有總輸出時保留位置，各項目的名稱才會對齊 -->
     <span class="meter">
-      {#if group.hasMaster}<Meter id={group.id} scale="linear" split={false} horizontal />{/if}
+      {#if group.hasMaster}<Meter id={group.id} scale="linear" horizontal />{/if}
     </span>
   </span>
   {#if movable && (shape === 'row' || shape === 'option')}<span class="dots"><Dots small /></span>{/if}
