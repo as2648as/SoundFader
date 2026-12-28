@@ -234,6 +234,23 @@ test('第一個群組折疊時打開推桿高度_以展開的推桿為準', asyn
   await expect(page.getByRole('slider', { name: '推桿高度' })).toHaveValue(String(Math.round(height)))
 })
 
+test('沒有應用程式的群組_直向並排，不會一列一組', async ({ page }) => {
+  await page.evaluate(async () => {
+    window.fakeCore.addManyOutputs()
+    window.panel.updateSettings({ directions: { overview: 'vertical' } })
+    for (const { id, master } of Object.values(window.panel.snapshot.faders)) {
+      if (!master) await window.fakeCore.request('fader.update', { id, hidden: true })
+    }
+  })
+  await expect(page.locator('.view [data-channel]')).toHaveCount(12)
+  for (const [width, perRow] of [[1180, 6], [620, 3]]) {
+    await page.setViewportSize({ width, height: 800 })
+    expect(await findProblems(page)).toEqual([])
+    const tops = await page.locator('.card').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().top))
+    expect(tops.filter((top) => top === tops[0])).toHaveLength(perRow)
+  }
+})
+
 for (const language of LANGUAGES) {
   test(`折疊 ${language}_各種寬度與每列組數都不重疊、不超出`, async ({ page }) => {
     await page.evaluate((to) => {

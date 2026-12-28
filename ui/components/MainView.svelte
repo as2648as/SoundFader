@@ -1,7 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import { cardWidth } from '../layout/overview.ts'
+  import { arrangementFor } from '../layout/arrangements.ts'
+  import { groupSize } from '../layout/group-size.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, OutputEvents } from '../state/view.ts'
   import EditPanel from './edit/EditPanel.svelte'
@@ -14,7 +15,7 @@
   import OutputGroup from './OutputGroup.svelte'
   import OutputNav from './OutputNav.svelte'
   import PadArea from './PadArea.svelte'
-  import { fadeEdges, fillRows, fitTitles, packCards, unpackCards } from './panel-layout.ts'
+  import { fadeEdges, layOutOverview, layOutSingle } from './panel-layout.ts'
   import { watchPanning } from './panning.ts'
 
   interface Props {
@@ -67,10 +68,9 @@
   function arrange(view: HTMLElement) {
     void [shape, locale.current]
     const update = () => {
-      unpackCards(view)
-      fitTitles(view)
-      fillRows(view)
-      packCards(view)
+      if (!group) return
+      if (single) layOutSingle(view)
+      else layOutOverview(view, arrangementFor(settings.columns), sizing())
       fadeEdges(view)
     }
     const observer = new ResizeObserver(update)
@@ -80,17 +80,17 @@
   }
 
   const height = $derived(single ? null : settings.heights[direction])
-  const stripKinds = $derived(
-    panel.groups
-      .filter(({ folded }) => !folded)
-      .map(({ channels }) =>
-        channels.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
-      ),
-  )
-  const minCard = $derived(cardWidth(stripKinds, direction))
-  const columns = $derived(
-    settings.columns === null ? undefined : `repeat(${settings.columns}, minmax(0, 1fr))`,
-  )
+
+  /** 排列需要的內容；可用的寬高由畫面量測。 */
+  const sizing = () => ({
+    gap: 10,
+    align: settings.align,
+    columns: settings.columns,
+    groups: panel.groups.map(({ id, folded, channels }) => {
+      const strips = channels.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' }))
+      return { id, direction, folded, ...groupSize(strips, direction, folded) }
+    }),
+  })
 
   /** 會影響版面的內容，轉成文字比較；音量改變時不需要重新量測。 */
   const shape = $derived(
@@ -99,6 +99,7 @@
       direction,
       settings.columns,
       settings.heights,
+      settings.align,
       settings.faderStyle,
       settings.soloButton,
       editor.active,
@@ -157,12 +158,7 @@
           {:else if single}
             <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
           {:else}
-            <div
-              class="cards"
-              data-cards
-              style:--card="{minCard}px"
-              style:grid-template-columns={columns}
-            >
+            <div class="cards" data-cards>
               {#each panel.groups as shown (shown.id)}
                 <section
                   class={['card', { hidden: shown.hidden }]}
@@ -298,15 +294,14 @@
     height: 100%;
   }
 
+  /* 每張卡片的位置與大小由排列算出，見 layOutOverview */
   .cards {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(var(--card), 100%), 1fr));
-    gap: 10px;
+    position: relative;
   }
 
   .card {
     container: card / inline-size;
-    min-width: 0;
+    position: absolute;
     padding: 8px;
     border: 1px solid var(--line);
     border-radius: 9px;
@@ -321,13 +316,8 @@
     }
   }
 
-  /* 直向且自動高度：卡片填滿視窗，推桿至少 150px，空間不足才捲動 */
+  /* 直向且自動高度：推桿跟著卡片拉高，至少 150px，空間不足才捲動 */
   .vertical:not(.fixed) {
-    .cards {
-      flex: 1 0 auto;
-      grid-auto-rows: minmax(max-content, 1fr);
-    }
-
     .card {
       --fader-flex: 1 0 150px;
       --fader-min: 0;
@@ -344,15 +334,6 @@
 
   .card[data-folded] {
     padding-bottom: 6px;
-  }
-
-  /* 有群組折疊時由 packCards 排列，不再拉高卡片填滿視窗 */
-  .view .cards:global([data-packed]) {
-    flex: none;
-    grid-auto-flow: row dense;
-    grid-auto-rows: 2px;
-    row-gap: 0;
-    align-items: start;
   }
 
   @container card (max-width: 145px) {
