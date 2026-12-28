@@ -93,10 +93,4 @@
       font-size: 12px;
     }
   }
-
-  @container card (max-width: 200px) {
-    .solo {
-      display: none;
-    }
-  }
 </style>

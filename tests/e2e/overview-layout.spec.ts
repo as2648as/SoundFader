@@ -55,6 +55,33 @@ for (const [name, prepare] of [
   })
 }
 
+test('獨奏按鈕_直向剛好放得下內容時完整顯示，橫向太窄或使用者關閉時不顯示', async ({ page }) => {
+  await page.evaluate(() => window.fakeCore.addManyOutputs())
+  await overview(page, 'vertical')
+  /** 沒有顯示獨奏按鈕的推桿，不含總輸出。 */
+  const without = async () => {
+    await arranged(page)
+    return page.locator('.card [data-channel]').evaluateAll((all) =>
+      all
+        .filter((one) => !one.classList.contains('master') && !one.querySelector<HTMLElement>('.solo[aria-pressed]')?.offsetWidth)
+        .map((one) => (one as HTMLElement).dataset.channel),
+    )
+  }
+  for (const layout of ['pack', 'grid'] as const) {
+    await chooseLayout(page, layout)
+    expect(await without(), layout).toEqual([])
+  }
+  await overview(page, 'horizontal')
+  await chooseLayout(page, 4)
+  expect(await without()).toEqual([])
+  await page.setViewportSize({ width: 800, height: 800 })
+  expect(await without()).toContain('f1')
+  await page.setViewportSize({ width: 1180, height: 800 })
+  await overview(page, 'vertical')
+  await page.evaluate(() => window.panel.updateSettings({ soloButton: false }))
+  expect(await without()).toContain('f1')
+})
+
 test.describe('排法面板', () => {
   test.beforeEach(({ page }) => overview(page, 'vertical'))
 

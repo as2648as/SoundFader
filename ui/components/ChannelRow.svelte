@@ -278,9 +278,14 @@
     }
   }
 
+  /* 一列放不下兩顆按鈕；直向的推桿再窄也放得下，所以只有橫向這樣做 */
   @container card (max-width: 200px) {
     .row.solo {
       --buttons-width: 32px;
+
+      .buttons :global(.solo) {
+        display: none;
+      }
     }
   }
 
