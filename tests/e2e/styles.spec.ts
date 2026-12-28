@@ -1,0 +1,123 @@
+/** 外部的推桿樣式：載入、不能用時換掉，以及停用後不留下任何東西。 */
+import type { Page } from '@playwright/test'
+import path from 'node:path'
+import { buildStyles } from '../../scripts/build-plugin.ts'
+import { enableExternal } from './fake-layouts.ts'
+import { plainStyle, styleModule } from './fake-styles.ts'
+import { expect, test, type PanelPage } from './fixtures.ts'
+
+declare global {
+  interface Window {
+    /** 每次留下 (true) 或清除記號時，畫面上有幾支 Neon。 */
+    trialLog?: [running: boolean, shown: number][]
+  }
+}
+
+test.use({ viewport: { width: 900, height: 700 } })
+
+const INSIDE = 'soundfader.styles/inside'
+const NEON = 'rgb(1, 2, 3)'
+
+/** 加入並選用外部樣式；`code` 是建置後的模組。 */
+async function use(page: Page, code: string, style: string) {
+  await page.evaluate(async (text) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
+    window.externalStyles = (await import(/* @vite-ignore */ url)).default
+  }, code)
+  await enableExternal(page, 'styles')
+  await page.evaluate((id) => window.panel.updateSettings({ style: `external/${id}` }), style)
+}
+
+const current = (page: Page) => page.evaluate(() => window.panel.style.id)
+const buildNeon = () => buildStyles(path.join(import.meta.dirname, '../fixtures/neon'), 'styles.js')
+
+/** 推桿仍然可以操作，而且設定沒有被改掉。 */
+async function expectUsable(panel: PanelPage, style: string) {
+  await panel.slider('f1').press('ArrowUp')
+  await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+  await panel.channel('f1').getByRole('button', { name: '靜音' }).click()
+  await expect.poll(async () => (await panel.core()).faders.f1.mute).toBe(true)
+  expect((await panel.core()).settings.style).toBe(`external/${style}`)
+}
+
+for (const [name, style] of [
+  ['沒有放上靜音', plainStyle({ before: 'parts.mute.remove(); delete parts.mute; parts.other = root;', update: 'if (!parts.mute) parts.mute = { style: {} };' })],
+  ['操作區太小', plainStyle({ after: "Object.assign(parts.fader.style, { flex: 'none', width: '12px', minWidth: '0' })" })],
+  ['放上時拋出錯誤', plainStyle({ before: "throw new Error('故障')" })],
+  ['更新時拋出錯誤', plainStyle({ update: "if (channel.hovered) throw new Error('故障')" })],
+] as const) {
+  test(`${name}_改用預設樣式並提示一次，推桿仍可操作`, async ({ page, panel }) => {
+    await use(page, styleModule(style), 'plain')
+    if (name === '更新時拋出錯誤') await panel.slider('f2').hover()
+    const notice = page.getByRole('status').filter({ hasText: '「plain」不能正常顯示' })
+    await expect(notice).toBeVisible()
+    expect(await current(page)).toBe(INSIDE)
+    await expect(panel.channel('f1').locator('.cap')).toBeVisible()
+    await expectUsable(panel, 'plain')
+  })
+}
+
+test('Svelte 元件更新時拋出錯誤_全部推桿改用預設樣式，剛才的操作有效', async ({ page, panel }) => {
+  await use(page, await buildNeon(), 'neon')
+  await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
+  await page.evaluate(() => window.panel.setStyleOption('breaks', true))
+  await panel.channel('f2').getByRole('button', { name: '靜音' }).click()
+  await expect(page.getByRole('status').filter({ hasText: '「Neon」不能正常顯示' })).toBeVisible()
+  expect(await current(page)).toBe(INSIDE)
+  await expect(panel.channel('f2').getByRole('button', { name: '靜音' })).toHaveAttribute('aria-pressed', 'true')
+  await expectUsable(panel, 'neon')
+})
+
+test('外部樣式_第一次放到畫面前留下記號，出現後清除', async ({ page, panel }) => {
+  const marks = () => page.evaluate(() => [...window.fakeCore.trials])
+  await page.evaluate(() => {
+    const { fakeCore } = window
+    const request = fakeCore.request.bind(fakeCore)
+    window.trialLog = []
+    fakeCore.request = (method, params) => {
+      if (method === 'page.trial') window.trialLog!.push([(params as { running: boolean }).running, document.querySelectorAll('.neon').length])
+      return request(method, params)
+    }
+  })
+  await use(page, await buildNeon(), 'neon')
+  await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
+  await expect.poll(marks).toEqual([])
+  // 載入檔案一次，放到畫面一次；清除時已經在畫面上
+  const log = await page.evaluate(() => window.trialLog!)
+  expect(log.map(([running]) => running)).toEqual([true, false, true, false])
+  expect(log[2][1]).toBe(0)
+  expect(log[3][1]).toBeGreaterThan(0)
+})
+
+test('停用外部樣式_換回預設樣式並移除樣式表，重新啟用後恢復', async ({ page, panel }) => {
+  const sheets = () =>
+    page.evaluate(() => document.adoptedStyleSheets.filter((sheet) => [...sheet.cssRules].some(({ cssText }) => cssText.includes('.neon'))).length)
+  await use(page, await buildNeon(), 'neon')
+  await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
+  expect(await sheets()).toBe(1)
+  await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
+  await expect(panel.channel('f1').locator('.cap')).toBeVisible()
+  await expect.poll(sheets).toBe(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Neon' })).toHaveCount(0)
+
+  await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
+  await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
+  expect(await sheets()).toBe(1)
+})
+
+test('在外觀頁選外部樣式與它的選項_預覽跟著變，選項各樣式分開記住', async ({ page, panel }) => {
+  await use(page, await buildNeon(), 'neon')
+  await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  await page.getByRole('tab', { name: '外觀' }).click()
+  const styles = page.getByRole('group', { name: '推桿樣式' })
+  await expect(styles.getByRole('button', { name: 'Neon' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(panel.frame('f1').first()).toHaveCSS('border-color', NEON)
+  await expect(page.getByRole('heading', { name: '推桿帽' })).toHaveCount(0)
+  await page.getByLabel('Breaks').check()
+  await styles.getByRole('button', { name: '音量表在內' }).click()
+  await expect(panel.channel('f1').locator('.cap').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: '推桿帽' })).toBeVisible()
+  const { style, styleOptions } = (await panel.core()).settings
+  expect(style).toBe(INSIDE)
+  expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
+})

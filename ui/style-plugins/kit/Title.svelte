@@ -51,7 +51,8 @@
     font-weight: 700;
   }
 
-  .icon {
+  /* 按鈕本身在只有圖示時也有 icon 這個 class */
+  .title .icon {
     display: flex;
     flex: none;
   }

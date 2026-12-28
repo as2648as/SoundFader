@@ -21,6 +21,13 @@ test('內建樣式_全部通過', async ({ page }) => {
   expect(problemsOf(await checkStyles(page, 'soundfader.styles', code))).toEqual([])
 })
 
+test('用 Svelte 寫的樣式_只有會拋出錯誤的選項不合格', async ({ page }) => {
+  const code = await buildStyles(path.join(import.meta.dirname, '../fixtures/neon'), 'styles.js')
+  const problems = problemsOf(await checkStyles(page, ID, code))
+  expect(problems.filter((problem) => !problem.includes('breaks 是 true'))).toEqual([])
+  expect(problems.join('\n')).toContain('故障')
+})
+
 test('不使用 Svelte 的樣式_全部通過', async ({ page }) => {
   expect(problemsOf(await checkStyles(page, ID, styleModule(plainStyle())))).toEqual([])
 })

@@ -277,7 +277,7 @@ export class Panel {
     return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'layouts'))
   }
 
-  #isExternal = ({ id }: LayoutPlugin) => this.#data.plugins[ownerOf(id)]?.builtin === false
+  #isExternal = ({ id }: LayoutPlugin | ReadyStyle) => this.#data.plugins[ownerOf(id)]?.builtin === false
 
   /** 總覽要顯示時呼叫：外部的排法第一次執行前要先準備。 */
   prepareLayout() {
@@ -308,20 +308,29 @@ export class Panel {
 
   styleOptionsOf = (style: ReadyStyle) => this.#styleOptions(style)
 
-  /** 選的樣式還在載入，這時先不要顯示推桿。 */
+  /** 選的樣式還在載入，或還不能執行；這時先不要顯示推桿。 */
   get stylePending(): boolean {
     const { style } = this
+    if (this.#isExternal(style) && !this.#trials.isReady(style)) return true
     const wanted = [this.settings.style, DEFAULT_STYLE]
     const better = wanted.includes(style.id) ? wanted.slice(0, wanted.indexOf(style.id)) : wanted
     return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
   }
 
+  /** 要顯示推桿時呼叫：外部的樣式第一次放到畫面前要先準備。 */
+  prepareStyles() {
+    const { style } = this
+    if (this.#isExternal(style)) untrack(() => void this.#trials.prepare(ownerOf(style.id), style))
+  }
+
   /** 樣式不合格或拋出錯誤：全部推桿都不再用它，並提示一次。 */
   styleFailed = (style: ReadyStyle, reason: unknown) => {
+    this.styleShown(style)
     if (this.#styles.fail(style, reason)) this.failedStyle = style
   }
 
-  styleShown = (_style: ReadyStyle) => {}
+  /** 樣式已經放到畫面上，畫面沒有停住。 */
+  styleShown = (style: ReadyStyle) => this.#trials.ran(ownerOf(style.id), style)
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
   get layoutShared(): Json {

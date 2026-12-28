@@ -10,7 +10,7 @@ export class Trials {
   /** 核心已經留下記號的插件。 */
   #marked = new Set<string>()
   /** `ready` 是可以執行，但還沒執行過。內容重新載入後是不同的物件，要重新試。 */
-  #states = new SvelteMap<object, 'marking' | 'ready' | 'done'>()
+  #states = new SvelteMap<object, { plugin: string; state: 'marking' | 'ready' | 'done' }>()
 
   constructor(request: Connection['request']) {
     this.#request = request
@@ -25,7 +25,7 @@ export class Trials {
   unmark(plugin: string) {
     if (!this.#marked.delete(plugin)) return
     // 記號是同一個插件共用的，準備好但還沒執行的要重新留
-    for (const [item, state] of this.#states) if (state === 'ready') this.#states.delete(item)
+    for (const [item, one] of this.#states) if (one.plugin === plugin && one.state === 'ready') this.#states.delete(item)
     void this.#send(plugin, false)
   }
 
@@ -35,21 +35,24 @@ export class Trials {
   }
 
   isReady(item: object): boolean {
-    return this.#states.get(item) === 'ready' || this.#states.get(item) === 'done'
+    const state = this.#states.get(item)?.state
+    return state === 'ready' || state === 'done'
   }
 
   async prepare(plugin: string, item: object) {
     if (this.#states.has(item)) return
-    this.#states.set(item, 'marking')
+    this.#states.set(item, { plugin, state: 'marking' })
     await this.mark(plugin)
-    this.#states.set(item, 'ready')
+    this.#states.set(item, { plugin, state: 'ready' })
   }
 
   /** 執行過一次，不論結果正不正確。 */
   ran(plugin: string, item: object) {
-    if (this.#states.get(item) !== 'ready') return
-    this.#states.set(item, 'done')
-    this.unmark(plugin)
+    if (this.#states.get(item)?.state !== 'ready') return
+    this.#states.set(item, { plugin, state: 'done' })
+    // 同時用到同一個插件的好幾種樣式時，全部執行過才清除
+    const others = [...this.#states.values()].filter((one) => one.plugin === plugin)
+    if (others.every(({ state }) => state === 'done')) this.unmark(plugin)
   }
 
   async #send(plugin: string, running: boolean) {

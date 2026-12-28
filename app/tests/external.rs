@@ -131,7 +131,7 @@ fn 同時有裝置與排法_一邊失敗不影響另一邊_重新啟動只處理
     let fader = add_and_enable(&mut app);
     let load = |app: &App| app.state["plugins"][DEMO]["layouts"]["load"].clone();
     let first = load(&app);
-    assert!(app.module(DEMO, &first).is_some());
+    assert!(app.module(DEMO, "layouts", &first).is_some());
 
     // 裝置當掉時，排法仍在原本的網址
     let killed = Command::new("taskkill")
@@ -140,7 +140,7 @@ fn 同時有裝置與排法_一邊失敗不影響另一邊_重新啟動只處理
     assert!(killed.unwrap().status.success());
     app.until(|state| state_of(state) == "restarting");
     assert_eq!(load(&app), first);
-    assert!(app.module(DEMO, &first).is_some());
+    assert!(app.module(DEMO, "layouts", &first).is_some());
     app.until(|state| state["faders"][&fader]["enabled"] == true);
 
     // 排法不能用時，裝置照常運作；重新啟動也不會中斷它

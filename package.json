@@ -15,6 +15,7 @@
     "build:ui": "vite build",
     "build:preview": "node scripts/build-preview.ts",
     "build:plugin": "node scripts/build-plugin.ts",
+    "build:styles": "node scripts/build-styles.ts",
     "check:plugin": "node scripts/check-plugin.ts",
     "schema": "cargo run --quiet -p sf-plugin-check -- --schema > docs/plugin-protocol.schema.json",
     "check": "pnpm check:rust && pnpm check:ui && pnpm check:licenses && pnpm check:core-names",

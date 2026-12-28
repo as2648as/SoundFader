@@ -80,6 +80,7 @@ export const settingsZhCN = {
   externalNote: '外部插件能做的事和一般程序相同，SoundFader 无法限制它。只启用你信任的来源。',
   confirmEnableNote: '插件是独立运行的程序，能做的事和一般程序一样，SoundFader 无法限制它。',
   confirmEnableLayouts: '它也提供总览的排法。排法在 SoundFader 的画面里运行，能做的事和 SoundFader 相同，写错时可能让画面停住。',
+  confirmEnableStyles: '它也提供推子的样式。样式在 SoundFader 的画面里运行，能做的事和 SoundFader 相同，写错时可能让画面停住。',
   confirmEnableTrust: '请只启用你信任的来源。',
   confirmEnable: '启用',
   hiddenItems: '已隐藏',

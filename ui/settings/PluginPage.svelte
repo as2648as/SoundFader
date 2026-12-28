@@ -148,6 +148,7 @@
   <Dialog title={t('confirmEnableTitle', { name })} onclose={() => (asking = false)}>
     {#if hasDevice(plugin)}<p>{t('confirmEnableNote')}</p>{/if}
     {#if plugin.layouts}<p>{t('confirmEnableLayouts')}</p>{/if}
+    {#if plugin.styles}<p>{t('confirmEnableStyles')}</p>{/if}
     <p>{t('confirmEnableTrust')}</p>
     {#snippet actions()}
       <!-- 預設停在取消，誤按 Enter 才不會啟用 -->

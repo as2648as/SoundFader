@@ -86,10 +86,14 @@ export async function openWithHooks(page: Page, direction: 'vertical' | 'horizon
 export async function openWithExternal(page: Page, script: string, layout: string) {
   await page.addInitScript({ content: script })
   await openPanel(page)
-  await page.evaluate(async (id) => {
-    Object.assign(window.fakeCore, { chosenPlugin: 'Demo', chosenAbilities: ['layouts'] })
+  await enableExternal(page, 'layouts')
+  await page.evaluate((id) => window.panel.updateSettings({ layout: `external/${id}` }), layout)
+}
+
+/** 加入並啟用只有一種能力的外部插件，識別碼是 `external`。 */
+export const enableExternal = (page: Page, ability: 'layouts' | 'styles') =>
+  page.evaluate(async (provides) => {
+    Object.assign(window.fakeCore, { chosenPlugin: 'Demo', chosenAbilities: [provides] })
     await window.fakeCore.request('plugin.add', {})
     await window.fakeCore.request('plugin.enable', { id: 'external' })
-    window.panel.updateSettings({ layout: `external/${id}` })
-  }, layout)
-}
+  }, ability)

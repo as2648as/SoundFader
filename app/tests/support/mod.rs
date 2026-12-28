@@ -278,11 +278,11 @@ impl App {
     }
 
     /// 畫面依編號取得插件的檔案；沒有開放時是 `None`。
-    pub fn module(&self, plugin: &str, load: &Json) -> Option<String> {
+    pub fn module(&self, plugin: &str, ability: &str, load: &Json) -> Option<String> {
         let content = self
             .hub
             .modules()
-            .get(&format!("/{plugin}/layouts/{load}"))?;
+            .get(&format!("/{plugin}/{ability}/{load}"))?;
         Some(String::from_utf8(content.to_vec()).unwrap())
     }
 

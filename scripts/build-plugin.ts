@@ -29,9 +29,12 @@ interface Options {
 /** 在畫面裡執行的檔案：把 `entry` 與它用到的程式打包成一個檔案。 */
 async function bundle(entry: string, plugins: Plugin[][] = []) {
   const [{ output }] = (await build({
+    root,
     configFile: false,
     logLevel: 'warn',
     plugins,
+    // 插件資料夾不一定在這個 repo 裡，一律使用這裡的 Svelte
+    resolve: { dedupe: ['svelte'] },
     build: { write: false, target: 'es2023', lib: { entry, formats: ['es'], cssFileName: 'styles' } },
   })) as Rolldown.RolldownOutput[]
   const [code, ...others] = output.filter((file) => file.type === 'chunk').map((file) => file.code)

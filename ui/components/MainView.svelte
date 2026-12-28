@@ -95,6 +95,9 @@
   $effect(() => {
     if (!single && panel.layoutPending) panel.prepareLayout()
   })
+  $effect(() => {
+    if (panel.stylePending) panel.prepareStyles()
+  })
 
   function oncontextmenu(event: MouseEvent) {
     const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group]')

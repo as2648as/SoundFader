@@ -43,7 +43,8 @@
   const settings = $derived(panel.settings)
   const channels = $derived.by((): [fader: ChannelView, master: ChannelView] => {
     const { style } = panel
-    const sample = { ...SAMPLE, style, styleOptions: panel.styleOptionsOf(style) }
+    const look = { style, styleOptions: panel.styleOptionsOf(style) }
+    const sample = { ...SAMPLE, ...look }
     const faders = panel.groups.flatMap((group) => group.channels.filter((channel) => !channel.isMaster))
     const fader = faders.find((channel) => !channel.silent) ?? faders[0] ?? sample
     const group = panel.groups.find((group) => group.channels.includes(fader))
@@ -55,12 +56,16 @@
       color: '#dfe6f2',
     }
     return [
-      { ...fader, muted: fader.muted === null ? null : overloaded, soloed: false, silent: overloaded },
-      { ...master, muted: master.muted === null ? null : false, silent: false },
+      { ...fader, ...look, muted: fader.muted === null ? null : overloaded, soloed: false, silent: overloaded },
+      { ...master, ...look, muted: master.muted === null ? null : false, silent: false },
     ]
   })
   const masterId = $derived(channels[1].id)
   const masterChannels = $derived(Math.max(...channels[1].lanes) + 1)
+
+  $effect(() => {
+    if (settings.previewOpen && panel.stylePending) panel.prepareStyles()
+  })
 
   /** 過載的電平是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
@@ -100,7 +105,7 @@
       />
     {/if}
   </div>
-  {#if settings.previewOpen}
+  {#if settings.previewOpen && !panel.stylePending}
     {#key overloaded}
       <PreviewCard {panel} board={overloaded ? demo : panel.meters} {channels} showMasterRow={overloaded} />
     {/key}

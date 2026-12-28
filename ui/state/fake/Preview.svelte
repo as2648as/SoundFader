@@ -25,7 +25,13 @@
     now: () => performance.now(),
     importModule: fakeModules({
       layouts: window.extraLayouts,
-      external: { layouts: window.externalLayouts, styles: window.externalStyles },
+      external: {
+        layouts: window.externalLayouts,
+        // 測試在畫面開啟之後才放上
+        get styles() {
+          return window.externalStyles
+        },
+      },
     }),
   })
   // 截圖比對需要固定的音量，要在開始接收前設定

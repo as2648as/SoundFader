@@ -1,6 +1,6 @@
 /** 正式版從插件資料夾載入排法。預覽頁不經過主程式，也沒有相同的內容安全政策，所以要另外測。 */
 import { expect, test, type Page } from '@playwright/test'
-import { World } from './app.ts'
+import { enable, openPlugin, World } from './app.ts'
 
 let world: World
 test.afterEach(() => world.close())
@@ -9,18 +9,6 @@ test.afterEach(() => world.close())
 async function openLayouts(page: Page) {
   await page.getByRole('button', { name: '總覽排法' }).click()
   return page.getByRole('group', { name: '總覽排法' }).locator('.layouts button')
-}
-
-async function openPlugin(page: Page, name: string) {
-  await page.locator('footer').getByRole('button', { name: '設定' }).click()
-  await page.getByRole('tab', { name }).click()
-}
-
-/** 在設定頁同意並啟用。 */
-async function enable(page: Page, name: string) {
-  await openPlugin(page, name)
-  await page.getByLabel('啟用').click()
-  await page.getByRole('dialog').getByRole('button', { name: '啟用' }).click()
 }
 
 /** 每個群組各佔一列，靠右 7px；`before` 在檔案開頭執行，`during` 在排列時執行。 */
@@ -55,7 +43,7 @@ test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒�
 
 test('外部排法_同意後載入並用來排列，重新開啟後直接使用', async () => {
   world = new World('external')
-  world.addLayouts('com.example.studio', 'Studio', stack())
+  world.addPlugin('com.example.studio', 'Studio', 'layouts', stack())
   const app = await world.open()
   await app.reload()
   await enable(app.page, 'Studio')
@@ -127,7 +115,7 @@ for (const [when, script] of [
 ] as const) {
   test(`外部排法在${when}無窮迴圈_重新開啟後主視窗與設定可以使用`, async () => {
     world = new World(when === '排列時' ? 'loop-arrange' : 'loop-import')
-    world.addLayouts('com.example.loop', 'Loop', script)
+    world.addPlugin('com.example.loop', 'Loop', 'layouts', script)
     const app = await world.open()
     await app.page.locator('.card').first().waitFor()
     // 畫面會停住，所以不等這些操作完成

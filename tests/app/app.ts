@@ -51,18 +51,18 @@ export class World {
       cpSync(path.join(release, 'plugins', name), path.join(this.#plugins, name), { recursive: true })
     }
     // 0.1.0 的設定檔，直接開在總覽
-    const settings = { language: 'zh-TW', view: 'overview', columns: 2, closeToTray: false }
+    const settings = { language: 'zh-TW', view: 'overview', columns: 2, closeToTray: false, faderStyle: 'split', ticks: false }
     const plugins = ['soundfader.matrix']
     writeFileSync(path.join(this.data, 'settings.json'), JSON.stringify({ version: 1, settings, plugins }))
   }
 
-  /** 已經加入、還沒同意的外部插件，只有排法。 */
-  addLayouts(id: string, name: string, script: string) {
+  /** 已經加入、還沒同意的外部插件，只有一種能力；`script` 是打包好的檔案。 */
+  addPlugin(id: string, name: string, ability: 'layouts' | 'styles', script: string) {
     const dir = path.join(this.data, 'plugins', id)
     mkdirSync(dir, { recursive: true })
-    const manifest = { id, name, version: '1.0.0', protocol: '0.1', layouts: 'layouts.js' }
+    const manifest = { id, name, version: '1.0.0', protocol: '0.1', [ability]: `${ability}.js` }
     writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(manifest))
-    writeFileSync(path.join(dir, 'layouts.js'), script)
+    writeFileSync(path.join(dir, `${ability}.js`), script)
   }
 
   /** 等設定資料夾裡的檔案存好。 */
@@ -144,4 +144,17 @@ export class App {
     await this.#ended
     await this.#browser.close().catch(() => {})
   }
+}
+
+/** 開啟設定的插件頁。 */
+export async function openPlugin(page: Page, name: string) {
+  await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  await page.getByRole('tab', { name }).click()
+}
+
+/** 在設定頁同意並啟用。 */
+export async function enable(page: Page, name: string) {
+  await openPlugin(page, name)
+  await page.getByLabel('啟用').click()
+  await page.getByRole('dialog').getByRole('button', { name: '啟用' }).click()
 }

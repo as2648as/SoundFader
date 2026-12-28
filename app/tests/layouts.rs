@@ -1,4 +1,4 @@
-//! 插件提供的排法：檔案只在使用中時開放給畫面，壞掉時不影響裝置。
+//! 插件提供的排法與推桿樣式：檔案只在使用中時開放給畫面，壞掉時不影響裝置。
 #![allow(non_snake_case)]
 
 mod support;
@@ -19,7 +19,7 @@ fn layouts<'a>(app: &'a App, plugin: &str) -> &'a Json {
 
 /// 目前開放的內容。
 fn served(app: &App, plugin: &str) -> Option<String> {
-    app.module(plugin, &layouts(app, plugin)["load"])
+    app.module(plugin, "layouts", &layouts(app, plugin)["load"])
 }
 
 /// 0.1.0 存的設定檔：沒有排法，也不知道有內建的排法插件。
@@ -30,6 +30,7 @@ fn old_settings(columns: Json) -> Json {
             "firstRun": true, "language": "zh-TW", "view": "overview", "columns": columns,
             "directions": { "single": "vertical", "overview": "horizontal" },
             "heights": { "vertical": 240, "horizontal": null }, "align": "left",
+            "faderStyle": "split", "knob": "line",
         },
         "plugins": [MATRIX, WINDOWS], "approved": {}, "configured": {}, "access": { "ai": "view" },
         "updates": { "mode": "off" },
@@ -52,6 +53,12 @@ fn 更新前的設定檔_啟用內建排法並轉換每列幾組_停用後重開
     let options = json!({ "soundfader.layouts/pack": { "columns": "3" } });
     assert_eq!(settings["layoutOptions"], options);
     assert_eq!(settings["heights"]["vertical"], 240);
+    assert_eq!(settings["style"], "soundfader.styles/beside");
+    assert_eq!(
+        settings["styleOptions"]["soundfader.styles/beside"],
+        json!({ "cap": "line" })
+    );
+    assert_eq!(app.state["plugins"][STYLES]["state"], "active");
     assert_eq!(app.state["access"]["ai"], "view");
     assert_eq!(app.state["plugins"][LAYOUTS]["enabled"], true);
     app.run("plugin.disable", json!({ "id": LAYOUTS }));
@@ -79,17 +86,17 @@ fn 內建排法_使用中才開放檔案_每次啟用的編號都不同() {
     let order = |id: &str| app.state["plugins"][id]["order"].as_u64();
     assert!(order(WINDOWS) < order(MATRIX) && order(MATRIX) < order(LAYOUTS));
     // 裝置插件沒有檔案可以拿
-    assert_eq!(app.module(MATRIX, &first), None);
+    assert_eq!(app.module(MATRIX, "layouts", &first), None);
     assert_eq!(app.state["plugins"][MATRIX]["layouts"], Json::Null);
 
     app.run("plugin.disable", json!({ "id": LAYOUTS }));
-    assert_eq!(app.module(LAYOUTS, &first), None);
+    assert_eq!(app.module(LAYOUTS, "layouts", &first), None);
     assert_eq!(layouts(&app, LAYOUTS)["state"], "disabled");
     app.run("plugin.enable", json!({ "id": LAYOUTS }));
     assert_ne!(layouts(&app, LAYOUTS)["load"], first);
     assert!(served(&app, LAYOUTS).is_some());
     // 舊的網址不能再用
-    assert_eq!(app.module(LAYOUTS, &first), None);
+    assert_eq!(app.module(LAYOUTS, "layouts", &first), None);
     app.close();
 }
 
@@ -202,7 +209,7 @@ fn 啟用後檔案改變_畫面只拿得到同意的內容_重新啟動時要再
     assert_eq!(served(&app, STUDIO).as_deref(), Some("同意的"));
     app.run("plugin.restart", json!({ "id": STUDIO }));
     app.until(|state| state["plugins"][STUDIO]["enabled"] == false);
-    assert_eq!(app.module(STUDIO, &old), None);
+    assert_eq!(app.module(STUDIO, "layouts", &old), None);
     assert_eq!(served(&app, STUDIO), None);
     let messages = entries(&app.state, "messages");
     assert!(
@@ -253,7 +260,10 @@ fn 排法的檔案指到資料夾外_不能加入_加入後改掉也拿不到() 
     assert_eq!(served(&app, STUDIO), None);
     // 網址也不能走到其他檔案
     let load = layouts(&app, LAYOUTS)["load"].clone();
-    assert_eq!(app.module(&format!("{LAYOUTS}/../{STUDIO}"), &load), None);
+    assert_eq!(
+        app.module(&format!("{LAYOUTS}/../{STUDIO}"), "layouts", &load),
+        None
+    );
     app.close();
 }
 
@@ -332,5 +342,47 @@ fn 外部排法執行到一半就結束_下次不載入_重新啟動後才再試
     app.close();
     let app = world.open();
     assert!(served(&app, STUDIO).is_some());
+    app.close();
+}
+
+#[test]
+fn 同時提供排法與樣式的外部插件_兩個檔案分開提供_停住後兩個都不載入() {
+    let world = World::new("layouts-and-styles");
+    let mut app = world.open();
+    let folder = world.dir.join("下載").join(STUDIO);
+    write_layouts(&folder, STUDIO, "排法");
+    fs::write(folder.join("styles.js"), "樣式").unwrap();
+    let manifest = folder.join("plugin.json");
+    let mut json: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    json["styles"] = "styles.js".into();
+    fs::write(&manifest, json.to_string()).unwrap();
+    *world.chosen.0.lock().unwrap() = Some(folder);
+    app.run("plugin.add", json!({}));
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+
+    let styles = |app: &App| {
+        let load = &app.state["plugins"][STUDIO]["styles"]["load"];
+        app.module(STUDIO, "styles", load)
+    };
+    assert_eq!(served(&app, STUDIO).as_deref(), Some("排法"));
+    assert_eq!(styles(&app).as_deref(), Some("樣式"));
+    // 只改樣式也要重新同意
+    fs::write(installed(&world, STUDIO).join("styles.js"), "換掉的").unwrap();
+    app.run("plugin.restart", json!({ "id": STUDIO }));
+    app.until(|state| state["plugins"][STUDIO]["enabled"] == false);
+    assert_eq!(styles(&app), None);
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    assert_eq!(styles(&app).as_deref(), Some("換掉的"));
+
+    let settings = world.dir.join("data/settings.json");
+    app.until(|_| fs::read_to_string(&settings).is_ok_and(|text| text.contains(STUDIO)));
+    trial(&mut app, STUDIO, true);
+    app.kill();
+    let app = world.open();
+    for ability in ["layouts", "styles"] {
+        let problem = &app.state["plugins"][STUDIO][ability]["problem"];
+        assert_eq!(problem, "stuck", "{ability}");
+    }
+    assert_eq!(styles(&app), None);
     app.close();
 }
