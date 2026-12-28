@@ -177,6 +177,16 @@ impl Desk {
         self.software.get_mut(plugin).unwrap().paused = true;
     }
 
+    /// 暫停時只處理一個要求；核心接著要求的仍在等。
+    pub fn step(&mut self, plugin: &str) {
+        let software = self.software.get_mut(plugin).unwrap();
+        let effect = software.waiting.remove(0);
+        for event in software.answer(effect) {
+            self.core.plugin_event(plugin, event, self.now);
+        }
+        self.run();
+    }
+
     pub fn resume(&mut self, plugin: &str) {
         let software = self.software.get_mut(plugin).unwrap();
         software.paused = false;

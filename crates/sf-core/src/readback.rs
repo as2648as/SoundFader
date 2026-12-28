@@ -369,6 +369,12 @@ impl Core {
                 continue;
             }
             if let Some(pending) = &item.pending {
+                // 還在排隊、沒有送出：這是更早的設定造成的，剛好相同也不算完成，
+                // 否則不會再送，最後會停在前一個設定
+                if pending.batch.is_none() && !reading.last {
+                    item.latest = reading.value;
+                    continue;
+                }
                 let arrived = reading
                     .value
                     .as_ref()

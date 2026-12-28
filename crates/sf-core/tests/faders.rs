@@ -111,6 +111,26 @@ fn 送出後收到較舊的讀回值_推桿不跳動() {
 }
 
 #[test]
+fn 快速靜音解除再獨奏_較早的讀回值不算完成_最後仍送出() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    desk.pause(MIXER);
+    desk.mute(&music, true);
+    desk.mute(&music, false);
+    // 插件一次只處理一個設定：靜音完成後才送出解除，這時又因為獨奏要靜音
+    desk.step(MIXER);
+    desk.solo(&mic, true);
+
+    // 第一次靜音的讀回值這時才到，和排隊中的值剛好相同
+    desk.reads(MIXER, "music>main.mute", on(true));
+    desk.resume(MIXER);
+
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(true));
+}
+
+#[test]
 fn 軟體沒有照設定改變_等候後推桿回到實際位置() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
