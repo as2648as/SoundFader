@@ -1,16 +1,30 @@
 //! 提案、使用者同意、復原，以及訊息上的按鈕。
 
-use serde_json::json;
+use serde_json::{Value as Json, json};
 use sf_core::{By, Key};
 use sf_protocol::NoticeAction;
 
-use super::{Answer, Api, AppAction, Caller, Client, MAX_UNDO, Output, Proposal, Time};
+use super::{
+    Answer, Api, AppAction, Caller, Change, Client, MAX_PROPOSALS, MAX_UNDO, Output, Proposal, Time,
+};
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
-use crate::message::{Jump, JumpKind, Message, Outcome};
+use crate::message::{Jump, JumpKind, Message, MessageItem, MessageLevel, Outcome};
 use crate::operation::Op;
+use crate::settings::AccessLevel;
 use crate::undo::UndoRecord;
-use crate::{ApiError, ConnectionId, Say};
+use crate::{ApiError, ConnectionId, ErrorCode, Say};
+
+/// 提案的結果，通知送出提案的連線。
+pub(super) enum Decision {
+    /// 內容是復原用的識別碼；提案本身就是復原時沒有
+    Accepted(Option<String>),
+    Rejected,
+    /// 面板在這段期間改變，已經不能套用
+    Outdated,
+    /// 使用者改了這個連線的權限
+    AccessChanged,
+}
 
 impl Api {
     /// 版面與設定的改動一律由使用者在視窗按同意，沒有自動套用。
@@ -18,35 +32,68 @@ impl Api {
         &mut self,
         connection: ConnectionId,
         client: &Client,
-        ops: Vec<Op>,
+        change: Change,
         time: Time,
     ) -> Result<String, ApiError> {
+        let waiting = self.proposals.values();
+        if waiting
+            .filter(|other| other.client == client.name())
+            .count()
+            >= MAX_PROPOSALS
+        {
+            let message = "還有太多提案在等使用者決定";
+            return Err(ApiError::new(ErrorCode::Conflict, message));
+        }
         let by = By {
             actor: connection,
             local: false,
         };
-        let mut next = self.state.clone();
-        changes::run(&mut next, by, &ops, time)?;
+        let next = self.plan(&change, by, time)?;
+        let items = self.proposal_items(&next);
+        if items.is_empty() {
+            return Err(ApiError::invalid("這份清單不會改變任何東西"));
+        }
         let title = Say::key("change.proposal").with("client", Client::say(client.name()));
         let mut message = Message::new("change.proposal", title)
             .button("reject", false)
             .button("accept", true);
         message.attention = true;
-        message.items = describe(&self.state, &next);
-        for item in &mut message.items {
-            // 還沒套用，新增的東西沒有地方可以跳
-            item.target = item.target.take().filter(|target| self.exists(target));
-        }
+        message.items = items;
         let id = self.messages.post(message, time.utc);
         self.proposals.insert(
             id.clone(),
             Proposal {
                 connection,
                 client: client.name().to_owned(),
-                ops,
+                change,
             },
         );
         Ok(id)
+    }
+
+    /// 套用後的狀態；目前的狀態不變。
+    fn plan(&self, change: &Change, by: By, time: Time) -> Result<State, ApiError> {
+        match change {
+            Change::Ops(ops) => {
+                let mut next = self.state.clone();
+                changes::run(&mut next, by, ops, time)?;
+                Ok(next)
+            }
+            Change::Undo(id) => {
+                let record = self.undos.iter().find(|undo| undo.id == *id);
+                let record = record.ok_or_else(|| ApiError::not_found(id))?;
+                Ok(self.reverted(by, record)?.0)
+            }
+        }
+    }
+
+    fn proposal_items(&self, next: &State) -> Vec<MessageItem> {
+        let mut items = describe(&self.state, next);
+        for item in &mut items {
+            // 還沒套用，新增的東西沒有地方可以跳
+            item.target = item.target.take().filter(|target| self.exists(target));
+        }
+        items
     }
 
     pub(super) fn exists(&self, target: &Jump) -> bool {
@@ -68,11 +115,19 @@ impl Api {
         client: &str,
         by: By,
         ops: &[Op],
-        message: Option<String>,
         time: Time,
     ) -> Result<String, ApiError> {
         let mut next = self.state.clone();
         changes::run(&mut next, by, ops, time)?;
+        self.replace_state(client, next, None)
+    }
+
+    fn replace_state(
+        &mut self,
+        client: &str,
+        next: State,
+        message: Option<String>,
+    ) -> Result<String, ApiError> {
         let before = std::mem::replace(&mut self.state, next);
         self.settings_changed |= before.settings != self.state.settings;
         self.remember_undo(client, &before, message)
@@ -104,27 +159,42 @@ impl Api {
         Ok(id)
     }
 
+    /// 外部連線復原版面或設定時，也要由使用者同意。
     pub(super) fn undo(
         &mut self,
-        client: &Client,
-        by: By,
+        caller: &Caller,
         id: Option<&str>,
-    ) -> Result<(), ApiError> {
-        let found = self.undos.iter().rposition(|undo| {
+        time: Time,
+    ) -> Result<Json, ApiError> {
+        let Caller { client, by, .. } = caller;
+        let found = self.undos.iter().rfind(|undo| {
             let own = *client == Client::Window || undo.client == client.name();
             own && match id {
                 Some(id) => undo.id == id,
                 None => undo.client == client.name(),
             }
         });
-        let Some(index) = found else {
-            return Err(ApiError::not_found(id.unwrap_or("undo")));
-        };
-        let record = &self.undos[index];
+        let record = found.ok_or_else(|| ApiError::not_found(id.unwrap_or("undo")))?;
+        let id = record.id.clone();
+        let (next, is_edit) = self.reverted(*by, record)?;
+        if is_edit && let Some(access) = self.access_of(client) {
+            if access != AccessLevel::Ask {
+                return Err(ApiError::new(ErrorCode::Denied, "這個連線不能改版面"));
+            }
+            let message = self.propose(caller.connection, client, Change::Undo(id), time)?;
+            return Ok(json!({ "status": "pending", "message": message }));
+        }
+        self.finish_undo(&id, next);
+        Ok(json!({ "status": "done" }))
+    }
+
+    /// 復原後的狀態，以及有沒有動到版面或設定。
+    fn reverted(&self, by: By, record: &UndoRecord) -> Result<(State, bool), ApiError> {
         let mut next = self.state.clone();
         let layout = record.layout.revert(next.core.layout(), true)?;
-        next.core.replace_layout(layout)?;
         next.settings = record.settings.revert(&next.settings, false)?;
+        let is_edit = layout != *self.state.core.layout() || next.settings != self.state.settings;
+        next.core.replace_layout(layout)?;
         for change in &record.levels {
             next.core
                 .revert_level(by, &change.strip, change.before, change.after);
@@ -133,14 +203,17 @@ impl Api {
             next.core
                 .revert_option(&change.option, &change.before, &change.after);
         }
-        let record = self.undos.remove(index);
+        Ok((next, is_edit))
+    }
+
+    fn finish_undo(&mut self, id: &str, next: State) {
         self.settings_changed |= next.settings != self.state.settings;
         self.state = next;
-        if let Some(message) = record.message {
+        let index = self.undos.iter().position(|undo| undo.id == id);
+        if let Some(message) = index.and_then(|index| self.undos.remove(index).message) {
             self.undo_changed = true;
             self.messages.finish(&message, Outcome::Undone);
         }
-        Ok(())
     }
 
     pub(super) fn keep(&mut self, message: &str) {
@@ -203,6 +276,8 @@ impl Api {
                 }
                 self.accept(id, time)?;
             }
+            // 由使用者決定要不要留下 AI 的改動，也才能復原
+            "keep" if !by.local => return Err(ApiError::local_only()),
             "reject" => {
                 let own = self
                     .proposals
@@ -211,7 +286,7 @@ impl Api {
                 if !by.local && !own {
                     return Err(ApiError::local_only());
                 }
-                self.decide(id, false);
+                self.decide(id, &Decision::Rejected);
             }
             "undo" => {
                 let undo = self
@@ -220,7 +295,11 @@ impl Api {
                     .find(|undo| undo.message.as_deref() == Some(id))
                     .map(|undo| undo.id.clone())
                     .ok_or_else(|| ApiError::not_found(id))?;
-                self.undo(&caller.client, by, Some(&undo))?;
+                let result = self.undo(caller, Some(&undo), time);
+                if by.local && result.is_err() {
+                    self.explain("undo.failed", None, "undo.failed.body", time);
+                }
+                return result.map(Answer::Now);
             }
             "keep" => self.keep(id),
             "retry" => {
@@ -291,6 +370,7 @@ impl Api {
         Ok(Answer::Now(press_result(pressed)))
     }
 
+    /// 使用者看到的內容要和實際執行的相同：這段期間有變化時，先更新內容，等使用者再按一次。
     pub(super) fn accept(&mut self, id: &str, time: Time) -> Result<(), ApiError> {
         let proposal = self
             .proposals
@@ -302,31 +382,102 @@ impl Api {
             actor: proposal.connection,
             local: false,
         };
+        let client = &proposal.client;
+        let next = match self.plan(&proposal.change, by, time) {
+            Ok(next) => next,
+            Err(error) if matches!(error.code, ErrorCode::Offline | ErrorCode::Held) => {
+                self.explain("change.failed", Some(client), "change.failed.offline", time);
+                return Err(error);
+            }
+            Err(error) => {
+                self.explain("change.failed", Some(client), "change.failed.changed", time);
+                self.decide(id, &Decision::Outdated);
+                return Err(error);
+            }
+        };
+        let items = self.proposal_items(&next);
+        let shown = self.messages.get(id).map(|message| &message.items);
+        if !shown.is_some_and(|shown| covers(shown, &items)) {
+            let note = Say::key("change.proposal.updated");
+            self.messages.revise(id, note, items);
+            return Ok(());
+        }
+        self.record(client, "changes.apply".to_owned(), None, time.utc);
+        if let Change::Undo(undo) = &proposal.change {
+            self.finish_undo(undo, next);
+            self.decide(id, &Decision::Accepted(None));
+            return Ok(());
+        }
         let before = self.state.clone();
         let message = self.messages.next_id();
-        self.apply_batch(&proposal.client, by, &proposal.ops, Some(message), time)?;
-        let title = Say::key("change.applied").with("client", Client::say(&proposal.client));
+        let undo = self.replace_state(client, next, Some(message))?;
+        let title = Say::key("change.applied").with("client", Client::say(client));
         let mut applied = Message::new("change.applied", title)
             .button("undo", false)
             .button("keep", true);
         applied.attention = true;
         applied.items = describe(&before, &self.state);
         self.messages.post(applied, time.utc);
-        self.record(&proposal.client, "changes.apply".to_owned(), None, time.utc);
-        self.decide(id, true);
+        self.decide(id, &Decision::Accepted(Some(undo)));
         Ok(())
     }
 
-    pub(super) fn decide(&mut self, id: &str, accepted: bool) {
+    /// 使用者按了按鈕卻沒有套用時，說明原因。
+    fn explain(&mut self, title: &str, client: Option<&str>, reason: &str, time: Time) {
+        let mut title_say = Say::key(title);
+        if let Some(client) = client {
+            title_say = title_say.with("client", Client::say(client));
+        }
+        let mut message = Message::new(title, title_say);
+        message.level = MessageLevel::Warning;
+        message.attention = true;
+        message.body = Some(Say::key(reason));
+        self.messages.post(message, time.utc);
+    }
+
+    /// 權限改變後，先前的提案不再有效。
+    pub(super) fn close_proposals(&mut self, client: &str) {
+        let ours = self.proposals.iter();
+        let ours: Vec<String> = ours
+            .filter(|(_, proposal)| proposal.client == client)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in ours {
+            self.decide(&id, &Decision::AccessChanged);
+        }
+    }
+
+    pub(super) fn decide(&mut self, id: &str, decision: &Decision) {
         self.messages.dismiss(id);
         if let Some(proposal) = self.proposals.remove(id)
             && self.connections.contains_key(&proposal.connection)
         {
+            let params = match decision {
+                Decision::Accepted(undo) => {
+                    json!({ "message": id, "accepted": true, "undo": undo })
+                }
+                Decision::Rejected => refused(id, "rejected"),
+                Decision::Outdated => refused(id, "outdated"),
+                Decision::AccessChanged => refused(id, "accessChanged"),
+            };
             self.outputs.push(Output::Notify {
                 connection: proposal.connection,
                 method: "proposal.decided",
-                params: json!({ "message": id, "accepted": accepted }),
+                params,
             });
         }
     }
+}
+
+fn refused(id: &str, reason: &str) -> Json {
+    json!({ "message": id, "accepted": false, "reason": reason })
+}
+
+/// 即將執行的每一項都已經給使用者看過；比看過的少時不必再問。
+fn covers(shown: &[MessageItem], items: &[MessageItem]) -> bool {
+    items.iter().all(|item| {
+        shown.iter().any(|seen| {
+            seen.title == item.title && item.body.iter().all(|line| seen.body.contains(line))
+        })
+    })
 }

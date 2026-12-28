@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-const CHECKED_DIRS = ['crates/sf-core', 'crates/sf-api', 'crates/sf-host', 'ui']
+const CHECKED_DIRS = ['crates/sf-core', 'crates/sf-api', 'crates/sf-host', 'crates/sf-pipe', 'connectors/mcp', 'ui']
 
 /** 假資料模擬接上 Matrix 的畫面，不會放進成品。 */
 const EXCLUDED_DIRS = ['ui/state/fake']

@@ -1,4 +1,5 @@
 /** 元件要顯示的內容：由連線層整理好，元件不必認識控制接口的格式。 */
+import type { AiMark } from './ai-marks.ts'
 import type { Jump, Settings } from './api.ts'
 
 export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
@@ -29,6 +30,7 @@ export interface ChannelView {
   hidden: boolean
   /** 固定在這一格，其他推桿也不能移動它。 */
   locked: boolean
+  aiMark: AiMark | null
 }
 
 export interface GroupView {
@@ -51,6 +53,8 @@ export interface GroupView {
   /** 插件要求直接顯示在標題的選項。 */
   titleOptions: { id: string; label: string; note: string; symbol: string | null; off: boolean }[]
   engineInfo: string | null
+  /** 群組本身或裡面的推桿被 AI 改過。 */
+  aiMark: AiMark | null
 }
 
 export interface PadView {
@@ -79,6 +83,7 @@ export interface PadView {
   opensMenu: boolean
   /** 有動作找不到目標，編輯版面時標示。 */
   broken: boolean
+  aiMark: AiMark | null
 }
 
 export interface LampView {

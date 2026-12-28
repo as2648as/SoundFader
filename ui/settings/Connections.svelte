@@ -5,6 +5,7 @@
   import { t } from '../i18n/index.svelte.ts'
   import type { Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import AiAccess from './AiAccess.svelte'
   import PluginSection from './PluginSection.svelte'
 
   let { panel }: { panel: Panel } = $props()
@@ -43,7 +44,7 @@
   {/each}
 {/each}
 
-<!-- AI 與外部連線的權限放在這裡，由 AI 連接提供 -->
+<AiAccess {panel} />
 
 <PluginSection {panel} />
 

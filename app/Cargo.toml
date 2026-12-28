@@ -17,9 +17,10 @@ serde_json = "1.0.157"
 sf-api = { path = "../crates/sf-api" }
 sf-core = { path = "../crates/sf-core" }
 sf-host = { path = "../crates/sf-host" }
+sf-pipe = { path = "../crates/sf-pipe" }
 sf-protocol = { path = "../crates/sf-protocol" }
 tauri = { version = "2.13.1", features = ["tray-icon"] }
-tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
   "Win32_Globalization",
@@ -40,6 +41,7 @@ windows = { version = "0.62.2", features = [
 ] }
 
 [dev-dependencies]
+sf-mcp = { path = "../connectors/mcp" }
 sf-matrix-sim = { path = "../tools/matrix-sim" }
 sf-plugin-matrix = { path = "../plugins/matrix" }
 sf-plugin-windows = { path = "../plugins/windows" }
@@ -52,6 +54,10 @@ path = "../plugins/matrix/src/main.rs"
 [[example]]
 name = "test-demo-plugin"
 path = "../plugins/demo/src/main.rs"
+
+[[example]]
+name = "test-mcp"
+path = "../connectors/mcp/src/main.rs"
 
 [[example]]
 name = "test-windows-plugin"

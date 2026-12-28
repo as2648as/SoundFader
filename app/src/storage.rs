@@ -114,6 +114,10 @@ impl Storage {
         Ok((storage, loaded))
     }
 
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn save_layout(&mut self, layout: &Layout) -> io::Result<()> {
         #[derive(Serialize)]
         struct Versioned<'a> {

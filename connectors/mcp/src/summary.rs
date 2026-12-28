@@ -1,0 +1,281 @@
+//! 把狀態快照整理成 AI 需要的內容，並換成使用者看得到的名稱。
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::{Map, Value as Json, json};
+
+/// 名稱太長時截斷；正常的名稱不會這麼長。
+const MAX_NAME: usize = 100;
+
+/// 插件識別碼對應到它的文字。
+pub type Texts = HashMap<String, Json>;
+
+/// 名稱來自裝置與程式，去掉會破壞格式或改變顯示方向的字元。
+fn clean(text: &str) -> String {
+    text.chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(MAX_NAME)
+        .collect()
+}
+
+/// 換成看得懂的文字；SoundFader 自己的句子只列出代號與內容。
+pub fn say(text: &Json, texts: &Texts) -> String {
+    let Some(key) = text["key"].as_str() else {
+        return text.as_str().map(clean).unwrap_or_default();
+    };
+    let arguments: BTreeMap<&str, String> = text["args"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| {
+            let value = if value.is_number() {
+                value.to_string()
+            } else {
+                say(value, texts)
+            };
+            (name.as_str(), value)
+        })
+        .collect();
+    let argument = |name: &str| arguments.get(name).cloned().unwrap_or_default();
+    if let Some(plugin) = text["plugin"].as_str() {
+        let sentence = texts.get(plugin).and_then(|texts| texts[key].as_str());
+        let mut sentence = sentence.unwrap_or(key).to_owned();
+        for (name, value) in &arguments {
+            sentence = sentence.replace(&format!("{{{name}}}"), value);
+        }
+        return clean(&sentence);
+    }
+    match key {
+        "name.fader" => format!("{} → {}", argument("fader"), argument("group")),
+        "name.master" => format!("{} (總輸出)", argument("group")),
+        "name.joined" => format!("{} + {}", argument("a"), argument("b")),
+        "name.untitled" => "未命名".to_owned(),
+        "target.source" => format!("{} (所有輸出)", argument("source")),
+        _ if arguments.is_empty() => key.to_owned(),
+        _ => {
+            let values: Vec<_> = arguments.values().map(String::as_str).collect();
+            format!("{key}: {}", values.join(", "))
+        }
+    }
+}
+
+/// 變更清單的每一項。
+pub fn changes(items: &Json, texts: &Texts) -> Json {
+    items
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| {
+            let lines = item["body"].as_array().into_iter().flatten();
+            json!({
+                "change": say(&item["title"], texts),
+                "details": lines.map(|line| say(line, texts)).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+/// 只留下和平常不同的欄位，AI 才不必讀一長串一樣的內容。
+fn set(target: &mut Json, name: &str, value: &Json, usual: &Json) {
+    if value != usual && !value.is_null() {
+        target[name] = value.clone();
+    }
+}
+
+fn fader_name(fader: &Json, texts: &Texts) -> String {
+    if let Some(name) = fader["name"].as_str() {
+        return clean(name);
+    }
+    let names = fader["defaultNames"].as_array().into_iter().flatten();
+    names
+        .map(|name| say(name, texts))
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
+fn group_name(group: &Json, texts: &Texts) -> String {
+    match group["name"].as_str() {
+        Some(name) => clean(name),
+        None => say(&group["defaultName"], texts),
+    }
+}
+
+fn level(target: &mut Json, fader: &Json) {
+    for name in ["db", "mute"] {
+        set(target, name, &fader[name], &Json::Null);
+    }
+    set(target, "max_db", &fader["range"]["max"], &json!(12.0));
+    set(target, "solo", &fader["solo"], &json!(false));
+    set(target, "can_operate", &fader["enabled"], &json!(true));
+}
+
+fn entries<'a>(state: &'a Json, name: &str) -> impl Iterator<Item = &'a Json> {
+    state[name].as_object().into_iter().flat_map(Map::values)
+}
+
+pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
+    let named = |entry: &Json| json!({ "id": entry["id"], "name": say(&entry["name"], texts) });
+    let list = |json: &Json| json.as_array().cloned().unwrap_or_default();
+
+    let outputs = list(&state["groupOrder"]).into_iter().filter_map(|id| {
+        let group = &state["groups"][id.as_str()?];
+        let mut output = json!({ "id": id, "name": group_name(group, texts) });
+        set(&mut output, "hidden", &group["hidden"], &json!(false));
+        set(
+            &mut output,
+            "device",
+            &group["availability"],
+            &json!("active"),
+        );
+        let can_add = !list(&group["channels"]).is_empty();
+        output["can_add_faders"] = can_add.into();
+        let mut faders = Vec::new();
+        for id in list(&group["faders"]) {
+            let fader = &state["faders"][id.as_str()?];
+            if fader["master"] == true {
+                level(&mut output, fader);
+                continue;
+            }
+            let mut entry = json!({ "id": id, "name": fader_name(fader, texts) });
+            level(&mut entry, fader);
+            set(&mut entry, "hidden", &fader["hidden"], &json!(false));
+            set(&mut entry, "removable", &fader["removable"], &json!(false));
+            set(&mut entry, "identity", &fader["identity"], &Json::Null);
+            // 只有使用者能解除靜音
+            set(
+                &mut entry,
+                "unmute_by_user_only",
+                &fader["guarded"],
+                &json!(false),
+            );
+            let routes = list(&fader["routes"]);
+            if !routes.is_empty() {
+                entry["sources"] = routes.iter().map(|route| route["source"].clone()).collect();
+            }
+            faders.push(entry);
+        }
+        output["faders"] = faders.into();
+        Some(output)
+    });
+    let outputs: Vec<Json> = outputs.collect();
+
+    let pads = entries(state, "pads").map(|pad| {
+        let mut entry = json!({});
+        for name in ["id", "text", "x", "y", "w", "h", "mode", "lamp"] {
+            entry[name] = pad[name].clone();
+        }
+        entry["text"] = clean(pad["text"].as_str().unwrap_or_default()).into();
+        for name in ["actions", "options", "broken"] {
+            set(&mut entry, name, &pad[name], &json!([]));
+        }
+        set(&mut entry, "confirm", &pad["confirm"], &json!(false));
+        entry
+    });
+    let options = entries(state, "options").map(|option| {
+        let mut entry = named(option);
+        entry["value"] = option["value"].clone();
+        entry["items"] = list(&option["items"]).iter().map(named).collect();
+        set(&mut entry, "targets", &option["targets"], &json!([]));
+        set(&mut entry, "user_only", &option["risky"], &json!(false));
+        entry
+    });
+    let switches = entries(state, "switches").map(|switch| {
+        let mut entry = named(switch);
+        entry["on"] = switch["on"].clone();
+        entry
+    });
+    let commands = entries(state, "commands").map(|command| {
+        let mut entry = named(command);
+        set(&mut entry, "user_only", &command["risky"], &json!(false));
+        entry
+    });
+    let plugins = entries(state, "plugins").filter(|plugin| plugin["enabled"] == true);
+    let plugins = plugins.map(|plugin| {
+        let name = clean(plugin["name"].as_str().unwrap_or_default());
+        json!({ "id": plugin["id"], "name": name, "state": plugin["state"] })
+    });
+
+    let mut summary = json!({
+        "access": state["access"]["ai"],
+        "software": plugins.collect::<Vec<_>>(),
+        "outputs": outputs,
+        "sources": list(&state["sources"]).iter().map(named).collect::<Vec<_>>(),
+        "pads": pads.collect::<Vec<_>>(),
+        "scenes": state["scenes"],
+        "options": options.collect::<Vec<_>>(),
+        "switches": switches.collect::<Vec<_>>(),
+        "commands": commands.collect::<Vec<_>>(),
+    });
+    if with_settings {
+        summary["settings"] = state["settings"].clone();
+    }
+    summary
+}
+
+/// 量測後有聲音的來源與推桿，由大聲到小聲。
+pub fn active(state: &Json, texts: &Texts, heard: &BTreeMap<String, Heard>) -> Json {
+    let mut heard: Vec<_> = heard.iter().collect();
+    heard.sort_by(|(_, a), (_, b)| b.peak.total_cmp(&a.peak));
+    let sources = state["sources"].as_array();
+    let (mut faders, mut others) = (Vec::new(), Vec::new());
+    for (id, heard) in heard {
+        let mut entry =
+            json!({ "id": id, "peak_db": heard.peak, "heard_percent": heard.percent() });
+        let fader = &state["faders"][id];
+        if fader.is_object() {
+            entry["name"] = fader_name(fader, texts).into();
+            if let Some(group) = fader["group"].as_str() {
+                entry["output"] = group_name(&state["groups"][group], texts).into();
+                entry["output_id"] = group.into();
+            }
+            faders.push(entry);
+        } else if let Some(source) = sources
+            .into_iter()
+            .flatten()
+            .find(|source| source["id"] == **id)
+        {
+            entry["name"] = say(&source["name"], texts).into();
+            others.push(entry);
+        }
+    }
+    json!({ "sources": others, "faders": faders })
+}
+
+/// 一個項目在量測期間的結果。
+#[derive(Clone, Copy, Debug)]
+pub struct Heard {
+    pub peak: f64,
+    pub loud: usize,
+    pub total: usize,
+}
+
+impl Heard {
+    /// 有聲音的時間比例；一直很高的是持續播放，忽高忽低的可能是說話。
+    fn percent(self) -> usize {
+        self.loud * 100 / self.total.max(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(non_snake_case)]
+
+    use super::*;
+
+    #[test]
+    fn 插件的文字_使用語言檔並代入內容() {
+        let texts = Texts::from([("p".to_owned(), json!({ "hi": "你好 {name}" }))]);
+        let text = json!({ "key": "hi", "args": { "name": "世界" }, "plugin": "p" });
+        assert_eq!(say(&text, &texts), "你好 世界");
+    }
+
+    #[test]
+    fn 名稱含有換行與改變方向的字元_去掉並限制長度() {
+        let name = format!("Mic\n\u{202e}{}", "x".repeat(200));
+        let shown = say(&json!(name), &Texts::new());
+        assert!(shown.starts_with("Micxxx"));
+        assert_eq!(shown.chars().count(), MAX_NAME);
+    }
+}

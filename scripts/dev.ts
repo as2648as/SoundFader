@@ -10,7 +10,7 @@ const root = path.dirname(import.meta.dirname)
 const folder = path.join(targetDir, 'debug/plugins')
 buildPlugin('matrix', { folder, profile: 'debug' })
 buildPlugin('windows', { folder, profile: 'debug' })
-execFileSync('cargo', ['build', '--locked', '-p', 'sf-matrix-sim'], { cwd: root, stdio: 'inherit' })
+execFileSync('cargo', ['build', '--locked', '-p', 'sf-matrix-sim', '-p', 'sf-mcp'], { cwd: root, stdio: 'inherit' })
 
 const matrix = spawn(path.join(targetDir, 'debug/sf-matrix-sim.exe'), { stdio: ['inherit', 'pipe', 'inherit'] })
 const lines = createInterface({ input: matrix.stdout })

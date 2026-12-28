@@ -4,6 +4,7 @@
   import { useMeters } from './context.ts'
   import { arrowStep } from './edit/drag.ts'
   import { channelIds, outputTitle } from './output.ts'
+  import AiMark from './AiMark.svelte'
   import OutputLabel from './OutputLabel.svelte'
 
   interface Props {
@@ -69,11 +70,14 @@
   {oncontextmenu}
   {@attach (element) => board.overload(() => channelIds(group), element)}
 >
+  {#if group.aiMark && !selected}<AiMark mark={group.aiMark} label={false} />{/if}
   <OutputLabel {group} {shape} {showEngineInfo} {movable} />
 </button>
 
 <style>
   button {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     width: 100%;

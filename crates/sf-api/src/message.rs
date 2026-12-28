@@ -295,6 +295,16 @@ impl Messages {
         self.changed = true;
     }
 
+    /// 換掉提案的內容，並重新引起注意。
+    pub fn revise(&mut self, id: &str, body: Say, items: Vec<MessageItem>) {
+        if let Some(message) = self.entries.get_mut(id) {
+            message.body = Some(body);
+            message.items = items;
+            message.read = false;
+            self.changed = true;
+        }
+    }
+
     pub fn finish(&mut self, id: &str, outcome: Outcome) {
         if let Some(message) = self.entries.get_mut(id) {
             message.outcome = Some(outcome);

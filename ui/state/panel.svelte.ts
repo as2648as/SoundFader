@@ -3,6 +3,7 @@ import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
+import { aiMarks, type AiMarks } from './ai-marks.ts'
 import type {
   ApiIcon,
   Changed,
@@ -132,7 +133,7 @@ export class Panel {
     this.#replace(next)
     if (state.groupOrder || state.groups || state.faders) void this.#subscribeMeters()
     for (const message of Object.values(state.messages ?? {})) {
-      if (message && !current.messages[message.id]) this.#announce(message)
+      if (message && isNews(message, current.messages[message.id])) this.#announce(message)
     }
   }
 
@@ -241,10 +242,15 @@ export class Panel {
   #channelName = (fader: Fader) =>
     fader.name ?? (fader.master ? t('master') : fader.defaultNames.map(this.#texts.say).join(' + '))
 
+  #aiMarks: AiMarks = $derived.by(() =>
+    this.#snapshot ? aiMarks(this.#snapshot.messages, this.settings.aiMark) : () => null,
+  )
+
   #groupView(group: Group): Omit<GroupView, 'shortName'> {
     const { faders, plugins } = this.#data
     const options = this.#optionsOf(group.id)
     const { icon } = group
+    const channels = this.#visibleFaders(group).map((fader) => this.#channelView(fader))
     return {
       id: group.id,
       name: this.#groupName(group),
@@ -254,7 +260,7 @@ export class Panel {
       online: group.online,
       absent: group.availability === 'absent',
       hidden: group.hidden,
-      channels: this.#visibleFaders(group).map((fader) => this.#channelView(fader)),
+      channels,
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
         .filter(({ option, item }) => option.value === item.id)
@@ -280,6 +286,7 @@ export class Panel {
           }
         }),
       engineInfo: engineInfo(plugins[group.plugin]),
+      aiMark: this.#aiMarks('group', group.id) ?? channels.find((channel) => channel.aiMark)?.aiMark ?? null,
     }
   }
 
@@ -309,6 +316,7 @@ export class Panel {
       // 隱藏群組時整組一起變淡，總推桿不算隱藏
       hidden: fader.hidden && !fader.master,
       locked: fader.slot !== null,
+      aiMark: this.#aiMarks('fader', fader.id),
     }
   }
 
@@ -336,6 +344,7 @@ export class Panel {
       current: pad.current,
       opensMenu: pad.mode === 'multi' && pad.pick === 'menu',
       broken: pad.broken.length > 0,
+      aiMark: this.#aiMarks('pad', pad.id),
     })),
   )
 
@@ -589,6 +598,9 @@ export class Panel {
   #messageView(message: Message): MessageView {
     const { say } = this.#texts
     const separator = locale.current === 'en' ? ', ' : '、'
+    // 決定後只留結果；項目裡的推桿或按鈕可能已經不在
+    const isDone = message.kind === 'change.applied' && (message.outcome === 'kept' || message.outcome === 'undone')
+    if (isDone) message = { ...message, body: { key: `outcome.${message.outcome}` }, items: [] }
     return {
       id: message.id,
       level: message.level,
@@ -663,7 +675,28 @@ export class Panel {
   }
 
   /** 執行訊息的按鈕。回傳 `confirm` 時，要在 3 秒內再按一次才會執行。 */
-  pressMessageButton = (id: string, button: string) => this.#confirmable('message.act', { id, button })
+  pressMessageButton = async (id: string, button: string): Promise<Pressed['status']> => {
+    const status = await this.#confirmable('message.act', { id, button })
+    // 已經決定的 AI 改動留在訊息視窗，不再占著畫面
+    if (this.#toast === id && this.#data.messages[id]?.outcome) this.hideToast()
+    return status
+  }
+
+  // ---- 外部連線 ----
+
+  get aiAccess() {
+    return this.#data.access.ai
+  }
+
+  setAiAccess(level: Params<'access.set'>['level']) {
+    this.#send(this.#request('access.set', { client: 'ai', level }))
+  }
+
+  /** 貼到 AI 工具的連線設定。 */
+  async aiSetup(): Promise<string> {
+    const setup = await this.#request('access.setup', {})
+    return JSON.stringify({ mcpServers: { soundfader: setup } }, null, 2)
+  }
 
   /** 送出可能要再按一次確認的操作。失敗時核心會用訊息說明。 */
   async #confirmable<M extends 'option.set' | 'message.act'>(
@@ -677,6 +710,12 @@ export class Panel {
       return 'done'
     }
   }
+}
+
+/** 新的訊息，或等待同意的期間內容有變的提案。 */
+function isNews(message: Message, before: Message | undefined): boolean {
+  if (!before) return true
+  return message.kind === 'change.proposal' && JSON.stringify(message.items) !== JSON.stringify(before.items)
 }
 
 function mergeCollection<K extends keyof Collections>(

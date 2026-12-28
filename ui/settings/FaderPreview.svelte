@@ -32,6 +32,7 @@
     missing: null,
     hidden: false,
     locked: false,
+    aiMark: null,
   }
   const OVERLOAD_DB = 3
   const FRAME_MS = 33

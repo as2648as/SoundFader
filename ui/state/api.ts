@@ -369,6 +369,9 @@ export interface Methods {
   'plugin.restart': [params: ById, result: Nothing]
   'plugin.add': [params: Nothing, result: { id: string | null }]
   'plugin.remove': [params: ById, result: Nothing]
+  'access.set': [params: { client: string; level: Wholes['access'][string] }, result: Nothing]
+  /** AI 工具要啟動的程式。 */
+  'access.setup': [params: Nothing, result: { command: string; args: string[] }]
 }
 
 export type Method = keyof Methods

@@ -1042,6 +1042,11 @@ export class FakeCore implements Connection {
       delete this.#state.plugins[id]
       return {}
     },
+    'access.set': ({ client, level }) => {
+      this.#state.access[client] = level
+      return {}
+    },
+    'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
       const { directions, heights, image, ...rest } = change

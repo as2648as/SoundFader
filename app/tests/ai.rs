@@ -1,0 +1,587 @@
+//! 用真的 MCP 程式完成 AI 的流程：讀取狀態、找出來源、預覽、使用者同意、套用與復原。
+#![allow(non_snake_case)]
+
+mod support;
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value as Json, json};
+use sf_matrix_sim::Matrix;
+use support::*;
+
+const ROUTES: usize = 2;
+const DAC: &str = "Studio DAC ASIO";
+const LIMIT: Duration = Duration::from_secs(20);
+const EXAMPLES: &str = include_str!("../../docs/ai-examples.md");
+
+/// 測試用的 AI 工具：啟動 MCP 程式，用標準輸入輸出和它溝通。
+struct Ai {
+    program: Child,
+    input: Option<ChildStdin>,
+    output: Receiver<Json>,
+    last_id: u64,
+}
+
+impl Ai {
+    /// `wait` 是每次最多等使用者幾秒。
+    fn start(world: &World, wait: u32) -> Self {
+        let mut command = Command::new(example("test-mcp"));
+        command.arg("--data").arg(world.dir.join("data"));
+        command.args(["--approval-wait", &wait.to_string()]);
+        Self::launch(command)
+    }
+
+    fn launch(mut command: Command) -> Self {
+        let mut program = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("要用 cargo test 一起建置測試用的 MCP 程式");
+        let stdout = program.stdout.take().unwrap();
+        let (sender, output) = channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                let message = serde_json::from_str(&line.unwrap()).unwrap();
+                if sender.send(message).is_err() {
+                    return;
+                }
+            }
+        });
+        let input = program.stdin.take();
+        let mut ai = Self {
+            program,
+            input,
+            output,
+            last_id: 0,
+        };
+        ai.request(
+            "initialize",
+            json!({
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1" },
+            }),
+        );
+        ai.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
+        ai
+    }
+
+    fn send(&mut self, message: &Json) {
+        writeln!(self.input.as_mut().unwrap(), "{message}").unwrap();
+    }
+
+    fn begin(&mut self, method: &str, params: Json) -> u64 {
+        self.last_id += 1;
+        let id = self.last_id;
+        self.send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        id
+    }
+
+    fn end(&mut self, id: u64) -> Json {
+        loop {
+            let message = self.output.recv_timeout(LIMIT).expect("MCP 程式沒有回覆");
+            if message["id"] == id {
+                assert_eq!(message["error"], Json::Null, "{message}");
+                return message["result"].clone();
+            }
+        }
+    }
+
+    fn request(&mut self, method: &str, params: Json) -> Json {
+        let id = self.begin(method, params);
+        self.end(id)
+    }
+
+    fn begin_tool(&mut self, name: &str, arguments: Json) -> u64 {
+        self.begin(
+            "tools/call",
+            json!({ "name": name, "arguments": arguments }),
+        )
+    }
+
+    /// 工具的結果；失敗時 `error` 是代號。
+    fn end_tool(&mut self, id: u64) -> Json {
+        let result = self.end(id);
+        let content = result["content"][0]["text"].as_str().unwrap();
+        let content: Json = serde_json::from_str(content).unwrap();
+        assert_eq!(result["isError"] == true, content["error"].is_string());
+        content
+    }
+
+    fn tool(&mut self, name: &str, arguments: Json) -> Json {
+        let id = self.begin_tool(name, arguments);
+        self.end_tool(id)
+    }
+}
+
+impl Drop for Ai {
+    fn drop(&mut self) {
+        let _ = self.program.kill();
+        let _ = self.program.wait();
+    }
+}
+
+fn allow(app: &mut App, level: &str) {
+    app.run("access.set", json!({ "client": "ai", "level": level }));
+}
+
+fn proposals(state: &Json) -> Vec<Json> {
+    let mut messages = entries(state, "messages");
+    messages.retain(|message| message["kind"] == "change.proposal");
+    messages.into_iter().cloned().collect()
+}
+
+/// 像使用者一樣，看到提案後按按鈕。
+fn answer(app: &mut App, button: &str) {
+    app.until(|state| proposals(state).len() == 1);
+    let id = proposals(&app.state)[0]["id"].clone();
+    app.run("message.act", json!({ "id": id, "button": button }));
+}
+
+/// `docs/ai-examples.md` 的一份範例，把 `<…>` 換成實際的識別碼。
+fn example_ops(title: &str, ids: &[(&str, &str)]) -> Json {
+    // Git 簽出時可能把換行改成 CRLF
+    let examples = EXAMPLES.replace("\r\n", "\n");
+    let section = examples.split("\n## ").find(|part| part.starts_with(title));
+    let block = section.unwrap().split("```json\n").nth(1).unwrap();
+    let mut text = block.split("```").next().unwrap().to_owned();
+    for (name, id) in ids {
+        assert!(text.contains(&format!("\"<{name}>\"")), "範例沒有 <{name}>");
+        text = text.replace(&format!("\"<{name}>\""), &format!("\"{id}\""));
+    }
+    assert!(!text.contains("\"<"), "還有沒換掉的識別碼：{text}");
+    json!({ "ops": serde_json::from_str::<Json>(&text).unwrap() })
+}
+
+fn named(list: &Json, name: &str) -> Json {
+    let found = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == name);
+    found
+        .unwrap_or_else(|| panic!("沒有 {name}：{list}"))
+        .clone()
+}
+
+fn id(entry: &Json) -> &str {
+    entry["id"].as_str().unwrap()
+}
+
+fn point(world: &World, input: &str, output: &str) -> (f64, bool) {
+    world.server.matrix().point(input, output)
+}
+
+fn rename(id: &str, name: &str) -> Json {
+    json!({ "ops": [{ "method": "fader.update", "params": { "id": id, "name": name } }] })
+}
+
+#[test]
+fn 開會模式_從找出來源到同意套用與復原() {
+    let mut matrix = Matrix::default();
+    // 只有遊戲在播放，麥克風只有底噪
+    matrix.levels.insert("VAIO2.IN[1]".to_owned(), -18.0);
+    matrix.levels.insert("ASIO64A.IN[1]".to_owned(), -72.0);
+    let mut world = World::with("ai-meeting", matrix);
+    world.recheck = Duration::ZERO;
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    // 第一次開啟時還在找既有的路由，找完後新增的才不會被當成原本就有的
+    app.until(|_| {
+        let session = std::fs::read(world.dir.join("data/session.json")).unwrap_or_default();
+        let session: Json = serde_json::from_slice(&session).unwrap_or_default();
+        let asked = session["queried"]["asked"][MATRIX]["VAIO3.OUT"].as_array();
+        asked.is_some_and(|sources| sources.contains(&json!("ASIO64A.IN")))
+    });
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+
+    let state = ai.tool("get_state", json!({}));
+    let dac = named(&state["outputs"], DAC);
+    let browser = named(&dac["faders"], "VAIO1.IN");
+    let virtual_mic = named(&state["outputs"], "VAIO3.OUT");
+    let mic = named(&state["sources"], "Desk Microphone ASIO");
+
+    let active = ai.tool("find_active_sources", json!({ "seconds": 1 }));
+    let sources = active["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 1, "{active}");
+    assert_eq!(sources[0]["name"], "VAIO2.IN");
+    let mut heard = active["faders"].as_array().unwrap().clone();
+    // 假的 Windows 音效另外有兩個程式在播放
+    heard.retain(|fader| fader["output"] == DAC);
+    assert_eq!(heard.len(), 1, "{active}");
+    let game = heard[0].clone();
+
+    let ops = example_ops(
+        "開會模式",
+        &[
+            ("虛擬麥克風", id(&virtual_mic)),
+            ("麥克風的來源", id(&mic)),
+            ("瀏覽器的推桿", id(&browser)),
+            ("遊戲的推桿", id(&game)),
+        ],
+    );
+    let preview = ai.tool("preview_changes", ops.clone());
+    assert_eq!(preview["needs_user_approval"], true);
+    assert_eq!(preview["changes"].as_array().unwrap().len(), 2, "{preview}");
+
+    let apply = ai.begin_tool("apply_changes", ops);
+    app.until(|state| proposals(state).len() == 1);
+    assert_eq!(world.matrix_writes(), [""; 0]);
+    answer(&mut app, "accept");
+    assert_eq!(ai.end_tool(apply)["status"], "applied");
+
+    // 新的路由先保持靜音，AI 不能自己解除
+    let (input, output) = ("ASIO64A.IN[1]", "VAIO3.OUT[1]");
+    app.until(|_| point(&world, input, output).1);
+    let state = ai.tool("get_state", json!({}));
+    let added = named(
+        &named(&state["outputs"], "VAIO3.OUT")["faders"],
+        "Desk Microphone ASIO",
+    );
+    assert_eq!(added["unmute_by_user_only"], true);
+    let unmute = json!({ "method": "fader.mute", "params": { "id": added["id"], "mute": false } });
+    let refused = ai.tool("apply_changes", json!({ "ops": [unmute] }));
+    assert_eq!(refused["error"], "localOnly");
+
+    let pad = state["pads"][0]["id"].clone();
+    app.run("pad.press", json!({ "id": pad }));
+    app.until(|_| {
+        point(&world, input, output) == (0.0, false)
+            && point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1
+            && point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").1
+    });
+    app.run("pad.press", json!({ "id": pad }));
+    app.until(|_| {
+        point(&world, input, output).1
+            && !point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1
+            && !point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").1
+    });
+
+    let undo = ai.begin_tool("undo", json!({}));
+    answer(&mut app, "accept");
+    assert_eq!(ai.end_tool(undo)["status"], "undone");
+    let state = ai.tool("get_state", json!({}));
+    assert_eq!(state["pads"], json!([]));
+    assert_eq!(named(&state["outputs"], "VAIO3.OUT")["faders"], json!([]));
+    app.close();
+}
+
+#[test]
+fn 按住說話與壓低音樂的範例_套用後按住才生效() {
+    // 加入新範例時，這裡也要實際套用
+    let titles: Vec<_> = EXAMPLES
+        .lines()
+        .filter_map(|line| line.strip_prefix("## "))
+        .collect();
+    assert_eq!(titles, ["開會模式", "按住說話", "壓低音樂"]);
+
+    let world = World::new("ai-examples");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let mic = app.fader("VAIO1.IN", DAC);
+    let music = app.fader("VAIO2.IN", DAC);
+    for (title, name, fader) in [
+        ("按住說話", "麥克風的推桿", &mic),
+        ("壓低音樂", "音樂的推桿", &music),
+    ] {
+        let apply = ai.begin_tool("apply_changes", example_ops(title, &[(name, fader)]));
+        answer(&mut app, "accept");
+        assert_eq!(ai.end_tool(apply)["status"], "applied", "{title}");
+    }
+    app.until(|_| point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1);
+    let pads = ai.tool("get_state", json!({}))["pads"].clone();
+    for pad in pads.as_array().unwrap() {
+        app.run("pad.press", json!({ "id": pad["id"] }));
+    }
+    app.until(|_| {
+        !point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1
+            && point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0 == -18.0
+    });
+    for pad in pads.as_array().unwrap() {
+        app.run("pad.release", json!({ "id": pad["id"] }));
+    }
+    app.until(|_| {
+        point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1
+            && point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0 == -6.0
+    });
+    app.close();
+}
+
+#[test]
+fn 沒有開啟或沒有權限_說明原因與怎麼處理() {
+    let world = World::new("ai-access");
+    let mut ai = Ai::start(&world, 20);
+    let closed = ai.tool("get_state", json!({}));
+    assert_eq!(closed["error"], "notRunning");
+
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let off = ai.tool("get_state", json!({}));
+    assert_eq!(off["error"], "denied");
+    assert!(off["message"].as_str().unwrap().contains("設定 → 連線"));
+
+    let system = app.fader("VAIO1.IN", DAC);
+    let level = json!({ "ops": [{ "method": "fader.set", "params": { "id": system, "db": -9 } }] });
+    let edit = rename(&system, "電腦");
+    for (access, set, edited) in [
+        ("view", "denied", "denied"),
+        ("control", "applied", "denied"),
+        ("ask", "applied", "applied"),
+    ] {
+        allow(&mut app, access);
+        assert_eq!(ai.tool("get_state", json!({}))["access"], access);
+        let preview = ai.tool("preview_changes", edit.clone());
+        assert_eq!(preview["needs_user_approval"], true, "{access}");
+        let result = |json: &Json| json.get("status").or(json.get("error")).cloned();
+        let answered = ai.tool("apply_changes", level.clone());
+        assert_eq!(result(&answered), Some(json!(set)), "{access}");
+        let apply = ai.begin_tool("apply_changes", edit.clone());
+        if edited == "applied" {
+            answer(&mut app, "accept");
+        }
+        assert_eq!(result(&ai.end_tool(apply)), Some(json!(edited)), "{access}");
+    }
+    app.close();
+}
+
+#[test]
+fn 使用者拒絕_沒有任何改變() {
+    let world = World::new("ai-reject");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("VAIO1.IN", DAC);
+    let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
+    answer(&mut app, "reject");
+    assert_eq!(ai.end_tool(apply)["status"], "rejected");
+    assert_eq!(app.state["faders"][&system]["name"], Json::Null);
+    assert_eq!(ai.tool("undo", json!({}))["error"], "notFound");
+    app.close();
+}
+
+#[test]
+fn 使用者還沒決定_先回覆等待並可用相同內容繼續等() {
+    let world = World::new("ai-wait");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 0);
+    let system = app.fader("VAIO1.IN", DAC);
+    for _ in 0..2 {
+        let waiting = ai.tool("apply_changes", rename(&system, "電腦"));
+        assert_eq!(waiting["status"], "waiting");
+    }
+    app.until(|state| proposals(state).len() == 1);
+    // 改成別的內容時撤回舊的，畫面上只有最新的一份
+    let old = proposals(&app.state)[0]["id"].clone();
+    ai.tool("apply_changes", rename(&system, "音樂"));
+    app.until(|state| proposals(state).len() == 1 && proposals(state)[0]["id"] != old);
+
+    answer(&mut app, "accept");
+    app.until(|state| state["faders"][&system]["name"] == "音樂");
+    // 這時再呼叫一次才知道結果，不會重複提出
+    assert_eq!(
+        ai.tool("apply_changes", rename(&system, "音樂"))["status"],
+        "applied"
+    );
+    assert!(proposals(&app.state).is_empty());
+    app.close();
+}
+
+#[test]
+fn AI取消等待_撤回提案() {
+    let world = World::new("ai-cancel");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("VAIO1.IN", DAC);
+    let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
+    app.until(|state| proposals(state).len() == 1);
+    ai.send(&json!({
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": { "requestId": apply },
+    }));
+    app.until(|state| proposals(state).is_empty());
+    assert_eq!(app.state["faders"][&system]["name"], Json::Null);
+    app.close();
+}
+
+#[test]
+fn 其中一項不合法_全部不做並說明那一項的寫法() {
+    let world = World::new("ai-invalid");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("VAIO1.IN", DAC);
+    let mut changes = rename(&system, "電腦");
+    let wrong = json!({ "method": "fader.set", "params": { "id": system, "volume": -9 } });
+    changes["ops"].as_array_mut().unwrap().push(wrong);
+    for tool in ["preview_changes", "apply_changes"] {
+        let problem = ai.tool(tool, changes.clone());
+        assert_eq!(
+            (&problem["error"], &problem["op"]),
+            (&json!("invalidParams"), &json!(1))
+        );
+        assert!(
+            problem["help"].as_str().unwrap().contains("\"db\""),
+            "{problem}"
+        );
+    }
+    let state = app.run("state.get", json!({}));
+    assert!(proposals(&state).is_empty());
+    assert_eq!(state["faders"][&system]["name"], Json::Null);
+    app.close();
+}
+
+#[test]
+fn 等待同意時推桿不見了_不套用並請AI重新讀取() {
+    let world = World::new("ai-outdated");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("VAIO1.IN", DAC);
+    let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
+    app.until(|state| proposals(state).len() == 1);
+    app.run("fader.remove", json!({ "id": system }));
+    let proposal = proposals(&app.state)[0]["id"].clone();
+    let accept = json!({ "id": proposal, "button": "accept" });
+    assert!(app.call("message.act", accept).is_err());
+    assert_eq!(ai.end_tool(apply)["status"], "outdated");
+    app.close();
+}
+
+#[test]
+fn 兩個AI工具同時連線_各自得到自己的結果且只復原自己的() {
+    let world = World::new("ai-two");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut first = Ai::start(&world, 20);
+    let mut second = Ai::start(&world, 20);
+    let system = app.fader("VAIO1.IN", DAC);
+    let game = app.fader("VAIO2.IN", DAC);
+    let one = first.begin_tool("apply_changes", rename(&system, "電腦"));
+    app.until(|state| proposals(state).len() == 1);
+    let mine = proposals(&app.state)[0]["id"].clone();
+    let two = second.begin_tool("apply_changes", rename(&game, "遊戲"));
+    app.until(|state| proposals(state).len() == 2);
+    app.run("message.act", json!({ "id": mine, "button": "accept" }));
+    assert_eq!(first.end_tool(one)["status"], "applied");
+    answer(&mut app, "accept");
+    assert_eq!(second.end_tool(two)["status"], "applied");
+
+    let undo = first.begin_tool("undo", json!({}));
+    answer(&mut app, "accept");
+    assert_eq!(first.end_tool(undo)["status"], "undone");
+    app.until(|state| state["faders"][&system]["name"] == Json::Null);
+    assert_eq!(app.state["faders"][&game]["name"], "遊戲");
+    app.close();
+}
+
+#[test]
+fn 套用後重新開啟SoundFader_仍可復原且AI自動重新連線() {
+    let world = World::new("ai-reopen");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("VAIO1.IN", DAC);
+    let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
+    answer(&mut app, "accept");
+    ai.end_tool(apply);
+    app.close();
+    assert_eq!(ai.tool("get_state", json!({}))["error"], "notRunning");
+
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    assert_eq!(ai.tool("get_state", json!({}))["access"], "ask");
+    assert_eq!(app.state["faders"][&system]["name"], "電腦");
+    let applied = entries(&app.state, "messages");
+    let applied = applied
+        .iter()
+        .find(|message| message["kind"] == "change.applied");
+    let act = json!({ "id": applied.unwrap()["id"], "button": "undo" });
+    app.run("message.act", act);
+    app.until(|state| state["faders"][&system]["name"] == Json::Null);
+    app.close();
+}
+
+#[test]
+fn 照SoundFader提供的連線設定啟動_連到同一個SoundFader() {
+    let world = World::new("ai-setup");
+    let mut app = world.open();
+    allow(&mut app, "view");
+    let program = std::env::current_exe().unwrap();
+    std::fs::copy(
+        example("test-mcp"),
+        program.with_file_name("soundfader-mcp.exe"),
+    )
+    .unwrap();
+    let setup = app.run("access.setup", json!({}));
+    let mut command = Command::new(setup["command"].as_str().unwrap());
+    let args = setup["args"].as_array().unwrap();
+    command.args(args.iter().map(|arg| arg.as_str().unwrap()));
+    let mut ai = Ai::launch(command);
+    assert_eq!(ai.tool("get_state", json!({}))["access"], "view");
+    app.close();
+}
+
+#[test]
+fn 工具與說明_不必開啟SoundFader就能取得() {
+    let world = World::new("ai-documents");
+    let mut ai = Ai::start(&world, 20);
+    let tools = ai.request("tools/list", json!({}))["tools"].clone();
+    let names: Vec<_> = tools
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| &tool["name"])
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "get_state",
+            "find_active_sources",
+            "preview_changes",
+            "apply_changes",
+            "undo",
+            "check_plugin"
+        ]
+    );
+    let resources = ai.request("resources/list", json!({}))["resources"].clone();
+    for resource in resources.as_array().unwrap() {
+        let document = ai.request("resources/read", json!({ "uri": resource["uri"] }));
+        let text = document["contents"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("# "), "{resource}");
+    }
+    let reference = ai.tool("preview_changes", json!({}));
+    assert!(reference["examples"].as_str().unwrap().contains("開會模式"));
+
+    // 只檢查檔案，不執行，也不讀取其他電腦的位置
+    let folder = world.plugin("matrix");
+    let passed = ai.tool("check_plugin", json!({ "path": folder }));
+    assert_eq!(passed["passed"], true, "{passed}");
+    std::fs::remove_file(folder.join("soundfader-matrix.exe")).unwrap();
+    let missing = ai.tool("check_plugin", json!({ "path": folder }));
+    assert_eq!(missing["passed"], false);
+    for path in [r"\\server\share\plugin", "plugins/matrix"] {
+        let refused = ai.tool("check_plugin", json!({ "path": path }));
+        assert_eq!(refused["error"], "invalidParams", "{path}");
+    }
+
+    // AI 工具結束時，程式也要跟著結束
+    ai.input = None;
+    assert!(ai.program.wait().unwrap().success());
+}

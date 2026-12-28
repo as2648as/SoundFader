@@ -55,14 +55,19 @@ impl Default for Options {
     }
 }
 
-/// 檢查一個插件資料夾。不會執行插件提供的指令，因為可能中斷使用中的聲音。
-pub async fn check(dir: &Path, options: &Options) -> Report {
+/// 只檢查檔案：`plugin.json`、執行檔的位置與語言檔。不會執行插件。
+pub fn check_files(dir: &Path) -> Report {
     let mut report = Report::default();
+    load(dir, &Options::default(), &mut report);
+    report
+}
+
+fn load(dir: &Path, options: &Options, report: &mut Report) -> Option<(PluginPackage, Locales)> {
     let package = match PluginPackage::load(dir) {
         Ok(package) => package,
         Err(error) => {
             report.add("plugin.json", vec![error.to_string()]);
-            return report;
+            return None;
         }
     };
     report.add("plugin.json", Outcome::Passed);
@@ -81,6 +86,15 @@ pub async fn check(dir: &Path, options: &Options) -> Report {
             report.add("語言檔", Outcome::Skipped("沒有 locales 資料夾".to_owned()));
             Locales::empty()
         }
+    };
+    Some((package, locales))
+}
+
+/// 檢查一個插件資料夾。不會執行插件提供的指令，因為可能中斷使用中的聲音。
+pub async fn check(dir: &Path, options: &Options) -> Report {
+    let mut report = Report::default();
+    let Some((package, locales)) = load(dir, options, &mut report) else {
+        return report;
     };
 
     let mut host = match PluginHost::new(options.log_dir.clone(), options.timing.clone()) {

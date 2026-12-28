@@ -9,6 +9,7 @@
 //! - [`options`]：啟動參數。
 //! - [`autostart`]：開機啟動。
 //! - [`backdrop`]：視窗背景的圖片處理。
+//! - [`pipe`]：其他程式透過具名管道使用控制接口。
 
 pub mod autostart;
 pub mod backdrop;
@@ -17,6 +18,7 @@ pub mod hub;
 pub mod listing;
 pub mod options;
 pub mod pick;
+pub mod pipe;
 pub mod plugins;
 pub mod storage;
 mod texts;

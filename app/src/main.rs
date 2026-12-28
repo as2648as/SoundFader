@@ -19,7 +19,7 @@ use std::sync::Arc;
 use sf_host::Timing;
 use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
-use soundfader_app::plugins;
+use soundfader_app::{pipe, plugins};
 use tauri::{App, Manager, WebviewWindowBuilder, WindowEvent};
 
 use crate::bridge::Bridge;
@@ -90,13 +90,16 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     app.manage(Scenery::new(&options.data));
     let picker = Arc::new(SystemPicker(app.handle().clone()));
     let hub = tauri::async_runtime::block_on(async {
-        Hub::start(Config {
+        let data = options.data.clone();
+        let hub = Hub::start(Config {
             plugins: plugins::builtin(&options.plugins, options.matrix_port),
             data: options.data,
             timing: Timing::default(),
             recheck: RECHECK,
             picker,
-        })
+        })?;
+        pipe::start(&hub, &data);
+        std::io::Result::Ok(hub)
     })?;
     let place = hub.window();
     app.manage(Bridge::new(hub));

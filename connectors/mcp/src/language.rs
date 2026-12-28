@@ -1,0 +1,40 @@
+//! 跟隨系統時使用的語言，和 SoundFader 視窗選的相同，名稱才對得起來。
+
+use windows::Win32::Globalization::GetUserDefaultLocaleName;
+
+pub fn system() -> &'static str {
+    let mut name = [0_u16; 85];
+    // SAFETY: 緩衝區在呼叫期間有效，長度由切片提供。
+    let length = unsafe { GetUserDefaultLocaleName(&mut name) };
+    let length = usize::try_from(length).unwrap_or(0).saturating_sub(1);
+    supported(&String::from_utf16_lossy(&name[..length]))
+}
+
+/// SoundFader 有的四種語言之一；其他語言用英文。
+fn supported(locale: &str) -> &'static str {
+    let locale = locale.to_lowercase();
+    let has = |part: &str| locale.split('-').any(|other| other == part);
+    match locale.split('-').next() {
+        Some("zh") if ["hans", "cn", "sg"].into_iter().any(has) => "zh-CN",
+        Some("zh") => "zh-TW",
+        Some("ja") => "ja",
+        _ => "en",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(non_snake_case)]
+
+    #[test]
+    fn 系統語言_換成支援的語言() {
+        for (locale, expected) in [
+            ("zh-TW", "zh-TW"),
+            ("zh-Hans-SG", "zh-CN"),
+            ("ja-JP", "ja"),
+            ("fr-FR", "en"),
+        ] {
+            assert_eq!(super::supported(locale), expected);
+        }
+    }
+}

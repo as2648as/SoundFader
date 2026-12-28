@@ -26,6 +26,7 @@ use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
 use crate::listing::{Found, Pair, Progress, connected_routes};
 use crate::pick::Picker;
+use crate::pipe;
 use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
 use crate::storage::{Storage, VERSION, WindowPlace};
 use crate::texts;
@@ -645,6 +646,8 @@ impl Worker {
                 self.fetch_icon(ticket, &plugin, icon);
                 return Vec::new();
             }
+            AppAction::AccessSetup => pipe::setup(self.storage.dir())
+                .map_err(|error| ApiError::new(ErrorCode::Failed, error)),
             AppAction::ChooseImage => {
                 let (picker, data) = (self.picker.clone(), self.data.clone());
                 let inputs = self.inputs.clone();

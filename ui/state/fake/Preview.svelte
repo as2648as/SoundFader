@@ -89,6 +89,11 @@
     { value: 'icon', label: '圖示' },
     { value: 'both', label: '兩者' },
   ]
+  const AI_MARKS: Choices<Settings['aiMark']> = [
+    { value: 'flash', label: '閃三下' },
+    { value: 'tag', label: '只有標籤' },
+    { value: 'none', label: '不標示' },
+  ]
   const EFFECTS: Choices<Settings['effects']> = [
     { value: 'full', label: '完整' },
     { value: 'subtle', label: '簡約' },
@@ -159,6 +164,7 @@
     {@render choice('音量表聲道', CHANNELS, settings.meterChannels, (to) => panel.updateSettings({ meterChannels: to }))}
     {@render choice('推桿標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
     {@render choice('狀態特效', EFFECTS, settings.effects, (effects) => panel.updateSettings({ effects }), '過載與靜音時看得出來')}
+    {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     {@render choice('Hz 與延遲', ENGINE_INFO, settings.engineInfo, (to) => panel.updateSettings({ engineInfo: to }))}
     <SwitchRow label="顯示刻度" checked={settings.ticks} onchange={(ticks) => panel.updateSettings({ ticks })} />
     <SwitchRow
