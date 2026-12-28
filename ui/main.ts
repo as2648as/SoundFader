@@ -31,12 +31,17 @@ const controls = new WindowState(getCurrentWindow(), {
 })
 mount(Main, { target: document.getElementById('app')!, props: { panel, scenery, controls } })
 
-/** 視窗要等面板與背景都畫好才顯示，才不會先閃過空白。主程式自己有時限，這裡不必處理失敗。 */
+/** 背景算得太慢時先顯示面板，背景之後再補上。 */
+const BACKDROP_LIMIT = 3000
+
+/** 視窗要等面板與背景都畫好才顯示，才不會先閃過空白。 */
 async function reportReady() {
   while (!panel.ready) await new Promise((resolve) => setTimeout(resolve, 10))
   const { background, micaBlur, image } = panel.settings
-  if (background === 'mica') await scenery.showWallpaper(micaBlur)
-  if (background === 'image' && image.name !== null) await scenery.showImage(image)
+  let drawn: Promise<void> | null = null
+  if (background === 'mica') drawn = scenery.showWallpaper(micaBlur)
+  if (background === 'image' && image.name !== null) drawn = scenery.showImage(image)
+  if (drawn) await Promise.race([drawn, new Promise((resolve) => setTimeout(resolve, BACKDROP_LIMIT))])
   // 再等一次更新，畫面才包含剛算好的背景
   setTimeout(() => void invoke('page_ready'), 50)
 }

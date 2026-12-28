@@ -3,29 +3,43 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod cover;
 mod desktop;
 mod dialogs;
+mod failure;
 mod instance;
 mod scenery;
 mod tray;
 mod window_frame;
 
 use std::error::Error;
-use std::path::PathBuf;
-use std::process::ExitCode;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::process::{self, ExitCode};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::{Duration, Instant};
 
+use sf_api::Language;
 use sf_host::Timing;
 use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::plugins;
-use tauri::{App, Manager, WebviewWindowBuilder, WindowEvent};
+use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+};
 
 use crate::bridge::Bridge;
+use crate::cover::Cover;
 use crate::desktop::Desktop;
 use crate::dialogs::SystemPicker;
-use crate::instance::Instance;
+use crate::failure::StillClosing;
+use crate::instance::{Claim, Instance};
 use crate::scenery::Scenery;
+
+/// 上一次開啟的程式與它的 WebView2 各等多久。
+const CLOSING_LIMIT: Duration = Duration::from_secs(20);
+const RETRY: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
     let options = match read_options() {
@@ -35,15 +49,31 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let instance = match Instance::claim(&options.data) {
-        Ok(Some(instance)) => instance,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("無法確認是否已經開啟：{error}");
-            return ExitCode::FAILURE;
-        }
+    // Tauri 之後也會設定，但底色視窗可能更早建立
+    // SAFETY: 這時還沒有任何視窗。
+    let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+    let cover = Cover::default();
+    let running = Arc::new(OnceLock::<AppHandle>::new());
+    if !options.starts_in_tray {
+        let running = running.clone();
+        cover.begin(move || match running.get() {
+            Some(app) => desktop::quit(app),
+            None => process::exit(0),
+        });
+    }
+    let fail = |error: &(dyn Error + 'static)| {
+        cover.finish();
+        failure::show(Language::System, error);
+        ExitCode::FAILURE
     };
-    tauri::Builder::default()
+    let instance = match Instance::claim(&options.data, CLOSING_LIMIT) {
+        Ok(Claim::Owned(instance)) => instance,
+        Ok(Claim::AlreadyOpen) => return ExitCode::SUCCESS,
+        Ok(Claim::StillClosing) => return fail(&StillClosing("SoundFader.exe".to_owned())),
+        Err(error) => return fail(&error),
+    };
+    let opening = cover.clone();
+    let result = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             bridge::connect,
             bridge::send,
@@ -54,7 +84,12 @@ fn main() -> ExitCode {
             scenery::wallpaper_frame,
             scenery::image_frame,
         ])
-        .setup(move |app| open(app, options, instance))
+        .setup(move |app| {
+            // 交給 Tauri 處理的話，程式會直接中斷而沒有說明
+            open(app, options, instance, &opening, &running)
+                .unwrap_or_else(|error| give_up(app, &opening, error.as_ref()));
+            Ok(())
+        })
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
@@ -63,9 +98,23 @@ fn main() -> ExitCode {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => desktop::moved_or_resized(window),
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("SoundFader 無法啟動");
-    ExitCode::SUCCESS
+        .run(tauri::generate_context!());
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => fail(&error),
+    }
+}
+
+/// 說明原因後結束。插件可能已經開始執行，要先正常停止。
+fn give_up(app: &App, cover: &Cover, error: &(dyn Error + 'static)) -> ! {
+    let bridge = app.try_state::<Bridge>();
+    let language = bridge.map_or(Language::System, |bridge| {
+        tauri::async_runtime::block_on(bridge.hub.shutdown());
+        bridge.hub.settings().borrow().language
+    });
+    cover.finish();
+    failure::show(language, error);
+    process::exit(1)
 }
 
 fn read_options() -> Result<Options, String> {
@@ -79,7 +128,13 @@ fn read_options() -> Result<Options, String> {
     )
 }
 
-fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<dyn Error>> {
+fn open(
+    app: &mut App,
+    options: Options,
+    instance: Instance,
+    cover: &Cover,
+    running: &OnceLock<AppHandle>,
+) -> Result<(), Box<dyn Error>> {
     // 測試用的資料夾不能更改電腦的開機啟動
     let program = if options.is_isolated() {
         None
@@ -99,20 +154,19 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     })?;
     let place = hub.window();
     app.manage(Bridge::new(hub));
-    app.manage(Desktop::new(!options.starts_in_tray));
+    cover.set_place(place);
+    app.manage(Desktop::new(
+        cover.clone(),
+        !options.starts_in_tray,
+        place.is_some_and(|place| place.maximized),
+    ));
+    // 建立視窗可能很久，這段時間重複開啟或關閉底色視窗也要有反應
+    let handle = app.handle().clone();
+    instance.on_open(move || desktop::open(&handle));
+    app.manage(instance);
+    let _ = running.set(app.handle().clone());
 
-    let config = app
-        .config()
-        .app
-        .windows
-        .first()
-        .ok_or("tauri.conf.json 沒有定義視窗")?
-        .clone();
-    let mut builder = WebviewWindowBuilder::from_config(app.handle(), &config)?;
-    if let Some(dir) = options.webview {
-        builder = builder.data_directory(dir);
-    }
-    let window = builder.build()?;
+    let window = build_window(app, options.webview.as_deref())?;
     window_frame::apply(window.hwnd()?)?;
     if let Some(place) = place {
         window_frame::restore(window.hwnd()?, place)?;
@@ -120,12 +174,38 @@ fn open(app: &mut App, options: Options, instance: Instance) -> Result<(), Box<d
     desktop::follow_settings(app.handle(), program.as_deref())?;
     if options.starts_in_tray {
         window.as_ref().hide()?;
-    } else {
-        desktop::show_when_ready(app.handle(), place.is_some_and(|place| place.maximized));
     }
-
-    let handle = app.handle().clone();
-    instance.on_open(move || desktop::open(&handle));
-    app.manage(instance);
     Ok(())
+}
+
+/// 上一次開啟的 WebView2 會比程式晚結束，這段時間不能使用同一個資料夾，所以要重試。
+fn build_window(app: &App, webview: Option<&Path>) -> Result<WebviewWindow, Box<dyn Error>> {
+    let windows = &app.config().app.windows;
+    let config = windows.first().ok_or("tauri.conf.json 沒有定義視窗")?;
+    let start = Instant::now();
+    loop {
+        let mut builder = WebviewWindowBuilder::from_config(app.handle(), config)?;
+        if let Some(dir) = webview {
+            builder = builder.data_directory(dir.to_owned());
+        }
+        let error = match builder.build() {
+            Ok(window) => return Ok(window),
+            Err(error) => error,
+        };
+        if !is_in_use(&error) {
+            return Err(error.into());
+        }
+        if start.elapsed() >= CLOSING_LIMIT {
+            return Err(StillClosing(error.to_string()).into());
+        }
+        thread::sleep(RETRY);
+    }
+}
+
+/// Tauri 沒有公開 WebView2 的錯誤型別，只能從文字判斷。
+fn is_in_use(error: &tauri::Error) -> bool {
+    // ERROR_BUSY；ERROR_INVALID_STATE 是仍在執行的 WebView2 使用不同的參數，例如剛更新版本
+    let codes = ["0x800700AA", "0x8007139F"];
+    let text = error.to_string();
+    codes.iter().any(|code| text.contains(code))
 }

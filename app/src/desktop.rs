@@ -4,7 +4,6 @@ use std::error::Error;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -13,10 +12,9 @@ use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window};
-use tokio::sync::Notify;
-use tokio::time::timeout;
 
 use crate::bridge::Bridge;
+use crate::cover::Cover;
 use crate::instance::Instance;
 use crate::tray::Tray;
 use crate::window_frame;
@@ -35,23 +33,36 @@ pub enum WindowEvent {
     Wallpaper,
 }
 
-/// 網頁一直沒有準備好時，最多等多久就先顯示視窗。
-const SHOW_LIMIT: Duration = Duration::from_secs(3);
-
 pub struct Desktop {
     events: Mutex<Option<Channel<WindowEvent>>>,
-    ready: Notify,
-    /// 開啟時要不要顯示視窗；使用者已經叫出過就不必再顯示
-    is_opening: AtomicBool,
+    cover: Cover,
+    /// 畫面已經畫好，可以顯示視窗
+    is_ready: AtomicBool,
+    /// 畫好後要顯示視窗；以系統匣開啟時，使用者叫出後才要
+    is_wanted: AtomicBool,
+    /// 上次關閉時是最大化，第一次顯示時要恢復
+    is_maximizing: AtomicBool,
 }
 
 impl Desktop {
-    pub fn new(is_opening: bool) -> Self {
+    pub fn new(cover: Cover, is_wanted: bool, is_maximized: bool) -> Self {
         Self {
             events: Mutex::default(),
-            ready: Notify::new(),
-            is_opening: AtomicBool::new(is_opening),
+            cover,
+            is_ready: AtomicBool::new(false),
+            is_wanted: AtomicBool::new(is_wanted),
+            is_maximizing: AtomicBool::new(is_maximized),
         }
+    }
+
+    fn show(&self, window: &WebviewWindow) {
+        let _ = window.show();
+        let webview: &Webview = window.as_ref();
+        let _ = webview.show();
+        if self.is_maximizing.swap(false, Ordering::SeqCst) {
+            let _ = window.maximize();
+        }
+        self.cover.finish();
     }
 
     /// 畫面還沒載入時回傳 false。
@@ -73,28 +84,16 @@ pub fn window_events(desktop: State<'_, Desktop>, channel: Channel<WindowEvent>)
     *events = Some(channel);
 }
 
-/// 畫面與背景都畫好了。
+/// 畫面與背景都畫好了。透明視窗在這之前看不到東西，所以現在才顯示。
 #[tauri::command]
-pub fn page_ready(desktop: State<'_, Desktop>) {
-    desktop.ready.notify_one();
-}
-
-/// 透明視窗在網頁畫好之前會閃一下，所以等畫面準備好才顯示。
-pub fn show_when_ready(app: &AppHandle, maximized: bool) {
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let desktop = app.state::<Desktop>();
-        let _ = timeout(SHOW_LIMIT, desktop.ready.notified()).await;
-        if !desktop.is_opening.swap(false, Ordering::AcqRel) {
-            return;
-        }
-        if let Some(window) = app.get_webview_window(MAIN) {
-            let _ = window.show();
-            if maximized {
-                let _ = window.maximize();
-            }
-        }
-    });
+pub fn page_ready(window: WebviewWindow, desktop: State<'_, Desktop>) {
+    // 重新載入時不必再顯示，視窗可能已經縮到系統匣
+    if desktop.is_ready.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if desktop.is_wanted.load(Ordering::SeqCst) {
+        desktop.show(&window);
+    }
 }
 
 #[derive(Deserialize)]
@@ -176,16 +175,18 @@ fn undo_autostart(app: &AppHandle, before: &Settings) {
 
 /// 叫出視窗並帶到最上層。
 pub fn open(app: &AppHandle) {
+    let desktop = app.state::<Desktop>();
+    desktop.is_wanted.store(true, Ordering::SeqCst);
+    if !desktop.is_ready.load(Ordering::SeqCst) {
+        let closing = app.clone();
+        desktop.cover.begin(move || quit(&closing));
+        return;
+    }
     let Some(window) = app.get_webview_window(MAIN) else {
         return;
     };
-    app.state::<Desktop>()
-        .is_opening
-        .store(false, Ordering::Release);
-    let _ = window.show();
+    desktop.show(&window);
     let _ = window.unminimize();
-    let webview: &Webview = window.as_ref();
-    let _ = webview.show();
     let _ = window.set_focus();
 }
 
@@ -252,13 +253,19 @@ pub fn quit(app: &AppHandle) {
         // 還在還原與存檔，第二次關閉不能讓程式提早結束
         return;
     }
-    if let Some(window) = app.get_webview_window(MAIN) {
+    app.state::<Desktop>().cover.finish();
+    let window = app.get_webview_window(MAIN);
+    if let Some(window) = &window {
         let _ = window.hide();
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let hub = app.state::<Bridge>().hub.clone();
         hub.shutdown().await;
+        if window.is_none() {
+            // 主執行緒還停在建立視窗，收不到一般的結束要求
+            std::process::exit(0);
+        }
         app.exit(0);
     });
 }
