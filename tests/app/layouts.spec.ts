@@ -47,7 +47,7 @@ test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒�
   await app.reload()
   await app.page.locator('.card').first().waitFor()
   const layouts = await openLayouts(app.page)
-  await expect(layouts).toHaveText(['靠左貼齊', '填滿空間', '收合側欄'])
+  await expect(layouts).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', '自由網格'])
   await expect(layouts.first()).toHaveAttribute('aria-pressed', 'true')
   await expect(app.page.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
   expect(app.errors).toEqual([])
@@ -61,7 +61,7 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   await enable(app.page, 'Studio')
   await app.page.keyboard.press('Escape')
   const layouts = await openLayouts(app.page)
-  await expect(layouts).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', 'Stack'])
+  await expect(layouts).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', '自由網格', 'Stack'])
   await layouts.last().click()
   await expect.poll(() => lefts(app.page)).toEqual([7])
   expect(app.errors).toEqual([])
@@ -82,6 +82,43 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   await again.page.getByLabel('啟用').click()
   await expect(again.page.getByLabel('啟用')).not.toBeChecked()
   expect(await status(file)).toBe('refused')
+})
+
+test('自由網格_拖曳與縮放後重新開啟，位置與大小相同', async () => {
+  world = new World('grid')
+  const app = await world.open()
+  await app.reload()
+  await app.page.locator('.card').first().waitFor()
+  const boxes = (page: Page) =>
+    page.locator('.card').evaluateAll((cards) =>
+      cards.map((one) => {
+        const { offsetLeft, offsetTop, offsetWidth, offsetHeight } = one as HTMLElement
+        return [(one as HTMLElement).dataset.group, offsetLeft, offsetTop, offsetWidth, offsetHeight].join(' ')
+      }),
+    )
+  await (await openLayouts(app.page)).last().click()
+  await app.page.keyboard.press('Escape')
+  await app.page.getByRole('button', { name: '編輯版面', exact: true }).click()
+  await app.page.locator('[data-guides]').waitFor()
+  const start = await boxes(app.page)
+  const grip = app.page.locator('[data-group-grip]').first()
+  const { x, y } = (await grip.boundingBox())!
+  await app.page.mouse.move(x + 5, y + 5)
+  await app.page.mouse.down()
+  await app.page.mouse.move(x + 200, y + 105, { steps: 6 })
+  await app.page.mouse.up()
+  await expect.poll(() => boxes(app.page)).not.toEqual(start)
+  const moved = await boxes(app.page)
+  await grip.press('Shift+ArrowRight')
+  await expect.poll(() => boxes(app.page)).not.toEqual(moved)
+  await app.page.getByRole('button', { name: '完成' }).click()
+  const before = await boxes(app.page)
+  await world.saved('layout.json', 'soundfader.layouts/grid')
+  await app.quit()
+
+  const again = await world.open()
+  await expect.poll(() => boxes(again.page)).toEqual(before)
+  expect(app.errors).toEqual([])
 })
 
 for (const [when, script] of [

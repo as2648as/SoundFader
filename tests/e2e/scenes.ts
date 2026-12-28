@@ -162,14 +162,11 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => {
-      Object.assign(window.mockup.state, { view: 'all', hv: 300, hp: true })
+      Object.assign(window.mockup.state, { view: 'all', hv: 300 })
       window.mockup.state.dirs.all = 'v'
     },
     ours: () =>
       window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' }, heights: { vertical: 300 } }),
-    click: { mockup: 'body', ours: '[data-opens=layout]' },
-    // 視窗的陰影蓋到畫面切換按鈕，圖示的位置差異比平常多
-    allowedPixels: 220,
   },
   {
     name: 'overview-horizontal-fixed-height',

@@ -38,7 +38,7 @@ export class PanelPage {
 }
 
 /** 總覽換一種排法；數字是靠左貼齊每列幾組。 */
-export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 1 | 2 | 3 | 4) =>
+export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'grid' | 1 | 2 | 3 | 4) =>
   page.evaluate(
     (to) =>
       window.panel.updateSettings({
@@ -61,6 +61,30 @@ export const arranged = (page: Page) =>
 /** 總覽的一個群組。 */
 export const card = (page: Page, id: string) => page.locator(`[data-group=${id}]`)
 
+/** 編輯版面時標題上的圓點，用來拖曳或按方向鍵。 */
+export const grip = (page: Page, id: string) => card(page, id).locator('[data-group-grip]')
+
+/** 預覽一開始的四個群組在內容區的位置與大小。 */
+export async function places(page: Page) {
+  await arranged(page)
+  const all = await Promise.all(
+    GROUPS.map((id) => card(page, id).evaluate((one: HTMLElement) => ({ x: one.offsetLeft, y: one.offsetTop, width: one.offsetWidth, height: one.offsetHeight }))),
+  )
+  return Object.fromEntries(GROUPS.map((id, index) => [id, all[index]]))
+}
+const GROUPS = ['dac', 'win', 'vmic', 'phone']
+
+/** 按住一個位置移動；不放開。 */
+export async function drag(page: Page, target: Locator, dx: number, dy: number) {
+  const box = (await target.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 })
+  await page.mouse.move(x + dx, y + dy, { steps: 3 })
+  await arranged(page)
+}
+
 /** 打開總覽並選方向。 */
 export const overview = (page: Page, direction: 'vertical' | 'horizontal') =>
   page.evaluate((to) => window.panel.updateSettings({ view: 'overview', directions: { overview: to } }), direction)
@@ -77,6 +101,10 @@ export const recordRequests = (page: Page) =>
     }
     return sent
   })
+
+/** 送到核心的群組操作，例如折疊與排列。 */
+export const saves = async (sent: Awaited<ReturnType<typeof recordRequests>>) =>
+  (await sent.jsonValue()).filter(({ method }) => method.startsWith('group.')).map(({ method }) => method)
 
 /** 找出重疊、超出，或內容被切掉的群組。 */
 export async function findProblems(page: Page): Promise<string[]> {

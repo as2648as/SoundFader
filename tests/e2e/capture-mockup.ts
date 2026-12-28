@@ -59,7 +59,7 @@ for (const batch of batches) await Promise.all(
     await tab.evaluate(() => (window.mockup.state.bg = 'solid'))
     await tab.evaluate(mockup)
     await tab.evaluate(() => window.mockup.render())
-    if (click && click.mockup !== 'body') await tab.click(click.mockup, { button: click.button })
+    if (click) await tab.click(click.mockup, { button: click.button })
     await tab.mouse.move(0, 0)
     await tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     const mask = withoutToolbar ? [tab.locator('.foot')] : []

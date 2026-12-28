@@ -8,7 +8,8 @@ import { pack } from './pack/index.ts'
 import { side } from './side/index.ts'
 
 describe.each(layouts.map((layout) => [layout.id, layout] as const))('排法 %s', (_, layout) => {
-  test.each(CHECKS)('$name', ({ run }) => expect(run(layout)).toEqual([]))
+  // 可以自由移動的排法要執行好幾萬次動作，電腦忙碌時會超過預設的 5 秒
+  test.each(CHECKS)('$name', ({ run }) => expect(run(layout)).toEqual([]), 30_000)
 })
 
 const sizes = (min: number, natural: [number, number], max: [number, number]): Sizes => ({

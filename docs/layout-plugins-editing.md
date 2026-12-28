@@ -123,8 +123,8 @@ actions: [
    - 主程式的程式碼只能匯入 `ui/layout-plugins/api.ts` 的型別。
 2. 加到 `plugins/layouts/layouts.ts` 的清單。清單的順序就是畫面上的順序。
    - 合格測試與 Web Worker 的檢查會自動包含它。
-3. 特有的行為寫在 `plugins/layouts/layouts.test.ts`，拖曳等操作寫在 `tests/e2e/`，照 `tests/e2e/layout-free.spec.ts` 的方式。
-4. 更新列出內建排法的測試：`tests/e2e/overview-layout.spec.ts` 與 `tests/app/layouts.spec.ts`。
+3. 特有的行為寫在 `plugins/layouts/layouts.test.ts`，較多時放在自己的資料夾，例如 `plugins/layouts/grid/grid.test.ts`。拖曳等操作寫在 `tests/e2e/`，照 `tests/e2e/layout-free.spec.ts` 的方式。
+4. 更新列出內建排法的測試：`tests/e2e/` 的 `overview-layout.spec.ts`、`settings.spec.ts`、`smallest.spec.ts` 與 `fixtures.ts` 的 `chooseLayout`，以及 `tests/app/layouts.spec.ts` 與 `scripts/build-plugin.test.ts`。
 5. 執行 `pnpm check`，再執行 `pnpm build` 與 `pnpm check:app`。
 
 內建排法有選項或存的內容時，把格式寫進 [ai-operations.md](ai-operations.md) 的 `settings.update` 或 `group.arrange`，AI 工具才知道怎麼設定。

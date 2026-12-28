@@ -2,40 +2,15 @@
  * 自由移動與縮放：用 docs/layout-plugins-free.md 的範例，從外部插件載入。
  * 寫排法的人只看得到文件，所以文件的範例要能完整操作。
  */
-import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { openWithExternal } from './fake-layouts.ts'
-import { arranged, card, expect, findProblems, overview, recordRequests, test } from './fixtures.ts'
+import { arranged, card, drag, expect, findProblems, grip, overview, places, recordRequests, saves, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 1700 } })
 
-const ALL = ['dac', 'win', 'vmic', 'phone']
 const text = readFileSync(path.join(import.meta.dirname, '../../docs/layout-plugins-free.md'), 'utf8')
 const example = /```js\r?\n([\s\S]*?)```/.exec(text)![1].replace('export default', 'window.externalLayouts =')
-
-const grip = (page: Page, id: string) => card(page, id).locator('[data-group-grip]')
-/** 各群組在內容區的位置與大小。 */
-async function places(page: Page) {
-  await arranged(page)
-  const all = await Promise.all(
-    ALL.map((id) => card(page, id).evaluate((one: HTMLElement) => ({ x: one.offsetLeft, y: one.offsetTop, width: one.offsetWidth, height: one.offsetHeight }))),
-  )
-  return Object.fromEntries(ALL.map((id, index) => [id, all[index]]))
-}
-const saves = async (sent: Awaited<ReturnType<typeof recordRequests>>) =>
-  (await sent.jsonValue()).filter(({ method }) => method.startsWith('group.')).map(({ method }) => method)
-
-/** 按住一個位置移動；不放開。 */
-async function drag(page: Page, target: ReturnType<typeof grip>, dx: number, dy: number) {
-  const box = (await target.boundingBox())!
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]
-  await page.mouse.move(x, y)
-  await page.mouse.down()
-  await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 })
-  await page.mouse.move(x + dx, y + dy, { steps: 3 })
-  await arranged(page)
-}
 
 test.beforeEach(async ({ panel, page }) => {
   await openWithExternal(page, example, 'board')
