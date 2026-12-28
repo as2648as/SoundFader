@@ -351,7 +351,7 @@ test.describe('按鈕', () => {
   test('需要確認的按鈕_再按一次才執行', async ({ panel, page }) => {
     await panel.pad('restart').click()
     await panel.pad('restart').click()
-    await expect(page.getByRole('img', { name: 'Matrix 重啟中…' })).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Matrix 重新連線中…' })).toBeVisible()
   })
 
   test('多選項按鈕_用鍵盤選擇後顯示目前的選項', async ({ panel, page }) => {

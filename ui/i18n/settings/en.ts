@@ -116,7 +116,7 @@ export const settingsEn = {
   pluginStarting: 'Starting…',
   pluginConnected: 'Connected',
   pluginOffline: 'Offline',
-  pluginRestarting: 'Restarting…',
+  pluginRestarting: 'Reconnecting…',
   confirmEnableTitle: 'Enable the “{name}” plugin?',
   addPluginFailed: 'This plugin could not be added',
   addPluginPage: 'Add plugin',

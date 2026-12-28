@@ -1,6 +1,6 @@
 {
   "id": "soundfader.matrix",
-  "name": "VB-Audio Matrix",
+  "name": "Matrix",
   "version": "0.1.0",
   "protocol": "0.1",
   "run": ["soundfader-matrix.exe"],

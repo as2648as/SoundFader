@@ -117,7 +117,7 @@ export const settingsZhTW = {
   pluginStarting: '啟動中…',
   pluginConnected: '已連線',
   pluginOffline: '離線',
-  pluginRestarting: '重啟中…',
+  pluginRestarting: '重新連線中…',
   confirmEnableTitle: '啟用「{name}」插件？',
   addPluginFailed: '無法加入這個插件',
   addPluginPage: '加入插件',

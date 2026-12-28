@@ -193,8 +193,9 @@ export const ja: Messages = {
   showAll: '{count} 件すべて表示',
   connected: '{name} 接続済み',
   offline: '{name} オフライン (操作不可)',
-  starting: '{name} 起動中…',
-  restarting: '{name} 再起動中…',
+  starting: '{name} プラグイン起動中…',
+  // 可能是插件，也可能是軟體本身重啟；寫「重啟」會讓人以為電腦要重新開機
+  restarting: '{name} に再接続中…',
   aiChanged: 'AI が変更しました (保留中)',
   aiTools: 'AI ツール (MCP)',
   'access.off': 'オフ',

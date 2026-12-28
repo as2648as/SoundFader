@@ -193,8 +193,9 @@ export const zhTW = {
   showAll: '顯示全部 {count} 項',
   connected: '{name} 已連線',
   offline: '{name} 離線，推桿已鎖定',
-  starting: '{name} 啟動中…',
-  restarting: '{name} 重啟中…',
+  starting: '{name} 插件啟動中…',
+  // 可能是插件，也可能是軟體本身重啟；寫「重啟」會讓人以為電腦要重新開機
+  restarting: '{name} 重新連線中…',
   aiChanged: 'AI 改過，還沒決定保留或復原',
   aiTools: 'AI 工具 (MCP)',
   'access.off': '關閉',

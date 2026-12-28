@@ -116,7 +116,7 @@ export const settingsJa = {
   pluginStarting: '起動中…',
   pluginConnected: '接続済み',
   pluginOffline: 'オフライン',
-  pluginRestarting: '再起動中…',
+  pluginRestarting: '再接続中…',
   confirmEnableTitle: '「{name}」を有効にしますか？',
   addPluginFailed: 'このプラグインを追加できません',
   addPluginPage: 'プラグインを追加',

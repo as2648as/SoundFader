@@ -193,8 +193,9 @@ export const en: Messages = {
   showAll: 'Show all {count}',
   connected: '{name} connected',
   offline: '{name} offline, faders locked',
-  starting: '{name} starting…',
-  restarting: '{name} restarting…',
+  starting: '{name} plugin starting…',
+  // 可能是插件，也可能是軟體本身重啟；寫「重啟」會讓人以為電腦要重新開機
+  restarting: 'Reconnecting to {name}…',
   aiChanged: 'Changed by AI, not yet kept or undone',
   aiTools: 'AI tools (MCP)',
   'access.off': 'Off',

@@ -249,7 +249,7 @@ test.describe('動作', () => {
     await panel.pad(id).click()
     await expect(panel.pad(id)).toHaveText('再按一次確認')
     await panel.pad(id).click()
-    await expect(page.getByRole('img', { name: 'Matrix 重啟中…' })).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Matrix 重新連線中…' })).toBeVisible()
   })
 
   test('用插件的選項新增_帶入全部項目，按下後切換', async ({ panel, page }) => {

@@ -15,8 +15,8 @@ const MATRIX: &str = "soundfader.matrix";
 
 /// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。
 const BUILTIN: [(&str, &str, &str); 2] = [
-    (MATRIX, "matrix", "VB-Audio Matrix"),
-    ("soundfader.windows", "windows", "Windows Audio"),
+    (MATRIX, "matrix", "Matrix"),
+    ("soundfader.windows", "windows", "Windows"),
 ];
 
 /// 一個已安裝的插件。

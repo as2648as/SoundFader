@@ -193,8 +193,9 @@ export const zhCN: Messages = {
   showAll: '显示全部 {count} 项',
   connected: '{name} 已连接',
   offline: '{name} 离线，推子已锁定',
-  starting: '{name} 启动中…',
-  restarting: '{name} 重启中…',
+  starting: '{name} 插件启动中…',
+  // 可能是插件，也可能是軟體本身重啟；寫「重啟」會讓人以為電腦要重新開機
+  restarting: '{name} 重新连接中…',
   aiChanged: 'AI 改过，还没决定保留或恢复',
   aiTools: 'AI 工具 (MCP)',
   'access.off': '关闭',

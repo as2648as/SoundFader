@@ -116,7 +116,7 @@ export const settingsZhCN = {
   pluginStarting: '启动中…',
   pluginConnected: '已连接',
   pluginOffline: '离线',
-  pluginRestarting: '重启中…',
+  pluginRestarting: '重新连接中…',
   confirmEnableTitle: '启用“{name}”插件？',
   addPluginFailed: '无法添加这个插件',
   addPluginPage: '添加插件',
