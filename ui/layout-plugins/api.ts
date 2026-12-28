@@ -150,6 +150,11 @@ export interface Result {
   boxes: Record<string, Box>
   /** 編輯時要畫的格線：把寬度平分成幾欄，以及每列多高；欄與列之間都隔著 `gap`。 */
   guides?: { columns: number; rowHeight: number }
+  /**
+   * 目前不能移動與縮放的原因，例如視窗太窄；可以操作時不寫。
+   * 編輯時主程式顯示這段文字並收起移動與縮放的操作，`change` 不會收到 `move`、`resize` 與 `step`。
+   */
+  locked?: Text
   /** 把群組分成幾區，外框與標題由主程式畫。 */
   sections?: Section[]
 }

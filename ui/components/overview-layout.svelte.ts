@@ -54,6 +54,8 @@ export class OverviewLayout {
   /** 各群組要用哪一種方式畫。 */
   forms = $state.raw<Record<string, Form>>({})
   guides = $state.raw<Result['guides']>()
+  /** 目前不能移動與縮放的原因。 */
+  locked = $state.raw<Result['locked']>()
   /** 區塊的外框，以及裡面有哪些群組。 */
   sections = $state.raw<(Section & { groups: string[] })[]>([])
   placed: Placed | null = null
@@ -168,6 +170,7 @@ export class OverviewLayout {
     }
     cards.style.height = `${hidden.height > 0 ? top + hidden.height : shown.height}px`
     this.guides = shown.guides
+    this.locked = shown.locked
     this.sections = (shown.sections ?? []).map((section) => ({
       ...section,
       groups: Object.keys(shown.boxes).filter((id) => isInSection(shown.boxes[id], section)),

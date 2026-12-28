@@ -9,6 +9,21 @@ describe.each([FALLBACK_LAYOUT, createTestCells()].map((plugin) => [plugin.id, p
   test.each(CHECKS)('$name', ({ run }) => expect(run(plugin)).toEqual([]))
 })
 
+test('標示不能移動與縮放時_不檢查這些動作，其他動作照樣檢查', () => {
+  const plugin: LayoutPlugin = {
+    ...FALLBACK_LAYOUT,
+    edit: { move: 'free', resize: true, reset: true },
+    arrange: (input) => ({ ...FALLBACK_LAYOUT.arrange(input), locked: { en: 'Not now' } }),
+    change: (_, { kind }) => {
+      if (kind !== 'reset') throw new Error(kind)
+      return {}
+    },
+  }
+  expect(CHECKS.flatMap(({ run }) => run(plugin))).toEqual([])
+  const failing = CHECKS.flatMap(({ run }) => run({ ...plugin, change: () => { throw new Error('壞掉') } }))
+  expect(failing.join('\n')).toContain('"reset"')
+})
+
 /** 檢查指令給寫插件的人用，壞掉的排法一定要列得出來。 */
 test.each<[string, Partial<LayoutPlugin>, string]>([
   ['重疊', { arrange: ({ groups }) => ({ height: 900, boxes: Object.fromEntries(groups.map(({ id }) => [id, { x: 0, y: 0, width: 90, height: 900, form: 'rows' }])) }) }, '重疊'],

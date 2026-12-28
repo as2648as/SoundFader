@@ -288,10 +288,12 @@ test('視窗變窄_往下排，放寬後恢復', () => {
   expect(cells(narrow(WIDE.width))).toEqual(cells(input))
 })
 
-test('視窗太窄時_不能移動與縮放，換方向後放寬仍是原本的位置', () => {
+test('視窗太窄時_說明不能移動與縮放的原因，換方向後放寬仍是原本的位置', () => {
   const input = { ...put(start([group('a'), group('b'), group('c', { count: 3 })]), { b: [4, 9] }), area: { width: 400, height: 700 } }
-  expect(grid.change!(input, { kind: 'move', id: 'a', x: 0, y: 900 })).toEqual({})
-  expect(grid.change!(input, { kind: 'step', id: 'a', dx: 0, dy: 1, resize: true })).toEqual({})
+  const { locked, guides } = grid.arrange(input)
+  expect([locked?.['zh-TW'], guides]).toEqual(['視窗太窄，暫時依序往下排', undefined])
+  expect(Object.keys(locked!)).toEqual(expect.arrayContaining(['en', 'zh-CN', 'ja']))
+  expect(grid.arrange({ ...input, area: WIDE })).not.toHaveProperty('locked')
   const turned = act(input, { kind: 'direction', id: 'c', direction: 'vertical' })
   expect(forms(turned).c).toBe('strips')
   expect(cells({ ...turned, area: WIDE })).toEqual({ a: [0, 0], b: [4, 9], c: [8, 0] })

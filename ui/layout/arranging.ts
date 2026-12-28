@@ -90,7 +90,8 @@ export function prepare(
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */
-export function problemOf({ area, groups }: Input, { height, boxes, sections = [] }: Result): string | null {
+export function problemOf({ area, groups }: Input, { height, boxes, sections = [], locked }: Result): string | null {
+  if (locked !== undefined && !locked?.en) return 'locked 要寫原因，至少要有英文 (en)'
   if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
   if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
   const placed: { id: string; box: Box }[] = []

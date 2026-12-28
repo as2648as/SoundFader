@@ -145,8 +145,11 @@ export const measured = (input: Input): Input => ({
   }),
 })
 
-/** 插件宣告的每一種動作，包含超出範圍的位置。 */
-export function actionsFor({ edit = {}, actions: own = [] }: LayoutPlugin, { groups, area }: Input): Action[] {
+/** 插件宣告的每一種動作，包含超出範圍的位置。標示不能移動與縮放時，主程式不會送出這些動作。 */
+export function actionsFor(plugin: LayoutPlugin, input: Input): Action[] {
+  const { edit: declared = {}, actions: own = [] } = plugin
+  const { groups, area } = input
+  const edit = plugin.arrange(input).locked ? { ...declared, move: undefined, resize: false } : declared
   const actions: Action[] = edit.reset ? [{ kind: 'reset' }] : []
   const keysOf = (wanted: ActionItem['scope']) => own.filter(({ scope }) => scope === wanted).map(({ key }) => key)
   for (const key of keysOf('overview')) actions.push({ kind: 'action', key })

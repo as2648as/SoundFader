@@ -1,4 +1,4 @@
-import type { Box, Change, Input, LayoutPlugin } from '../../../ui/layout-plugins/api.ts'
+import type { Box, Change, Input, LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
 import { formFor } from '../shared/flow.ts'
 import { COLUMNS, firstFit, isSame, move, overlaps, remember, settle, step, type Piece, type Placed } from './cells.ts'
 import { complete, MOST_ROWS, NOTHING, readGroup, readShared, writeGroup, writeShared, type Arrangement } from './saved.ts'
@@ -7,6 +7,13 @@ import { clamp, itemOf, nearest, next, type Item, type Scale } from './sizes.ts'
 const ROW = 38
 /** 比這個窄時，並排的群組多半放不下，改成依序往下排。 */
 const NARROW = 560
+
+const LOCKED: Text = {
+  en: 'The window is too narrow, so groups are stacked for now',
+  'zh-TW': '視窗太窄，暫時依序往下排',
+  'zh-CN': '窗口太窄，暂时依序往下排',
+  ja: '幅が狭いため、一時的に順番に並べています',
+}
 
 const scaleOf = ({ area, gap }: Input): Scale => ({ gap, column: (area.width + gap) / COLUMNS, row: ROW + gap })
 
@@ -74,7 +81,7 @@ export const grid: LayoutPlugin = {
       boxes[id] = { x: Math.min(Math.floor(x * scale.column), input.area.width - width), y: y * scale.row, width, height, form }
     }
     const height = Math.max(0, ...Object.values(boxes).map((box) => box.y + box.height))
-    return { height, boxes, ...(!isNarrow && { guides: { columns: COLUMNS, rowHeight: ROW } }) }
+    return { height, boxes, ...(isNarrow ? { locked: LOCKED } : { guides: { columns: COLUMNS, rowHeight: ROW } }) }
   },
 
   change(input, action) {
@@ -113,7 +120,6 @@ export const grid: LayoutPlugin = {
         shared: writeShared({ turn: now, reset }),
       }
     }
-    if (board.isNarrow) return {}
 
     const { scale, shown } = board
     const cells = shown.get(item.id)!

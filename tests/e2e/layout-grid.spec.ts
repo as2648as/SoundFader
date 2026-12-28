@@ -160,6 +160,40 @@ test('直向與橫向各記一份，視窗變窄再放寬後恢復，重新開�
   expect(await places(page)).not.toEqual(vertical)
 })
 
+test('編輯時視窗太窄_不能移動與縮放並說明原因，仍可換方向，放寬後恢復', async ({ page }) => {
+  await grip(page, 'phone').press('ArrowDown')
+  const before = await places(page)
+  const reason = page.locator('[data-locked]')
+  await expect(reason).toHaveCount(0)
+
+  await page.setViewportSize({ width: 500, height: 1500 })
+  await expect(reason).toHaveText('視窗太窄，暫時依序往下排')
+  await expect(page.locator('[data-group-grip], .card [data-resize], [data-guides]')).toHaveCount(0)
+  expect(await findProblems(page)).toEqual([])
+  const [note, first] = [(await reason.boundingBox())!, (await card(page, 'dac').boundingBox())!]
+  expect(note.y + note.height).toBeLessThanOrEqual(first.y)
+  // 拖曳標題沒有作用
+  const sent = await recordRequests(page)
+  await drag(page, card(page, 'vmic').getByRole('heading'), 0, 300)
+  await page.mouse.up()
+  expect(await saves(sent)).not.toContain('group.arrange')
+
+  const turn = card(page, 'vmic').getByRole('button', { name: /方向 \(/ })
+  await turn.click()
+  await expect(card(page, 'vmic')).toHaveAttribute('data-form', 'strips')
+  await turn.click()
+  await page.evaluate(() => window.panel.updateSettings({ language: 'en' }))
+  await expect(reason).toHaveText(/too narrow/)
+
+  await page.getByRole('button', { name: 'Done' }).click()
+  await expect(reason).toHaveCount(0)
+  await page.evaluate(() => window.panel.editor.enter())
+  await page.setViewportSize({ width: 1180, height: 1500 })
+  await expect(grip(page, 'phone')).toBeVisible()
+  await expect(reason).toHaveCount(0)
+  expect(await places(page)).toEqual(before)
+})
+
 test('用存檔的內容重新開啟_位置與大小相同', async ({ page }) => {
   await drag(page, grip(page, 'phone'), -4 * COLUMN, 5 * ROW)
   await page.mouse.up()

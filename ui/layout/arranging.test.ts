@@ -44,6 +44,8 @@ test.each<[string, object, RegExp]>([
   ['不能用的呈現方式', { boxes: { a: box(0, 0, { form: 'line' }), b: box(210) } }, /不能用 line/],
   ['整體高度太小', { height: 90 }, /整體高度/],
   ['整體高度不是數字', { height: Infinity }, /整體高度/],
+  ['不能移動的原因沒有英文', { locked: { 'zh-TW': '太窄' } }, /locked .*英文/],
+  ['不能移動的原因不是文字', { locked: true }, /locked .*英文/],
 ])('排法的結果%s_不使用', (_case, change, reason) => {
   expect(() => runArrange(plugin({ ...good, ...change }), input)).toThrow(reason)
 })

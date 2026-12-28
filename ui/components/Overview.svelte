@@ -33,7 +33,6 @@
   const direction = $derived(settings.directions.overview)
   /** 使用者固定的推桿高度，只適用狀態列選的方向；null 是自動。 */
   const height = $derived(plugin.usesFaderHeight ? settings.heights[direction] : null)
-  const edit = $derived(editor.active ? (plugin.edit ?? {}) : {})
 
   let cards: HTMLElement
   const uid = $props.id()
@@ -59,6 +58,11 @@
       picked: (picked) => (panel.picked = picked),
     },
   )
+  /** 編輯時可以用的動作；排法標示不能移動與縮放時，其他的仍可使用。 */
+  const edit = $derived.by(() => {
+    const all = editor.active ? (plugin.edit ?? {}) : {}
+    return layout.locked ? { ...all, move: undefined, resize: false } : all
+  })
   const drag = new GroupDrag({
     editor: () => editor,
     placed: () => layout.placed,
@@ -149,6 +153,12 @@
     fadeEdges(cards.parentElement!)
   }
 
+  // 說明出現或消失後，內容的高度不同
+  $effect(() => {
+    void [editor.active, layout.locked]
+    fadeEdges(cards.parentElement!)
+  })
+
   let shown = ''
   // 畫面更新完才量得到新的大小
   $effect(() => {
@@ -203,6 +213,9 @@
   })
 </script>
 
+{#if editor.active && layout.locked}
+  <p class="locked" role="status" data-locked>{textOf(layout.locked, locale.current)}</p>
+{/if}
 <div
   class={['cards', { auto: height === null, sorting: drag.active }]}
   data-cards
@@ -295,6 +308,17 @@
   /* 從最上面開始排；比 MainView 讓內容垂直置中的規則優先 */
   div.cards {
     margin-block: 0 auto;
+  }
+
+  /* 在群組上面一起捲動，不影響排法可以用的區域 */
+  p.locked {
+    margin-block: 0 10px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: var(--raise);
+    color: var(--dim);
+    font-size: 12px;
+    text-align: center;
   }
 
   .card {
