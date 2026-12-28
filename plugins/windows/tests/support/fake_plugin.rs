@@ -7,6 +7,7 @@
 //! event<tab>start<tab>裝置<tab>程序編號<tab>執行檔
 //! event<tab>end<tab>程序編號
 //! event<tab>rebuild<tab>裝置
+//! event<tab>crash
 //! ```
 
 mod fake;
@@ -34,7 +35,7 @@ fn main() -> std::io::Result<()> {
         let windows = Arc::new(Mutex::new(FakeWindows::default()));
         let signals = Arc::new(signals);
         if let Some(path) = journal {
-            let mut read = replay(&path, 0, &windows, |_| {});
+            let mut read = replay(&path, None, &windows, |_| {});
             windows.lock().unwrap().on_write = Some(Box::new({
                 let path = path.clone();
                 move |line| append(&path, line)
@@ -43,7 +44,7 @@ fn main() -> std::io::Result<()> {
             thread::spawn(move || {
                 loop {
                     thread::sleep(Duration::from_millis(5));
-                    read = replay(&path, read, &windows, |event| signals.send(event));
+                    read = replay(&path, Some(read), &windows, |event| signals.send(event));
                 }
             });
         }
@@ -64,14 +65,16 @@ fn append(path: &Path, line: &str) {
         .unwrap();
 }
 
-/// 套用檔案裡從 `from` 開始的內容，回傳讀到哪裡。啟動後只處理測試加上的事件。
+/// 套用檔案裡從 `read` 開始的內容，回傳讀到哪裡。啟動時是 `None`，之後只處理測試加上的事件。
 fn replay(
     path: &Path,
-    from: usize,
+    read: Option<usize>,
     windows: &Mutex<FakeWindows>,
     mut signal: impl FnMut(Event),
 ) -> usize {
     let text = std::fs::read_to_string(path).unwrap_or_default();
+    let is_starting = read.is_none();
+    let from = read.unwrap_or(0);
     let new = &text[from..];
     // 最後一行可能還沒寫完
     let end = new.rfind('\n').map_or(0, |at| at + 1);
@@ -110,7 +113,12 @@ fn replay(
                 }
                 signal(Event::DeviceReset(device.to_owned()));
             }
-            ["write", ref fields @ ..] if from == 0 => apply(&mut lock(windows), fields),
+            // 重新啟動後就恢復正常
+            ["event", "crash"] if !is_starting => {
+                lock(windows).is_broken = true;
+                signal(Event::DevicesChanged);
+            }
+            ["write", ref fields @ ..] if is_starting => apply(&mut lock(windows), fields),
             _ => {}
         }
     }

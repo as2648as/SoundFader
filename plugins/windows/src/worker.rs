@@ -3,7 +3,6 @@
 use std::io;
 use std::process;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
@@ -55,7 +54,7 @@ impl<A: Audio + 'static> WindowsPlugin<A> {
         open: impl FnOnce(Signals<A::Signal>) -> Result<A, String> + Send + 'static,
     ) -> Self {
         let (messages, received) = mpsc::channel();
-        thread::spawn({
+        plugin::spawn_worker({
             let messages = messages.clone();
             move || {
                 // 接收端只會和整個插件一起結束，送不出去時不需要處理

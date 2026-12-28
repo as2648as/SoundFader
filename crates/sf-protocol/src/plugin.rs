@@ -1,6 +1,8 @@
 //! 寫插件用的共用程式：處理收發、版本交換與錯誤，插件只需要實作 [`Plugin`]。
 
 use std::io::{self, BufRead, Write};
+use std::panic::{self, AssertUnwindSafe};
+use std::process;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -83,6 +85,18 @@ impl Notifier {
             Err(error) => eprintln!("{name} 沒有送出：{error}"),
         }
     }
+}
+
+/// 在另一個執行緒執行插件的主要工作。它因程式錯誤停止時，整個插件馬上結束，由 SoundFader 重新啟動。
+///
+/// 只有那個執行緒停止的話，畫面會一直停在已連線，下次操作才會發現。
+pub fn spawn_worker(work: impl FnOnce() + Send + 'static) {
+    thread::spawn(move || {
+        // 錯誤的內容已經寫到標準錯誤；程式接著就結束，不會再用到停在一半的資料
+        if panic::catch_unwind(AssertUnwindSafe(work)).is_err() {
+            process::exit(101);
+        }
+    });
 }
 
 /// 固定間隔的節拍，用來送出電平。暫停時執行緒完全停下來，不耗用 CPU。

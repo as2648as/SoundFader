@@ -1,9 +1,8 @@
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, UdpSocket};
-use std::process::ExitCode;
+use std::process::{self, ExitCode};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use sf_plugin_matrix::engine::Engine;
@@ -56,11 +55,11 @@ impl MatrixPlugin {
     fn start(target: Target, notifier: Notifier, socket: Arc<UdpSocket>) -> Self {
         notifier.send(&page::form(target));
         let (events, received) = mpsc::channel();
-        thread::spawn({
+        plugin::spawn_worker({
             let (socket, events) = (socket.clone(), events.clone());
             move || receive(&socket, &events)
         });
-        thread::spawn(move || work(&received, &socket, notifier));
+        plugin::spawn_worker(move || work(&received, &socket, notifier));
         let meters = Ticker::new(METER_INTERVAL, {
             let events = events.clone();
             // 工作執行緒只會和整個插件一起結束
@@ -139,8 +138,9 @@ fn receive(socket: &UdpSocket, events: &Sender<Event>) {
             // Matrix 沒有開啟時，Windows 會用這個錯誤回應上一次送出的封包
             Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
             Err(error) => {
+                // 結束後由插件管理員重新啟動；只停止接收的話會一直顯示離線
                 eprintln!("無法接收 Matrix 的回覆：{error}");
-                return;
+                process::exit(1);
             }
         }
     }

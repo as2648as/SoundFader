@@ -52,6 +52,8 @@ pub struct FakeWindows {
     pub stale: BTreeMap<String, usize>,
     /// 總共重新取得幾次
     pub reopened: usize,
+    /// 下次列出裝置時當掉，模擬插件的程式錯誤
+    pub is_broken: bool,
     /// 收到的每一次寫入，欄位以 tab 分隔
     pub writes: Vec<String>,
     /// 收到寫入時通知，用來另外保存
@@ -77,6 +79,7 @@ impl Default for FakeWindows {
             next_session: 1,
             stale: BTreeMap::new(),
             reopened: 0,
+            is_broken: false,
             writes: Vec::new(),
             on_write: None,
         };
@@ -193,7 +196,9 @@ impl Audio for FakeAudio {
     }
 
     fn devices(&mut self) -> Vec<Device> {
-        self.lock()
+        let windows = self.lock();
+        assert!(!windows.is_broken, "測試要求當掉");
+        windows
             .devices
             .iter()
             .map(|device| device.device.clone())

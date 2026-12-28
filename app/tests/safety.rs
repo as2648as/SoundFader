@@ -316,6 +316,18 @@ fn 裝置重建途中開啟_重建完成後推桿都能操作且不寫入() {
 }
 
 #[test]
+fn 插件內部發生錯誤_不用操作就重新啟動並恢復() {
+    let world = World::new("crashed");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    world.windows_event(&["crash"]);
+    app.until(|state| state["plugins"][WINDOWS]["state"] == "restarting");
+    app.until_ready(ROUTES);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
 fn 沒有開啟Matrix_程式照常開啟且Windows音效可以使用() {
     let matrix = Matrix {
         offline: true,
