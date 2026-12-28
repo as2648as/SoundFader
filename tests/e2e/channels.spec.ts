@@ -80,3 +80,27 @@ test('變更來源時選全部聲道_套用後同一支推桿調整全部聲道'
   await inspector.getByRole('button', { name: '套用' }).click()
   await expect(panel.channel('s6').locator('[data-title-text]')).toHaveText('Film 1–6')
 })
+
+test('推桿超過上限的行程變淡_0 dB 的高度和其他推桿相同', async ({ panel, page }) => {
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.updateSettings({ view: 'overview', columns: 4, directions: { overview: 'vertical' } })
+  })
+  await page.setViewportSize({ width: 1600, height: 700 })
+  /** 上緣與下緣在行程中的位置，0 是最上面。 */
+  const at = (id: string, part: string) =>
+    panel.channel(id).locator(part).evaluate((element) => {
+      const track = element.closest('.track')!.getBoundingClientRect()
+      const { top, bottom } = element.getBoundingClientRect()
+      return [(top - track.top) / track.height, (bottom - track.top) / track.height]
+    })
+  await expect(panel.channel('f1').locator('.beyond')).toHaveCount(0)
+  expect((await at('w1', '.zero'))[0]).toBeCloseTo((await at('f1', '.zero'))[0], 2)
+  // 從最上面到 0 dB 為止
+  const [top, bottom] = await at('w1', '.beyond')
+  expect(top).toBeLessThanOrEqual(0)
+  expect(bottom).toBeCloseTo((await at('w1', '.zero'))[0], 2)
+  // 依上限判斷，不是只有某個插件
+  await page.evaluate(() => window.fakeCore.setLimited(true))
+  await expect(panel.channel('f1').locator('.beyond')).toHaveCount(1)
+})

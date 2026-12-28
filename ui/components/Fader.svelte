@@ -26,6 +26,8 @@
   const id = $derived(channel.id)
   const level = $derived(channel.db ?? -Infinity)
   const position = $derived(positionOf(level))
+  /** 推桿可用的行程；上限到頂時不用變淡。 */
+  const reach = $derived(positionOf(channel.maxDb))
   const meterInside = $derived(look.faderStyle !== 'split')
   const split = $derived(look.meterChannels === 'split')
   const lanes = $derived(split ? channel.lanes : [])
@@ -138,6 +140,7 @@
       {#if look.faderStyle !== 'meterFirst'}
         <span class="rail"><span class="fill" {@attach effects === 'full' && glow}></span></span>
       {/if}
+      {#if reach < 1}<span class="beyond" style:--reach={reach}></span>{/if}
       <span class="zero"></span>
       <span class="cap"></span>
     </span>
@@ -329,6 +332,14 @@
     top: 25%;
     height: 1px;
     background: rgb(190 205 235 / 0.55);
+  }
+
+  /* 推桿到不了的行程；蓋住它而不是改透明度，音量表才不必每次重畫 */
+  .beyond {
+    position: absolute;
+    inset: calc(var(--inset) * -1) 0 calc(var(--reach) * 100%);
+    border-radius: 7px 7px 0 0;
+    background: rgb(15 20 30 / 0.72);
   }
 
   .cap {
@@ -575,6 +586,11 @@
       inset: 3px auto 3px 75%;
       width: 1px;
       height: auto;
+    }
+
+    .beyond {
+      inset: 0 calc((var(--cap-length) / 2 + 5px) * -1) 0 calc(var(--reach) * 100%);
+      border-radius: 0 7px 7px 0;
     }
 
     .cap {
