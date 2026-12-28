@@ -4,6 +4,7 @@ import { MIN_DB } from '../layout/fader.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
 import type {
+  ApiIcon,
   Changed,
   Collections,
   Connection,
@@ -12,10 +13,12 @@ import type {
   Group,
   Jump,
   Message,
+  Method,
   Option,
   Params,
   Plugin,
   Pressed,
+  Say,
   Settings,
   SettingsChange,
   Snapshot,
@@ -27,6 +30,7 @@ import { Texts } from './texts.svelte.ts'
 import type {
   ChannelView,
   GroupView,
+  Icon,
   LampView,
   MenuItem,
   MenuView,
@@ -154,7 +158,7 @@ export class Panel {
     this.#visible = visible
     if (visible) {
       if (this.ready) void this.#subscribeMeters()
-    } else {
+    } else if (this.#metersFor !== null) {
       this.#metersFor = null
       this.#send(this.#request('meters.unsubscribe', {}))
     }
@@ -545,6 +549,26 @@ export class Panel {
       void this.editor.setHidden(id, !hidden)
     }
     return 'done'
+  }
+
+  // ---- 給設定頁等獨立的畫面 ----
+
+  get snapshot(): Snapshot {
+    return this.#data
+  }
+
+  say = (say: Say): string => this.#texts.say(say)
+
+  iconOf = (icon: ApiIcon | null): Icon => this.#icons.view(icon)
+
+  nameOfGroup = (group: Group): string => this.#groupName(group)
+
+  /** 送出操作並等待結果；失敗時丟出 ApiError，由呼叫的畫面說明。 */
+  request: Connection['request'] = (method, params) => this.#request(method, params)
+
+  /** 送出操作，不等待結果。 */
+  run<M extends Method>(method: M, params: Params<M>) {
+    this.#send(this.#request(method, params))
   }
 
   // ---- 訊息 ----

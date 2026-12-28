@@ -6,6 +6,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
@@ -13,6 +14,7 @@ use sf_api::{ApiError, Client, ConnectionId, Request};
 use sf_host::Timing;
 use sf_matrix_sim::{Matrix, Server};
 use soundfader_app::hub::{Config, Hub, Port, RECHECK};
+use soundfader_app::pick::Picker;
 use soundfader_app::plugins;
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -29,6 +31,21 @@ pub struct World {
     pub dir: PathBuf,
     /// 要等到列完的測試可以改短
     pub recheck: Duration,
+    /// 選檔視窗的答案；沒有時是取消
+    pub chosen: Arc<Chosen>,
+}
+
+#[derive(Default)]
+pub struct Chosen(pub Mutex<Option<PathBuf>>);
+
+impl Picker for Chosen {
+    fn image(&self) -> Option<PathBuf> {
+        self.0.lock().unwrap().clone()
+    }
+
+    fn folder(&self) -> Option<PathBuf> {
+        self.image()
+    }
 }
 
 impl World {
@@ -51,6 +68,7 @@ impl World {
             server: Server::start(matrix).unwrap(),
             dir,
             recheck: RECHECK,
+            chosen: Arc::default(),
         };
         // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
         world.install("matrix", "soundfader-matrix.exe", &["--port", "1"]);
@@ -60,7 +78,7 @@ impl World {
         world
     }
 
-    fn install(&self, name: &str, program: &str, arguments: &[&str]) {
+    pub fn install(&self, name: &str, program: &str, arguments: &[&str]) {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../plugins")
             .join(name);
@@ -108,6 +126,7 @@ impl World {
                 plugins: plugins::builtin(&self.dir.join("plugins"), Some(self.server.port())),
                 timing: Timing::default(),
                 recheck: self.recheck,
+                picker: self.chosen.clone(),
             })
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));

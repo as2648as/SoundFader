@@ -9,6 +9,8 @@
   interface Props {
     lamps: LampView[]
     engineInfo: string | null
+    /** 設定頁開著時，只留下和畫面切換無關的按鈕。 */
+    inSettings: boolean
     mode: ViewMode
     direction: Direction
     unread: number
@@ -32,6 +34,7 @@
   let {
     lamps,
     engineInfo,
+    inSettings,
     mode,
     direction,
     unread,
@@ -73,7 +76,7 @@
 <footer class={{ editing: editTools }}>
   {#each lamps as lamp (lamp.id)}<StatusLamp {lamp} />{/each}
   {#if engineInfo}<span class="engine">{engineInfo}</span>{/if}
-  <div class="tools">
+  <div class={['tools', { settings: inSettings }]}>
     {#if mode === 'overview'}
       <button
         type="button"
@@ -132,7 +135,14 @@
         </svg>
       </button>
     {/if}
-    <button type="button" class="tool" title={t('settings')} aria-label={t('settings')} onclick={onsettings}>
+    <button
+      type="button"
+      class="tool"
+      aria-pressed={inSettings}
+      title={t('settings')}
+      aria-label={t('settings')}
+      onclick={onsettings}
+    >
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
         <circle cx="8" cy="8" r="4.6" />
         <circle cx="8" cy="8" r="1.7" stroke-width="1.2" />
@@ -187,6 +197,11 @@
     align-items: center;
     gap: 6px;
     margin-left: auto;
+  }
+
+  /* 最後三個是編輯、設定與訊息 */
+  .settings > :global(:not(:nth-last-child(-n + 3))) {
+    display: none;
   }
 
   .tool {

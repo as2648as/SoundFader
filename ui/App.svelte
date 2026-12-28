@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import Backdrop from './components/Backdrop.svelte'
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
   import EditTools from './components/edit/EditTools.svelte'
@@ -13,22 +14,24 @@
   import StatusBar from './components/StatusBar.svelte'
   import TitleBar from './components/TitleBar.svelte'
   import { locale } from './i18n/index.svelte.ts'
+  import SettingsView from './settings/SettingsView.svelte'
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
+  import type { Scenery } from './state/scenery.svelte.ts'
 
   interface Props {
     /** 還沒連到核心時沒有，只顯示標題列。 */
     panel?: Panel
+    scenery: Scenery
     controls: {
       maximized: boolean
       minimize: () => void
       toggleMaximize: () => void
       close: () => void
     }
-    onsettings?: () => void
   }
 
-  let { panel, controls, onsettings }: Props = $props()
+  let { panel, scenery, controls }: Props = $props()
 
   type Popup =
     | { kind: 'channel'; id: string; x: number; y: number }
@@ -50,6 +53,7 @@
   let root: HTMLElement
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
+  let inSettings = $state(false)
   /** 關閉後把焦點還給開啟它的元素。 */
   let opener: HTMLElement | null = null
 
@@ -62,6 +66,12 @@
   const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id))
   const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
   const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
+
+  // 面板的顏色在根元素計算，所以不透明度也要設在那裡
+  $effect(() => {
+    const alpha = settings && settings.background !== 'solid' ? '0.7' : '1'
+    document.documentElement.style.setProperty('--panel-alpha', alpha)
+  })
 
   /** 放在輔助色上的文字，依亮度選深色或白色。 */
   const onAccent = $derived.by(() => {
@@ -114,18 +124,21 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || !popup) return
-    event.stopPropagation()
-    close(true)
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    if (popup) close(true)
+    else if (inSettings) toggleSettings()
+    else panel?.editor.leave()
   }
 
-  /** 沒有浮動視窗可以關閉時，按 Esc 離開編輯版面。 */
-  function onwindowkeydown(event: KeyboardEvent) {
-    if (event.key === 'Escape' && !event.defaultPrevented) panel?.editor.leave()
+  function toggleSettings() {
+    close()
+    panel?.editor.leave()
+    inSettings = !inSettings
   }
 
   async function jump(target: Jump) {
     close()
+    inSettings = false
     panel?.hideToast()
     panel?.reveal(target)
     await tick()
@@ -151,10 +164,9 @@
   }
 </script>
 
-<svelte:window {onpointerdown} onkeydown={onwindowkeydown} onblur={() => popup?.kind !== 'messages' && close()} />
+<!-- 按下的按鈕消失後焦點會離開面板，所以 Esc 由整個視窗接收 -->
+<svelte:window {onpointerdown} {onkeydown} onblur={() => popup?.kind !== 'messages' && close()} />
 
-<!-- 只攔截 Esc 來關閉浮動視窗，其他按鍵由各元件處理 -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="app"
   lang={language}
@@ -162,9 +174,9 @@
   style:--live={settings?.accent}
   style:--on-live={onAccent}
   bind:this={root}
-  {onkeydown}
   {@attach highlightScrollbars}
 >
+  {#if settings}<Backdrop {scenery} {settings} />{/if}
   <TitleBar
     maximized={controls.maximized}
     onminimize={controls.minimize}
@@ -172,14 +184,18 @@
     onclose={controls.close}
   />
   {#if panel && settings}
-    <MainView
-      {panel}
-      menuPad={padPopup?.id ?? null}
-      outputsOpen={popup?.kind === 'outputs'}
-      onoutputs={(show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true))}
-      onchannelmenu={openChannelMenu}
-      onpadmenu={openPadMenu}
-    />
+    {#if inSettings}
+      <SettingsView {panel} {scenery} onback={toggleSettings} />
+    {:else}
+      <MainView
+        {panel}
+        menuPad={padPopup?.id ?? null}
+        outputsOpen={popup?.kind === 'outputs'}
+        onoutputs={(show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true))}
+        onchannelmenu={openChannelMenu}
+        onpadmenu={openPadMenu}
+      />
+    {/if}
     {#snippet editTools()}
       <EditTools
         overview={settings.view === 'overview'}
@@ -194,7 +210,8 @@
     {/snippet}
     <StatusBar
       lamps={panel.lamps}
-      engineInfo={panel.engineInfo}
+      engineInfo={inSettings ? null : panel.engineInfo}
+      {inSettings}
       mode={settings.view}
       {direction}
       unread={panel.unread.count}
@@ -206,10 +223,13 @@
       onmode={(view) => panel.updateSettings({ view })}
       ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
       onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height', measured: measureHeight(root) }))}
-      onedit={() => panel.editor.enter()}
+      onedit={() => {
+        inSettings = false
+        panel.editor.enter()
+      }}
       editTools={panel.editor.active ? editTools : undefined}
       onposition={() => (popup?.kind === 'position' ? close() : open({ kind: 'position' }))}
-      onsettings={() => onsettings?.()}
+      onsettings={toggleSettings}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
     />
 
@@ -279,7 +299,7 @@
     display: flex;
     flex-direction: column;
     height: 100%;
-    background: var(--bg);
+    isolation: isolate;
     font-variant-numeric: tabular-nums;
     overflow: clip;
   }

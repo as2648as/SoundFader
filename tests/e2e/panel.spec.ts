@@ -458,10 +458,3 @@ test('按 Ctrl+R_重新載入畫面；單獨按 R 不會', async ({ panel, page 
   await expect(page).not.toHaveTitle('重新載入前')
   await expect(panel.channel('f1')).toBeVisible()
 })
-
-test.describe('還沒完成的功能', () => {
-  test('按設定_說明還在開發中', async ({ page }) => {
-    await page.getByRole('button', { name: '設定', exact: true }).click()
-    await expect(page.getByRole('status').filter({ hasText: '設定頁還在開發中' })).toBeVisible()
-  })
-})

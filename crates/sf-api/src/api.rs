@@ -12,7 +12,7 @@ use crate::execute::{State, press_result};
 use crate::message::{Messages, MessagesFile};
 use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::operation::{Level, Op, Operation};
-use crate::settings::{AccessLevel, Settings};
+use crate::settings::{AccessLevel, Image, Settings};
 use crate::undo::UndoRecord;
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
@@ -141,6 +141,8 @@ pub struct SettingsFile {
     pub version: u32,
     pub settings: Settings,
     pub plugins: BTreeSet<String>,
+    /// 使用者同意啟用外部插件時，檔案的指紋；改變後要重新同意
+    pub approved: BTreeMap<String, String>,
     pub access: BTreeMap<String, AccessLevel>,
 }
 
@@ -195,6 +197,7 @@ pub struct Api {
     state: State,
     plugins: BTreeMap<String, PluginInfo>,
     enabled: BTreeSet<String>,
+    approved: BTreeMap<String, String>,
     access: BTreeMap<String, AccessLevel>,
     messages: Messages,
     proposals: BTreeMap<String, Proposal>,
@@ -261,6 +264,7 @@ impl Api {
                 .map(|plugin| (plugin.id.clone(), plugin))
                 .collect(),
             enabled,
+            approved: files.settings.approved,
             access,
             messages: Messages::load(files.messages, &undoable, time.utc),
             proposals: BTreeMap::new(),
@@ -290,6 +294,7 @@ impl Api {
             version: FILE_VERSION,
             settings: self.state.settings.clone(),
             plugins: self.enabled.clone(),
+            approved: self.approved.clone(),
             access: self.access.clone(),
         }
     }
@@ -314,8 +319,30 @@ impl Api {
     pub fn uninstall(&mut self, plugin: &str, time: Time) -> Vec<Output> {
         self.plugins.remove(plugin);
         self.settings_changed |= self.enabled.remove(plugin);
+        self.settings_changed |= self.approved.remove(plugin).is_some();
         self.state.core.remove_plugin(plugin);
         self.meters.silence(plugin);
+        self.flush(time)
+    }
+
+    /// 記下使用者同意啟用時的檔案指紋。
+    pub fn approve(&mut self, plugin: &str, fingerprint: String, time: Time) -> Vec<Output> {
+        self.approved.insert(plugin.to_owned(), fingerprint);
+        self.settings_changed = true;
+        self.flush(time)
+    }
+
+    pub fn approved(&self, plugin: &str) -> Option<&str> {
+        self.approved.get(plugin).map(String::as_str)
+    }
+
+    /// 檔案和同意時不同：停用並告訴使用者，要重新啟用才會執行。
+    pub fn withdraw_approval(&mut self, plugin: &str, time: Time) -> Vec<Output> {
+        self.settings_changed |= self.enabled.remove(plugin);
+        self.settings_changed |= self.approved.remove(plugin).is_some();
+        let stopped = PluginEvent::Stopped(Phase::Disabled);
+        self.state.core.plugin_event(plugin, stopped, time.ticks);
+        self.post_changed(plugin, time);
         self.flush(time)
     }
 
@@ -461,6 +488,16 @@ impl Api {
     /// 存檔讀不出來時告訴使用者；`restored` 代表已經用備份恢復。
     pub fn report_damaged(&mut self, file: &str, restored: bool, time: Time) -> Vec<Output> {
         self.post_damaged(file, restored, time);
+        self.flush(time)
+    }
+
+    /// 換成新的背景圖片，調整回到預設值。
+    pub fn set_image(&mut self, name: String, time: Time) -> Vec<Output> {
+        self.state.settings.image = Image {
+            name: Some(name),
+            ..Image::default()
+        };
+        self.settings_changed = true;
         self.flush(time)
     }
 
@@ -725,6 +762,9 @@ impl Api {
                 if self.installed(&id)?.builtin {
                     return Err(ApiError::new(ErrorCode::Unsupported, "內建插件不能移除"));
                 }
+                self.state.core.release_temporary(Some(&id));
+                self.flush_effects(time);
+                self.settings_changed |= self.enabled.remove(&id);
                 return Ok(self.ask_app(caller, AppAction::RemovePlugin(id)));
             }
             Operation::ImageChoose {} => {

@@ -24,6 +24,14 @@ impl Bridge {
         }
     }
 
+    /// 目前的畫面連線；還沒載入時沒有。
+    pub fn connection(&self) -> Option<ConnectionId> {
+        *self
+            .connection
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn replace(&self, connection: Option<ConnectionId>) -> Option<ConnectionId> {
         let mut current = self
             .connection
@@ -83,11 +91,7 @@ pub async fn connect(
 /// 依序送出一批操作；結果由通道送回。
 #[tauri::command]
 pub fn send(bridge: State<'_, Bridge>, requests: Vec<Request>) {
-    let connection = *bridge
-        .connection
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(connection) = connection {
+    if let Some(connection) = bridge.connection() {
         for request in requests {
             bridge.hub.request(connection, request);
         }

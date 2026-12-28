@@ -3,6 +3,7 @@ import { en } from './en.ts'
 import { ja } from './ja.ts'
 import { locale, systemLocale, t } from './index.svelte.ts'
 import { zhCN } from './zh-CN.ts'
+import { settingsZhTW } from './settings/zh-TW.ts'
 import { zhTW } from './zh-TW.ts'
 
 const LANGUAGES = { 'zh-TW': zhTW, 'zh-CN': zhCN, ja, en }
@@ -18,6 +19,10 @@ test.each(Object.entries(LANGUAGES))('語言檔 %s_文字齊全且參數和繁�
     expect(text.trim(), key).not.toBe('')
     expect(placeholders(text), key).toEqual(placeholders(zhTW[key as keyof typeof zhTW]))
   }
+})
+
+test('設定頁的文字_沒有被其他畫面的同名文字蓋掉', () => {
+  expect(zhTW).toMatchObject(settingsZhTW)
 })
 
 test('切換語言_顯示該語言並代入參數', () => {

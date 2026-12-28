@@ -1,6 +1,8 @@
 import type { Messages } from './index.svelte.ts'
+import { settingsZhCN } from './settings/zh-CN.ts'
 
 export const zhCN: Messages = {
+  ...settingsZhCN,
   single: '单一输出',
   overview: '总览',
   vertical: '纵向',
@@ -187,7 +189,6 @@ export const zhCN: Messages = {
   offline: '{name} 离线，推子已锁定',
   starting: '{name} 启动中…',
   restarting: '{name} 重启中…',
-  settingsNotReady: '设置页还在开发中，目前使用默认外观。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',

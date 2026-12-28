@@ -3,7 +3,6 @@
 :root {
   color-scheme: dark;
   color: var(--text);
-  background: var(--bg);
   font: 14px/1.5 'Segoe UI', 'Microsoft JhengHei UI', sans-serif;
 }
 

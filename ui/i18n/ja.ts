@@ -1,6 +1,8 @@
 import type { Messages } from './index.svelte.ts'
+import { settingsJa } from './settings/ja.ts'
 
 export const ja: Messages = {
+  ...settingsJa,
   single: '出力別',
   overview: '一覧',
   vertical: '縦',
@@ -187,7 +189,6 @@ export const ja: Messages = {
   offline: '{name} オフライン (操作不可)',
   starting: '{name} 起動中…',
   restarting: '{name} 再起動中…',
-  settingsNotReady: '設定ページは開発中です。現在は標準の外観を使用します。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} が見つかりません',

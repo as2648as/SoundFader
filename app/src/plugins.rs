@@ -21,7 +21,7 @@ const BUILTIN: [(&str, &str, &str); 2] = [
 /// 一個已安裝的插件。
 pub struct Installed {
     pub info: PluginInfo,
-    dir: PathBuf,
+    pub dir: PathBuf,
     /// 取代 `plugin.json` 的啟動參數
     arguments: Option<Vec<String>>,
 }
@@ -80,6 +80,29 @@ pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
         .collect()
 }
 
+/// 外部插件。讀不出來時仍然列出，使用者才能移除。
+pub fn external(id: String, dir: PathBuf) -> Installed {
+    let mut installed = Installed {
+        info: PluginInfo {
+            name: id.clone(),
+            id,
+            version: String::new(),
+            builtin: false,
+        },
+        dir,
+        arguments: None,
+    };
+    if let Ok(package) = installed.load() {
+        installed.info.name = package.manifest.name;
+        installed.info.version = package.manifest.version;
+    }
+    installed
+}
+
+pub fn is_builtin(id: &str) -> bool {
+    BUILTIN.iter().any(|(builtin, ..)| *builtin == id)
+}
+
 /// 無法載入時顯示的狀態。
 pub fn load_failure(error: &PackageError) -> PluginEvent {
     PluginEvent::Stopped(match error {
@@ -98,6 +121,8 @@ pub enum Arrived {
 enum Order {
     Start(PluginPackage),
     Stop(String),
+    /// 前面的插件都停止後才執行，例如刪除檔案
+    Then(Box<dyn FnOnce() + Send>),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -119,6 +144,9 @@ impl Keeper {
                         }
                     }
                     Order::Stop(id) => host.stop(&id).await,
+                    Order::Then(work) => {
+                        let _ = tokio::task::spawn_blocking(work).await;
+                    }
                     Order::Shutdown(done) => {
                         host.shutdown().await;
                         let _ = done.send(());
@@ -137,6 +165,11 @@ impl Keeper {
 
     pub fn stop(&self, id: String) {
         let _ = self.0.send(Order::Stop(id));
+    }
+
+    /// 等前面的停止完成後，在可以等待檔案的執行緒執行。
+    pub fn then(&self, work: impl FnOnce() + Send + 'static) {
+        let _ = self.0.send(Order::Then(Box::new(work)));
     }
 
     pub async fn shutdown(self) {

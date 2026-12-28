@@ -25,7 +25,7 @@ pub use message::{Button, Jump, JumpKind, Message, MessageItem, MessagesFile, Ou
 pub use meters::{Column, MeterFormat, MeterTable};
 pub use operation::Level;
 pub use say::{Say, SayArg};
-pub use settings::{AccessLevel, Settings};
+pub use settings::{AccessLevel, Background, Language, Settings};
 pub use undo::UndoRecord;
 pub use view::Snapshot;
 

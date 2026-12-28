@@ -1,8 +1,11 @@
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { mount } from 'svelte'
 import './styles/base.css'
 import Main from './Main.svelte'
 import { Panel } from './state/panel.svelte.ts'
+import { Scenery } from './state/scenery.svelte.ts'
+import { tauriScenery } from './state/tauri-scenery.ts'
 import { TauriConnection } from './state/tauri.ts'
 import { WindowState } from './state/window.svelte.ts'
 
@@ -12,12 +15,29 @@ const panel = new Panel({
   nextFrame: (run) => requestAnimationFrame(run),
   now: () => performance.now(),
 })
+const scenery = new Scenery(tauriScenery)
+
+// 看不到畫面時不更新音量表：最小化與縮到系統匣。開機啟動時一開始就看不到
+panel.setVisible(!document.hidden)
 panel.start()
-
-// 看不到畫面時不更新音量表：最小化，以及之後的縮到系統匣
 document.addEventListener('visibilitychange', () => panel.setVisible(!document.hidden))
+addEventListener('resize', () => scenery.moved())
 
-mount(Main, {
-  target: document.getElementById('app')!,
-  props: { panel, controls: new WindowState(getCurrentWindow()) },
+const controls = new WindowState(getCurrentWindow(), {
+  moved: (origin) => scenery.moved(origin),
+  wallpaper: () => {
+    if (panel.ready && panel.settings.background === 'mica') void scenery.showWallpaper(panel.settings.micaBlur)
+  },
 })
+mount(Main, { target: document.getElementById('app')!, props: { panel, scenery, controls } })
+
+/** 視窗要等面板與背景都畫好才顯示，才不會先閃過空白。主程式自己有時限，這裡不必處理失敗。 */
+async function reportReady() {
+  while (!panel.ready) await new Promise((resolve) => setTimeout(resolve, 10))
+  const { background, micaBlur, image } = panel.settings
+  if (background === 'mica') await scenery.showWallpaper(micaBlur)
+  if (background === 'image' && image.name !== null) await scenery.showImage(image)
+  // 再等一次更新，畫面才包含剛算好的背景
+  setTimeout(() => void invoke('page_ready'), 50)
+}
+void reportReady()

@@ -26,7 +26,7 @@ export interface Scene {
   levels: StillLevels
   /** 在頁面內執行，不能使用外面的變數。 */
   mockup: () => void
-  ours: () => void
+  ours: () => void | Promise<void>
   /** 兩邊都用滑鼠執行的操作，值是各自的選擇器。 */
   click?: { mockup: string; ours: string }
   /** 容許的不同像素數，沒寫時見 mockup.spec.ts。 */
@@ -479,6 +479,78 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => (window.mockup.state.lang = 3),
     ours: () => window.panel.updateSettings({ language: 'en' }),
+  },
+  {
+    name: 'settings-appearance',
+    width: 900,
+    height: 1040,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'look' }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+    },
+  },
+  {
+    name: 'settings-appearance-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'look' }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+    },
+  },
+  {
+    name: 'settings-general',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=general]')!.click()
+    },
+  },
+  {
+    name: 'settings-general-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=general]')!.click()
+    },
+  },
+  {
+    name: 'settings-operation',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=operation]')!.click()
+    },
+  },
+  {
+    name: 'settings-operation-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' }),
+    ours: async () => {
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=operation]')!.click()
+    },
   },
   {
     name: 'accent-align-right',

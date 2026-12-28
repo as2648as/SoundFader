@@ -10,6 +10,7 @@ import {
   type Connection,
   type ConnectionHandlers,
   type Db,
+  type ErrorCode,
   type Fader,
   type Message,
   type Method,
@@ -94,6 +95,10 @@ export class FakeCore implements Connection {
   #meterVersion = 0
   /** 按下後還沒恢復的按鈕，記住原本的值。 */
   #engaged = new Map<string, { from: Plan; to: Plan }>()
+  /** 選資料夾視窗的答案：插件名稱、取消，或不能加入的原因。 */
+  chosenPlugin: string | null | ErrorCode = null
+  /** 選檔視窗的答案：檔名、取消，或打不開。 */
+  chosenImage: string | null | Error = null
   #armed: string | null = null
   #armTimer: ReturnType<typeof setTimeout> | undefined
   #nextId = 1
@@ -182,7 +187,9 @@ export class FakeCore implements Connection {
       ...ids.filter((id) => !items[id].hidden),
       ...ids.filter((id) => items[id].hidden),
     ]
-    this.#state.groupOrder = hiddenLast(this.#groupOrder, groups)
+    // 停用的插件不列在畫面上
+    const enabled = this.#groupOrder.filter((id) => plugins[groups[id].plugin].enabled)
+    this.#state.groupOrder = hiddenLast(enabled, groups)
     for (const group of Object.values(groups)) {
       const order = hiddenLast(this.#order.get(group.id)!, faders)
       const shown = order.filter((id) => !faders[id].hidden).map((id) => ({ id, lockedSlot: faders[id].slot }))
@@ -995,6 +1002,45 @@ export class FakeCore implements Connection {
       const message = this.#state.messages[id]
       if (!message) throw new ApiError('notFound', id)
       return this.#act(message, button)
+    },
+    'image.choose': () => {
+      const { chosenImage: name } = this
+      if (name instanceof Error) throw new ApiError('failed', name.message)
+      if (name !== null) this.#state.settings.image = { ...structuredClone(DEFAULT_SETTINGS.image), name }
+      return { name }
+    },
+    'scene.apply': ({ id }) => {
+      this.#assign(this.#scenes.get(id)!)
+      return {}
+    },
+    'scene.remove': ({ id }) => {
+      const { scenes } = this.#state
+      this.#state.scenes = scenes.filter((scene) => scene.id !== id)
+      return this.#undoable(() => (this.#state.scenes = scenes))
+    },
+    'plugin.enable': ({ id }) => {
+      Object.assign(this.#state.plugins[id], { enabled: true, state: 'connected' })
+      return {}
+    },
+    'plugin.disable': ({ id }) => {
+      Object.assign(this.#state.plugins[id], { enabled: false, state: 'disabled' })
+      return {}
+    },
+    'plugin.restart': ({ id }) => {
+      this.#state.plugins[id].state = 'connected'
+      return {}
+    },
+    'plugin.add': () => {
+      const chosen = this.chosenPlugin
+      if (chosen === 'conflict' || chosen === 'invalidParams' || chosen === 'unsupported') throw new ApiError(chosen, '')
+      if (chosen === null) return { id: null }
+      const base = { ...plugin('matrix'), sampleRate: null, bufferSize: null }
+      this.#state.plugins.external = { ...base, id: 'external', name: chosen, builtin: false, enabled: false, state: 'disabled' }
+      return { id: 'external' }
+    },
+    'plugin.remove': ({ id }) => {
+      delete this.#state.plugins[id]
+      return {}
     },
     'settings.update': (change) => {
       const { settings } = this.#state

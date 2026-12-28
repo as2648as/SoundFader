@@ -1,5 +1,8 @@
+import { settingsZhTW } from './settings/zh-TW.ts'
+
 /** 只放共用介面的文字；和軟體有關的文字由插件提供。 */
 export const zhTW = {
+  ...settingsZhTW,
   single: '單一輸出',
   overview: '總覽',
   vertical: '直向',
@@ -186,7 +189,6 @@ export const zhTW = {
   offline: '{name} 離線，推桿已鎖定',
   starting: '{name} 啟動中…',
   restarting: '{name} 重啟中…',
-  settingsNotReady: '設定頁還在開發中，目前使用預設的外觀。',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',

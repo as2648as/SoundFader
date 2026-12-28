@@ -3,6 +3,7 @@
 
 mod support;
 
+use std::fs;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
@@ -318,5 +319,42 @@ fn 重新載入畫面_獨奏與切換按鈕不變_按住的放開且恢復音量
         "{writes:?}"
     );
     assert!(app.state["faders"][&system]["enabled"] == true);
+    app.close();
+}
+
+/// 2 × 1 的 BMP。
+const BITMAP: &[u8] = b"BM\x3e\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0\0\0\x01\0\x18\0\
+\0\0\0\0\x08\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x10\x20\x30\x10\x20\x30\0\0";
+
+#[test]
+fn 選擇背景圖片_複製一份並還原調整() {
+    let world = World::new("image");
+    let mut app = world.open();
+    let picture = world.dir.join("海邊.bmp");
+    fs::write(&picture, BITMAP).unwrap();
+    app.run("settings.update", json!({ "image": { "zoom": 200 } }));
+
+    // 取消時不變
+    let cancelled = app.run("image.choose", json!({}));
+    assert_eq!(cancelled["name"], Json::Null);
+    assert_eq!(app.state["settings"]["image"]["zoom"], 200);
+
+    *world.chosen.0.lock().unwrap() = Some(picture.clone());
+    app.run("image.choose", json!({}));
+    assert_eq!(app.state["settings"]["image"]["name"], "海邊.bmp");
+    assert_eq!(app.state["settings"]["image"]["zoom"], 100);
+    // 原檔移走也不受影響
+    fs::remove_file(&picture).unwrap();
+    let copy = world.dir.join("data/background");
+    assert_eq!(fs::read(&copy).unwrap(), BITMAP);
+
+    // 打不開的檔案不會取代目前的背景
+    let broken = world.dir.join("broken.png");
+    fs::write(&broken, "不是圖片").unwrap();
+    *world.chosen.0.lock().unwrap() = Some(broken);
+    let refused = app.call("image.choose", json!({}));
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Failed);
+    assert_eq!(app.state["settings"]["image"]["name"], "海邊.bmp");
+    assert_eq!(fs::read(&copy).unwrap(), BITMAP);
     app.close();
 }

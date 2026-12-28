@@ -189,6 +189,8 @@ export interface Settings {
   language: 'system' | 'zh-TW' | 'zh-CN' | 'ja' | 'en'
   startWithWindows: boolean
   closeToTray: boolean
+  /** 第一次關閉視窗時已經說明過會留在系統匣。 */
+  trayNoticeShown: boolean
   alwaysOnTop: boolean
   popup: 'needed' | 'all' | 'none'
   aiMark: 'flash' | 'tag' | 'none'
@@ -314,7 +316,7 @@ export interface FaderChange {
   routes?: Route[]
 }
 
-/** 目前畫面用到的操作與結果；設定頁用到的操作在那時加入。 */
+/** 目前畫面用到的操作與結果。 */
 export interface Methods {
   'state.subscribe': [params: Nothing, result: Snapshot]
   'state.get': [params: Nothing, result: Snapshot]
@@ -359,6 +361,14 @@ export interface Methods {
   'message.clear': [params: Nothing, result: Nothing]
   'message.act': [params: ById & { button: string }, result: Pressed]
   'settings.update': [params: SettingsChange, result: Nothing]
+  'image.choose': [params: Nothing, result: { name: string | null }]
+  'scene.apply': [params: ById, result: Nothing]
+  'scene.remove': [params: ById, result: { undo: string }]
+  'plugin.enable': [params: ById, result: Nothing]
+  'plugin.disable': [params: ById, result: Nothing]
+  'plugin.restart': [params: ById, result: Nothing]
+  'plugin.add': [params: Nothing, result: { id: string | null }]
+  'plugin.remove': [params: ById, result: Nothing]
 }
 
 export type Method = keyof Methods

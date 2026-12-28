@@ -18,15 +18,24 @@ sf-api = { path = "../crates/sf-api" }
 sf-core = { path = "../crates/sf-core" }
 sf-host = { path = "../crates/sf-host" }
 sf-protocol = { path = "../crates/sf-protocol" }
-tauri = { version = "2.13.1", features = [] }
+tauri = { version = "2.13.1", features = ["tray-icon"] }
 tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
+  "Win32_Globalization",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Imaging",
   "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Registry",
   "Win32_System_Threading",
+  "Win32_System_Variant",
   "Win32_UI_HiDpi",
   "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
 ] }
 
@@ -39,6 +48,10 @@ sf-plugin-windows = { path = "../plugins/windows" }
 [[example]]
 name = "test-matrix-plugin"
 path = "../plugins/matrix/src/main.rs"
+
+[[example]]
+name = "test-demo-plugin"
+path = "../plugins/demo/src/main.rs"
 
 [[example]]
 name = "test-windows-plugin"

@@ -49,6 +49,8 @@ pub struct Settings {
     pub language: Language,
     pub start_with_windows: bool,
     pub close_to_tray: bool,
+    /// 第一次關閉視窗時說明過會留在系統匣
+    pub tray_notice_shown: bool,
     pub always_on_top: bool,
     pub popup: Popup,
     pub ai_mark: AiMark,
@@ -115,6 +117,7 @@ impl Default for Settings {
             language: Language::System,
             start_with_windows: false,
             close_to_tray: true,
+            tray_notice_shown: false,
             always_on_top: false,
             popup: Popup::Needed,
             ai_mark: AiMark::Flash,

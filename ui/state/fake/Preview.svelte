@@ -10,7 +10,9 @@
   import SwitchRow from '../../components/base/SwitchRow.svelte'
   import type { Settings } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
+  import { Scenery } from '../scenery.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
+  import { FakeScenery } from './scenery.ts'
 
   const bare = new URLSearchParams(location.search).has('bare')
   const core = new FakeCore(navigator.languages)
@@ -24,13 +26,31 @@
   if (window.stillLevels) core.holdLevels(window.stillLevels)
   onDestroy(panel.start())
 
+  const source = new FakeScenery()
+  const scenery = new Scenery(source)
+
   // 測試直接操作假核心
+  window.fakeScenery = source
   window.fakeCore = core
   window.panel = panel
 
   let note = $state('')
   const windowOnly = () => (note = '視窗按鈕只在正式程式有作用')
-  const controls = { maximized: false, minimize: windowOnly, toggleMaximize: windowOnly, close: windowOnly }
+  const controls = $state({
+    maximized: false,
+    closing: false,
+    minimize: windowOnly,
+    toggleMaximize: windowOnly,
+    close: () => {
+      const { closeToTray, trayNoticeShown } = panel.settings
+      if (closeToTray && !trayNoticeShown) controls.closing = true
+      else controls.leave(closeToTray ? 'tray' : 'quit')
+    },
+    leave: (how: 'tray' | 'quit') => {
+      note = how
+      window.left = how
+    },
+  })
 
   let active = $state<Scenario>({ ...core.scenario })
   const scenarios: [keyof Scenario, string, (on: boolean) => void][] = [
@@ -85,7 +105,7 @@
 </script>
 
 {#if bare}
-  <Main {panel} {controls} />
+  <Main {panel} {scenery} {controls} />
 {:else}
   <div class="page">
     <div class="scenarios">
@@ -109,8 +129,8 @@
     <div class="window">
       <App
         {panel}
+        {scenery}
         {controls}
-        onsettings={() => (note = '設定頁是步驟 8 的範圍，還沒做；外觀可用右側的選項試')}
       />
     </div>
     {#if panel.ready}

@@ -15,6 +15,19 @@ test.describe('編輯模式', () => {
     await expect(page.getByRole('button', { name: '編輯版面', exact: true })).toBeVisible()
   })
 
+  test('編輯中開啟設定_離開編輯；從設定按編輯版面直接回到面板編輯', async ({ panel, page }) => {
+    await panel.startEditing()
+    await panel.editChannel('f2')
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel.inspector()).toHaveCount(0)
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await panel.startEditing()
+    await expect(page.getByRole('button', { name: '完成' })).toBeVisible()
+    await expect(panel.channel('f1')).toBeVisible()
+  })
+
   test('再點一次已經選取的推桿_關閉側欄', async ({ panel }) => {
     await panel.startEditing()
     await panel.editChannel('f2')

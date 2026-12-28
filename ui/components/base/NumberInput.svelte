@@ -5,10 +5,11 @@
     min: number
     max: number
     step: number
+    width?: number
     onchange: (value: number) => void
   }
 
-  let { label, value, min, max, step, onchange }: Props = $props()
+  let { label, value, min, max, step, width = 84, onchange }: Props = $props()
 
   /** 超出範圍時套用上下限，看不懂的內容還原成目前的值。 */
   function commit(input: HTMLInputElement) {
@@ -26,12 +27,13 @@
   {min}
   {max}
   {step}
+  style:width="{width}px"
   onchange={(event) => commit(event.currentTarget)}
 />
 
 <style>
   input {
-    width: 84px;
+    color: var(--text);
     user-select: text;
   }
 </style>

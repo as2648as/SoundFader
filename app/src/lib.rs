@@ -1,14 +1,22 @@
 //! SoundFader 主程式和視窗無關的部分，測試不必開視窗就能執行。
 //!
+//! - [`external`]：外部插件的檔案。
 //! - [`hub`]：把控制接口、插件管理員與存檔接起來。
+//! - [`pick`]：請使用者選檔案。
 //! - [`plugins`]：內建插件，以及和插件管理員之間的訊息轉換。
 //! - [`listing`]：來源或群組第一次出現時，找出已經接通的路由。
 //! - [`storage`]：設定、版面與狀態的存檔。
 //! - [`options`]：啟動參數。
+//! - [`autostart`]：開機啟動。
+//! - [`backdrop`]：視窗背景的圖片處理。
 
+pub mod autostart;
+pub mod backdrop;
+pub mod external;
 pub mod hub;
 pub mod listing;
 pub mod options;
+pub mod pick;
 pub mod plugins;
 pub mod storage;
 mod texts;

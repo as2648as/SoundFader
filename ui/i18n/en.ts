@@ -1,6 +1,8 @@
 import type { Messages } from './index.svelte.ts'
+import { settingsEn } from './settings/en.ts'
 
 export const en: Messages = {
+  ...settingsEn,
   single: 'Single output',
   overview: 'Overview',
   vertical: 'Vertical',
@@ -187,7 +189,6 @@ export const en: Messages = {
   offline: '{name} offline, faders locked',
   starting: '{name} starting…',
   restarting: '{name} restarting…',
-  settingsNotReady: 'Settings are still in development. The default look is used for now.',
 
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} not found',
