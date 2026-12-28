@@ -70,6 +70,14 @@ fn labels(language: Language, system: &[String]) -> [&'static str; 2] {
     }
 }
 
+/// 把「跟隨系統」換成實際的語言。
+pub fn resolve(language: Language) -> Language {
+    match language {
+        Language::System => system_language(&system_languages()),
+        chosen => chosen,
+    }
+}
+
 /// 規則和介面的 `systemLocale` 相同：依偏好順序找第一個支援的語言，都沒有時用英文。
 fn system_language(system: &[String]) -> Language {
     let supported = system.iter().find_map(|name| {
