@@ -104,6 +104,7 @@ export const en: Messages = {
   routeSummary: 'Changes only how loud {source} is in {group}.',
   newRouteHint: 'This route does not exist yet. It will be created muted.',
   oldSourceStays: 'The previous source will still be heard.',
+  allChannels: 'All channels of {source} ({channels})',
   advancedChannels: 'Advanced: channels',
   noOutputToAdd: 'No output accepts new faders. Plugins list theirs by themselves.',
   addPad: 'Add button',

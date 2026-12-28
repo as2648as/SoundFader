@@ -104,6 +104,7 @@ export const ja: Messages = {
   routeSummary: '「{source}」から「{group}」への音量だけを調整します。',
   newRouteHint: 'この経路は未接続です。追加後はミュートで始まります。',
   oldSourceStays: '元の音源は引き続き音が出ます。',
+  allChannels: '「{source}」の全チャンネル ({channels})',
   advancedChannels: '詳細：チャンネル',
   noOutputToAdd: '追加できる出力がありません。フェーダーはプラグインが自動で並べます。',
   addPad: 'ボタンを追加',

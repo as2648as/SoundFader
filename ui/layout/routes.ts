@@ -37,6 +37,15 @@ export function defaultPairs(from: readonly string[], to: readonly string[], use
   return null
 }
 
+/** 依序一對一接上兩邊都有的聲道；不超過兩個時和預設的接法相同，回傳 null。 */
+export function directPairs(from: readonly string[], to: readonly string[]): Pair[] | null {
+  const count = Math.min(from.length, to.length)
+  return count > STEREO ? from.slice(0, count).map((source, index) => ({ from: source, to: to[index] })) : null
+}
+
+export const samePairs = (a: readonly Pair[], b: readonly Pair[]) =>
+  a.length === b.length && a.every((pair) => overlap([pair], b))
+
 /**
  * 推桿名稱後面的聲道，例如 `3+4` 與 `1–8`；只用第 1、2 聲道時是 null。
  * 核心在 `crates/sf-api/src/view.rs` 的 `channel_suffix` 用同樣的規則。

@@ -104,6 +104,7 @@ export const zhCN: Messages = {
   routeSummary: '调整“{source}”送到“{group}”的音量，不影响其他输出。',
   newRouteHint: '还没接通这条路由，添加后会先保持静音。',
   oldSourceStays: '原来的来源仍会出声。',
+  allChannels: '“{source}”的全部声道 ({channels})',
   advancedChannels: '高级：声道',
   noOutputToAdd: '目前没有可以新增推子的输出，推子都由插件自动列出。',
   addPad: '添加按钮',
