@@ -378,6 +378,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
       window.fakeCore.chosenPlugin = 'Mixer'
       void window.fakeCore.request('plugin.add', {})
       void window.fakeCore.request('plugin.enable', { id: 'external' })
+      window.fakeCore.setUpdate({ mode: 'auto', state: 'ready', version: '10.20.30', notes: '- 新功能' })
     }, language)
     await page.locator('footer button').nth(-2).click()
     for (const width of [400, 560, 900]) {

@@ -274,6 +274,23 @@ export type SettingsChange = {
   [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'summaries' ? Partial<Settings[K]> : Settings[K]
 }
 
+/** 什麼時候更新：按了才更新、下次結束時、閒置時自動重新啟動、不自動檢查。 */
+export type UpdateMode = 'ask' | 'onQuit' | 'auto' | 'off'
+
+export interface Update {
+  mode: UpdateMode
+  /** 免安裝版不能，只能開啟下載頁。 */
+  canInstall: boolean
+  state: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'installing' | 'failed'
+  /** 有新版時才有。 */
+  version: string | null
+  notes: string | null
+  /** 下載了百分之幾。 */
+  percent: number | null
+  /** 使用者按的檢查為什麼沒有結果。 */
+  problem: Say | null
+}
+
 /** 以識別碼為鍵的項目；變更通知只列出有變的，null 代表已移除。 */
 export interface Collections {
   plugins: Record<string, Plugin>
@@ -293,6 +310,7 @@ export interface Wholes {
   sources: Source[]
   settings: Settings
   access: Record<string, 'off' | 'view' | 'control' | 'ask'>
+  update: Update
 }
 
 export interface Snapshot extends Collections, Wholes {
@@ -414,6 +432,13 @@ export interface Methods {
   'access.set': [params: { client: string; level: Wholes['access'][string] }, result: Nothing]
   /** AI 工具要啟動的程式。 */
   'access.setup': [params: Nothing, result: { command: string; args: string[] }]
+  /** 結果從狀態的 `update` 取得。 */
+  'update.check': [params: Nothing, result: Nothing]
+  /** 需要時先下載，完成後重新啟動；免安裝版是開啟下載頁。 */
+  'update.install': [params: Nothing, result: Nothing]
+  'update.mode': [params: { mode: UpdateMode }, result: Nothing]
+  /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
+  'page.activity': [params: { busy: boolean }, result: Nothing]
 }
 
 export type Method = keyof Methods

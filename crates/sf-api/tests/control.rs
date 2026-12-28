@@ -9,7 +9,7 @@ use sf_core::{Phase, PluginEvent};
 use sf_protocol::{Channel, Connection, Db, Meter, MeterItem, State, StateItem, Text, Value};
 use support::*;
 
-/// 介面合併變更的方式，見控制接口約定。
+/// 和介面相同的合併方式：依識別碼的集合只送有變的項目，`null` 是移除；其他欄位整份換掉。
 fn merge(state: &mut Json, change: &Json) {
     const RECORDS: [&str; 8] = [
         "plugins", "groups", "faders", "pads", "options", "switches", "commands", "messages",

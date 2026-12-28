@@ -557,6 +557,12 @@ impl Core {
         })
     }
 
+    /// 有獨奏、按住中的按鈕或拖曳中的推桿；結束程式時會放開它們，聲音會跟著改變。
+    pub fn has_temporary(&self) -> bool {
+        let is_pressed = self.engaged.iter().any(|engaged| engaged.temporary);
+        is_pressed || !self.solo.is_empty() || !self.held.is_empty()
+    }
+
     /// 下一個需要呼叫 [`Core::tick`] 的時間。
     pub fn next_deadline(&self) -> Option<u64> {
         let settling = self

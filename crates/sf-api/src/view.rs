@@ -13,6 +13,7 @@ use crate::api::PluginInfo;
 use crate::message::Message;
 use crate::page::PageView;
 use crate::settings::{AccessLevel, Settings};
+use crate::update::UpdateView;
 use crate::{ApiError, ConnectionId, Say};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -31,6 +32,7 @@ pub struct Snapshot {
     pub sources: Vec<SourceView>,
     pub settings: Settings,
     pub access: BTreeMap<String, AccessLevel>,
+    pub update: UpdateView,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -266,6 +268,7 @@ pub(crate) struct Inputs<'a> {
     pub messages: &'a BTreeMap<String, Message>,
     pub settings: &'a Settings,
     pub access: &'a BTreeMap<String, AccessLevel>,
+    pub update: UpdateView,
     /// 連線的名稱，用來顯示誰正在拖曳
     pub clients: &'a dyn Fn(ConnectionId) -> Option<String>,
 }
@@ -281,6 +284,7 @@ impl Snapshot {
             messages: from.messages.clone(),
             settings: from.settings.clone(),
             access: from.access.clone(),
+            update: from.update.clone(),
             ..Self::default()
         };
 
@@ -558,6 +562,7 @@ impl Snapshot {
         whole(&mut state, "sources", &old.sources, &self.sources)?;
         whole(&mut state, "settings", &old.settings, &self.settings)?;
         whole(&mut state, "access", &old.access, &self.access)?;
+        whole(&mut state, "update", &old.update, &self.update)?;
         Ok((!state.is_empty()).then(|| json!(state)))
     }
 }

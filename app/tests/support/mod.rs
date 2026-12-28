@@ -15,6 +15,7 @@ use sf_host::Timing;
 use sf_matrix_sim::{Matrix, Server};
 use soundfader_app::hub::{Config, Hub, Port, RECHECK};
 use soundfader_app::pick::Picker;
+use soundfader_app::update::Updater;
 use soundfader_app::{pipe, plugins};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
@@ -46,6 +47,7 @@ pub struct World {
     pub recheck: Duration,
     /// 選檔視窗的答案；沒有時是取消
     pub chosen: Arc<Chosen>,
+    pub updater: Option<Arc<dyn Updater>>,
 }
 
 #[derive(Default)]
@@ -82,6 +84,7 @@ impl World {
             dir,
             recheck: RECHECK,
             chosen: Arc::default(),
+            updater: None,
         };
         // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
         world.install("matrix", "soundfader-matrix.exe", &["--port", "1"]);
@@ -132,6 +135,7 @@ impl World {
                 timing: Timing::default(),
                 recheck: self.recheck,
                 picker: self.chosen.clone(),
+                updater: self.updater.clone(),
             })
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));
@@ -377,10 +381,11 @@ impl App {
         self.state = self.run("state.subscribe", json!({}));
     }
 
-    /// 正常關閉。
-    pub fn close(self) {
-        self.runtime.block_on(self.hub.shutdown());
+    /// 正常關閉。回傳接著要不要安裝更新。
+    pub fn close(self) -> bool {
+        let installs = self.runtime.block_on(self.hub.shutdown(true));
         self.runtime.shutdown_timeout(WATCHDOG);
+        installs
     }
 
     /// 像被工作管理員強制結束：沒有機會還原與存檔，插件也一起結束。
@@ -394,7 +399,7 @@ pub fn entries<'a>(state: &'a Json, collection: &str) -> Vec<&'a Json> {
     entries.map_or_else(Vec::new, |entries| entries.values().collect())
 }
 
-/// 介面合併變更的方式，見控制接口約定。
+/// 和介面相同的合併方式：依識別碼的集合只送有變的項目，`null` 是移除；其他欄位整份換掉。
 fn merge(state: &mut Json, change: &Json) {
     if state.is_null() {
         return;
@@ -402,7 +407,14 @@ fn merge(state: &mut Json, change: &Json) {
     assert_eq!(change["rev"], state["rev"].as_u64().unwrap() + 1);
     state["rev"] = change["rev"].clone();
     for (name, value) in change["state"].as_object().unwrap() {
-        let wholes = ["groupOrder", "scenes", "sources", "settings", "access"];
+        let wholes = [
+            "groupOrder",
+            "scenes",
+            "sources",
+            "settings",
+            "access",
+            "update",
+        ];
         if wholes.contains(&name.as_str()) {
             state[name] = value.clone();
             continue;

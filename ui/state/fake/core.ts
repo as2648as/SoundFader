@@ -26,6 +26,7 @@ import {
   type SettingValue,
   type Snapshot,
   type Target,
+  type Update,
 } from '../api.ts'
 import {
   DEFAULT_SETTINGS,
@@ -66,7 +67,7 @@ const MOVE_MS = 900
 const HOT_BOOST = 20
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
-const WHOLES = ['groupOrder', 'scenes', 'sources', 'settings', 'access'] as const
+const WHOLES = ['groupOrder', 'scenes', 'sources', 'settings', 'access', 'update'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 
@@ -112,6 +113,10 @@ export class FakeCore implements Connection {
   #windowsSummary: Plugin['summary'] = null
   /** 開啟過的插件視窗。 */
   readonly openedWindows: string[] = []
+  /** 開啟過幾次下載頁。 */
+  openedDownloads = 0
+  /** 畫面回報過的操作，內容是當時忙不忙。 */
+  readonly activity: boolean[] = []
   #armed: string | null = null
   #armTimer: ReturnType<typeof setTimeout> | undefined
   #nextId = 1
@@ -161,6 +166,7 @@ export class FakeCore implements Connection {
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
       access: { ai: 'off' },
+      update: { mode: 'ask', canInstall: true, state: 'idle', version: null, notes: null, percent: null, problem: null },
     }
     this.#derive()
     this.#sent = structuredClone(this.#state)
@@ -551,6 +557,8 @@ export class FakeCore implements Connection {
       this.setLimited(false)
       return { status: 'done' }
     }
+    if (button === 'install' || button === 'openPage') this.#methods['update.install']({})
+    if (button === 'skip') delete this.#state.messages[message.id]
     if (button === 'retry') {
       this.fail(false)
       this.#withdraw('pad.failed')
@@ -838,6 +846,32 @@ export class FakeCore implements Connection {
 
   addTalkPad() {
     this.#scene(() => (this.#state.pads.talk = talkPad(this.#locale)))
+  }
+
+  /** 更新的狀態；下載與安裝由測試一步一步推進。 */
+  setUpdate(change: Partial<Update>) {
+    this.#scene(() => Object.assign(this.#state.update, change))
+  }
+
+  /** 自動檢查到新版。 */
+  offerUpdate(version: string, notes: string) {
+    this.#scene(() => {
+      const { update } = this.#state
+      Object.assign(update, { state: 'available', version, notes })
+      this.#post({
+        kind: 'update.available',
+        level: 'info',
+        title: { key: 'update.available', args: { version } },
+        body: notes,
+        buttons: [
+          { id: 'skip', label: { key: 'button.skip' }, primary: false },
+          update.canInstall
+            ? { id: 'install', label: { key: 'button.install' }, primary: true }
+            : { id: 'openPage', label: { key: 'button.openPage' }, primary: true },
+        ],
+        attention: true,
+      })
+    })
   }
 
   setIcon(id: string, name: string) {
@@ -1130,6 +1164,23 @@ export class FakeCore implements Connection {
     },
     'access.set': ({ client, level }) => {
       this.#state.access[client] = level
+      return {}
+    },
+    'update.check': () => {
+      Object.assign(this.#state.update, { state: 'checking', problem: null })
+      return {}
+    },
+    'update.install': () => {
+      if (this.#state.update.canInstall) Object.assign(this.#state.update, { state: 'downloading', percent: 0 })
+      else this.openedDownloads++
+      return {}
+    },
+    'update.mode': ({ mode }) => {
+      this.#state.update.mode = mode
+      return {}
+    },
+    'page.activity': ({ busy }) => {
+      this.activity.push(busy)
       return {}
     },
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),

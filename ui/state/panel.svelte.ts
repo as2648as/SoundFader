@@ -674,6 +674,9 @@ export class Panel {
     // 決定後只留結果；項目裡的推桿或按鈕可能已經不在
     const isDone = message.kind === 'change.applied' && (message.outcome === 'kept' || message.outcome === 'undone')
     if (isDone) message = { ...message, body: { key: `outcome.${message.outcome}` }, items: [] }
+    const { state, percent } = this.#data.update
+    const isUpdating = message.kind.startsWith('update.') && message.buttons.length > 0
+    const progress = !isUpdating ? null : state === 'installing' ? 100 : percent
     return {
       id: message.id,
       level: message.level,
@@ -684,7 +687,8 @@ export class Panel {
         body: body.map(say).join(separator),
         target: target && this.#canReveal(target) ? target : null,
       })),
-      buttons: message.buttons.map(({ id, label, primary }) => ({ id, label: say(label), primary })),
+      buttons: progress === null ? message.buttons.map(({ id, label, primary }) => ({ id, label: say(label), primary })) : [],
+      progress,
       time: message.time,
     }
   }

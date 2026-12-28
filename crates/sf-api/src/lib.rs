@@ -15,6 +15,7 @@ mod page;
 mod say;
 mod settings;
 mod undo;
+mod update;
 mod view;
 
 pub use api::{
@@ -28,6 +29,9 @@ pub use operation::Level;
 pub use say::{Say, SayArg};
 pub use settings::{AccessLevel, Background, Language, Settings};
 pub use undo::UndoRecord;
+pub use update::{
+    Release, UpdateAction, UpdateEvent, UpdateFile, UpdateMode, UpdateProblem, UpdateSetup,
+};
 pub use view::Snapshot;
 
 /// 連線的編號，不會重複使用。

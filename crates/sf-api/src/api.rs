@@ -14,13 +14,16 @@ use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::operation::{Level, Op, Operation};
 use crate::settings::{AccessLevel, Image, Settings};
 use crate::undo::UndoRecord;
+use crate::update::{UpdateAction, UpdateFile};
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
 use configure::Asked;
+use update::Updates;
 
 mod approval;
 mod configure;
 mod report;
+mod update;
 
 const MAX_ACTIVITY: usize = 200;
 const MAX_UNDO: usize = 20;
@@ -95,6 +98,8 @@ pub enum Output {
     },
     /// 完成後用 [`Api::finish`] 回覆
     App { ticket: u64, action: AppAction },
+    /// 結果用 [`Api::update_event`] 交回來
+    Update(UpdateAction),
     /// 權限被關閉，要中斷連線
     Disconnect(ConnectionId),
 }
@@ -177,6 +182,7 @@ pub struct SettingsFile {
     /// 使用者改過的插件設定
     pub configured: BTreeMap<String, SettingValues>,
     pub access: BTreeMap<String, AccessLevel>,
+    pub updates: UpdateFile,
 }
 
 /// `session.json` 裡和控制接口有關的內容。
@@ -261,6 +267,7 @@ pub struct Api {
     rev: u64,
     session: Session,
     settings_changed: bool,
+    updates: Updates,
     last_number: u64,
     outputs: Vec<Output>,
 }
@@ -329,6 +336,7 @@ impl Api {
             rev: 0,
             session,
             settings_changed: false,
+            updates: Updates::new(files.settings.updates),
             outputs: Vec::new(),
         }
     }
@@ -345,6 +353,7 @@ impl Api {
             approved: self.approved.clone(),
             configured: self.configured.clone(),
             access: self.access.clone(),
+            updates: self.updates.file.clone(),
         }
     }
 
@@ -414,6 +423,7 @@ impl Api {
         if self.connections.remove(&connection).is_some() {
             self.state.core.release_actor(connection, time.ticks);
             self.meters.unsubscribe(&mut self.state.core, connection);
+            self.set_busy(connection, false);
             self.tickets
                 .retain(|_, ticket| ticket.connection != connection);
         }
@@ -511,11 +521,13 @@ impl Api {
 
     /// 下一個需要呼叫 [`Api::tick`] 的時間。
     pub fn next_deadline(&self) -> Option<u64> {
-        self.state.core.next_deadline()
+        let core = self.state.core.next_deadline();
+        core.into_iter().chain(self.updates.next_deadline()).min()
     }
 
     pub fn tick(&mut self, time: Time) -> Vec<Output> {
         self.state.core.tick(time.ticks);
+        self.poll_updates(time);
         self.flush(time)
     }
 
@@ -632,6 +644,9 @@ impl Api {
                 }
                 (Level::Control, _) => {}
             }
+        }
+        if level != Level::View {
+            self.note_activity(time);
         }
         let caller = Caller {
             connection,
@@ -836,6 +851,16 @@ impl Api {
             Operation::AccessSetup {} => {
                 return Ok(self.ask_app(caller, AppAction::AccessSetup));
             }
+            Operation::UpdateCheck {} => self.request_check()?,
+            Operation::UpdateInstall {} => self.request_install()?,
+            Operation::UpdateMode { mode } => {
+                self.set_update_mode(mode);
+                json!({})
+            }
+            Operation::PageActivity { busy } => {
+                self.set_busy(connection, busy);
+                json!({})
+            }
             Operation::AccessSet { client, level } => {
                 self.set_access(client, level, time);
                 json!({})
@@ -1036,6 +1061,7 @@ impl Api {
             messages: self.messages.entries(),
             settings: &self.state.settings,
             access: &self.access,
+            update: self.updates.view(),
             clients: &|connection| {
                 let connection = self.connections.get(&connection)?;
                 Some(connection.client.name().to_owned())

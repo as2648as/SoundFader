@@ -5,6 +5,7 @@
   import type { Jump } from '../state/api.ts'
   import type { MessageView } from '../state/view.ts'
   import { Confirming } from './confirming.svelte.ts'
+  import Progress from './Progress.svelte'
 
   interface Props {
     message: MessageView
@@ -72,6 +73,7 @@
       </button>
     {/if}
   {/if}
+  {#if message.progress !== null}<Progress percent={message.progress} />{/if}
   {#if message.buttons.length > 0}
     <div class="buttons">
       {#each message.buttons as { id, label, primary } (id)}
@@ -132,8 +134,13 @@
   }
 
   .body {
+    max-height: 200px;
     padding-right: 8px;
     color: var(--dim);
+    /* 更新內容一行一項 */
+    white-space: pre-line;
+    overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   ul {

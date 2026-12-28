@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -12,15 +13,18 @@ use sf_api::{Background, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
 use soundfader_app::storage::WindowPlace;
+use soundfader_app::update::restart_arguments;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window};
+use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window, Wry};
 use tokio::sync::Notify;
 use tokio::time::timeout;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
 use crate::bridge::Bridge;
 use crate::cover::Cover;
 use crate::instance::Instance;
 use crate::tray::Tray;
+use crate::updater::AppUpdater;
 use crate::window_frame;
 
 pub const MAIN: &str = "main";
@@ -284,8 +288,17 @@ pub fn moved_or_resized(window: &Window) {
     }
 }
 
-/// 視窗先消失，再等畫面送完操作、獨奏還原與存檔完成才結束。
+/// 視窗先消失，再等畫面送完操作、獨奏還原與存檔完成才結束。有等著安裝的更新時，最後才執行安裝檔。
 pub fn quit(app: &AppHandle) {
+    finish(app, None);
+}
+
+/// 和 [`quit`] 相同，但安裝更新後重新開啟。`quiet` 時不顯示安裝進度。
+pub fn quit_to_update(app: &AppHandle, quiet: bool) {
+    finish(app, Some(quiet));
+}
+
+fn finish(app: &AppHandle, restart: Option<bool>) {
     if !app.state::<Instance>().close() {
         // 還在還原與存檔，第二次關閉不能讓程式提早結束
         return;
@@ -293,6 +306,10 @@ pub fn quit(app: &AppHandle) {
     let desktop = app.state::<Desktop>();
     desktop.cover.finish();
     let window = app.get_webview_window(MAIN);
+    // 最小化的也留在系統匣，更新後才不會突然跳出視窗
+    let is_hidden = window.as_ref().is_none_or(|window| {
+        !window.is_visible().unwrap_or(true) || window.is_minimized().unwrap_or(false)
+    });
     if let Some(window) = &window {
         let _ = window.hide();
     }
@@ -305,11 +322,34 @@ pub fn quit(app: &AppHandle) {
             eprintln!("畫面沒有回報操作已經送完");
         }
         let hub = app.state::<Bridge>().hub.clone();
-        hub.shutdown().await;
+        if hub.shutdown(!is_system_closing()).await {
+            install(&app, restart, is_hidden);
+        }
         if window.is_none() {
             // 主執行緒還停在建立視窗，收不到一般的結束要求
             std::process::exit(0);
         }
         app.exit(0);
     });
+}
+
+fn install(app: &AppHandle, restart: Option<bool>, is_hidden: bool) {
+    let updater = app.state::<Arc<AppUpdater<Wry>>>();
+    let Some(quiet) = restart else {
+        let _ = updater.install(false, None);
+        return;
+    };
+    let arguments = restart_arguments(std::env::args().skip(1), is_hidden);
+    if updater.install(quiet, Some(&arguments)).is_err()
+        && let Ok(program) = std::env::current_exe()
+    {
+        // 安裝檔沒有執行，重新開啟目前的版本，使用者才不會覺得程式不見了
+        let _ = Command::new(program).args(arguments).spawn();
+    }
+}
+
+/// 關機或登出時不能開始安裝，否則會裝到一半就中斷。
+fn is_system_closing() -> bool {
+    // SAFETY: 只讀取系統狀態。
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
 }

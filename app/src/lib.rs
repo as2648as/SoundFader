@@ -7,6 +7,7 @@
 //! - [`listing`]：來源或群組第一次出現時，找出已經接通的路由。
 //! - [`storage`]：設定、版面與狀態的存檔。
 //! - [`options`]：啟動參數。
+//! - [`update`]：更新用到的網路與安裝檔。
 //! - [`autostart`]：開機啟動。
 //! - [`backdrop`]：視窗背景的圖片處理。
 //! - [`pipe`]：其他程式透過具名管道使用控制接口。
@@ -22,3 +23,4 @@ pub mod pipe;
 pub mod plugins;
 pub mod storage;
 mod texts;
+pub mod update;

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte'
+  import { onMount, type Snippet } from 'svelte'
+  import { dialogs } from './dialogs.svelte.ts'
 
   interface Props {
     title: string
@@ -22,6 +23,11 @@
   }
 
   const open = (dialog: HTMLDialogElement) => dialog.showModal()
+
+  onMount(() => {
+    dialogs.count++
+    return () => void dialogs.count--
+  })
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

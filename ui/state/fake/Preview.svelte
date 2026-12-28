@@ -128,6 +128,7 @@
       <button type="button" onclick={() => core.addManyOutputs()}>12 個輸出</button>
       <button type="button" onclick={() => core.addSurround()}>多聲道</button>
       <button type="button" onclick={() => core.propose()}>AI 提出變更</button>
+      <button type="button" onclick={() => core.offerUpdate('9.9.9', '- 新功能\n- 修正問題')}>有新版</button>
       <button type="button" onclick={() => core.addTalkPad()}>加入「按住說話」</button>
       <button type="button" onclick={() => location.reload()}>重設</button>
       <span role="status">{note}</span>

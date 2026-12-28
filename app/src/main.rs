@@ -11,6 +11,7 @@ mod failure;
 mod instance;
 mod scenery;
 mod tray;
+mod updater;
 mod window_frame;
 
 use std::error::Error;
@@ -21,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use sf_api::Language;
-use sf_host::Timing;
+use sf_host::{PluginLog, Timing};
 use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::{pipe, plugins};
@@ -37,6 +38,7 @@ use crate::dialogs::SystemPicker;
 use crate::failure::StillClosing;
 use crate::instance::{Claim, Instance};
 use crate::scenery::Scenery;
+use crate::updater::AppUpdater;
 
 /// 上一次開啟的程式與它的 WebView2 各等多久。
 const CLOSING_LIMIT: Duration = Duration::from_secs(20);
@@ -75,6 +77,7 @@ fn main() -> ExitCode {
     };
     let opening = cover.clone();
     let result = tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             bridge::connect,
             bridge::send,
@@ -112,7 +115,7 @@ fn main() -> ExitCode {
 fn give_up(app: &App, cover: &Cover, error: &(dyn Error + 'static)) -> ! {
     let bridge = app.try_state::<Bridge>();
     let language = bridge.map_or(Language::System, |bridge| {
-        tauri::async_runtime::block_on(bridge.hub.shutdown());
+        tauri::async_runtime::block_on(bridge.hub.shutdown(false));
         bridge.hub.settings().borrow().language
     });
     cover.finish();
@@ -146,6 +149,18 @@ fn open(
     };
     app.manage(Scenery::new(&options.data));
     let picker = Arc::new(SystemPicker(app.handle().clone()));
+    let handle = app.handle().clone();
+    let updater = Arc::new(AppUpdater::new(
+        app.handle().clone(),
+        options.is_isolated(),
+        PluginLog::new(&options.data.join("logs"), "updates"),
+        move |quiet| {
+            let app = handle.clone();
+            // 核心還在處理按鈕，不能在這裡等它結束
+            let _ = handle.run_on_main_thread(move || desktop::quit_to_update(&app, quiet));
+        },
+    ));
+    app.manage(updater.clone());
     let hub = tauri::async_runtime::block_on(async {
         let data = options.data.clone();
         let hub = Hub::start(Config {
@@ -154,6 +169,7 @@ fn open(
             timing: Timing::default(),
             recheck: RECHECK,
             picker,
+            updater: Some(updater),
         })?;
         pipe::start(&hub, &data);
         std::io::Result::Ok(hub)

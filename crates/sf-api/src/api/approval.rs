@@ -326,6 +326,12 @@ impl Api {
                 }
                 self.messages.finish(id, Outcome::Shown);
             }
+            "install" | "openPage" | "skip" => {
+                if !by.local {
+                    return Err(ApiError::local_only());
+                }
+                self.press_update(button)?;
+            }
             "restart" => {
                 let plugin = target
                     .filter(|_| by.local)

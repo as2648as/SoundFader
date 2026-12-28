@@ -8,7 +8,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_11, ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Controller,
 };
 use webview2_com::{ContextMenuRequestedEventHandler, take_pwstr};
-use windows::core::{BOOL, Interface, PWSTR, Result};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::core::{BOOL, Interface, PCWSTR, PWSTR, Result, w};
 
 /// 文字輸入框的右鍵選單只留這些；名稱由 WebView2 定義，不會翻譯。
 const EDITING: [&str; 7] = [
@@ -24,6 +26,9 @@ const EDITING: [&str; 7] = [
 /// 開發版保留開發人員工具，包含 F12 與選單的「檢查」。
 const IS_DEV: bool = cfg!(debug_assertions);
 
+/// 固定的網址，不使用更新資料提供的，才不會被帶到別的地方。
+const DOWNLOADS: PCWSTR = w!("https://github.com/as2648as/SoundFader/releases/latest");
+
 /// 縮放與左右滑動換頁在 Tauri 預設就是關閉的；拖曳檔案進來由 Tauri 攔截。
 pub fn restrict<'a>(
     builder: WebviewWindowBuilder<'a, Wry, AppHandle>,
@@ -32,6 +37,16 @@ pub fn restrict<'a>(
         .browser_accelerator_keys(IS_DEV)
         .on_navigation(is_own_page)
         .on_new_window(|_, _| NewWindowResponse::Deny)
+}
+
+/// 用使用者的瀏覽器開啟下載頁。
+pub fn open_downloads() {
+    // SAFETY: 文字都是常數。
+    let result = unsafe { ShellExecuteW(None, w!("open"), DOWNLOADS, None, None, SW_SHOWNORMAL) };
+    // 32 以下是錯誤代號
+    if result.0 as usize <= 32 {
+        eprintln!("無法開啟下載頁：{}", result.0 as usize);
+    }
 }
 
 fn is_own_page(url: &Url) -> bool {

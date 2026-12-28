@@ -7,6 +7,7 @@ use sf_protocol::{Db, SettingValues};
 
 use crate::meters::MeterFormat;
 use crate::settings::AccessLevel;
+use crate::update::UpdateMode;
 use crate::{ApiError, ErrorCode};
 
 /// 執行一個操作最低需要的權限。
@@ -146,6 +147,12 @@ operations! {
     "image.choose" Window ImageChoose {}
     "access.set" Window AccessSet { client: String, level: AccessLevel }
     "access.setup" Window AccessSetup {}
+    // 安裝更新會執行下載的程式並重新啟動，只能由使用者決定
+    "update.check" Window UpdateCheck {}
+    "update.install" Window UpdateInstall {}
+    "update.mode" Window UpdateMode { mode: UpdateMode }
+    // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
+    "page.activity" Window PageActivity { busy: bool }
 }
 
 fn written<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>

@@ -128,6 +128,8 @@ export interface MessageView {
   /** `target` 是目前找得到的跳轉位置。 */
   items: { title: string; body: string; target: Jump | null }[]
   buttons: { id: string; label: string; primary: boolean }[]
+  /** 按下的事做到百分之幾，這時沒有按鈕；沒有在進行時是 null。 */
+  progress: number | null
   /** UTC 毫秒。 */
   time: number
 }

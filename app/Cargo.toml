@@ -20,6 +20,8 @@ sf-host = { path = "../crates/sf-host" }
 sf-pipe = { path = "../crates/sf-pipe" }
 sf-protocol = { path = "../crates/sf-protocol" }
 tauri = { version = "2.13.1", features = ["tray-icon"] }
+# TLS 用 Windows 內建的，才不必帶另一套加密程式庫；需要透過代理伺服器上網的電腦才連得到 GitHub
+tauri-plugin-updater = { version = "2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
 tokio = { version = "1.55.0", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 webview2-com = "0.39.1"
 windows = { version = "0.62.2", features = [
@@ -46,6 +48,7 @@ sf-mcp = { path = "../connectors/mcp" }
 sf-matrix-sim = { path = "../tools/matrix-sim" }
 sf-plugin-matrix = { path = "../plugins/matrix" }
 sf-plugin-windows = { path = "../plugins/windows" }
+tauri = { version = "2.13.1", features = ["test"] }
 
 # 測試用的插件：用同一份原始碼建置成範例，測試才能取得執行檔位置
 [[example]]

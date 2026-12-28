@@ -14,7 +14,7 @@ use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel,
 impl Api {
     /// 目前還成立的狀況，解除時訊息會自動移除。
     pub(super) fn conditions(&self) -> BTreeMap<String, Message> {
-        let mut conditions = BTreeMap::new();
+        let mut conditions: BTreeMap<_, _> = self.updates.message().into_iter().collect();
         for (id, info) in &self.plugins {
             if !self.enabled.contains(id) {
                 continue;

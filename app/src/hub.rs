@@ -15,7 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value as Json, json};
 use sf_api::{
     Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, Output,
-    PluginRequest, Request, SessionFile, Settings, Time,
+    PluginRequest, Request, SessionFile, Settings, Time, UpdateAction, UpdateEvent,
 };
 use sf_core::{Phase, PluginEvent, RouteSpec};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
@@ -30,6 +30,7 @@ use crate::pipe;
 use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
 use crate::storage::{Storage, VERSION, WindowPlace};
 use crate::texts;
+use crate::update::Updater;
 use crate::{backdrop, external};
 
 /// 程式或裝置再次出現時，要不要重新套用 SoundFader 記住的音量與靜音。
@@ -56,6 +57,8 @@ pub struct Config {
     /// 平常是 [`RECHECK`]
     pub recheck: Duration,
     pub picker: Arc<dyn Picker>,
+    /// 沒有時不提供更新
+    pub updater: Option<Arc<dyn Updater>>,
 }
 
 /// 一條連線的另一端，例如視窗。內容會依序送達。
@@ -92,7 +95,8 @@ enum Input {
     Unapproved(String),
     /// 檔案已經刪除
     Removed(u64, String, io::Result<()>),
-    Shutdown(oneshot::Sender<()>),
+    Update(UpdateEvent),
+    Shutdown(bool, oneshot::Sender<bool>),
 }
 
 /// 送出操作的入口，可以複製到其他執行緒使用。
@@ -154,10 +158,11 @@ impl Hub {
     }
 
     /// 做完先前送出的操作、解除獨奏與「按住」、存檔並結束所有插件，完成後才返回。
-    pub async fn shutdown(&self) {
+    /// 回傳接著要不要安裝更新；不能安裝時 `may_install` 是 `false`，例如電腦正在關機。
+    pub async fn shutdown(&self, may_install: bool) -> bool {
         let (done, finished) = oneshot::channel();
-        let _ = self.inputs.send(Input::Shutdown(done));
-        let _ = finished.await;
+        let _ = self.inputs.send(Input::Shutdown(may_install, done));
+        finished.await.unwrap_or(false)
     }
 }
 
@@ -195,6 +200,7 @@ struct Worker {
     arrived: mpsc::Receiver<(String, Arrived)>,
     inputs: mpsc::UnboundedSender<Input>,
     picker: Arc<dyn Picker>,
+    updater: Option<Arc<dyn Updater>>,
     data: PathBuf,
     unsaved: Vec<File>,
     settings: watch::Sender<Settings>,
@@ -274,6 +280,7 @@ impl Worker {
             arrived,
             inputs,
             picker: config.picker,
+            updater: config.updater,
             data: config.data,
             unsaved: Vec::new(),
             settings,
@@ -300,6 +307,12 @@ impl Worker {
                 .report_damaged(&damaged.file, damaged.restored, time);
             worker.perform(outputs);
         }
+        if let Some(updater) = &worker.updater {
+            let setup = updater.setup();
+            let time = worker.time();
+            let outputs = worker.api.set_updater(setup, time);
+            worker.perform(outputs);
+        }
         let enabled: Vec<String> = worker
             .api
             .enabled_plugins()
@@ -319,12 +332,12 @@ impl Worker {
         let mut meters = interval(METER_INTERVAL);
         // 電腦睡眠後不補送
         meters.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let finished = loop {
+        let (may_install, finished) = loop {
             let has_meters = self.api.meter_subscribers().next().is_some();
             let wake = self.next_wake();
             tokio::select! {
                 Some(input) = inputs.recv() => match input {
-                    Input::Shutdown(finished) => break finished,
+                    Input::Shutdown(may_install, finished) => break (may_install, finished),
                     input => self.input(input).await,
                 },
                 Some((plugin, arrived)) = self.arrived.recv() => self.arrive(&plugin, arrived).await,
@@ -335,8 +348,9 @@ impl Worker {
             }
             self.finish_stopping();
         };
+        let installs = self.api.installs_on_quit(may_install);
         self.shutdown(inputs).await;
-        let _ = finished.send(());
+        let _ = finished.send(installs);
     }
 
     async fn shutdown(mut self, mut inputs: mpsc::UnboundedReceiver<Input>) {
@@ -353,7 +367,8 @@ impl Worker {
                     | Input::Request(..)
                     | Input::Listed(..)
                     | Input::ListingDone(..)
-                    | Input::Shutdown(_) => {}
+                    | Input::Update(_)
+                    | Input::Shutdown(..) => {}
                     input => self.input(input).await,
                 },
                 Some((plugin, arrived)) = self.arrived.recv() => self.arrive(&plugin, arrived).await,
@@ -496,8 +511,9 @@ impl Worker {
                 };
                 self.api.finish(ticket, result, time)
             }
+            Input::Update(event) => self.api.update_event(event, time),
             // 結束由 `run` 處理
-            Input::Shutdown(_) => return,
+            Input::Shutdown(..) => return,
         };
         self.run_outputs(outputs).await;
     }
@@ -593,6 +609,7 @@ impl Worker {
                 }
                 Output::Plugin { plugin, request } => requests.push((plugin, request)),
                 Output::App { ticket, action } => queue.extend(self.act(ticket, action)),
+                Output::Update(action) => self.update(action),
                 Output::Disconnect(connection) => {
                     self.ports.remove(&connection);
                 }
@@ -686,6 +703,29 @@ impl Worker {
             )),
         };
         self.api.finish(ticket, result, time)
+    }
+
+    fn update(&self, action: UpdateAction) {
+        let Some(updater) = self.updater.clone() else {
+            return;
+        };
+        let inputs = self.inputs.clone();
+        let report = move |event| {
+            let _ = inputs.send(Input::Update(event));
+        };
+        match action {
+            UpdateAction::Check => {
+                tokio::spawn(async move { report(UpdateEvent::Checked(updater.check().await)) });
+            }
+            UpdateAction::Download => {
+                let progress = report.clone();
+                let progress = move |percent| progress(UpdateEvent::Progress(percent));
+                let work = updater.download(Box::new(progress));
+                tokio::spawn(async move { report(UpdateEvent::Downloaded(work.await)) });
+            }
+            UpdateAction::Install { quiet } => updater.restart(quiet),
+            UpdateAction::OpenPage => updater.open_page(),
+        }
     }
 
     /// 選到的資料夾能不能加入。

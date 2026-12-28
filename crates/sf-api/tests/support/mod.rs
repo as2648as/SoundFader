@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde_json::{Value as Json, json};
 use sf_api::{
     AccessLevel, Api, ApiError, AppAction, Client, ConnectionId, Files, Output, PluginInfo,
-    PluginRequest, Request, SessionFile, SettingsFile, Time,
+    PluginRequest, Request, SessionFile, SettingsFile, Time, UpdateAction,
 };
 use sf_core::{Effect, PluginEvent};
 use sf_protocol::{Connection, Status};
@@ -28,6 +28,8 @@ pub struct Rig {
     pub closed: Vec<ConnectionId>,
     /// 送給插件的設定與開啟視窗；由測試回覆
     pub asked: Vec<PluginRequest>,
+    /// 要主程式做的更新工作；由測試回報結果
+    pub updates: Vec<UpdateAction>,
     pub session: SessionFile,
     /// 每次送出設定時，已經存檔的復原資料筆數
     pub undo_before_set: Vec<usize>,
@@ -84,6 +86,7 @@ impl Rig {
             app: Vec::new(),
             closed: Vec::new(),
             asked: Vec::new(),
+            updates: Vec::new(),
             session,
             undo_before_set: Vec::new(),
             last_request: 0,
@@ -143,6 +146,7 @@ impl Rig {
                 Output::SaveNow(session) => self.session = *session,
                 Output::Save(_) => {}
                 Output::App { ticket, action } => self.app.push((ticket, action)),
+                Output::Update(action) => self.updates.push(action),
                 Output::Disconnect(connection) => self.closed.push(connection),
                 Output::Plugin { plugin, request } => {
                     let name = plugin.clone();
