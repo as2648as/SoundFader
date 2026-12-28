@@ -498,13 +498,22 @@ impl<A: Audio> Mixer<A> {
 
     fn refresh_devices(&mut self) {
         let current = self.audio.devices();
+        self.rebuilding
+            .retain(|id, _| current.iter().any(|device| device.id == *id));
         let mut old = std::mem::take(&mut self.devices);
         let mut added = Vec::new();
         for device in current {
             let known = old.iter().position(|state| state.device.id == device.id);
             let known = known.map(|index| old.swap_remove(index));
-            // 音訊正在重建時讀不到，沿用原本的，裝置才不會消失
             let status = self.audio.device_status(&device.id);
+            if status.is_none() {
+                // 裝置還在但讀不到，代表正在重建。完成時不一定有通知，所以要自己再試
+                let due = Some(self.now + REOPEN_DELAYS[0]);
+                self.rebuilding
+                    .entry(device.id.clone())
+                    .or_insert(Rebuild { done: 0, due });
+            }
+            // 原本就有的沿用之前的值，裝置才不會消失
             let Some(status) = status.or(known.as_ref().map(|state| state.status)) else {
                 continue;
             };
@@ -530,9 +539,6 @@ impl<A: Audio> Mixer<A> {
             self.refresh_sessions(&id);
         }
         self.refresh_defaults();
-        for state in &old {
-            self.rebuilding.remove(&state.device.id);
-        }
         for state in old {
             for removed in state.sessions {
                 self.strand(removed.session);
@@ -567,8 +573,13 @@ impl<A: Audio> Mixer<A> {
 
     /// 裝置的格式改變，原本的介面會失效：從頭開始重新取得。
     fn start_rebuild(&mut self, now: Duration, id: &str) {
+        if self.device(id).is_none() {
+            // 可能是之前一直讀不到、所以沒有列出的裝置
+            self.refresh_devices();
+            return;
+        }
         // 切換還沒完成時，等完成後再開始
-        if self.device(id).is_none() || self.spatial_changes.contains_key(id) {
+        if self.spatial_changes.contains_key(id) {
             return;
         }
         // 一次重建會收到很多通知，已經排好的時間不往後延
@@ -590,6 +601,9 @@ impl<A: Audio> Mixer<A> {
         for id in due {
             // 這裡全部只讀取，不寫入音量或靜音
             self.audio.reopen(&id);
+            if self.device(&id).is_none() {
+                self.refresh_devices();
+            }
             self.refresh_device(&id);
             self.refresh_spatial(&id);
             self.refresh_sessions(&id);
@@ -610,6 +624,7 @@ impl<A: Audio> Mixer<A> {
         self.rebuilding.remove(id);
         self.refresh_spatial(id);
         let Some(state) = self.device_mut(id) else {
+            eprintln!("裝置 {id} 一直讀不到，等下一次通知再試");
             return;
         };
         let ended: Vec<SessionState> = state

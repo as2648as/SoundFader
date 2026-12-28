@@ -145,8 +145,11 @@ impl WindowsAudio {
                 .GetValue(&PKEY_Device_FriendlyName)?
                 .to_string();
             if !self.devices.contains_key(&id) {
-                let handle = DeviceHandle::open(device, &id, &self.signals)?;
-                self.devices.insert(id.clone(), handle);
+                // 正在重建時打不開，仍要列出，之後才會再試
+                match DeviceHandle::open(device, &id, &self.signals) {
+                    Ok(handle) => drop(self.devices.insert(id.clone(), handle)),
+                    Err(error) => eprintln!("暫時無法讀取裝置 {name}：{error}"),
+                }
             }
             Ok(Device { id, name })
         }

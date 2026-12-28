@@ -284,7 +284,7 @@ fn 裝置重建後程式重新連線_推桿的外觀與順序不變且不寫入(
         let order = app.state["groups"][&group]["faders"].clone();
         let of = |id: &String| {
             let fader = &app.state["faders"][id];
-            ["name", "color", "hidden", "db", "mute"].map(|field| fader[field].clone())
+            ["name", "color", "hidden", "db", "mute", "enabled"].map(|field| fader[field].clone())
         };
         (order, of(&browser), of(&chat))
     };
@@ -301,6 +301,18 @@ fn 裝置重建後程式重新連線_推桿的外觀與順序不變且不寫入(
     app.run("fader.mute", json!({ "id": browser, "mute": true }));
     app.until(|_| world.windows_writes().len() == 1);
     app.close();
+}
+
+#[test]
+fn 裝置重建途中開啟_重建完成後推桿都能操作且不寫入() {
+    let world = World::new("rebuilding");
+    world.windows_event(&["rebuild", SPEAKERS]);
+    world.windows_event(&["start", SPEAKERS, "10", "browser.exe"]);
+    world.windows_event(&["start", SPEAKERS, "20", "chat.exe"]);
+    let mut app = world.open();
+    idle(&mut app, ROUTES);
+    app.close();
+    world.assert_no_writes();
 }
 
 #[test]

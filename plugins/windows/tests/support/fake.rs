@@ -302,8 +302,11 @@ impl Audio for FakeAudio {
         windows.device(id).peaks.clone()
     }
 
+    /// 連線結束後、通知送達前也可能讀取，和真的 Windows 一樣沒有內容。
     fn session_peaks(&self, id: SessionId) -> Vec<f32> {
-        self.lock().sessions[&id].peaks.clone()
+        let windows = self.lock();
+        let session = windows.sessions.get(&id);
+        session.map_or_else(Vec::new, |session| session.peaks.clone())
     }
 
     fn can_set_default(&self) -> bool {

@@ -1183,6 +1183,38 @@ fn 重新取得太早仍然失效_再試幾次後恢復() {
     assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
 }
 
+/// 開啟 SoundFader 或插件重新啟動時剛好在重建，之後不會再有通知。
+#[test]
+fn 啟動時裝置正在重建_重建完成後自己出現且不寫入() {
+    let mut windows = FakeWindows::default();
+    windows.rebuild(SPEAKERS, 3);
+    windows.add_session(SPEAKERS, 10, "browser.exe", true);
+    let mut world = World::new(windows);
+    assert_eq!(world.list().groups.len(), 1);
+    world.messages();
+    world.run(5000);
+    assert_eq!(world.list().groups.len(), 2);
+    assert_eq!(world.places(), [place("app:browser.exe", SPEAKERS)]);
+    assert_eq!(world.notifications("changed").len(), 1);
+    assert_eq!(world.windows().writes, [""; 0]);
+    assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
+}
+
+#[test]
+fn 裝置一直讀不到_試幾次後只等通知且重建的通知到時恢復() {
+    let mut windows = FakeWindows::default();
+    windows.rebuild(SPEAKERS, 100);
+    let mut world = World::new(windows);
+    world.run(20_000);
+    assert_eq!(world.list().groups.len(), 1);
+    assert_eq!(world.mixer.next_deadline(), None);
+    let reopened = world.windows().reopened;
+    assert!((1..=5).contains(&reopened), "{reopened}");
+    world.windows().stale.clear();
+    world.signal(Event::DeviceReset(SPEAKERS.into()));
+    assert_eq!(world.list().groups.len(), 2);
+}
+
 #[test]
 fn 程式很久才重新連線_期限後先移除且連線時補上() {
     let mut world = World::new(FakeWindows::default());

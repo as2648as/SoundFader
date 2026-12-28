@@ -119,10 +119,11 @@ pub trait Audio {
 
     fn translate(&mut self, signal: Self::Signal) -> Option<Event>;
 
-    /// 目前的裝置；同時開始接收新裝置的通知。
+    /// 啟用中的裝置；同時開始接收新裝置的通知。正在重建、暫時讀不到的也要列出。
     fn devices(&mut self) -> Vec<Device>;
     /// 重新取得這個裝置的所有介面，不改變任何設定。失敗時沿用原本的。
     fn reopen(&mut self, device: &str);
+    /// 介面失效或還沒取得時回傳 `None`。
     fn device_status(&self, device: &str) -> Option<DeviceStatus>;
     fn default_device(&self, role: Role) -> Option<String>;
     /// 裝置上還沒結束的連線。重複呼叫時，同一條連線要有相同的編號。
