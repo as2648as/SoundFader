@@ -9,6 +9,7 @@ import { bundleDir, fileNames, finishBundle, KEY } from './release.ts'
 import { thirdPartyNotices } from './third-party.ts'
 import { readVersion } from './version.ts'
 
+const root = path.dirname(import.meta.dirname)
 const PROGRAM = 'SoundFader.exe'
 /** 安裝檔更新時依它清掉舊檔案，見 app/installer/hooks.nsh。 */
 const FILE_LIST = 'installed-files.txt'
@@ -31,6 +32,7 @@ mkdirSync(bundleDir, { recursive: true })
 for (const name of [PROGRAM, 'soundfader-mcp.exe', 'plugins']) {
   cpSync(path.join(releaseDir, name), path.join(files, name), { recursive: true })
 }
+copyFileSync(path.join(root, 'LICENSE'), path.join(files, 'LICENSE'))
 writeFileSync(path.join(files, 'THIRD-PARTY-NOTICES.txt'), await thirdPartyNotices())
 
 // Windows 內建的 tar；PATH 裡的可能是不支援 zip 的版本
