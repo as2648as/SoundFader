@@ -112,6 +112,15 @@ test('方向鍵_跨過擋住的群組，Shift 調整大小，每按一次存一�
   expect(after.win.width).toBeLessThan(before.win.width)
   expect(after.dac.y).toBeGreaterThan(0)
   await expect(grip(page, 'win')).toBeFocused()
+
+  // 往下越過擋住的群組，不會推著它走；往上再回來
+  await page.keyboard.press('ArrowLeft')
+  const stacked = await places(page)
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await places(page)).dac.y).toBe(0)
+  expect((await places(page)).win.y).toBe(stacked.dac.height + 10)
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => places(page)).toEqual(stacked)
 })
 
 test('折疊、展開與視窗變窄再變寬_回到使用者排的位置，也不改變存的內容', async ({ page }) => {

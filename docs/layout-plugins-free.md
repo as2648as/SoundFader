@@ -122,13 +122,21 @@ const board = {
       if (!folded) cell.full = cell.seen = tall(wanted.height)
     } else if (action.kind === 'step') {
       cell.x += action.dx
-      cell.y = action.dy === 0 ? cell.y : rows(cell.y) + action.dy * step
-      // 上面有群組擋住時跳到它的位置，否則會一直被推回來
+      const from = cell.y
+      if (action.dy !== 0) cell.y = rows(from) + action.dy * step
+      // 和擋住的群組互換先後，否則往上會被推回來，往下會一直推著它走
       const blocking = cells.filter((one) => {
         const box = boxes[one.id]
-        return action.dy < 0 && one !== cell && crosses(box, boxes[cell.id]) && box.y < boxes[cell.id].y && box.y + box.height > cell.y
+        const meets = box.y < cell.y + cell.seen && cell.y < box.y + box.height
+        return action.dy !== 0 && one !== cell && crosses(box, boxes[cell.id]) && meets
       })
-      if (blocking.length > 0) cell.y = Math.max(...blocking.map((one) => one.y))
+      if (blocking.length > 0) {
+        const [first, second] = action.dy < 0 ? [[cell], blocking] : [blocking, [cell]]
+        const top = Math.min(from, ...blocking.map((one) => one.y))
+        const below = top + Math.max(...first.map((one) => one.seen)) + input.gap
+        for (const one of first) one.y = top
+        for (const one of second) one.y = below
+      }
     } else if (action.kind === 'direction') cell.direction = action.direction
     else return {}
 
@@ -152,7 +160,8 @@ export default [board]
 | 視窗會改變大小 | 水平方向存第幾欄與占幾欄，不存 px；`arrange` 再依 `area.width` 換算 |
 | 群組會折疊 | 存展開時的高度，另外存調整當下看到的高度，見「折疊後還原」 |
 | 之後會改格式 | 每一份都寫 `version`，見「資料的版本」 |
-| 群組會增加 | 沒有存過的排在最下面，不改變其他群組 |
+| 群組會增加 | 沒有存過的排在最下面，不改變其他群組。第一次調整就把全部群組的位置一起存，見[編輯總覽排法](layout-plugins-editing.md)的「第一次使用」 |
+| 重新開始時有群組隱藏 | 它的舊內容清不掉，見[編輯總覽排法](layout-plugins-editing.md)的「重新開始」 |
 | 隱藏或裝置不在的群組再出現 | 它的內容仍是舊的，可能和現在的重疊，由 `arrange` 推開 |
 
 `shared` 放不屬於單一群組的內容，例如範例的「最後移動的是哪一個」。它記的群組可能已經不在，找不到時要當成沒有記。
@@ -162,8 +171,9 @@ export default [board]
 - 拖曳途中，主程式每移動一次就執行 `change`，再把結果交給 `arrange` 顯示，放開後才存檔。`input` 一直是拖曳開始時的，所以不用記住途中的狀態。
 - `move` 的 `x`、`y` 是群組的左上角被拖到哪裡，要自己對齊格線。主程式在 `arrange` 給的位置畫出放開後會放在哪裡。
 - 位置被佔用時，決定由誰讓開。範例由上往下放，拖曳的那個優先，其他的往下推。
+- 縮放時，`resize` 的寬高從目前的外框算起。外框可能比格子小時，不能直接換算成格數，見[編輯總覽排法](layout-plugins-editing.md)的「縮放」。
 - 拖回原位時可以傳回 `{}` 或相同的內容。傳回 `{}` 不會存檔。
-- 方向鍵每按一次執行一次 `step`，並馬上存檔；下一次的 `input` 已經包含上一次的結果。移動後又被推回原位時，使用者會覺得按鍵沒有作用，所以範例遇到阻擋就跳過去。
+- 方向鍵每按一次執行一次 `step`，並馬上存檔；下一次的 `input` 已經包含上一次的結果。擋到群組時要和它互換先後：往上只移一格會被推回原位，往下只移一格會一直推著下面的群組走，永遠過不去。兩個群組的位置都要改，更下面的群組才會留在原位。
 - 格線要和位置的算法一致：第 `n` 欄的左邊是 `n * (area.width + gap) / columns`，第 `n` 列的上緣是 `n * (rowHeight + gap)`。
 
 ## 折疊後還原
@@ -248,9 +258,19 @@ function read(data) {
      assert.equal(top(['a']), 400 - (290 - 84))
      assert.equal(top([]), 400)
    })
+
+   test('方向鍵往下與往上_每次都越過擋住的群組', () => {
+     const press = (now, dy) => after(now, board.change(now, { kind: 'step', id: 'a', dx: 0, dy, resize: false }))
+     const tops = ({ boxes }) => [boxes.a.y, boxes.b.y]
+     const start = input([group('a'), group('b')])
+     const down = press(start, 1)
+     assert.deepEqual(tops(board.arrange(start)), [0, 300])
+     assert.deepEqual(tops(board.arrange(down)), [300, 0])
+     assert.deepEqual(tops(board.arrange(press(down, -1))), [0, 300])
+   })
    ```
 
-   - 至少要測：拖到空位、拖到別的群組上、連續按方向鍵、折疊後調整再展開、視窗變窄再變寬、讀取舊版本的內容。
+   - 至少要測：拖到空位、拖到別的群組上、每個方向連續按方向鍵、折疊後調整再展開、視窗變窄再變寬、讀取舊版本的內容。
 
 3. 在預覽裡實際拖曳。預覽用假資料，不會碰到電腦的聲音，存檔後畫面會自動更新：
    - 暫時把排法加到 `plugins/layouts/layouts.ts` 的清單，執行 `pnpm dev:ui`，再開啟 `http://localhost:1420/preview.html`。

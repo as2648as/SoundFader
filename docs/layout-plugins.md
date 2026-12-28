@@ -59,7 +59,7 @@
    pnpm dlx esbuild layouts.ts --bundle --format=esm --outfile=layouts.js
    ```
 
-   - 型別從 SoundFader 原始碼的 `ui/layout-plugins/api.ts` 匯入，只用 `import type`。`plugins/demo/layouts.ts` 的 `stack` 是同一種排法的 TypeScript 寫法，`favorites` 另外用到所有選填的能力。
+   - 型別從 SoundFader 原始碼的 `ui/layout-plugins/api.ts` 匯入，只用 `import type`，見下面的「型別」。`plugins/demo/layouts.ts` 的 `stack` 是同一種排法的 TypeScript 寫法，`favorites` 另外用到所有選填的能力。
 
 4. 在 SoundFader 的 repo 檢查，修正列出的問題：
 
@@ -75,6 +75,20 @@
    - 修改後要先停用插件，再重新加入。
 
 同一個插件可以同時提供裝置與排法，`plugin.json` 兩種都寫即可，例如 `plugins/demo/`。其中一種失敗時，另一種照常使用。
+
+### 型別
+
+`ui/layout-plugins/api.ts` 只有型別與說明，常用的有：
+
+| 型別 | 用在哪裡 |
+|---|---|
+| `LayoutPlugin` | 整個排法。寫成 `const stack: LayoutPlugin = { … }` 時，`arrange` 與 `change` 的參數會自動有型別 |
+| `Input`、`Group`、`Fader`、`Sizes`、`Form`、`Direction` | `arrange` 與 `change` 傳入的內容 |
+| `SelectInput` | `select` 傳入的內容 |
+| `Result`、`Box`、`Section` | `arrange` 的結果 |
+| `Action`、`Change` | `change` 收到的動作與傳回的內容 |
+| `Text` | 多語言的文字 |
+| `Json` | `data` 與 `shared` 的內容，讀取前要自行檢查 |
 
 ### 執行的方式
 
@@ -141,7 +155,8 @@
 | `max` | 再寬只是多出空白 | 再高只是多出空白 |
 
 - 內建 `fill` 排法的直向自動高度依每列最高的 `min.height` 決定可見列數，平均分配可見列高度並受 `max.height` 限制。其餘列在下方捲動。固定推桿高度時沿用原本列高。
-- 橫向的群組比 `natural` 矮時，在群組裡面捲動；比較高時每一列平均拉高。
+- 直向的群組比 `natural` 寬時，推桿不會變寬，左右是空白；要讓外框貼齊內容，寬度用到 `natural.width` 就好。比 `natural` 高或矮時，推桿跟著變長或變短。
+- 橫向的群組變寬時，推桿跟著變長。比 `natural` 矮時，在群組裡面捲動；比較高時每一列平均拉高。
 - `max` 只是建議，超過也可以。
 
 折疊的群組另外有 `group.openForms`，格式相同，是展開並顯示全部推桿時需要的大小，用來預留位置。展開的群組沒有這個欄位，因為 `forms` 就是展開時的大小：
@@ -199,6 +214,9 @@ select({ groups }) {
 2. `natural.height` 換成量到的高度，`min.height` 也跟著更新，再執行一次決定位置。
 
 因此寬度與 `form` 不可以依高度決定，否則主程式會沿用第一次的，結果可能重疊。需要依內容多少決定欄數時，改用 `shown.length` (顯示的推桿數量) 估計。
+
+- `x` 與 `y` 可以依高度改變，例如上面的群組變高後換到別的欄。
+- 寬度也不要從 `x` 推算。例如把左邊與右邊的位置各自取整再相減，`x` 改變時寬度就會差 1px。先算出寬度並取整，再決定 `x`。
 
 `select` 只在兩次之前執行一次。
 

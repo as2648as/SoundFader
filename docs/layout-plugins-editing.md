@@ -2,9 +2,9 @@
 
 - 目的：查總覽排法的編輯、折疊、動作、保存與測試規則。
 - 內容索引：
-  - 「編輯」：動作、變更結果、格線與暫時不能操作時的說明。
+  - 「編輯」：動作、變更結果、縮放、格線與暫時不能操作時的說明。
   - 「自行處理折疊」「自己的動作」：不用進入編輯也能執行的動作。
-  - 「存的內容」：保存範圍與格式。
+  - 「存的內容」：保存範圍與格式、第一次使用、重新開始與復原。
   - 「測試」：共用合格測試與排法專屬測試。
   - 「內建排法」：加入內建排法時要改的地方。
   - 自由移動與縮放的完整範例見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。
@@ -24,7 +24,7 @@
 | `reset` | 按「總覽排法」裡的「重新開始排列」 | `reset` |
 | `toggle` | 點標題、按箭頭，或在右鍵選單折疊與展開 | `toggle`，見「自行處理折疊」 |
 
-- `move` 與 `resize` 是滑鼠的位置換算的，可能是小數、負數或超出區域，要自行對齊與限制。
+- `move` 與 `resize` 是滑鼠的位置換算的，可能是小數、負數或超出區域，要自行對齊與限制。縮放的算法見「縮放」。
 - `direction` 的按鈕依目前的 `form` 決定要換成哪一個方向：`strips` 換成橫向，其他換成直向。
 - `move: 'free'` 拖曳時，主程式會在 `arrange` 給的位置畫出放開後會放在哪裡。
 - 之後可能增加新的動作，只會傳給有宣告的排法。用 `if` 逐一判斷 `action.kind`，不認得的傳回 `{}`。
@@ -41,6 +41,19 @@
 拖曳時每移動一次就執行 `change`，把結果交給 `arrange` 顯示預覽。每次的 `input` 都是拖曳開始時的，所以不用處理累加；群組的高度是實際量到的。放開後才存檔，一次拖曳只存一次；傳回 `{}` 時回到拖曳前的樣子，也不存檔。按 Esc 就恢復。
 
 鍵盤與按鈕的動作每執行一次就存檔一次。`change` 拋出錯誤、傳回不正確的內容或超過 500 毫秒時，這一次動作沒有作用，也不提示；拖曳中則維持上一次的預覽。
+
+### 縮放
+
+`resize` 的 `width`、`height` 是目前外框的寬高加上滑鼠移動的距離，不是從格子算起。外框比格子小時 (例如受 `max` 限制)，直接除以格子的寬度會少算，使用者只往下拉，寬度也會跟著改變。改成列出每一種可以拉成的寬度，選最接近的：
+
+```js
+const widthOf = (cells) => Math.min(max.width, cells * pitch - gap)
+const cells = [2, 3, 4, 5, 6].reduce((best, one) =>
+  Math.abs(widthOf(one) - action.width) < Math.abs(widthOf(best) - action.width) ? one : best, now)
+```
+
+- `now` 是目前的格數，一樣接近時維持不變。
+- 高度用同樣的方式。寬高都沒有改變時傳回 `{}`。
 
 ### 格線
 
@@ -110,7 +123,29 @@ actions: [
 - 只存使用者調整的結果。因為展開、折疊、換方向或視窗大小而移動的位置不要存；需要時，存使用者調整當下的狀態。
 - `change` 只會拿到看得到的群組。隱藏或裝置不在的群組可能之後才出現，內容仍是舊的，位置可能和現在的群組重疊。
 
-一次動作的 `data`、`shared`、`order` 與 `folded` 會一起存檔，也一起復原。
+### 第一次使用
+
+`arrange` 不能存檔，使用者選了排法也不會執行 `change`，所以調整過之前每次都是重新排列，這時多一個群組，後面的可能會移動。要讓排好的群組之後不動，第一次執行 `change` 時就把全部群組的位置一起存，不要只存被調整的那一個。
+
+### 重新開始
+
+`reset` 時 `change` 也拿不到隱藏的群組，它們的舊內容清不掉，之後出現會回到舊位置。需要一起清掉時，在 `shared` 記下次序，讀取時略過比它舊的：
+
+```js
+// 每次調整：data 寫入這一次的次序
+const turn = (shared?.turn ?? 0) + 1
+return { data: { [action.id]: { ...cell, turn } }, shared: { ...shared, turn } }
+// 重新開始：之後只用更新的
+return { data: Object.fromEntries(groups.map(({ id }) => [id, null])), shared: { turn, reset: turn } }
+// 讀取
+const isCurrent = data !== null && data.turn > (shared?.reset ?? 0)
+```
+
+### 復原
+
+- 一次動作的 `data`、`shared`、`order` 與 `folded` 存成一筆，復原時也一起回到動作前。
+- AI 與控制接口用 `changes.apply` 送出的修改可以復原。之後使用者又調整過的內容會保留。
+- 主視窗裡的拖曳、按鍵與選單目前沒有復原按鈕。拖曳中可以按 Esc 取消；放開後只能再調整，或使用排法的「重新開始排列」。
 
 ## 測試
 
@@ -122,8 +157,10 @@ actions: [
 - 量到的高度和估計不同時，寬度與 `form` 不變。
 - 不修改傳入的內容；重複執行、經過 JSON 的結果都相同。
 - 存的內容壞掉時不會拋出錯誤。
-- 每一種支援的動作 (包含折疊與自己的動作) 都執行一次，位置包含超出範圍的，傳回的內容可以存檔，套用後仍然符合規則。
+- 每一種支援的動作 (包含折疊與自己的動作) 都執行一次，位置包含超出範圍的，傳回的內容可以存檔，套用後仍然符合規則。結果有 `locked` 時，不執行移動與縮放。
 - 檢查指令另外確認只有一個檔案、宣告的欄位正確，而且每次執行不超過 500 毫秒。
+
+可以自由移動的排法會執行好幾萬次動作，所以就算每次不到 0.1 毫秒，這一項也要好幾秒。檢查指令只在 5 秒內完全沒有進展時停止，不受影響；用自己的測試工具執行時要放寬時限，例如 Vitest 預設的 5 秒不夠，內建排法設成 30 秒。
 
 合格測試不知道排法想要的結果。排法特有的行為，例如換行、對齊與拖曳後的位置，要自己寫測試，寫法見[寫一種自由移動與縮放的排法](layout-plugins-free.md)的「測試」。
 
@@ -137,6 +174,7 @@ actions: [
    - 合格測試與 Web Worker 的檢查會自動包含它。
 3. 特有的行為寫在 `plugins/layouts/layouts.test.ts`，較多時放在自己的資料夾，例如 `plugins/layouts/grid/grid.test.ts`。拖曳等操作寫在 `tests/e2e/`，照 `tests/e2e/layout-free.spec.ts` 的方式。
 4. 更新列出內建排法的測試：`tests/e2e/` 的 `overview-layout.spec.ts`、`settings.spec.ts`、`smallest.spec.ts` 與 `fixtures.ts` 的 `chooseLayout`，以及 `tests/app/layouts.spec.ts` 與 `scripts/build-plugin.test.ts`。
-5. 執行 `pnpm check`，再執行 `pnpm build` 與 `pnpm check:app`。
+5. 模擬頁的截圖比對 (`tests/e2e/mockup.spec.ts`) 失敗時，先確認只有預期的地方不同，再更新模擬頁並重新產生基準圖，指令見[開發說明](development.md)的「介面」。基準圖不能用目前的畫面產生；模擬頁沒有對應的內容時，調整 `tests/e2e/scenes.ts`，不比對那一部分。
+6. 執行 `pnpm check`，再執行 `pnpm build` 與 `pnpm check:app`。
 
 內建排法有選項或存的內容時，把格式寫進 [ai-operations.md](ai-operations.md) 的 `settings.update` 或 `group.arrange`，AI 工具才知道怎麼設定。
