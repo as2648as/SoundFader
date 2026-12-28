@@ -396,6 +396,7 @@ impl Core {
         id: &str,
         name: Option<Option<String>>,
         hidden: Option<bool>,
+        folded: Option<bool>,
     ) -> Result<(), Error> {
         let name = name.map(tidy).transpose()?;
         let group = self
@@ -413,6 +414,9 @@ impl Core {
                 self.solo
                     .retain(|solo| faders.get(solo).is_none_or(|fader| fader.group != id));
             }
+        }
+        if let Some(folded) = folded {
+            group.folded = folded;
         }
         self.layout_changed = true;
         Ok(())

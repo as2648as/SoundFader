@@ -272,6 +272,8 @@ export const ja: Messages = {
   'field.values': '音量・ミュート・オプション',
   'field.hidden': '隠す',
   'field.shown': '再表示',
+  'field.folded': '折りたたむ',
+  'field.unfolded': '展開',
   'field.locked': '位置をロック',
   'field.unlocked': '位置のロックを解除',
   'field.volume': '{db} dB に設定',

@@ -272,6 +272,8 @@ export const zhCN: Messages = {
   'field.values': '音量、静音与选项',
   'field.hidden': '隐藏',
   'field.shown': '重新显示',
+  'field.folded': '折叠',
+  'field.unfolded': '展开',
   'field.locked': '锁定位置',
   'field.unlocked': '解除锁定位置',
   'field.volume': '设为 {db} dB',

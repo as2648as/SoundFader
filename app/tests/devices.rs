@@ -305,6 +305,32 @@ fn 裝置恢復與再次開啟_刪除與隱藏的推桿不再出現() {
     world.assert_no_writes();
 }
 
+/// 停止時軟體仍列出裝置；清掉插槽才是真的移除。
+#[test]
+fn 裝置移除後接回與再次開啟_折疊的群組維持折疊() {
+    let world = World::new("screen-folded");
+    connect_screen(&mut world.server.matrix());
+    let mut app = world.open();
+    app.until_ready(ROUTES + SCREEN_ROUTES);
+    let screen = app.group(SCREEN);
+    let folded = |app: &App| app.state["groups"][&screen]["folded"].clone();
+    assert_eq!(folded(&app), false);
+    app.run("group.update", json!({ "id": screen, "folded": true }));
+
+    unplug(&world, SCREEN_SLOT);
+    app.until(|state| state["groups"][&screen]["availability"] == "absent");
+    plug(&world, SCREEN_SLOT);
+    app.until_ready(ROUTES + SCREEN_ROUTES);
+    assert_eq!(folded(&app), true);
+    app.close();
+
+    let mut app = world.open();
+    app.until_ready(ROUTES + SCREEN_ROUTES);
+    assert_eq!(folded(&app), true);
+    app.close();
+    world.assert_no_writes();
+}
+
 /// 舊版只記錄「這個插件列完了」。螢幕上線後，版面有它的群組但沒有推桿。
 #[test]
 fn 舊版存檔漏掉的裝置_更新後直接補列() {

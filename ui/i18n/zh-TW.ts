@@ -272,6 +272,8 @@ export const zhTW = {
   'field.values': '音量、靜音與選項',
   'field.hidden': '隱藏',
   'field.shown': '重新顯示',
+  'field.folded': '折疊',
+  'field.unfolded': '展開',
   'field.locked': '鎖定位置',
   'field.unlocked': '解除鎖定位置',
   'field.volume': '設為 {db} dB',

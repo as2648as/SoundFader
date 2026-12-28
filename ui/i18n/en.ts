@@ -272,6 +272,8 @@ export const en: Messages = {
   'field.values': 'Volume, mute and options',
   'field.hidden': 'Hidden',
   'field.shown': 'Shown again',
+  'field.folded': 'Collapsed',
+  'field.unfolded': 'Expanded',
   'field.locked': 'Position locked',
   'field.unlocked': 'Position unlocked',
   'field.volume': 'Set to {db} dB',

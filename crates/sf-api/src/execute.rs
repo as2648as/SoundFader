@@ -39,7 +39,12 @@ impl State {
             }
             Operation::FaderRemove { id } => core.remove_fader(&id)?,
             Operation::FaderOrder { group, ids } => core.order_faders(&group, &ids)?,
-            Operation::GroupUpdate { id, name, hidden } => core.update_group(&id, name, hidden)?,
+            Operation::GroupUpdate {
+                id,
+                name,
+                hidden,
+                folded,
+            } => core.update_group(&id, name, hidden, folded)?,
             Operation::OptionItemUpdate { id, item, hidden } => {
                 core.update_option_item(&id, &item, hidden)?;
             }

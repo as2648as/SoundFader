@@ -363,7 +363,9 @@ fn 隱藏群組_解除組內的獨奏() {
     let group = desk.group(MIXER, "main");
     desk.solo(&mic, true);
 
-    desk.core.update_group(&group, None, Some(true)).unwrap();
+    desk.core
+        .update_group(&group, None, Some(true), None)
+        .unwrap();
     desk.run();
     assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
 }
