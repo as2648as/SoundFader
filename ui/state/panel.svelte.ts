@@ -358,6 +358,7 @@ export class Panel {
       isMaster: fader.master,
       title: this.#channelName(fader),
       icon: this.#icons.view(fader.icon),
+      iconIsDefault: this.#icons.isDefault(fader.icon),
       titleStyle: this.#titleStyle(fader),
       color: fader.color,
       db,

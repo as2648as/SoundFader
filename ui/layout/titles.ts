@@ -17,13 +17,13 @@ export type TitleSpace =
   | { layout: 'strips'; strips: { width: number; truncated: boolean }[] }
   | { layout: 'rows'; oneLine: boolean; faderWidth: number; rowWidth: number; truncated: boolean }
 
-/** 空間不足時，只有圖示各不相同才改成只顯示圖示。 */
-export function showIconsOnly(space: TitleSpace, iconKeys?: readonly string[]): boolean {
+/** 空間不足時，只有各不相同且不是通用回退圖示才改成只顯示圖示。 */
+export function showIconsOnly(space: TitleSpace, iconKeys?: readonly string[], hasDefaultIcon = false): boolean {
   const crowded =
     space.layout === 'strips'
       ? space.strips.some(({ width, truncated }) => width < 72 && truncated)
       : space.oneLine
         ? space.faderWidth < SHORTEST_ROW_FADER
         : space.truncated && space.rowWidth < 200
-  return crowded && (iconKeys === undefined || iconKeys.length < 2 || new Set(iconKeys).size === iconKeys.length)
+  return crowded && !hasDefaultIcon && (iconKeys === undefined || iconKeys.length < 2 || new Set(iconKeys).size === iconKeys.length)
 }

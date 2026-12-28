@@ -12,6 +12,8 @@ export interface ChannelView {
   isMaster: boolean
   title: string
   icon: Icon
+  /** 顯示的是通用回退圖示，不能取代名稱。 */
+  iconIsDefault: boolean
   titleStyle: TitleStyle
   color: string
   /** 最底是 -Infinity；null 是還沒讀到，或沒有音量。 */

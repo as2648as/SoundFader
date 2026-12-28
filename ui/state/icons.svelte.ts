@@ -32,4 +32,8 @@ export class Icons {
     const url = this.#images.get(`${icon.plugin}\n${icon.id}`)
     return url ? { kind: 'image', url } : DEFAULT
   }
+
+  isDefault(icon: ApiIcon | null): boolean {
+    return icon === null || ('plugin' in icon && !this.#images.has(`${icon.plugin}\n${icon.id}`))
+  }
 }

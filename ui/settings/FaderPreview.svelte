@@ -19,6 +19,7 @@
     isMaster: false,
     title: 'SoundFader',
     icon: { kind: 'builtin', name: 'volume-high' },
+    iconIsDefault: true,
     titleStyle: 'text',
     color: '#35e0c2',
     db: -6,

@@ -49,3 +49,18 @@ test('直向同群組有重複圖示_名稱保留文字', () => {
 test('同群組圖示各不相同_保留只顯示圖示的排法', () => {
   expect(showIconsOnly({ layout: 'rows', oneLine: true, faderWidth: 80, rowWidth: 300, truncated: true }, ['speaker', 'app-a'])).toBe(true)
 })
+
+test('橫向預設通用圖示_不取代單推桿名稱', () => {
+  expect(
+    showIconsOnly({ layout: 'rows', oneLine: true, faderWidth: 80, rowWidth: 100, truncated: true }, ['volume-high'], true),
+  ).toBe(false)
+})
+
+test('直向預設通用圖示_不取代單推桿名稱', () => {
+  expect(showIconsOnly({ layout: 'strips', strips: [{ width: 60, truncated: true }] }, ['volume-high'], true)).toBe(false)
+})
+
+test('程式圖示與自選圖示_仍可自動隱藏名稱', () => {
+  expect(showIconsOnly({ layout: 'rows', oneLine: true, faderWidth: 80, rowWidth: 100, truncated: true }, ['app:steam'])).toBe(true)
+  expect(showIconsOnly({ layout: 'strips', strips: [{ width: 60, truncated: true }] }, ['builtin:headphones'])).toBe(true)
+})

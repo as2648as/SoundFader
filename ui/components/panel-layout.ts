@@ -30,19 +30,22 @@ export function fitTitles(view: HTMLElement) {
     group.removeAttribute('data-icons-only')
     const groupRows = [...group.querySelectorAll<HTMLElement>('[data-row]')]
     const groupStrips = [...group.querySelectorAll<HTMLElement>('[data-strip]')]
-    const iconKeys = [...group.querySelectorAll<HTMLElement>('[data-title-icon]')].map((icon) => {
+    const titleIcons = [...group.querySelectorAll<HTMLElement>('[data-title-icon]')]
+    const iconKeys = titleIcons.map((icon) => {
       const rendered = icon.firstElementChild
       return rendered?.tagName === 'IMG'
         ? `image:${rendered.getAttribute('src') ?? ''}`
         : `svg:${rendered?.querySelector('path')?.getAttribute('d') ?? ''}`
     })
+    const hasDefaultIcon = titleIcons.some((icon) => icon.hasAttribute('data-default-icon'))
     const useIcons =
       (groupRows.length > 0 &&
-        showIconsOnly({ layout: 'rows', ...measureRow(groupRows[0]), truncated: groupRows.some(cut) }, iconKeys)) ||
+        showIconsOnly({ layout: 'rows', ...measureRow(groupRows[0]), truncated: groupRows.some(cut) }, iconKeys, hasDefaultIcon)) ||
       (groupStrips.length > 0 &&
         showIconsOnly(
           { layout: 'strips', strips: groupStrips.map((strip) => ({ width: strip.offsetWidth, truncated: cut(strip) })) },
           iconKeys,
+          hasDefaultIcon,
         ))
     if (useIcons) {
       group.setAttribute('data-icons-only', '')

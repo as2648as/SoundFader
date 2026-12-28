@@ -176,6 +176,19 @@ test('插件還沒連線_連線後才取得圖示', async () => {
   expect(icons()).toBe(1)
 })
 
+test('通用預設圖示_標示為回退圖示，明確自選的圖示則不是', async () => {
+  connection.core.addManyOutputs()
+  await settle()
+  await connection.core.request('fader.update', { id: 'm2', icon: null })
+  await settle()
+  expect(fader('m2').icon).toEqual({ kind: 'builtin', name: 'volume-high' })
+  expect(fader('m2').iconIsDefault).toBe(true)
+
+  await connection.core.request('fader.update', { id: 'm2', icon: 'headphones' })
+  await settle()
+  expect(fader('m2').iconIsDefault).toBe(false)
+})
+
 test('整體標題設定與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
   const styles = () => panel.groups.slice(0, 2).map((group) => group.titleStyle)
   expect(styles()).toEqual(['text', 'text'])

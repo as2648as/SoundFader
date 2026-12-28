@@ -35,7 +35,11 @@
   onclick={onselect ?? openMenu}
   {onkeydown}
 >
-  <span class="icon" data-title-icon><Icon icon={channel.icon} /></span>
+  <span
+    class="icon"
+    data-title-icon
+    data-default-icon={channel.iconIsDefault ? '' : undefined}
+  ><Icon icon={channel.icon} /></span>
   {#if channel.titleStyle !== 'icon'}<span class="text" data-title-text>{channel.title}</span>{/if}
 </button>
 
