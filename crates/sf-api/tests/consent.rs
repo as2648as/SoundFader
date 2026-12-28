@@ -283,3 +283,29 @@ fn 推桿換成AI新建的路由_AI復原先前的靜音也不會讓它出聲() 
         .unwrap();
     assert_eq!(rig.software[MIXER].values["chat>main.mute"], on(true));
 }
+
+#[test]
+fn AI折疊群組_使用者同意後才折疊並說明改了什麼() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let group = rig.group("main");
+    let ai = rig.ai();
+    let folded = |rig: &mut Rig| rig.state()["groups"][&group]["folded"].clone();
+
+    let fold = json!({ "id": group, "folded": true });
+    let pending = rig.call(ai, "group.update", fold).unwrap();
+    assert_eq!(folded(&mut rig), false);
+    rig.run(
+        "message.act",
+        json!({ "id": pending["message"], "button": "accept" }),
+    );
+    assert_eq!(folded(&mut rig), true);
+    let items = rig.messages("change.applied").remove(0)["items"].clone();
+    assert_eq!(items[0]["body"][0]["key"], "field.folded");
+
+    let unfold = json!({ "ops": [
+        { "method": "group.update", "params": { "id": group, "folded": false } },
+    ]});
+    let preview = rig.call(ai, "changes.preview", unfold).unwrap();
+    assert_eq!(preview["items"][0]["body"][0]["key"], "field.unfolded");
+}

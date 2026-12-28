@@ -46,6 +46,8 @@ export interface GroupView {
   /** 裝置停止或已移除。 */
   absent: boolean
   hidden: boolean
+  /** 總覽只顯示名稱與總推桿。 */
+  folded: boolean
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前符合的系統裝置選項，例如預設輸出。 */

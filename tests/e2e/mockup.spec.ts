@@ -16,7 +16,7 @@ for (const { name, width, height, levels, ours, click, allowedPixels = usualPixe
     await page.clock.setFixedTime(NOW)
     await openPanel(page, levels)
     await page.evaluate(ours)
-    if (click) await page.click(click.ours)
+    if (click) await page.click(click.ours, { button: click.button })
     await page.mouse.move(0, 0)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await expect(page).toHaveScreenshot(`${name}.png`, {

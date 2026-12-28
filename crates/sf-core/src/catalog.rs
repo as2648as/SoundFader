@@ -101,6 +101,7 @@ impl Core {
                     plugin: name.to_owned(),
                     name: None,
                     hidden: None,
+                    folded: false,
                     order: vec![id.clone()],
                     look: Look::default(),
                     slot: None,

@@ -529,6 +529,13 @@ fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
             "field.shown"
         }));
     }
+    if old.folded != group.folded {
+        body.push(Say::key(if group.folded {
+            "field.folded"
+        } else {
+            "field.unfolded"
+        }));
+    }
     body.extend(look_changes(&old.look, &group.look, old.slot, group.slot));
     body
 }

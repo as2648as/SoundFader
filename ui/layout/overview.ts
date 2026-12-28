@@ -13,9 +13,10 @@ export interface StripKind {
   iconOnly: boolean
 }
 
-/** 總覽每張卡片的最小寬度：直向依推桿最多的那一組，各卡片才會等寬。 */
+/** 總覽每張卡片的最小寬度：直向依推桿最多的那一組，各卡片才會等寬。`groups` 不包含折疊的群組。 */
 export function cardWidth(groups: readonly (readonly StripKind[])[], direction: 'vertical' | 'horizontal'): number {
-  if (direction === 'horizontal') return ROW_CARD_WIDTH
+  // 折疊的群組都是橫向推桿
+  if (direction === 'horizontal' || groups.length === 0) return ROW_CARD_WIDTH
   const widths = groups.map((strips) =>
     strips.reduce(
       (width, { isMaster, iconOnly }) =>
@@ -25,6 +26,13 @@ export function cardWidth(groups: readonly (readonly StripKind[])[], direction: 
   )
   return Math.max(0, ...widths)
 }
+
+/** 有群組折疊時每列的高度，和 MainView 的 grid-auto-rows 一致。 */
+const PACKED_ROW = 2
+const CARD_GAP = 10
+
+/** 這個高度的卡片加上間距要跨過幾列。 */
+export const packedRows = (height: number) => Math.ceil((height + CARD_GAP) / PACKED_ROW)
 
 /**
  * 橫向自動高度：把剩下的空間平均分給每一列，但有上限，群組才不會一直擴張。

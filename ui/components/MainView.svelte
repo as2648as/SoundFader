@@ -14,7 +14,8 @@
   import OutputGroup from './OutputGroup.svelte'
   import OutputNav from './OutputNav.svelte'
   import PadArea from './PadArea.svelte'
-  import { fadeEdges, fillRows, fitTitles } from './panel-layout.ts'
+  import { fadeEdges, fillRows, fitTitles, packCards, unpackCards } from './panel-layout.ts'
+  import { watchPanning } from './panning.ts'
 
   interface Props {
     panel: Panel
@@ -66,8 +67,10 @@
   function arrange(view: HTMLElement) {
     void [shape, locale.current]
     const update = () => {
+      unpackCards(view)
       fitTitles(view)
       fillRows(view)
+      packCards(view)
       fadeEdges(view)
     }
     const observer = new ResizeObserver(update)
@@ -78,9 +81,11 @@
 
   const height = $derived(single ? null : settings.heights[direction])
   const stripKinds = $derived(
-    panel.groups.map(({ channels }) =>
-      channels.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
-    ),
+    panel.groups
+      .filter(({ folded }) => !folded)
+      .map(({ channels }) =>
+        channels.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
+      ),
   )
   const minCard = $derived(cardWidth(stripKinds, direction))
   const columns = $derived(
@@ -98,7 +103,7 @@
       settings.soloButton,
       editor.active,
       (single ? [group] : panel.groups).map(
-        (g) => g && [g.name, g.hidden, g.titleOptions, g.channels.map((c) => [c.title, c.titleStyle, c.missing])],
+        (g) => g && [g.name, g.hidden, g.folded, g.titleOptions, g.channels.map((c) => [c.title, c.titleStyle, c.missing])],
       ),
     ]),
   )
@@ -128,7 +133,7 @@
   onopen={onoutputs}
 >
   <div class="content">
-    <main class={['scroll', { open: editor.selection }]}>
+    <main class={['scroll', { open: editor.selection }]} {@attach watchPanning}>
       {#if single && group?.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
       {#if single && group}<GroupOptions {group} onmenu={(x, y) => onchannelmenu(group.id, x, y)} />{/if}
       <div class={['frame', { fills }]}>
@@ -159,13 +164,28 @@
               style:grid-template-columns={columns}
             >
               {#each panel.groups as shown (shown.id)}
-                <section class={['card', { hidden: shown.hidden }]} data-group={shown.id} aria-label={shown.name}>
+                <section
+                  class={['card', { hidden: shown.hidden }]}
+                  data-group={shown.id}
+                  data-folded={shown.folded ? '' : undefined}
+                  aria-label={shown.name}
+                >
                   {#if shown.hidden}<HiddenGroup onshow={() => void editor.setHidden(shown.id, false)} />{/if}
                   <GroupTitle
                     group={shown}
+                    soloButton={settings.soloButton}
                     onmenu={(x, y) => onchannelmenu(shown.id, x, y)}
+                    ontoggle={() => panel.setFolded([shown.id], !shown.folded)}
                   />
-                  <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />
+                  <OutputGroup
+                    group={shown}
+                    {direction}
+                    look={settings}
+                    effects={settings.effects}
+                    {events}
+                    compact
+                    folded={shown.folded}
+                  />
                 </section>
               {/each}
             </div>
@@ -319,6 +339,25 @@
       > :global(.group) {
         flex: 1 0 auto;
       }
+    }
+  }
+
+  .card[data-folded] {
+    padding-bottom: 6px;
+  }
+
+  /* 有群組折疊時由 packCards 排列，不再拉高卡片填滿視窗 */
+  .view .cards:global([data-packed]) {
+    flex: none;
+    grid-auto-flow: row dense;
+    grid-auto-rows: 2px;
+    row-gap: 0;
+    align-items: start;
+  }
+
+  @container card (max-width: 145px) {
+    .card[data-folded] {
+      padding-inline: 4px;
     }
   }
 

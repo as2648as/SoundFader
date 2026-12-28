@@ -71,6 +71,8 @@ export interface Group {
   defaultName: Say
   icon: ApiIcon | null
   hidden: boolean
+  /** 總覽只顯示名稱與總推桿。 */
+  folded: boolean
   listed: boolean
   availability: Availability
   online: boolean
@@ -377,7 +379,7 @@ export interface Methods {
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
   'group.order': [params: { ids: string[] }, result: Nothing]
-  'group.update': [params: ById & { name?: string | null; hidden?: boolean }, result: Nothing]
+  'group.update': [params: ById & { name?: string | null; hidden?: boolean; folded?: boolean }, result: Nothing]
   'changes.undo': [params: { undo: string }, result: Nothing]
   'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h' | 'mode'> & Partial<PadSetup>, result: ById]
   'pad.update': [params: ById & PadChange, result: Nothing]

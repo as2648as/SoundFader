@@ -36,6 +36,8 @@ export interface EditorHost {
   /** 單一輸出目前顯示的群組；沒有任何群組時是 null。 */
   shownGroup: () => string | null
   showGroup: (id: string) => void
+  /** 推桿在折疊的群組裡時先展開。 */
+  unfoldFor: (id: string) => void
   /** 看得到的推桿或需要的來源電平改變了。 */
   refreshMeters: () => void
 }
@@ -115,6 +117,7 @@ export class Editor {
   openChannel(id: string) {
     this.enter()
     this.host.showGroup(this.host.data().faders[id]?.group ?? id)
+    this.host.unfoldFor(id)
     this.select({ kind: 'channel', id })
   }
 

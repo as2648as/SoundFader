@@ -123,6 +123,7 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         let group = &state["groups"][id.as_str()?];
         let mut output = json!({ "id": id, "name": group_name(group, texts) });
         set(&mut output, "hidden", &group["hidden"], &json!(false));
+        set(&mut output, "folded", &group["folded"], &json!(false));
         set(
             &mut output,
             "device",

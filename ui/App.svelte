@@ -136,12 +136,18 @@
     inSettings = !inSettings
   }
 
+  /** 展開折疊的群組後會重新排列，排好才知道要捲到哪裡。 */
+  async function arranged() {
+    await tick()
+    await new Promise(requestAnimationFrame)
+  }
+
   async function jump(target: Jump) {
     close()
     inSettings = false
     panel?.hideToast()
     panel?.reveal(target)
-    await tick()
+    await arranged()
     show(target, 'nearest')
   }
 
@@ -149,7 +155,7 @@
   async function edit(id: string) {
     close(true)
     panel?.editor.openChannel(id)
-    await tick()
+    await arranged()
     show({ type: 'fader', id }, 'center')
   }
 

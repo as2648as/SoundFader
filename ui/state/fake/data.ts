@@ -328,6 +328,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       defaultName: name,
       icon: { builtin: icon },
       hidden: false,
+      folded: false,
       listed: true,
       availability: 'active',
       online: true,

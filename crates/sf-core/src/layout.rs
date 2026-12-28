@@ -64,6 +64,9 @@ pub struct GroupLayout {
     pub plugin: String,
     pub name: Option<String>,
     pub hidden: Option<bool>,
+    /// 總覽只顯示名稱與總推桿；舊的存檔沒有
+    #[serde(default)]
+    pub folded: bool,
     /// 包含總推桿 (群組自己的識別碼)，以及曾經在這裡的推桿，它們回來時才能回到原位
     pub order: Vec<Id>,
     /// 總推桿

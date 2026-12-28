@@ -111,6 +111,8 @@ operations! {
         name: Option<Option<String>>,
         #[serde(default)]
         hidden: Option<bool>,
+        #[serde(default)]
+        folded: Option<bool>,
     }
     "option.item.update" Edit OptionItemUpdate { id: Key, item: String, hidden: bool }
     "group.order" Edit GroupOrder { ids: Vec<Id> }

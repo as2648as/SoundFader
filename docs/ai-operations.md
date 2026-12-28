@@ -32,7 +32,8 @@
 - `fader.remove`：`{"id"}`
   - 只限 `removable` 的推桿，其他的改用 `hidden`。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`
-- `group.update`：`{"id", "name"?, "hidden"?}`
+- `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
+  - `folded` 讓總覽只顯示這個輸出的名稱與總推桿。
 - `group.order`：`{"ids": [依順序的輸出]}`
 
 ## 按鈕

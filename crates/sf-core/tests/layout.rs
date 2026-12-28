@@ -340,7 +340,7 @@ fn 裝置移除後接回_群組回到原位並保留名稱() {
     desk.connect(APPS);
     let speakers = desk.group(APPS, "speakers");
     desk.core
-        .update_group(&speakers, Some(Some("喇叭".to_owned())), None)
+        .update_group(&speakers, Some(Some("喇叭".to_owned())), None, None)
         .unwrap();
     let catalog = desk.software[APPS].catalog.clone();
     let order = desk.core.layout().group_order.clone();

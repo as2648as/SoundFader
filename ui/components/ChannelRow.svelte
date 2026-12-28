@@ -17,9 +17,11 @@
     effects: Effects
     events: ChannelEvents
     compact?: boolean
+    /** 折疊的群組只留這一列，名稱已經在群組標題。 */
+    folded?: boolean
   }
 
-  let { channel, look, effects, events, compact = false }: Props = $props()
+  let { channel, look, effects, events, compact = false, folded = false }: Props = $props()
 
   const board = useMeters()
   const disabled = $derived(!channel.enabled || channel.db === null)
@@ -38,6 +40,7 @@
     'row',
     {
       compact,
+      folded,
       master: channel.isMaster,
       solo: look.soloButton,
       idle: channel.idle,
@@ -49,22 +52,24 @@
     },
   ]}
   data-channel={channel.id}
-  data-row
+  data-row={folded ? undefined : ''}
   data-master={channel.isMaster ? '' : undefined}
   aria-label={channel.title}
   style:--channel={channel.color}
   {@attach (element) => board.overload(() => [channel.id], element)}
 >
   {#if channel.aiMark}<AiMark mark={channel.aiMark} />{/if}
-  <div class="title">
-    {#if events.edit}<Grip {channel} edit={events.edit} horizontal />{/if}
-    <ChannelTitle
-      {channel}
-      onmenu={(x, y) => events.menu(channel.id, x, y)}
-      onselect={events.edit && (() => events.edit!.select(channel.id))}
-      onkeydown={ontitlekeydown}
-    />
-  </div>
+  {#if !folded}
+    <div class="title">
+      {#if events.edit}<Grip {channel} edit={events.edit} horizontal />{/if}
+      <ChannelTitle
+        {channel}
+        onmenu={(x, y) => events.menu(channel.id, x, y)}
+        onselect={events.edit && (() => events.edit!.select(channel.id))}
+        onkeydown={ontitlekeydown}
+      />
+    </div>
+  {/if}
   <div class="fader"><Fader {channel} {look} {effects} {events} {disabled} {compact} horizontal /></div>
   <div class={['level', { silent: channel.silent }]}>
     {#if channel.missing === 'unbound'}
@@ -286,6 +291,38 @@
 
     .level {
       display: none;
+    }
+  }
+
+  /* 折疊的群組：推桿盡量長，不受上面各種寬度的排列影響 */
+  .compact.folded {
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1fr) 38px 40px;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 2px;
+    background: none;
+
+    > * {
+      grid-area: auto;
+      margin: 0;
+    }
+  }
+
+  @container card (max-width: 220px) {
+    .compact.folded {
+      grid-template-columns: minmax(0, 1fr) 32px;
+
+      > .level {
+        display: none;
+      }
+    }
+  }
+
+  @container card (max-width: 145px) {
+    .compact.folded {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
     }
   }
 

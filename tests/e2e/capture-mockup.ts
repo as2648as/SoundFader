@@ -48,14 +48,18 @@ for (const batch of batches) await Promise.all(
   batch.map(async ({ name, width, height, levels, mockup, click }) => {
     const tab = await browser.newPage({ viewport: { width, height }, ...PAGE })
     await tab.clock.setFixedTime(NOW)
-    await tab.addInitScript((still) => (window.stillLevels = still), levels)
+    await tab.addInitScript((still) => {
+      window.stillLevels = still
+      // 截圖時會收到大小改變的事件，模擬頁有群組折疊時會用補位後的版面重算列高，和重新繪製的結果不同
+      window.addEventListener('resize', (event) => event.stopImmediatePropagation())
+    }, levels)
     await tab.route('http://mockup/', (route) => route.fulfill({ contentType: 'text/html', body: page }))
     await tab.goto('http://mockup/')
     await tab.addStyleTag({ content: WINDOW_ONLY })
     await tab.evaluate(() => (window.mockup.state.bg = 'solid'))
     await tab.evaluate(mockup)
     await tab.evaluate(() => window.mockup.render())
-    if (click && click.mockup !== 'body') await tab.click(click.mockup)
+    if (click && click.mockup !== 'body') await tab.click(click.mockup, { button: click.button })
     await tab.mouse.move(0, 0)
     await tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await tab.screenshot({ path: path.join(output, `${name}.png`), ...screenshotOptions })
