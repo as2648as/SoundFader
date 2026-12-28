@@ -15,6 +15,7 @@
   import OutputNav from './OutputNav.svelte'
   import PadArea from './PadArea.svelte'
   import { fadeEdges, fillRows, fitTitles, packCards, unpackCards } from './panel-layout.ts'
+  import { watchPanning } from './panning.ts'
 
   interface Props {
     panel: Panel
@@ -133,7 +134,7 @@
   onopen={onoutputs}
 >
   <div class="content">
-    <main class={['scroll', { open: editor.selection }]}>
+    <main class={['scroll', { open: editor.selection }]} {@attach watchPanning}>
       {#if single && group?.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
       {#if single && group}<GroupOptions {group} onmenu={(x, y) => onchannelmenu(group.id, x, y)} />{/if}
       <div class={['frame', { fills }]}>

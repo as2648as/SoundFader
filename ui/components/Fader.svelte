@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { FaderWheel } from '../layout/fader-wheel.ts'
   import { clampDb, dbAt, formatDb, MIN_DB, positionOf, tickBackground } from '../layout/fader.ts'
   import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
   import { useMeters } from './context.ts'
   import Meter from './Meter.svelte'
+  import { isPanning } from './panning.ts'
 
   interface Props {
     channel: ChannelView
@@ -87,13 +89,19 @@
   /** 完整特效下，色條跟著聲音變亮。 */
   const glow = (element: HTMLElement) => board.glow(id, meterInside ? 'fader' : 'linear', element)
 
+  const fromWheel = new FaderWheel()
+
   // 滾輪要能阻止畫面捲動，所以不能用 Svelte 預設的 passive 監聽
   function wheel(element: HTMLElement) {
     const onwheel = (event: WheelEvent) => {
+      if (isPanning(event as WheelEvent & { currentTarget: HTMLElement })) return
       event.preventDefault()
       const delta = event.deltaY || event.deltaX
       if (delta === 0 || disabled) return
-      nudge((delta < 0 ? 1 : -1) * (event.shiftKey ? look.fineStep : look.step))
+      const from = Math.max(MIN_DB, level)
+      const change = (delta < 0 ? 1 : -1) * (event.shiftKey ? look.fineStep : look.step)
+      const to = fromWheel.next(from, change, event.timeStamp)
+      if (to !== from) set(to)
     }
     element.addEventListener('wheel', onwheel, { passive: false })
     return () => element.removeEventListener('wheel', onwheel)
