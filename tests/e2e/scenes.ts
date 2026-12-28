@@ -28,7 +28,7 @@ export interface Scene {
   mockup: () => void
   ours: () => void | Promise<void>
   /** 兩邊都用滑鼠執行的操作，值是各自的選擇器。 */
-  click?: { mockup: string; ours: string }
+  click?: { mockup: string; ours: string; button?: 'right' }
   /** 容許的不同像素數，沒寫時見 mockup.spec.ts。 */
   allowedPixels?: number
 }
@@ -167,6 +167,8 @@ export const SCENES: Scene[] = [
     ours: () =>
       window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' }, heights: { vertical: 300 } }),
     click: { mockup: 'body', ours: '[aria-label="推桿高度"]' },
+    // 視窗的陰影蓋到畫面切換按鈕，圖示的位置差異比平常多
+    allowedPixels: 220,
   },
   {
     name: 'overview-horizontal-fixed-height',
@@ -175,6 +177,104 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { view: 'all', hr: 80 }),
     ours: () => window.panel.updateSettings({ view: 'overview', heights: { horizontal: 80 } }),
+  },
+  {
+    name: 'fold-horizontal',
+    width: 1180,
+    height: 800,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      const { state } = window.mockup
+      state.view = 'all'
+      for (const output of state.outs) output.fold = ['dac', 'phone'].includes(output.id)
+    },
+    ours: () => {
+      window.fakeCore.setWindows(true)
+      window.panel.updateSettings({ view: 'overview' })
+      window.panel.setFolded(['dac', 'phone'], true)
+    },
+  },
+  {
+    // 裡面有推桿過載與獨奏
+    name: 'fold-vertical-solo-overload',
+    width: 1180,
+    height: 800,
+    levels: { ...LEVELS, f2: [2, 1], f6: [3, 3] },
+    mockup: () => {
+      const { state } = window.mockup
+      state.view = 'all'
+      state.dirs.all = 'v'
+      for (const output of state.outs) output.fold = output.id !== 'vmic'
+      state.fad[1].solo = true
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.panel.setFolded(['dac', 'win', 'phone'], true)
+      window.panel.setSolo('f2', true)
+    },
+  },
+  {
+    name: 'fold-all-vertical',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      const { state } = window.mockup
+      state.view = 'all'
+      state.dirs.all = 'v'
+      for (const output of state.outs) output.fold = true
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.panel.setFolded(['dac', 'win', 'vmic', 'phone'], true)
+    },
+  },
+  {
+    name: 'fold-four-columns',
+    width: 760,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      const { state } = window.mockup
+      Object.assign(state, { view: 'all', cols: '4' })
+      for (const output of state.outs) output.fold = output.id !== 'win'
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview', columns: 4 })
+      window.panel.setFolded(['dac', 'vmic', 'phone'], true)
+    },
+  },
+  {
+    name: 'fold-smallest',
+    width: 400,
+    height: 520,
+    levels: LEVELS,
+    mockup: () => {
+      const { state } = window.mockup
+      state.view = 'all'
+      for (const output of state.outs) output.fold = output.id !== 'win'
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview' })
+      window.panel.setFolded(['dac', 'vmic', 'phone'], true)
+    },
+  },
+  {
+    name: 'fold-menu',
+    width: 1180,
+    height: 800,
+    levels: LEVELS,
+    mockup: () => {
+      const { state } = window.mockup
+      state.view = 'all'
+      for (const output of state.outs) output.fold = output.id !== 'dac'
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview' })
+      window.panel.setFolded(['win', 'vmic', 'phone'], true)
+    },
+    click: { mockup: '.card:has([data-list=dac]) h3', ours: '[data-group=dac] h3', button: 'right' },
   },
   {
     name: 'meter-separate-vertical',

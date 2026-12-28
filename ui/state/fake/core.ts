@@ -895,8 +895,9 @@ export class FakeCore implements Connection {
       this.#groupOrder = rearrange(this.#groupOrder, ids)
       return {}
     },
-    'group.update': ({ id, name, hidden }) => {
+    'group.update': ({ id, name, hidden, folded }) => {
       const group = this.#state.groups[id]
+      if (folded !== undefined) group.folded = folded
       if (name !== undefined) group.name = name?.trim() || null
       if (hidden !== undefined) {
         group.hidden = hidden

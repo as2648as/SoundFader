@@ -12,23 +12,32 @@
     direction: Direction
     /** 單一輸出的尺寸較大，總覽放在卡片內。 */
     compact: boolean
+    /** 只留總推桿，固定用橫向。 */
+    folded?: boolean
   }
 
-  let { group, look, effects, events, direction, compact }: Props = $props()
+  let { group, look, effects, events, direction: wanted, compact, folded = false }: Props = $props()
 
-  const twoLines = $derived(group.channels.some((channel) => channel.titleStyle === 'both'))
+  const direction = $derived(folded ? 'horizontal' : wanted)
+  const channels = $derived(
+    folded
+      ? // 看不到的推桿被 AI 改過時，標示在總推桿上
+        group.channels.filter((channel) => channel.isMaster).map((master) => ({ ...master, aiMark: group.aiMark }))
+      : group.channels,
+  )
+  const twoLines = $derived(channels.some((channel) => channel.titleStyle === 'both'))
 </script>
 
 <div
   class={['group', direction, 'scroll', { compact, offline: !group.online || group.absent }]}
-  data-rows={direction === 'horizontal' ? '' : undefined}
+  data-rows={direction === 'horizontal' && !folded ? '' : undefined}
   data-two-lines={direction === 'vertical' && twoLines ? '' : undefined}
 >
-  {#each group.channels as channel (channel.id)}
+  {#each channels as channel (channel.id)}
     {#if direction === 'vertical'}
       <ChannelStrip {channel} {look} {effects} {events} {compact} />
     {:else}
-      <ChannelRow {channel} {look} {effects} {events} {compact} />
+      <ChannelRow {channel} {look} {effects} {events} {compact} {folded} />
     {/if}
   {/each}
 </div>

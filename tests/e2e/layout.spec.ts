@@ -125,6 +125,8 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
           let left = box.left - 1
           return [...title.querySelectorAll('h3, .badge, button')].flatMap((element) => {
             const item = element.getBoundingClientRect()
+            // 很窄時虛擬音效只能從右鍵選單改
+            if (item.width === 0) return []
             const fits = item.left >= left - 1 && item.right <= box.right + 1
             left = item.right
             const inside = item.top >= box.top - 1 && item.bottom <= box.bottom + 1

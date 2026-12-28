@@ -43,7 +43,15 @@ import type {
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
 
 /** 右鍵選單的項目代號；選項的項目另外加上選項的識別碼。 */
-const MENU = { mute: 'mute', solo: 'solo', hide: 'hide', option: 'option' } as const
+const MENU = {
+  mute: 'mute',
+  solo: 'solo',
+  fold: 'fold',
+  foldOthers: 'foldOthers',
+  unfoldAll: 'unfoldAll',
+  hide: 'hide',
+  option: 'option',
+} as const
 
 const fromDb = (db: Db) => (db === '-inf' ? -Infinity : db)
 const toDb = (db: number): Db => (db <= MIN_DB ? '-inf' : db)
@@ -94,6 +102,7 @@ export class Panel {
       groupName: this.#groupName,
       shownGroup: () => this.selectedGroup?.id ?? null,
       showGroup: (id) => this.selectGroup(id),
+      unfoldFor: this.#unfoldFor,
       refreshMeters: () => void this.#subscribeMeters(),
     })
   }
@@ -260,6 +269,7 @@ export class Panel {
       online: group.online,
       absent: group.availability === 'absent',
       hidden: group.hidden,
+      folded: group.folded,
       channels,
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
@@ -407,6 +417,21 @@ export class Panel {
     this.#send(this.#request('settings.update', change))
   }
 
+  setFolded(ids: readonly string[], folded: boolean) {
+    const { groups } = this.#data
+    const changed = ids.filter((id) => groups[id].folded !== folded)
+    // 先套用再送出，展開後才能立刻捲到裡面的推桿
+    const next = Object.fromEntries(changed.map((id) => [id, { ...groups[id], folded }]))
+    this.#snapshot = { ...this.#data, groups: { ...groups, ...next } }
+    for (const id of changed) this.run('group.update', { id, folded })
+  }
+
+  /** 總覽折疊的群組看不到裡面的推桿，跳到它之前先展開。 */
+  #unfoldFor = (id: string) => {
+    const fader = this.#data.faders[id]
+    if (fader && !fader.master && this.settings.view === 'overview') this.setFolded([fader.group], false)
+  }
+
   /** 拖曳開始與結束。拖曳中核心不會用讀回的值改這支推桿。 */
   hold = (id: string, held: boolean) => {
     // 放開時一定要送出最後的值，而且要在 fader.hold 之前
@@ -539,6 +564,15 @@ export class Panel {
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }
+    if (isGroup && this.settings.view === 'overview') {
+      const others = this.#visibleGroups.filter((other) => other.id !== id)
+      const items = [item('action', MENU.fold, t(group.folded ? 'unfoldGroup' : 'foldGroup'), false, true)]
+      if (others.length > 0) {
+        const kind = others.every((other) => other.folded) ? 'unfoldAll' : 'foldOthers'
+        items.push(item('action', MENU[kind], t(kind), false, true))
+      }
+      sections.push({ heading: null, items })
+    }
     const { hidden } = isGroup ? group : fader
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
     const hideNote = hidden ? '' : t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
@@ -553,6 +587,12 @@ export class Panel {
     if (kind === MENU.option) return this.#confirmable('option.set', { id: option, item })
     if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
+    else if (kind === MENU.fold) this.setFolded([id], !this.#data.groups[id].folded)
+    else if (kind === MENU.foldOthers || kind === MENU.unfoldAll) {
+      const shown = this.#visibleGroups.map((group) => group.id)
+      this.setFolded(kind === MENU.unfoldAll ? shown : [id], false)
+      if (kind === MENU.foldOthers) this.setFolded(shown.filter((other) => other !== id), true)
+    }
     else if (kind === MENU.hide) {
       const { hidden } = this.#data.groups[id] ?? fader
       void this.editor.setHidden(id, !hidden)
@@ -631,6 +671,7 @@ export class Panel {
     // 隱藏的項目只有編輯版面時看得到
     if (group.hidden || this.#data.faders[id]?.hidden) this.editor.enter()
     this.selectGroup(group.id)
+    this.#unfoldFor(id)
   }
 
   #announce(message: Message) {

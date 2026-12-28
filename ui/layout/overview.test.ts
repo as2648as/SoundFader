@@ -13,6 +13,10 @@ test('推桿只顯示圖示_卡片較窄', () => {
   expect(cardWidth([[strip(true), master]], 'vertical')).toBe(206)
 })
 
+test('沒有展開的群組_直向也用橫向卡片的寬度', () => {
+  expect(cardWidth([], 'vertical')).toBe(290)
+})
+
 test('橫向總覽_卡片固定最小寬度', () => {
   expect(cardWidth([[strip(), master]], 'horizontal')).toBe(290)
 })
