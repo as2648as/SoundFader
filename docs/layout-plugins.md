@@ -59,7 +59,7 @@
    pnpm dlx esbuild layouts.ts --bundle --format=esm --outfile=layouts.js
    ```
 
-   - 型別從 SoundFader 原始碼的 `ui/layout-plugins/api.ts` 匯入，只用 `import type`，見下面的「型別」。`plugins/demo/layouts.ts` 的 `stack` 是同一種排法的 TypeScript 寫法，`favorites` 另外用到所有選填的能力。
+   - 型別從 SoundFader 原始碼的 `ui/layout-plugins/api.ts` 匯入，只用 `import type`，見下面的「型別」。`plugins/demo/layouts.ts` 的 `stack` 是同一種排法的 TypeScript 寫法，`favorites` 另外示範挑選推桿、自行處理折疊、自己的動作與分區。
 
 4. 在 SoundFader 的 repo 檢查，修正列出的問題：
 
