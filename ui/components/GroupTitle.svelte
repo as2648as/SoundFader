@@ -140,10 +140,25 @@
   }
 
   small {
+    flex: none;
     color: var(--dim);
     font-size: 11px;
     font-weight: 400;
     line-height: 14px;
+    white-space: nowrap;
+  }
+
+  /* 放不下時先隱藏摘要，名稱與狀態比較重要；設定頁仍看得到完整資訊 */
+  @container card (max-width: 360px) {
+    .group-title:has(:global(.options)) small {
+      display: none;
+    }
+  }
+
+  @container card (max-width: 240px) {
+    small {
+      display: none;
+    }
   }
 
   @container card (max-width: 290px) {
@@ -169,9 +184,14 @@
         display: none;
       }
     }
+
+    /* 多了獨奏的標籤，名稱會沒有空間 */
+    .folded:has(> b) :global(.options) {
+      display: none;
+    }
   }
 
-  @container card (max-width: 100px) {
+  @container card (max-width: 130px) {
     .group-title :global(.options button) {
       display: none;
     }

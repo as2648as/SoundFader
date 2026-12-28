@@ -109,6 +109,7 @@ export class FakeCore implements Connection {
   chosenImage: string | null | Error = null
   /** 使用者改過的插件設定。 */
   #configured: Record<string, Record<string, SettingValue>> = {}
+  #windowsSummary: Plugin['summary'] = null
   /** 開啟過的插件視窗。 */
   readonly openedWindows: string[] = []
   #armed: string | null = null
@@ -257,7 +258,7 @@ export class FakeCore implements Connection {
     if (id === 'external') return externalPage(values)
     if (id === 'windows') {
       const device = (option: string) => nameOf(options[`windows/${option}`]?.value)
-      return windowsPage(device('default'), device('communications'))
+      return { ...windowsPage(device('default'), device('communications')), summary: this.#windowsSummary }
     }
     const outputs = this.#groupOrder.filter((group) => groups[group].plugin === id)
     const slots: Record<string, string> = { dac: 'ASIO32 · Topping USB Audio Device', win: 'WIN1', vmic: 'VAIO1', phone: 'VBAN1' }
@@ -679,6 +680,11 @@ export class FakeCore implements Connection {
 
   setPluginState(id: PluginId, state: Plugin['state']) {
     this.#scene(() => (this.#state.plugins[id].state = state))
+  }
+
+  /** Windows 沒有摘要；加上後，群組標題會同時有摘要與虛擬音效。 */
+  addWindowsSummary(value: string) {
+    this.#scene(() => (this.#windowsSummary = { name: value, value }))
   }
 
   setWindows(on: boolean) {

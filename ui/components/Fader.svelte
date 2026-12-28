@@ -101,10 +101,10 @@
       event.preventDefault()
       const delta = event.deltaY || event.deltaX
       if (delta === 0 || disabled) return
-      const from = Math.max(MIN_DB, level)
       const change = (delta < 0 ? 1 : -1) * (event.shiftKey ? look.fineStep : look.step)
-      const to = fromWheel.next(from, change, event.timeStamp)
-      if (to !== from) set(to)
+      const to = clampDb(fromWheel.next(Math.max(MIN_DB, level), change, event.timeStamp), channel.maxDb)
+      // 停在 0 dB、已經到頂或到底時不變，不要重送
+      if (change > 0 ? to > level : to < level) events.level(id, to)
     }
     element.addEventListener('wheel', onwheel, { passive: false })
     return () => element.removeEventListener('wheel', onwheel)
