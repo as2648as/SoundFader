@@ -7,7 +7,7 @@ use serde_json::{Value as Json, json};
 use crate::link::Problem;
 
 /// 可以放進 `ops` 的操作，都寫在 `docs/ai-operations.md`。
-pub const METHODS: [&str; 18] = [
+pub const METHODS: [&str; 19] = [
     "fader.set",
     "fader.mute",
     "fader.add",
@@ -16,6 +16,7 @@ pub const METHODS: [&str; 18] = [
     "fader.order",
     "group.update",
     "group.order",
+    "group.arrange",
     "pad.add",
     "pad.update",
     "pad.place",

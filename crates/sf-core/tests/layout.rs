@@ -3,8 +3,9 @@
 
 mod support;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::json;
 use sf_core::{Effect, Error, Event, FaderPatch, Key, Mode, RouteRequest, RouteSpec};
 use sf_protocol::{Availability, Choice, Db, Direction, Scope, SystemDevice, Value};
 use support::*;
@@ -462,4 +463,91 @@ fn 版面存檔後讀回_內容不變() {
         desk.session.values[&Key::new(APPS, "effect")],
         Value::Choice("off".to_owned())
     );
+}
+
+fn data(entries: &[(&str, serde_json::Value)]) -> BTreeMap<String, serde_json::Value> {
+    let entries = entries.iter();
+    entries
+        .map(|(id, value)| ((*id).to_owned(), value.clone()))
+        .collect()
+}
+
+#[test]
+fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這一種() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let main = desk.group(MIXER, "main");
+    let core = &mut desk.core;
+    core.arrange_groups("a", &[], data(&[(&main, json!({ "x": 1 }))]), None)
+        .unwrap();
+    core.arrange_groups("b", &[], data(&[(&main, json!([true, "二"]))]), None)
+        .unwrap();
+    let kept = |core: &sf_core::Core| core.layout().groups[&main].layout_data.clone();
+    assert_eq!(
+        kept(core),
+        data(&[("a", json!({ "x": 1 })), ("b", json!([true, "二"]))])
+    );
+    core.arrange_groups("a", &[], data(&[(&main, json!(null))]), None)
+        .unwrap();
+    assert_eq!(kept(core), data(&[("b", json!([true, "二"]))]));
+
+    let shared = |core: &sf_core::Core| core.layout().layout_shared.clone();
+    for (layout, value) in [("a", json!([1])), ("b", json!({ "zones": 2 }))] {
+        core.arrange_groups(layout, &[], data(&[]), Some(value))
+            .unwrap();
+    }
+    core.arrange_groups("a", &[], data(&[]), None).unwrap();
+    assert_eq!(
+        shared(core),
+        data(&[("a", json!([1])), ("b", json!({ "zones": 2 }))])
+    );
+    core.arrange_groups("a", &[], data(&[]), Some(json!(null)))
+        .unwrap();
+    assert_eq!(shared(core), data(&[("b", json!({ "zones": 2 }))]));
+}
+
+#[test]
+fn 排列有一項不正確_順序與內容都不變() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let core = &mut desk.core;
+    let before = core.layout().clone();
+    let mut order = before.group_order.clone();
+    order.reverse();
+    let main = &order[0];
+    let deep = (0..17).fold(json!(1), |inner, _| json!([inner]));
+    let fine = json!({ "x": 1 });
+    for (layout, order, data) in [
+        ("Grid", order.clone(), data(&[(main, fine.clone())])),
+        (
+            "grid",
+            order.clone(),
+            data(&[(main, json!("x".repeat(2047)))]),
+        ),
+        ("grid", order.clone(), data(&[(main, deep)])),
+        (
+            "grid",
+            order.clone(),
+            data(&[(main, fine.clone()), ("g99", fine.clone())]),
+        ),
+        (
+            "grid",
+            vec![main.clone(), main.clone()],
+            data(&[(main, fine.clone())]),
+        ),
+    ] {
+        assert!(
+            core.arrange_groups(layout, &order, data, Some(json!(1)))
+                .is_err(),
+            "{layout}"
+        );
+        assert_eq!(*core.layout(), before);
+    }
+    let good = || data(&[(main, json!("x".repeat(2046)))]);
+    let large = Some(json!("x".repeat(16383)));
+    assert!(core.arrange_groups("grid", &order, good(), large).is_err());
+    assert_eq!(*core.layout(), before);
+    let shared = Some(json!("x".repeat(16382)));
+    core.arrange_groups("grid", &order, good(), shared).unwrap();
+    assert_eq!(core.layout().group_order, order);
 }

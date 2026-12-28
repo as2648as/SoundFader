@@ -124,6 +124,7 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         let mut output = json!({ "id": id, "name": group_name(group, texts) });
         set(&mut output, "hidden", &group["hidden"], &json!(false));
         set(&mut output, "folded", &group["folded"], &json!(false));
+        set(&mut output, "layout_data", &group["layoutData"], &json!({}));
         set(
             &mut output,
             "device",
@@ -209,6 +210,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         "switches": switches.collect::<Vec<_>>(),
         "commands": commands.collect::<Vec<_>>(),
     });
+    set(
+        &mut summary,
+        "layout_shared",
+        &state["layoutShared"],
+        &json!({}),
+    );
     if with_settings {
         summary["settings"] = state["settings"].clone();
     }

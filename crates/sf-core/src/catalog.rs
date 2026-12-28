@@ -119,6 +119,7 @@ impl Core {
                     name: None,
                     hidden: None,
                     folded: false,
+                    layout_data: BTreeMap::new(),
                     order: vec![id.clone()],
                     look: Look::default(),
                     slot: None,

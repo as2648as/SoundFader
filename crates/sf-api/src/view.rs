@@ -28,6 +28,8 @@ pub struct Snapshot {
     pub commands: BTreeMap<String, CommandView>,
     pub messages: BTreeMap<String, Message>,
     pub group_order: Vec<Id>,
+    /// 總覽的各種排法存的共用內容
+    pub layout_shared: BTreeMap<String, Json>,
     pub scenes: Vec<SceneView>,
     pub sources: Vec<SourceView>,
     pub settings: Settings,
@@ -88,6 +90,8 @@ pub struct GroupView {
     pub icon: Option<IconView>,
     pub hidden: bool,
     pub folded: bool,
+    /// 總覽的各種排法替這個群組存的內容
+    pub layout_data: BTreeMap<String, Json>,
     pub listed: bool,
     pub availability: Availability,
     pub online: bool,
@@ -337,6 +341,7 @@ impl Snapshot {
                 icon: icon.clone(),
                 hidden: state.hidden,
                 folded: group.folded,
+                layout_data: group.layout_data.clone(),
                 listed: state.listed,
                 availability: state.availability,
                 online: online(&group.plugin),
@@ -369,6 +374,7 @@ impl Snapshot {
             .cloned()
             .partition(|id| snapshot.groups[id].hidden);
         snapshot.group_order = order.into_iter().chain(hidden).collect();
+        snapshot.layout_shared = layout.layout_shared.clone();
 
         for (id, fader) in layout
             .faders
@@ -557,6 +563,12 @@ impl Snapshot {
             "groupOrder",
             &old.group_order,
             &self.group_order,
+        )?;
+        whole(
+            &mut state,
+            "layoutShared",
+            &old.layout_shared,
+            &self.layout_shared,
         )?;
         whole(&mut state, "scenes", &old.scenes, &self.scenes)?;
         whole(&mut state, "sources", &old.sources, &self.sources)?;

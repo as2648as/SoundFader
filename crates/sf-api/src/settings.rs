@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value as Json;
-use sf_core::Title;
+use serde_json::{Map, Value as Json, json};
+use sf_core::{Title, is_layout_id};
 
 use crate::ApiError;
 
@@ -45,6 +45,13 @@ choices! {
     AccessLevel { Off, View, Control, Ask }
 }
 
+/// 舊存檔只有「每列幾組」：自動用這個，指定組數的改用下面那個
+const DEFAULT_LAYOUT: &str = "fill";
+const COLUMNS_LAYOUT: &str = "pack";
+
+/// 排法的選項寫成 JSON 的長度，全部加起來
+const MAX_OPTIONS: usize = 8192;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -60,7 +67,13 @@ pub struct Settings {
 
     pub view: ViewMode,
     pub directions: Directions,
-    pub columns: Option<u8>,
+    /// 總覽的排法，以及使用者改過的選項 (排法的代號 → 選項 → 值)。
+    /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
+    pub layout: String,
+    pub layout_options: BTreeMap<String, BTreeMap<String, Json>>,
+    /// 舊存檔的「每列幾組」，開啟時轉成排法後就移除
+    #[serde(skip_serializing)]
+    columns: Option<u8>,
     pub heights: Heights,
     pub align: Side,
     pub pads_open: bool,
@@ -130,6 +143,8 @@ impl Default for Settings {
             ai_mark: AiMark::Flash,
             view: ViewMode::Single,
             directions: Directions::default(),
+            layout: DEFAULT_LAYOUT.to_owned(),
+            layout_options: BTreeMap::new(),
             columns: None,
             heights: Heights::default(),
             align: Side::Center,
@@ -194,10 +209,53 @@ impl Settings {
                 places.entry(plugin.clone()).or_insert("off".into());
             }
         }
+        if let (Some(layouts), Some(changed)) = (
+            json["layoutOptions"].as_object_mut(),
+            patch["layoutOptions"].as_object(),
+        ) {
+            for (layout, options) in changed {
+                let current = layouts.entry(layout.clone()).or_insert_with(|| json!({}));
+                for option in options.as_object().into_iter().flat_map(Map::keys) {
+                    if current.get(option).is_none() {
+                        current[option] = Json::Null;
+                    }
+                }
+            }
+        }
         merge(&mut json, patch)?;
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;
+        // 存檔裡不認得的內容不能擋住其他設定，所以只檢查有改變的
+        if (&settings.layout, &settings.layout_options) != (&self.layout, &self.layout_options) {
+            settings.check_layout()?;
+        }
         Ok(settings)
+    }
+
+    /// 舊存檔固定每列幾組時，改用能指定組數的排法。
+    pub(crate) fn convert(&mut self) {
+        if let Some(columns) = self.columns.take() {
+            COLUMNS_LAYOUT.clone_into(&mut self.layout);
+            let options = self.layout_options.entry(COLUMNS_LAYOUT.to_owned());
+            let columns = columns.clamp(1, 4).to_string();
+            options
+                .or_default()
+                .insert("columns".to_owned(), columns.into());
+        }
+    }
+
+    fn check_layout(&self) -> Result<(), ApiError> {
+        if !is_layout_id(&self.layout) || !self.layout_options.keys().all(|id| is_layout_id(id)) {
+            return Err(ApiError::invalid("排法的代號只能用小寫英數與連字號"));
+        }
+        let mut values = self.layout_options.values().flat_map(BTreeMap::values);
+        if !values.all(|value| value.is_string() || value.is_boolean() || value.is_number()) {
+            return Err(ApiError::invalid("排法的選項只能是文字、數字或開關"));
+        }
+        if json!(self.layout_options).to_string().len() > MAX_OPTIONS {
+            return Err(ApiError::invalid("排法的選項太多"));
+        }
+        Ok(())
     }
 
     fn check(&self) -> Result<(), ApiError> {
@@ -210,7 +268,6 @@ impl Settings {
         }
         within("step", self.step, 0.1, 6.0)?;
         within("fineStep", self.fine_step, 0.1, 6.0)?;
-        within("columns", self.columns.unwrap_or(1), 1, 4)?;
         within(
             "heights.vertical",
             self.heights.vertical.unwrap_or(80),

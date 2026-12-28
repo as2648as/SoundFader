@@ -76,7 +76,7 @@ fn trim(before: &mut Json, after: &mut Json) {
         if old == new {
             before.remove(&name);
             after.remove(&name);
-        } else {
+        } else if !OPAQUE.contains(&name.as_str()) {
             trim(old, new);
         }
     }
@@ -114,6 +114,12 @@ fn revert(
                 if depth == FIELDS && IGNORED.contains(&name.as_str()) {
                     continue;
                 }
+                if OPAQUE.contains(&name.as_str()) {
+                    let value =
+                        revert_opaque(before.get(name), after.get(name), current.remove(name));
+                    result.insert(name.clone(), value);
+                    continue;
+                }
                 let value = revert(
                     before.get(name),
                     after.get(name),
@@ -137,6 +143,32 @@ fn revert(
             }
         }
     }
+}
+
+/// 總覽的排法存的內容：各群組的，以及共用的。格式只有排法自己知道，不能只還原其中一部分。
+const OPAQUE: [&str; 2] = ["layoutData", "layoutShared"];
+
+/// 每種排法的內容整份還原；之後又改過的維持目前的。
+fn revert_opaque(before: Option<&Json>, after: Option<&Json>, current: Option<Json>) -> Json {
+    let empty = Json::Null;
+    let (before, after) = (before.unwrap_or(&empty), after.unwrap_or(&empty));
+    let mut result = match current {
+        Some(Json::Object(current)) => current,
+        _ => Map::new(),
+    };
+    let layouts = [before, after].into_iter().filter_map(Json::as_object);
+    for layout in layouts.flat_map(Map::keys) {
+        if before[layout] == after[layout] || result.get(layout).unwrap_or(&empty) != &after[layout]
+        {
+            continue;
+        }
+        if before[layout].is_null() {
+            result.remove(layout);
+        } else {
+            result.insert(layout.clone(), before[layout].clone());
+        }
+    }
+    Json::Object(result)
 }
 
 const IGNORED: [&str; 4] = ["level", "last", "guarded", "tint"];

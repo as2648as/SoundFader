@@ -166,6 +166,14 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         });
     }
 
+    if old.layout_shared != new.layout_shared {
+        items.push(MessageItem {
+            title: Say::key("change.layout"),
+            body: Vec::new(),
+            target: None,
+        });
+    }
+
     for (id, scene) in &new.scenes {
         let previous = old.scenes.get(id);
         let mut body = Vec::new();
@@ -536,6 +544,9 @@ fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
             "field.unfolded"
         }));
     }
+    if old.layout_data != group.layout_data {
+        body.push(Say::key("field.position"));
+    }
     body.extend(look_changes(&old.look, &group.look, old.slot, group.slot));
     body
 }
@@ -580,12 +591,12 @@ fn setting_changes(before: &State, after: &State) -> Vec<Say> {
     body
 }
 
-/// 巢狀的設定逐項列出，例如 `image.dim`。
+/// 巢狀的設定逐項列出，例如 `image.dim`；第一次選的也一樣。
 fn list_settings(prefix: &str, old: &Json, new: &Json, body: &mut Vec<Say>) {
     for (name, value) in new.as_object().into_iter().flatten() {
         let before = &old[name];
         let name = format!("{prefix}{name}");
-        if value.is_object() && before.is_object() {
+        if value.is_object() {
             list_settings(&format!("{name}."), before, value, body);
         } else if before != value {
             let value = value

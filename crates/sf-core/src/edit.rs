@@ -823,7 +823,7 @@ fn check_overlaps<'a>(pads: impl Iterator<Item = (&'a Id, &'a Pad)> + Clone) -> 
     Ok(())
 }
 
-fn check_order(order: &[Id], ids: &[Id]) -> Result<(), Error> {
+pub(crate) fn check_order(order: &[Id], ids: &[Id]) -> Result<(), Error> {
     if let Some(id) = ids.iter().find(|id| !order.contains(id)) {
         return Err(Error::NotFound(id.clone()));
     }
@@ -835,7 +835,7 @@ fn check_order(order: &[Id], ids: &[Id]) -> Result<(), Error> {
 }
 
 /// 把 `ids` 依序放回它們原本占用的位置，其他項目不動。
-fn rearrange(order: &mut [Id], ids: &[Id]) {
+pub(crate) fn rearrange(order: &mut [Id], ids: &[Id]) {
     let mut next = ids.iter();
     for slot in order.iter_mut().filter(|slot| ids.contains(slot)) {
         if let Some(id) = next.next() {

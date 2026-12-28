@@ -307,26 +307,32 @@ fn 裝置恢復與再次開啟_刪除與隱藏的推桿不再出現() {
 
 /// 停止時軟體仍列出裝置；清掉插槽才是真的移除。
 #[test]
-fn 裝置移除後接回與再次開啟_折疊的群組維持折疊() {
+fn 裝置移除後接回與再次開啟_群組維持折疊與排列的內容() {
     let world = World::new("screen-folded");
     connect_screen(&mut world.server.matrix());
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
     let screen = app.group(SCREEN);
-    let folded = |app: &App| app.state["groups"][&screen]["folded"].clone();
-    assert_eq!(folded(&app), false);
+    let kept = |app: &App| {
+        let group = &app.state["groups"][&screen];
+        json!([group["folded"], group["layoutData"]])
+    };
+    assert_eq!(kept(&app), json!([false, {}]));
     app.run("group.update", json!({ "id": screen, "folded": true }));
+    let place = json!({ "layout": "demo", "data": { &screen: { "x": 4 } } });
+    app.run("group.arrange", place);
+    let expected = json!([true, { "demo": { "x": 4 } }]);
 
     unplug(&world, SCREEN_SLOT);
     app.until(|state| state["groups"][&screen]["availability"] == "absent");
     plug(&world, SCREEN_SLOT);
     app.until_ready(ROUTES + SCREEN_ROUTES);
-    assert_eq!(folded(&app), true);
+    assert_eq!(kept(&app), expected);
     app.close();
 
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
-    assert_eq!(folded(&app), true);
+    assert_eq!(kept(&app), expected);
     app.close();
     world.assert_no_writes();
 }

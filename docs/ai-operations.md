@@ -35,6 +35,10 @@
 - `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
   - `folded` 讓總覽只顯示這個輸出的名稱與總推桿。
 - `group.order`：`{"ids": [依順序的輸出]}`
+- `group.arrange`：`{"layout": 排法, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容}`
+  - 一次換好總覽的順序、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order` 就可以。
+  - 內容的格式由排法決定。`靠左貼齊`、`填滿空間`、`收合側欄` 沒有內容可以改。
+  - `data` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
 
 ## 按鈕
 
@@ -60,6 +64,10 @@
   - 例如更換輸出裝置。
 - `settings.update`：`{…要改的欄位}`
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
+  - `layout` 是總覽的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。
+    - `fill` 填滿空間：沒有選項。
+    - `pack` 靠左貼齊：`align` 是 `left`、`center`、`right`；`columns` 是每列幾組，`auto` 或 `"1"` 到 `"4"`。
+    - `side` 收合側欄：折疊的輸出放在側邊；`side` 是 `left` 或 `right`。
   - `summaries` 是各插件的摘要 (例如取樣率) 顯示在哪裡：`{"<插件代號>":"off|lamp|group"}`。
     - `off` 不顯示，`lamp` 在指示燈旁，`group` 在群組標題。
 

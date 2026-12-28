@@ -287,6 +287,137 @@ fn 設定檔沒有輸出位置與清單寬度_使用預設值且保留其他設�
     assert_eq!(settings["step"], 2.0);
 }
 
+fn open_with_settings(settings: Json) -> Rig {
+    let file = json!({ "version": 1, "settings": settings });
+    Rig::open(Files {
+        settings: serde_json::from_value(file).unwrap(),
+        ..Files::default()
+    })
+}
+
+#[test]
+fn 舊設定的每列幾組_轉成靠左貼齊並保留組數_自動的改成填滿空間() {
+    let mut rig = open_with_settings(json!({ "view": "overview", "columns": 3, "align": "right" }));
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["layout"], "pack");
+    assert_eq!(
+        settings["layoutOptions"],
+        json!({ "pack": { "columns": "3" } })
+    );
+    assert_eq!(settings["align"], "right");
+    // 之後改用別種，重新開啟時不能又轉換一次
+    rig.run("settings.update", json!({ "layout": "side" }));
+    let mut rig = rig.reopen();
+    assert_eq!(rig.state()["settings"]["layout"], "side");
+    assert_eq!(
+        rig.state()["settings"]["layoutOptions"],
+        json!({ "pack": { "columns": "3" } })
+    );
+
+    let mut rig = open_with_settings(json!({ "view": "overview", "columns": null }));
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["layout"], "fill");
+    assert_eq!(settings["layoutOptions"], json!({}));
+}
+
+#[test]
+fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維持() {
+    let mut rig = Rig::new();
+    let change =
+        |layout: &str, options: Json| json!({ "layout": layout, "layoutOptions": options });
+    rig.run(
+        "settings.update",
+        change(
+            "pack",
+            json!({ "pack": { "columns": "2", "align": "left" } }),
+        ),
+    );
+    rig.run(
+        "settings.update",
+        change(
+            "side",
+            json!({ "pack": { "align": "right" }, "side": { "side": "right" } }),
+        ),
+    );
+    let mut rig = rig.reopen();
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["layout"], "side");
+    assert_eq!(
+        settings["layoutOptions"],
+        json!({ "pack": { "columns": "2", "align": "right" }, "side": { "side": "right" } })
+    );
+
+    let window = rig.window;
+    for patch in [
+        json!({ "layout": "Pack!" }),
+        json!({ "layout": "" }),
+        json!({ "layoutOptions": { "pack": 3 } }),
+        json!({ "layoutOptions": { "pack": { "columns": [1] } } }),
+        json!({ "layoutOptions": { "pack": { "columns": null } } }),
+        json!({ "layoutOptions": { "pack": { "columns": "x".repeat(9000) } } }),
+    ] {
+        let error = rig.call(window, "settings.update", patch).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+    }
+    assert_eq!(rig.state()["settings"], settings);
+}
+
+/// 可能來自之後的版本；連選項的格式都不同時也不能弄丟，或擋住其他設定。
+#[test]
+fn 存檔有不認得的排法_原樣保留() {
+    let options = json!({ "future": { "zones": [1, { "a": 2 }] } });
+    let mut rig = open_with_settings(json!({ "layout": "Future.2", "layoutOptions": options }));
+    rig.run("settings.update", json!({ "step": 2 }));
+    let mut rig = rig.reopen();
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["step"], 2.0);
+    assert_eq!(settings["layout"], "Future.2");
+    assert_eq!(settings["layoutOptions"], options);
+}
+
+#[test]
+fn 舊的版面檔沒有排法的內容_其他內容不變_之後存的重新開啟後維持() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let main = rig.group("main");
+    rig.run("group.update", json!({ "id": main, "folded": true }));
+    let old = serde_json::to_value(rig.api.layout()).unwrap();
+    assert_eq!(old["groups"][&main].get("layoutData"), None);
+    assert_eq!(old.get("layoutShared"), None);
+
+    let mut rig = Rig::open(Files {
+        layout: serde_json::from_value(old).unwrap(),
+        settings: rig.api.settings_file(),
+        ..Files::default()
+    });
+    rig.start(MIXER);
+    let group = rig.state()["groups"][&main].clone();
+    assert_eq!(group["folded"], true);
+    assert_eq!(group["layoutData"], json!({}));
+    assert_eq!(rig.state()["layoutShared"], json!({}));
+
+    let data = json!({ "x": 3, "sizes": { "vertical": [2, 7] } });
+    rig.run(
+        "group.arrange",
+        json!({ "layout": "demo", "data": { &main: data }, "shared": ["區域"] }),
+    );
+    // 只換群組的內容時，共用的內容不變
+    rig.run(
+        "group.arrange",
+        json!({ "layout": "demo", "data": { &main: data } }),
+    );
+    let mut rig = rig.reopen();
+    rig.start(MIXER);
+    assert_eq!(
+        rig.state()["groups"][&main]["layoutData"],
+        json!({ "demo": data })
+    );
+    assert_eq!(rig.state()["layoutShared"], json!({ "demo": ["區域"] }));
+    let clear = json!({ "layout": "demo", "shared": null });
+    rig.run("group.arrange", clear);
+    assert_eq!(rig.state()["layoutShared"], json!({}));
+}
+
 #[test]
 fn 變更輸出位置與清單寬度_重新開啟後維持() {
     let mut rig = Rig::new();

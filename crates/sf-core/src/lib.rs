@@ -5,6 +5,7 @@
 //! 用法：把操作與插件的訊息交給 [`Core`]，再用 [`Core::take_effects`] 取出要做的事並**依序**執行。
 //! 時間一律由呼叫端傳入 (單調遞增的毫秒)，所以測試不必等待。
 
+mod arrange;
 mod catalog;
 mod compute;
 mod core;
@@ -18,6 +19,7 @@ mod plugin;
 mod readback;
 
 pub use crate::core::{Core, Effect, Event, Failed, Failure, ProbeResult, Restore, Session};
+pub use arrange::is_layout_id;
 pub use catalog::RouteRequest;
 pub use compute::{Lamp, PadState, StripState, Tuning};
 pub use edit::{FaderPatch, NewFader, PadPlace, RouteSpec};

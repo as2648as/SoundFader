@@ -284,6 +284,90 @@ fn 推桿換成AI新建的路由_AI復原先前的靜音也不會讓它出聲() 
     assert_eq!(rig.software[MIXER].values["chat>main.mute"], on(true));
 }
 
+fn arrange(group: &str, data: Json) -> Json {
+    json!({ "layout": "demo", "data": { group: data } })
+}
+
+#[test]
+fn AI修改排列_同意後順序與內容一起生效_復原後回到原本() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let main = rig.group("main");
+    let order = rig.state()["groupOrder"].clone();
+    let mut reversed = order.as_array().unwrap().clone();
+    reversed.reverse();
+    let before = json!({ "x": 2, "y": 0, "after": ["a", "b"] });
+    let mut first = arrange(&main, before.clone());
+    first["shared"] = json!({ "zones": ["a", "b"], "gap": 1 });
+    rig.run("group.arrange", first);
+    let ai = rig.ai();
+    let after = json!({ "x": 7, "y": 0, "after": ["b"] });
+    let mut change = arrange(&main, after.clone());
+    change["order"] = json!(reversed);
+    change["shared"] = json!({ "zones": ["b"], "gap": 1 });
+    let pending = rig.call(ai, "group.arrange", change).unwrap();
+    let shown = |rig: &mut Rig| {
+        let state = rig.state();
+        let data = state["groups"][&main]["layoutData"]["demo"].clone();
+        let shared = state["layoutShared"]["demo"]["zones"].clone();
+        (data, state["groupOrder"].clone(), shared)
+    };
+    assert_eq!(
+        shown(&mut rig),
+        (before.clone(), order.clone(), json!(["a", "b"]))
+    );
+    press(&mut rig, pending["message"].as_str().unwrap(), "accept").unwrap();
+    assert_eq!(shown(&mut rig), (after, json!(reversed), json!(["b"])));
+    let applied = rig.messages("change.applied").remove(0);
+    assert_eq!(applied["items"][0]["body"][0]["key"], "field.position");
+    let titles = applied["items"].as_array().unwrap().iter();
+    let titles: Vec<_> = titles.map(|item| item["title"]["key"].clone()).collect();
+    assert_eq!(
+        titles,
+        ["change.group.update", "change.order", "change.layout"]
+    );
+    press(&mut rig, applied["id"].as_str().unwrap(), "undo").unwrap();
+    assert_eq!(shown(&mut rig), (before, order, json!(["a", "b"])));
+}
+
+/// 內容的意思只有排法知道，不能把兩邊的欄位混在一起。
+#[test]
+fn AI修改排列後使用者又調整過_復原時維持使用者的內容() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let main = rig.group("main");
+    rig.run("group.arrange", arrange(&main, json!({ "x": 2, "y": 0 })));
+    let ai = rig.ai();
+    let change = arrange(&main, json!({ "x": 7, "y": 0 }));
+    let pending = rig.call(ai, "group.arrange", change).unwrap();
+    press(&mut rig, pending["message"].as_str().unwrap(), "accept").unwrap();
+    let applied = rig.messages("change.applied").remove(0);
+    rig.run("group.arrange", arrange(&main, json!({ "x": 7, "y": 5 })));
+    press(&mut rig, applied["id"].as_str().unwrap(), "undo").unwrap();
+    assert_eq!(
+        rig.state()["groups"][&main]["layoutData"]["demo"],
+        json!({ "x": 7, "y": 5 })
+    );
+}
+
+#[test]
+fn AI第一次選排法的選項_逐項說明() {
+    let mut rig = Rig::new();
+    let ai = rig.ai();
+    let patch = json!({ "layout": "pack", "layoutOptions": { "pack": { "columns": "3" } } });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": patch }] });
+    let items = rig.call(ai, "changes.preview", ops).unwrap()["items"].clone();
+    let body = items[0]["body"].as_array().unwrap().iter();
+    let lines: Vec<_> = body.map(|say| say["args"].clone()).collect();
+    assert_eq!(
+        lines,
+        [
+            json!({ "name": "layout", "value": "pack" }),
+            json!({ "name": "layoutOptions.pack.columns", "value": "3" }),
+        ]
+    );
+}
+
 #[test]
 fn AI折疊群組_使用者同意後才折疊並說明改了什麼() {
     let mut rig = Rig::new();

@@ -49,6 +49,12 @@ impl State {
                 core.update_option_item(&id, &item, hidden)?;
             }
             Operation::GroupOrder { ids } => core.order_groups(&ids)?,
+            Operation::GroupArrange {
+                layout,
+                order,
+                data,
+                shared,
+            } => core.arrange_groups(&layout, &order, data, shared)?,
             Operation::PadAdd(pad) => return Ok(json!({ "id": core.add_pad(pad)? })),
             Operation::PadUpdate(params) => {
                 let (id, patch): (String, Map<String, Json>) = split_id(params)?;

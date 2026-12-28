@@ -8,7 +8,5 @@ license.workspace = true
 
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
-sf-protocol = { path = "../sf-protocol" }
-
-[dev-dependencies]
 serde_json = "1.0.157"
+sf-protocol = { path = "../sf-protocol" }

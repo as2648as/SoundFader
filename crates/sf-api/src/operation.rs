@@ -1,5 +1,7 @@
 //! 操作清單與每個操作需要的權限。
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use sf_core::{Id, Key, NewFader, Pad, PadPlace, RouteRequest};
@@ -117,6 +119,17 @@ operations! {
     }
     "option.item.update" Edit OptionItemUpdate { id: Key, item: String, hidden: bool }
     "group.order" Edit GroupOrder { ids: Vec<Id> }
+    // 總覽的一次拖放：順序、多個群組的內容與共用的內容一起換。內容由排法決定，核心不認識
+    "group.arrange" Edit GroupArrange {
+        layout: String,
+        #[serde(default)]
+        order: Vec<Id>,
+        #[serde(default)]
+        data: BTreeMap<Id, Json>,
+        // 沒寫是不變，null 是清掉
+        #[serde(default, deserialize_with = "present")]
+        shared: Option<Json>,
+    }
     "pad.place" Edit PadsPlace { pads: Vec<PadPlace> }
     "pad.remove" Edit PadRemove { id: Id }
     "scene.add" Edit SceneAdd { name: String }
@@ -161,6 +174,11 @@ where
     T: Deserialize<'de>,
 {
     Option::deserialize(deserializer).map(Some)
+}
+
+/// 寫了 null 也算有寫。
+fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Json>, D::Error> {
+    Json::deserialize(deserializer).map(Some)
 }
 
 impl Operation {

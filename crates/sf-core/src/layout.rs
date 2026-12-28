@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 use sf_protocol::{ChannelPair, Db, Fader, Group, Label, Master, Source};
 
 use crate::Key;
@@ -25,6 +26,9 @@ pub struct Layout {
     pub hidden: BTreeMap<Key, bool>,
     /// 每個選項隱藏的項目；插件回報不能用，或使用者選的
     pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
+    /// 總覽的各種排法存的共用內容，以排法的代號為鍵；不認得的也原樣保留
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout_shared: BTreeMap<String, Json>,
 }
 
 impl Layout {
@@ -67,6 +71,9 @@ pub struct GroupLayout {
     /// 總覽只顯示名稱與總推桿；舊的存檔沒有
     #[serde(default)]
     pub folded: bool,
+    /// 總覽的各種排法替這個群組存的內容，以排法的代號為鍵；不認得的也原樣保留
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout_data: BTreeMap<String, Json>,
     /// 包含總推桿 (群組自己的識別碼)，以及曾經在這裡的推桿，它們回來時才能回到原位
     pub order: Vec<Id>,
     /// 總推桿

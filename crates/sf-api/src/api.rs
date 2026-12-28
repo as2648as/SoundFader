@@ -287,9 +287,10 @@ enum Answer {
 }
 
 impl Api {
-    pub fn new(files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
+    pub fn new(mut files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
+        files.settings.settings.convert();
         let enabled = files.settings.plugins;
         for plugin in plugins.iter().filter(|plugin| enabled.contains(&plugin.id)) {
             core.add_plugin(&plugin.id);
