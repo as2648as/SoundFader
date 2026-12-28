@@ -13,6 +13,7 @@ import {
   type ErrorCode,
   type Fader,
   type Message,
+  type MeterTable,
   type Method,
   type Pad,
   type Params,
@@ -46,7 +47,9 @@ import {
   padText,
   plugin,
   pluginTexts,
+  routeName,
   say,
+  surround,
   talkPad,
   windowsOptions,
   windowsPage,
@@ -76,8 +79,8 @@ interface Goal {
 }
 type Plan = Map<string, Goal>
 
-/** 每支推桿左右聲道的 dB。 */
-export type StillLevels = Record<string, readonly [number, number]>
+/** 每支推桿各聲道的 dB。 */
+export type StillLevels = Record<string, readonly number[]>
 
 export interface Scenario {
   offline: boolean
@@ -96,7 +99,7 @@ export class FakeCore implements Connection {
   #levels = new FakeLevels()
   /** 固定的電平；null 時持續變動。截圖比對用。 */
   #still: StillLevels | null = null
-  #meterIds: string[] = []
+  #meterColumns: MeterTable['columns'] = []
   #meterVersion = 0
   /** 按下後還沒恢復的按鈕，記住原本的值。 */
   #engaged = new Map<string, { from: Plan; to: Plan }>()
@@ -207,6 +210,10 @@ export class FakeCore implements Connection {
       const members = group.faders.map((id) => faders[id])
       const soloing = members.some((fader) => fader.solo)
       for (const fader of members) {
+        if (group.plugin === 'windows') {
+          const percent = typeof fader.db === 'number' ? Math.round(10 ** (fader.db / 20) * 100) : 0
+          fader.display = say('windows', 'percent', { percent: `${percent}` })
+        }
         fader.enabled = group.online && fader.availability !== 'absent'
         fader.silent =
           fader.mute === true || (!fader.master && (faders[group.id].mute === true || (soloing && !fader.solo)))
@@ -293,14 +300,13 @@ export class FakeCore implements Connection {
   }
 
   #sendMeters() {
-    if (!this.#handlers || this.#meterIds.length === 0) return
+    if (!this.#handlers || this.#meterColumns.length === 0) return
     const levels = this.#still ? null : this.#levels.read(this.#state, this.scenario.hot ? HOT_BOOST : 0)
-    const view = new DataView(new ArrayBuffer(4 + this.#meterIds.length * 8))
+    const view = new DataView(new ArrayBuffer(4 + this.#meterColumns.length * 4))
     view.setUint32(0, this.#meterVersion, true)
-    this.#meterIds.forEach((id, index) => {
-      const [left, right] = (this.#still ? this.#still[id] : levels?.get(id)) ?? [-Infinity, -Infinity]
-      view.setFloat32(4 + index * 8, left, true)
-      view.setFloat32(8 + index * 8, right, true)
+    this.#meterColumns.forEach(({ id, channel }, index) => {
+      const level = (this.#still ? this.#still[id] : levels?.get(id))?.[channel] ?? -Infinity
+      view.setFloat32(4 + index * 4, level, true)
     })
     this.#handlers.meters(view.buffer)
   }
@@ -587,7 +593,9 @@ export class FakeCore implements Connection {
 
   /** 已經使用這條路由的推桿；同一條路由不能有兩支。 */
   #routeUser(group: string, { source, channels }: Route, own?: string): string | null {
-    const all = allPairs(this.#state.sources.find(({ id }) => id === source)!.channels.map(({ id }) => id), ['L', 'R'])
+    const ids = (channels: { id: string }[]) => channels.map(({ id }) => id)
+    const from = this.#state.sources.find(({ id }) => id === source)!.channels
+    const all = allPairs(ids(from), ids(this.#state.groups[group].channels))
     const pairs = (route: Route['channels']) => (route.length > 0 ? route : all)
     const user = Object.values(this.#state.faders).find(
       (fader) =>
@@ -601,7 +609,9 @@ export class FakeCore implements Connection {
   #routed = (group: string, source: string) =>
     !UNROUTED.some(([toGroup, fromSource]) => toGroup === group && fromSource === source)
 
-  #sourceNames = (routes: Route[]) => routes.map(({ source }) => SOURCES[source as SourceId].name)
+  #sourceNames = (routes: Route[]) => routes.map(routeName)
+
+  #meterCount = (routes: Route[]) => Math.max(0, ...routes.map(({ channels }) => channels.length || 2))
 
   #proposalItems(): Message['items'] {
     const name = { key: 'name.fader', args: { fader: 'Chat', group: '虛擬麥克風' } }
@@ -717,6 +727,20 @@ export class FakeCore implements Connection {
       const windows = { groups: ofWindows(groups), faders: ofWindows(faders) }
       for (const option of windowsOptions(windows)) options[option.id] = option
       this.#groupOrder = [...TWELVE_OUTPUTS]
+    })
+  }
+
+  /** 加入 1、2、6、8 聲道的來源與兩個 8 聲道的輸出。 */
+  addSurround() {
+    this.#scene(() => {
+      const { groups, faders, sources } = surround()
+      for (const group of groups) {
+        this.#state.groups[group.id] = group
+        this.#order.set(group.id, group.faders)
+        this.#groupOrder.push(group.id)
+      }
+      for (const fader of faders) this.#state.faders[fader.id] = fader
+      this.#state.sources.push(...sources)
     })
   }
 
@@ -841,16 +865,16 @@ export class FakeCore implements Connection {
     'state.subscribe': () => this.#state,
     'state.get': () => this.#state,
     'meters.unsubscribe': () => {
-      this.#meterIds = []
+      this.#meterColumns = []
       return {}
     },
     'meters.subscribe': ({ faders, sources = [] }) => {
-      this.#meterIds = [...faders, ...sources]
-      this.#meterVersion++
-      return {
-        version: this.#meterVersion,
-        columns: this.#meterIds.flatMap((id) => [0, 1].map((channel) => ({ id, channel }))),
-      }
+      const counts = [
+        ...faders.map((id) => [id, this.#state.faders[id]?.channels ?? 0] as const),
+        ...sources.map((id) => [id, SOURCES[id as SourceId].channels] as const),
+      ]
+      this.#meterColumns = counts.flatMap(([id, count]) => Array.from({ length: count }, (_, channel) => ({ id, channel })))
+      return { version: ++this.#meterVersion, columns: this.#meterColumns }
     },
     'plugin.texts': ({ plugin, language }) => ({ texts: pluginTexts(plugin, language) }),
     'plugin.icon': ({ icon }) => ({ type: 'image/svg+xml', data: btoa(appIcon(icon)) }),
@@ -887,6 +911,7 @@ export class FakeCore implements Connection {
         name: name ?? null,
         defaultNames: this.#sourceNames(routes),
         routes,
+        channels: this.#meterCount(routes),
         mute: isNew,
       })
       this.#joinGroup(group, id)
@@ -899,7 +924,12 @@ export class FakeCore implements Connection {
       if (routes) {
         const user = routes.map((route) => this.#routeUser(fader.group, route, id)).find((other) => other !== null)
         if (user) throw new ApiError('conflict', user)
-        Object.assign(fader, { routes, defaultNames: this.#sourceNames(routes), bound: routes.length > 0 })
+        Object.assign(fader, {
+          routes,
+          defaultNames: this.#sourceNames(routes),
+          channels: this.#meterCount(routes),
+          bound: routes.length > 0,
+        })
       }
       if (name !== undefined) fader.name = name?.trim() || null
       if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')

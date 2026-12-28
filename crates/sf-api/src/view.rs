@@ -120,6 +120,7 @@ pub struct FaderView {
     pub icon: Option<IconView>,
     pub title: Option<Title>,
     pub db: Option<Db>,
+    pub display: Option<Say>,
     pub range: Option<RangeView>,
     pub mute: Option<bool>,
     pub solo: bool,
@@ -586,14 +587,34 @@ fn plugin_icon(plugin: &str, icon: Option<&String>) -> Option<IconView> {
 
 /// 沒有自訂名稱時使用，每個來源一個。
 pub(crate) fn default_names(fader: &FaderLayout) -> Vec<Say> {
-    let labels: Vec<&Label> = match &fader.origin {
-        Origin::Listed { fader } => vec![&fader.name],
-        Origin::Routes { routes } => routes.iter().map(|route| &route.name).collect(),
-    };
-    labels
-        .into_iter()
-        .map(|label| Say::label(&fader.plugin, label))
-        .collect()
+    let say = |label: &Label| Say::label(&fader.plugin, label);
+    match &fader.origin {
+        Origin::Listed { fader } => vec![say(&fader.name)],
+        Origin::Routes { routes } => routes
+            .iter()
+            .map(|route| match channel_suffix(&route.numbers) {
+                Some(channels) => Say::key("name.channels")
+                    .with("source", say(&route.name))
+                    .with("channels", channels),
+                None => say(&route.name),
+            })
+            .collect(),
+    }
+}
+
+/// 只用第 1、2 聲道時不必標示。例如 `3+4`，連續三個以上寫成 `1–8`。
+/// `ui/layout/routes.ts` 的 `channelSuffix` 要跟著改。
+fn channel_suffix(numbers: &[usize]) -> Option<String> {
+    if numbers.iter().all(|number| *number <= 2) {
+        return None;
+    }
+    let runs = numbers
+        .chunk_by(|a, b| a + 1 == *b)
+        .flat_map(|run| match run {
+            [first, .., last] if run.len() > 2 => vec![format!("{first}–{last}")],
+            _ => run.iter().map(usize::to_string).collect(),
+        });
+    Some(runs.collect::<Vec<_>>().join("+"))
 }
 
 fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
@@ -609,6 +630,7 @@ fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
         icon: None,
         title: None,
         db: state.db,
+        display: state.display.map(|text| Say::label(plugin, &text)),
         range: state.range.map(Into::into),
         mute: state.mute,
         solo: state.solo,

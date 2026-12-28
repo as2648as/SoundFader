@@ -82,7 +82,7 @@
   ]
   const CHANNELS: Choices<Settings['meterChannels']> = [
     { value: 'merged', label: '合併' },
-    { value: 'split', label: '左右分開' },
+    { value: 'split', label: '各聲道分開' },
   ]
   const TITLES: Choices<NonNullable<Settings['title']>> = [
     { value: 'text', label: '文字' },
@@ -126,6 +126,7 @@
         >
       {/each}
       <button type="button" onclick={() => core.addManyOutputs()}>12 個輸出</button>
+      <button type="button" onclick={() => core.addSurround()}>多聲道</button>
       <button type="button" onclick={() => core.propose()}>AI 提出變更</button>
       <button type="button" onclick={() => core.addTalkPad()}>加入「按住說話」</button>
       <button type="button" onclick={() => location.reload()}>重設</button>

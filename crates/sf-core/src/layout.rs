@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{ChannelPair, Db, Fader, Group, Label, Master};
+use sf_protocol::{ChannelPair, Db, Fader, Group, Label, Master, Source};
 
 use crate::Key;
 use crate::pad::Pad;
@@ -116,8 +116,22 @@ pub struct Route {
     pub channels: Vec<ChannelPair>,
     /// 來源的名稱
     pub name: Label,
+    /// 用到來源的第幾個聲道，從 1 開始；沒有指定聲道時是空的。來源不在清單時仍要能顯示名稱，所以存下來
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<usize>,
     /// 插件最後一次的描述；還沒取得時是空的
     pub fader: Option<Fader>,
+}
+
+impl Route {
+    pub(crate) fn number_channels(&mut self, source: &Source) {
+        let ids = source.channels.iter().map(|channel| &channel.id);
+        self.numbers = (1..)
+            .zip(ids)
+            .filter(|(_, id)| self.channels.iter().any(|pair| pair.from == **id))
+            .map(|(number, _)| number)
+            .collect();
+    }
 }
 
 impl Origin {

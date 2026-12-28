@@ -1,6 +1,6 @@
 //! 由基本值、按鈕效果、總推桿與獨奏算出每個項目的目標值，以及畫面要顯示的狀態。
 
-use sf_protocol::{Availability, Db, Master, Range, Scope, Value, WhenAbsent};
+use sf_protocol::{Availability, Db, Label, Master, Range, Scope, Value, WhenAbsent};
 
 use crate::core::Core;
 use crate::layout::{FaderLayout, GroupLayout, Id, Level, Origin};
@@ -14,6 +14,8 @@ use crate::{Key, MAX_DB};
 #[derive(Clone, Debug, PartialEq)]
 pub struct StripState {
     pub db: Option<Db>,
+    /// 軟體自己怎麼顯示這個音量
+    pub display: Option<Label>,
     pub range: Option<Range>,
     /// 靜音按鈕；沒有靜音能力時是 `None`
     pub mute: Option<bool>,
@@ -233,6 +235,16 @@ impl Core {
         Some(clamp(self.volume(strip, true)?, self.range(strip)?))
     }
 
+    /// 音量還在等軟體確認時沒有，否則會是上一個音量的文字。
+    fn display(&self, strip: &str) -> Option<Label> {
+        let plugin = self.plugins.get(self.plugin_of(strip)?)?;
+        let volumes = self.volumes(strip).into_iter();
+        volumes
+            .filter_map(|id| plugin.items.get(id))
+            .filter(|item| item.pending.is_none())
+            .find_map(|item| item.display.clone())
+    }
+
     fn mute_shift(&self, strip: &str, temporary: bool) -> Option<bool> {
         self.shifts(temporary, |prop| {
             prop.kind == PropKind::Mute && prop.id == strip
@@ -430,6 +442,7 @@ impl Core {
         let fader = self.layout.faders.get(strip);
         StripState {
             db: self.shown_volume(strip),
+            display: self.display(strip),
             range: self.range(strip),
             mute: if self.can_mute(strip) {
                 self.mute(strip, true)

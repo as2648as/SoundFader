@@ -78,6 +78,7 @@
       <LevelInput
         label={channel.title}
         db={channel.db}
+        note={channel.levelNote}
         {disabled}
         onchange={(db) => events.level(channel.id, clampDb(db, channel.maxDb))}
       />

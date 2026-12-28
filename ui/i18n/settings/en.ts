@@ -36,7 +36,7 @@ export const settingsEn = {
   styleMeterFirst: 'Meter first',
   meterChannels: 'Meter channels',
   channelsMerged: 'Combined',
-  channelsSplit: 'Left and right',
+  channelsSplit: 'Separate',
   knob: 'Fader cap',
   knobGlass: 'Glass',
   knobLine: 'Line',

@@ -8,7 +8,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Availability, Catalog, Configure, Db, Fader, Form, Info, Scope, Text, Value, is_default,
+    Availability, Catalog, Configure, Db, Fader, Form, Info, Label, Scope, Text, Value, is_default,
 };
 
 /// SoundFader 送出、等待插件回覆的方法。
@@ -289,6 +289,9 @@ pub struct UnusableItem {
 pub struct StateItem {
     pub id: String,
     pub value: Value,
+    /// 軟體自己怎麼顯示這個音量，例如百分比；滑鼠移到推桿的音量時顯示
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub display: Option<Label>,
     /// 值和剛才的設定不同時，顯示給使用者的原因
     #[serde(default, skip_serializing_if = "is_default")]
     pub reason: Option<Text>,

@@ -18,9 +18,12 @@ pub struct Device {
 pub struct DeviceStatus {
     /// 單位是 dB
     pub volume: f64,
+    /// Windows 音量滑桿的位置，0 到 1；和 dB 的對應由裝置決定，不能自己換算
+    pub scalar: f32,
     pub muted: bool,
     pub min: f64,
     pub max: f64,
+    pub channels: usize,
 }
 
 /// 程式在某個裝置上建立的一條音訊連線。同一個程式可以有很多條。
@@ -48,6 +51,8 @@ pub struct SessionStatus {
     /// 0 到 1 的振幅
     pub volume: f32,
     pub muted: bool,
+    /// 沒在播放時可能是 0
+    pub channels: usize,
 }
 
 /// 裝置的虛擬音效。

@@ -36,7 +36,7 @@ export const settingsZhCN = {
   styleMeterFirst: '电平表为主',
   meterChannels: '电平表声道',
   channelsMerged: '合并',
-  channelsSplit: '左右分开',
+  channelsSplit: '各声道分开',
   knob: '推子帽',
   knobGlass: '薄玻璃片',
   knobLine: '细光线',

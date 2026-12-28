@@ -250,7 +250,7 @@ async fn check_running(
         .into_iter()
         .chain(notices.flat_map(rules::notice_texts))
         .chain(rules::page_texts(&observed.info, &observed.form))
-        .chain(&observed.reasons);
+        .chain(&observed.texts);
     let problems: BTreeSet<String> = texts.filter_map(|text| locales.problem(text)).collect();
     report.add("文字代號", Vec::from_iter(problems));
 }

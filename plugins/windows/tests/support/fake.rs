@@ -97,9 +97,11 @@ impl FakeWindows {
             },
             status: DeviceStatus {
                 volume: -10.0,
+                scalar: 0.52,
                 muted: false,
                 min: -65.25,
                 max: 0.0,
+                channels: 2,
             },
             spatial: Some(Spatial {
                 formats: vec![SpatialFormat {
@@ -140,6 +142,7 @@ impl FakeWindows {
                     playing,
                     volume: 1.0,
                     muted: false,
+                    channels: 2,
                 },
                 peaks: vec![0.5, 0.25],
             },

@@ -6,9 +6,9 @@ use std::time::Duration;
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Connection, Db,
-    Direction, Fader, Group, Icon, Info, Level, Master, Meter, MeterItem, Notice, NoticeAction,
-    NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State, StateItem, Status,
-    SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
+    Direction, Fader, Group, Icon, Info, Label, Level, Master, Meter, MeterItem, Notice,
+    NoticeAction, NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State,
+    StateItem, Status, SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
 };
 
 use crate::audio::{
@@ -17,6 +17,8 @@ use crate::audio::{
 };
 use crate::page;
 
+/// 還沒播放過、不知道有幾個聲道的程式
+const STEREO: usize = 2;
 /// 移動程式後，多久內要在新裝置上播放。
 const MOVE_TIMEOUT: Duration = Duration::from_secs(2);
 /// 剛移動完，舊裝置上的播放狀態還不可信。
@@ -710,9 +712,12 @@ impl<A: Audio> Mixer<A> {
         if self.sessions().any(|state| state.session.id == session.id) {
             return;
         }
-        let Some(status) = self.audio.session_status(session.id) else {
+        let Some(mut status) = self.audio.session_status(session.id) else {
             return;
         };
+        if status.channels == 0 {
+            status.channels = STEREO;
+        }
         self.stranded.remove(&session.program.id);
         self.refresh_assigned(&session.program.id, session.process_id);
         if let Some(device) = self.device_mut(&session.device) {
@@ -730,7 +735,7 @@ impl<A: Audio> Mixer<A> {
     }
 
     fn refresh_session(&mut self, id: SessionId) {
-        let Some(status) = self.audio.session_status(id) else {
+        let Some(mut status) = self.audio.session_status(id) else {
             self.end_session(id);
             return;
         };
@@ -739,6 +744,9 @@ impl<A: Audio> Mixer<A> {
             .iter_mut()
             .flat_map(|state| &mut state.sessions);
         if let Some(state) = sessions.find(|state| state.session.id == id) {
+            if status.channels == 0 {
+                status.channels = state.status.channels;
+            }
             state.status = status;
             state.lost = None;
         }
@@ -1042,7 +1050,12 @@ impl<A: Audio> Mixer<A> {
             if let Some(value) = self.value(&target) {
                 done.insert(id.clone());
                 self.reported.insert(id.clone(), value.clone());
-                items.push(StateItem { id, value, reason });
+                items.push(StateItem {
+                    id,
+                    value,
+                    display: self.display(&target),
+                    reason,
+                });
             }
         }
         for id in self.watched.difference(&done) {
@@ -1054,6 +1067,7 @@ impl<A: Audio> Mixer<A> {
                 items.push(StateItem {
                     id: id.clone(),
                     value,
+                    display: self.display(target),
                     reason: None,
                 });
             }
@@ -1123,11 +1137,7 @@ impl<A: Audio> Mixer<A> {
         Some(match target {
             Target::DeviceVolume(id) => Value::Level(round(self.device(id)?.status.volume)),
             Target::DeviceMute(id) => Value::Switch(self.device(id)?.status.muted),
-            // 有多條連線時，顯示最大聲的那一條
-            Target::ProgramVolume(place) => {
-                let volume = self.visible(place).map(|state| state.status.volume);
-                Value::Level(decibels(volume.reduce(f32::max)?))
-            }
+            Target::ProgramVolume(place) => Value::Level(decibels(self.program_volume(place)?)),
             Target::ProgramMute(place) => {
                 Value::Switch(self.visible(place).all(|state| state.status.muted))
             }
@@ -1148,6 +1158,23 @@ impl<A: Audio> Mixer<A> {
         })
     }
 
+    /// 有多條連線時，以最大聲的那一條為準。
+    fn program_volume(&self, place: &Place) -> Option<f32> {
+        let volumes = self.visible(place).map(|state| state.status.volume);
+        volumes.reduce(f32::max)
+    }
+
+    /// 音量在 Windows 顯示的百分比。
+    fn display(&self, target: &Target) -> Option<Label> {
+        let scalar = match target {
+            Target::DeviceVolume(id) => self.device(id)?.status.scalar,
+            Target::ProgramVolume(place) => self.program_volume(place)?,
+            _ => return None,
+        };
+        let percent = f64::from((scalar * 100.0).round());
+        Some(Text::new("volume.percent").arg("percent", percent).into())
+    }
+
     pub fn tick_meters(&mut self) {
         if self.meters.is_empty() {
             return;
@@ -1163,10 +1190,8 @@ impl<A: Audio> Mixer<A> {
             .iter()
             .map(|(id, meter)| {
                 let peaks = &peaks[&meter.source];
-                // 單聲道的左右兩條相同
-                let peak = peaks.get(meter.channel).or(peaks.first());
                 // 沒有聲音時仍可能讀到極小的值
-                let peak = peak.filter(|peak| **peak > 1e-5);
+                let peak = peaks.get(meter.channel).filter(|peak| **peak > 1e-5);
                 MeterItem {
                     id: id.clone(),
                     value: peak.map_or(Db::SILENCE, |peak| decibels(*peak)),
@@ -1290,7 +1315,8 @@ impl<A: Audio> Mixer<A> {
             .insert(volume.clone(), Target::DeviceVolume(id.clone()));
         view.items
             .insert(mute.clone(), Target::DeviceMute(id.clone()));
-        let meters = add_meters(view, &group, &MeterSource::Device(id.clone()));
+        let source = MeterSource::Device(id.clone());
+        let meters = add_meters(view, &group, &source, state.status.channels);
         view.catalog.groups.push(Group {
             name: state.device.name.clone().into(),
             master: Some(Master::Plugin {
@@ -1391,7 +1417,9 @@ impl<A: Audio> Mixer<A> {
             view.items
                 .insert(mute.clone(), Target::ProgramMute(place.clone()));
             let playing = self.visible(place).any(|state| state.status.playing);
-            let meters = add_meters(view, &id, &MeterSource::Program(place.clone()));
+            let channels = self.visible(place).map(|state| state.status.channels).max();
+            let source = MeterSource::Program(place.clone());
+            let meters = add_meters(view, &id, &source, channels.unwrap_or_default());
             view.catalog.faders.push(Fader {
                 group: group_id(&place.device),
                 name: match &program.name {
@@ -1506,12 +1534,10 @@ fn icon_id(program: &Program) -> Option<String> {
     Some(format!("icon:{}:{modified}", program.id))
 }
 
-fn add_meters(view: &mut View, id: &str, source: &MeterSource) -> Vec<String> {
-    ["left", "right"]
-        .into_iter()
-        .enumerate()
-        .map(|(channel, side)| {
-            let meter = format!("{id}:{side}");
+fn add_meters(view: &mut View, id: &str, source: &MeterSource, channels: usize) -> Vec<String> {
+    (0..channels)
+        .map(|channel| {
+            let meter = format!("{id}:{}", channel + 1);
             let source = source.clone();
             view.meters
                 .insert(meter.clone(), MeterTarget { source, channel });

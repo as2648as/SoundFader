@@ -36,7 +36,7 @@ export const settingsJa = {
   styleMeterFirst: 'メーター主体',
   meterChannels: 'メーターのチャンネル',
   channelsMerged: 'まとめる',
-  channelsSplit: '左右別',
+  channelsSplit: 'チャンネル別',
   knob: 'つまみの形',
   knobGlass: '薄いガラス',
   knobLine: '細いライン',

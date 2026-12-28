@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
   import { t } from '../../i18n/index.svelte.ts'
-  import { allPairs, defaultPairs, overlap, togglePair, type Pair } from '../../layout/routes.ts'
+  import {
+    allPairs,
+    channelSuffix,
+    defaultPairs,
+    directPairs,
+    overlap,
+    samePairs,
+    togglePair,
+    type Pair,
+  } from '../../layout/routes.ts'
   import type { Group, Route, Source } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
   import Meter from '../Meter.svelte'
@@ -48,17 +57,37 @@
     if (channels) onchange([...routes, { source: source.id, channels }])
   }
 
-  function toggleChannel(source: Source, pair: Pair) {
-    const all = allPairs(channelsOf(source), targets)
+  function connect(source: Source, channels: Pair[]) {
     onchange(
       routes
-        .map((route) =>
-          route.source === source.id ? { ...route, channels: togglePair(route.channels, pair, all) } : route,
-        )
+        .map((route) => (route.source === source.id ? { ...route, channels } : route))
         // 一個聲道都沒選，等於不選這個來源
         .filter(({ channels }) => channels.length > 0),
     )
   }
+
+  const toggleChannel = (source: Source, pair: Pair) =>
+    connect(source, togglePair(routeOf(source)!.channels, pair, allPairs(channelsOf(source), targets)))
+
+  /** 可以用一支推桿調整全部聲道的來源。 */
+  const surround = $derived(
+    picked.flatMap((source) => {
+      const pairs = directPairs(channelsOf(source), targets)
+      if (!pairs) return []
+      return [
+        {
+          source,
+          pairs,
+          checked: samePairs(routeOf(source)!.channels, pairs),
+          isUsed: overlap(usedPairs(source), pairs),
+          label: t('allChannels', {
+            source: host.say(source.name),
+            channels: channelSuffix(channelsOf(source), pairs)!,
+          }),
+        },
+      ]
+    }),
+  )
 
   /** 詢問軟體有沒有這些路由；選得很快時只採用最後一次的結果。 */
   $effect(() => {
@@ -96,7 +125,7 @@
     <button type="button" aria-pressed={!!routeOf(source)} disabled={isBlocked(source)} onclick={() => toggle(source)}>
       {host.say(source.name)}
       <span class="meter">
-        {#if source.meters > 0}<Meter id={source.id} scale="linear" split={false} horizontal />{/if}
+        {#if source.meters > 0}<Meter id={source.id} scale="linear" horizontal />{/if}
       </span>
       <small>{isBlocked(source) ? t('hasFader') : '\u00a0'}</small>
     </button>
@@ -111,6 +140,17 @@
     })}
     {#if missing.length > 0}<small class="new">{t('newRouteHint')}</small>{/if}
   </div>
+  {#each surround as { source, pairs, checked, isUsed, label } (source.id)}
+    <label class="all">
+      <input
+        type="checkbox"
+        {checked}
+        disabled={isUsed}
+        onchange={() => connect(source, checked ? freePairs(source)! : pairs)}
+      />
+      <span>{label}{#if isUsed}<small>{t('hasFader')}</small>{/if}</span>
+    </label>
+  {/each}
   <button type="button" class="more" aria-expanded={advanced} onclick={() => (advanced = !advanced)}>
     {t('advancedChannels')}
   </button>
@@ -168,6 +208,13 @@
     border-radius: 6px;
   }
 
+  .all {
+    display: flex;
+    align-items: start;
+    gap: 8px;
+    margin-top: 10px;
+  }
+
   .new {
     color: #ffd08a;
   }
@@ -190,6 +237,7 @@
   }
 
   input {
+    flex: none;
     width: 16px;
     height: 16px;
     min-height: 0;

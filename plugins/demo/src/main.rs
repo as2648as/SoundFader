@@ -75,6 +75,7 @@ impl Demo {
                 Some(StateItem {
                     id: id.clone(),
                     value: software.value(id)?.clone(),
+                    display: None,
                     reason: None,
                 })
             })

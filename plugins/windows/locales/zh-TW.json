@@ -9,6 +9,7 @@
   "output.missing": "已移除的裝置",
   "spatial.off": "關閉",
   "spatial.other": "其他格式",
+  "volume.percent": "Windows 音量 {percent}%",
   "program.systemSounds": "系統音效",
   "notice.stranded.title": "{program} 可能沒有聲音",
   "notice.stranded.body": "它指定的輸出裝置已經移除。請接回裝置，或改成跟隨 Windows 預設。",

@@ -1,6 +1,7 @@
 /** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
+import { channelSuffix } from '../../layout/routes.ts'
 import type {
   Action,
   ApiIcon,
@@ -12,6 +13,7 @@ import type {
   Option,
   Pad,
   Plugin,
+  Route,
   Say,
   SettingValue,
   Settings,
@@ -19,7 +21,7 @@ import type {
 } from '../api.ts'
 
 export type PluginId = 'matrix' | 'windows'
-export type SourceId = 'mic' | 'sys' | 'chat' | 'web'
+export type SourceId = 'mic' | 'sys' | 'chat' | 'web' | 'film' | 'game'
 
 /** 依序是繁中、簡中、日文、英文，模擬插件自己提供的翻譯。 */
 type Localized = readonly [string, string, string, string]
@@ -98,6 +100,7 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     ],
     communicationsShort: ['通訊', '通讯', '通信', 'Calls'],
     output: ['輸出到', '输出到', '出力先', 'Play on'],
+    percent: ['Windows 音量 {percent}%', 'Windows 音量 {percent}%', 'Windows の音量 {percent}%', 'Windows volume {percent}%'],
     follow: ['跟隨 Windows 預設', '跟随 Windows 默认', 'Windows の既定に従う', 'Follow Windows default'],
     ownOutput: [
       '「{app}」自行指定了輸出裝置，Windows 無法移動它。請到該程式的音訊設定更改。',
@@ -118,24 +121,35 @@ export function pluginTexts(plugin: string, language: string): Record<string, st
 /** 來源的顏色、圖示，以及安靜與大聲時的電平。 */
 export const SOURCES: Record<
   SourceId,
-  { name: string; color: string; icon: string; stereo: boolean; low: number; high: number }
+  { name: string; color: string; icon: string; channels: number; low: number; high: number }
 > = {
-  mic: { name: '麥克風', color: '#35e0c2', icon: 'microphone', stereo: false, low: -46, high: -12 },
-  sys: { name: 'System', color: '#58a6ff', icon: 'monitor', stereo: true, low: -30, high: -14 },
-  chat: { name: 'Chat', color: '#ffb454', icon: 'forum', stereo: true, low: -50, high: -13 },
-  web: { name: 'Browser', color: '#ff7ad9', icon: 'web', stereo: true, low: -27, high: -11 },
+  mic: { name: '麥克風', color: '#35e0c2', icon: 'microphone', channels: 1, low: -46, high: -12 },
+  sys: { name: 'System', color: '#58a6ff', icon: 'monitor', channels: 2, low: -30, high: -14 },
+  chat: { name: 'Chat', color: '#ffb454', icon: 'forum', channels: 2, low: -50, high: -13 },
+  web: { name: 'Browser', color: '#ff7ad9', icon: 'web', channels: 2, low: -27, high: -11 },
+  film: { name: 'Film', color: '#c792ea', icon: 'desktop-classic', channels: 6, low: -40, high: -10 },
+  game: { name: 'Game', color: '#8fd14f', icon: 'gamepad-variant', channels: 8, low: -35, high: -12 },
 }
 
-const channels = (...ids: string[]) => ids.map((id) => ({ id, name: id }))
+/** 剛好兩個聲道時用左右，其他用編號。 */
+const channelList = (count: number) =>
+  (count === 2 ? ['L', 'R'] : Array.from({ length: count }, (_, index) => `${index + 1}`)).map((id) => ({ id, name: id }))
 
-export const matrixSources = (): Source[] =>
-  Object.entries(SOURCES).map(([id, { name, stereo }]) => ({
-    id,
-    plugin: 'matrix',
-    name,
-    channels: stereo ? channels('L', 'R') : channels('1'),
-    meters: stereo ? 2 : 1,
-  }))
+const matrixSource = (id: SourceId): Source => ({
+  id,
+  plugin: 'matrix',
+  name: SOURCES[id].name,
+  channels: channelList(SOURCES[id].channels),
+  meters: SOURCES[id].channels,
+})
+
+export function routeName({ source, channels }: Route): Say {
+  const { name, channels: count } = SOURCES[source as SourceId]
+  const suffix = channelSuffix(channelList(count).map(({ id }) => id), channels)
+  return suffix ? { key: 'name.channels', args: { source: name, channels: suffix } } : name
+}
+
+export const matrixSources = () => (['mic', 'sys', 'chat', 'web'] as const).map(matrixSource)
 
 /** 軟體裡還沒有的路由，新增後會先靜音。 */
 export const UNROUTED: readonly [group: string, source: SourceId][] = [
@@ -281,6 +295,7 @@ export const fader = (
   icon: { builtin: SOURCES[source].icon },
   title: null,
   db,
+  display: null,
   range: { min: '-inf', max: MAX_DB[plugin] },
   mute: false,
   solo: false,
@@ -333,7 +348,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       availability: 'active',
       online: true,
       faders: [...faders.filter((f) => f.group === id).map((f) => f.id), id],
-      channels: plugin === 'matrix' ? channels('L', 'R') : [],
+      channels: plugin === 'matrix' ? channelList(2) : [],
       systemDevice: plugin === 'windows' ? { id: `device-${id}`, direction: 'playback' } : null,
     })),
     faders: [...faders, ...masters],
@@ -433,6 +448,43 @@ export function extraSections(): Section[] {
       [],
     ),
   ]
+}
+
+/** 1、2、6、8 聲道的來源接到 8 聲道的輸出；另一個 8 聲道的輸出只接了前四個。 */
+export function surround(): Section & { sources: Source[] } {
+  const direct = (source: SourceId, first: number, last: number) => {
+    const from = channelList(SOURCES[source].channels)
+    const pairs = Array.from({ length: last - first + 1 }, (_, index) => first + index)
+    return { source, channels: pairs.map((number) => ({ from: from[number - 1].id, to: `${number}` })) }
+  }
+  const row = (id: string, group: string, source: SourceId, first: number, last: number) => {
+    const route = direct(source, first, last)
+    return fader(id, group, 'matrix', source, -6, {
+      defaultNames: [routeName(route)],
+      routes: [route],
+      channels: route.channels.length,
+    })
+  }
+  const { groups, faders } = section(
+    'matrix',
+    [
+      ['theater', '環繞喇叭', 'speaker', 0],
+      ['recorder', '錄音', 'record-circle', 0],
+    ],
+    [
+      row('s1', 'theater', 'mic', 1, 1),
+      row('s2', 'theater', 'sys', 1, 2),
+      row('s3', 'theater', 'film', 1, 6),
+      row('s4', 'theater', 'game', 1, 8),
+      row('s5', 'recorder', 'sys', 1, 2),
+      row('s6', 'recorder', 'film', 3, 4),
+    ],
+  )
+  return {
+    groups: groups.map((group) => ({ ...group, channels: channelList(8) })),
+    faders: faders.map((item) => (item.master ? { ...item, channels: 8 } : item)),
+    sources: [matrixSource('film'), matrixSource('game')],
+  }
 }
 
 /** 12 個輸出時，原有的群組改用裝置名稱與圖示。 */

@@ -84,6 +84,9 @@
   - 收到 `watch` 後，馬上回報每個項目目前的值。
   - `watch` 的項目改變時。
   - 每次 `set` 之後，不論值有沒有改變、有沒有在 `watch` 裡。
+- 音量可以附上 `display`：軟體自己怎麼顯示這個音量，例如 `{"key":"volume.percent","args":{"percent":52}}`。
+  - 滑鼠移到推桿的音量時顯示，主要數字仍是 dB。每次回報這個項目都要附上，沒附就不顯示。
+  - 寫法和名稱相同，見 [plugin-catalog.md](plugin-catalog.md)「文字」。推桿有多個音量項目時，顯示第一個有附的。
 - `state` 的 `faders` 與 `groups` 回報使用中、閒置或不存在，不受 `watch` 限制。
 - 嘗試後確定選項的某一項在這裡不能用時 (例如沒有授權)，在 `state` 附上 `"unusable":[{"option":"…","item":"…"}]`。
   - SoundFader 會把它從清單隱藏並記住，使用者可以重新顯示。使用中的項目一律顯示。

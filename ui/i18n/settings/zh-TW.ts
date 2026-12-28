@@ -37,7 +37,7 @@ export const settingsZhTW = {
   styleMeterFirst: '音量表為主',
   meterChannels: '音量表聲道',
   channelsMerged: '合併',
-  channelsSplit: '左右分開',
+  channelsSplit: '各聲道分開',
   knob: '推桿帽',
   knobGlass: '薄玻璃片',
   knobLine: '細光線',

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sf_protocol::{
-    Catalog, Form, Info, Notice, SetResult, State, Status, Text, Value, Watch, Withdraw,
+    Catalog, Form, Info, Label, Notice, SetResult, State, Status, Text, Value, Watch, Withdraw,
 };
 
 use crate::Key;
@@ -122,6 +122,8 @@ pub(crate) struct Item {
     pub strip: Option<Id>,
     /// 最後一次讀回並採用的值
     pub actual: Option<Value>,
+    /// 插件替讀回的音量附上的顯示文字
+    pub display: Option<Label>,
     /// 依規則算出來的值。只有它改變時才送出，所以在軟體裡另外改的不會被搶回去
     pub target: Option<Value>,
     pub pending: Option<Pending>,
@@ -166,6 +168,7 @@ impl Item {
             kind,
             strip,
             actual: None,
+            display: None,
             target: None,
             pending: None,
             latest: None,
@@ -178,6 +181,7 @@ impl Item {
     /// 忘記讀到的值，下次重新讀。
     pub fn forget(&mut self) {
         self.actual = None;
+        self.display = None;
         self.target = None;
         self.pending = None;
         self.latest = None;

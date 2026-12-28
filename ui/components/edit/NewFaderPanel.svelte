@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '../../i18n/index.svelte.ts'
+  import { channelSuffix } from '../../layout/routes.ts'
   import type { Route } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
   import TextInput from '../base/TextInput.svelte'
@@ -24,11 +25,17 @@
   const group = $derived(
     groups.find(({ id }) => id === chosen) ?? groups.find(({ id }) => id === host.shownGroup()) ?? groups[0],
   )
+  /** 沒有取名時，加入後會顯示的名稱。 */
   const names = $derived(
     host
       .data()
-      .sources.filter(({ id }) => routes.some((route) => route.source === id))
-      .map((source) => host.say(source.name))
+      .sources.flatMap(({ id, name, channels }) => {
+        const route = routes.find((route) => route.source === id)
+        if (!route) return []
+        const source = host.say(name)
+        const suffix = channelSuffix(channels.map((channel) => channel.id), route.channels)
+        return suffix ? t('name.channels', { source, channels: suffix }) : source
+      })
       .join(' + '),
   )
 

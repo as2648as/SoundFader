@@ -36,7 +36,8 @@
 除了 `id` 與 `name` 都可以不寫，沒寫就不顯示：
 
 - `master`：總音量與總靜音。軟體沒有這個功能時寫 `{"by":"host"}`，由 SoundFader 計算。
-- `meters`：整組的電平，每個聲道一個。
+- `meters`：整組的電平，每個聲道一個，全部列出，順序和 `channels` 相同。
+  - 合併的音量表顯示最大聲的聲道；分開時只畫底下的推桿用到的；沒有 `channels` 時，依電平最多的推桿決定畫幾個。
 - `channels`：可以接收來源的聲道，見「路由」。
 - `systemDevice`：對應的 Windows 裝置，`direction` 是 `playback` 或 `recording`。其他插件可以藉此補上選項。
   - SoundFader 只比對 `id`；同一個裝置出現在多個群組時，選項顯示同一個值。

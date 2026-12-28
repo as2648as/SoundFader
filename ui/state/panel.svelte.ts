@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import { MIN_DB } from '../layout/fader.ts'
+import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
@@ -306,8 +307,23 @@ export class Panel {
     return title ?? this.settings.title ?? (icon !== null && 'plugin' in icon ? 'both' : 'text')
   }
 
+  /** 群組底下的推桿用到的聲道，包含隱藏的推桿。 */
+  #wired(id: string): Set<number> {
+    const { groups, faders, sources } = this.#data
+    const { channels, faders: members } = groups[id]
+    const own = members.map((member) => faders[member]).filter((fader) => fader && !fader.master)
+    // 不支援路由的群組不知道怎麼接，以聲道最多的推桿為準
+    if (channels.length === 0) return new Set(lanes(Math.max(0, ...own.map((fader) => fader.channels))))
+    return wiredChannels(
+      channels.map((channel) => channel.id),
+      own.flatMap((fader) => fader.routes),
+      (source) => sources.find((other) => other.id === source)?.channels.map((channel) => channel.id) ?? [],
+    )
+  }
+
   #channelView(fader: Fader): ChannelView {
-    const db = this.#levels.get(fader.id) ?? (fader.db === null ? null : fromDb(fader.db))
+    const adjusting = this.#levels.get(fader.id)
+    const db = adjusting ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
       isMaster: fader.master,
@@ -316,7 +332,10 @@ export class Panel {
       titleStyle: this.#titleStyle(fader),
       color: fader.color,
       db,
+      // 還沒送達的音量，軟體的文字仍是上一個
+      levelNote: adjusting === undefined && fader.display !== null ? this.#texts.say(fader.display) : '',
       maxDb: fader.range ? fromDb(fader.range.max) : 0,
+      lanes: lanes(fader.channels, fader.master ? this.#wired(fader.group) : undefined),
       muted: fader.mute,
       soloed: fader.solo,
       silent: fader.silent,

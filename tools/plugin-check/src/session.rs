@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use sf_host::{End, Plugin, PluginEvent, PluginEvents, PluginMessage};
-use sf_protocol::{Db, Form, Info, Notice, Set, SetItem, Status, Text, Value};
+use sf_protocol::{Db, Form, Info, Label, Notice, Set, SetItem, Status, Text, Value};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -21,7 +21,8 @@ pub struct Observed {
     pub meter_messages: usize,
     /// 出現過的提醒，收回的也保留下來檢查
     pub notices: BTreeMap<String, Notice>,
-    pub reasons: Vec<Text>,
+    /// 隨著狀態送來、要顯示給使用者的文字
+    pub texts: Vec<Text>,
     pub skipped: Vec<String>,
 }
 
@@ -34,7 +35,10 @@ impl Observed {
             PluginEvent::Message(message) => match message {
                 PluginMessage::State(state) => {
                     for item in state.items {
-                        self.reasons.extend(item.reason);
+                        self.texts.extend(item.reason);
+                        if let Some(Label::Text(text)) = item.display {
+                            self.texts.push(text);
+                        }
                         let count = self.count(&item.id) + 1;
                         self.values.insert(item.id, (item.value, count));
                     }
@@ -45,7 +49,7 @@ impl Observed {
                         .extend(meter.items.into_iter().map(|item| (item.id, item.value)));
                 }
                 PluginMessage::Status(status) => {
-                    self.reasons.extend(status.reason.clone());
+                    self.texts.extend(status.reason.clone());
                     self.status = Some(status);
                 }
                 PluginMessage::Info(info) => self.info = info,
