@@ -126,4 +126,14 @@
   :global([data-icons-only] [data-two-lines]) .title {
     height: 28px;
   }
+
+  @container panel (height < 520px) {
+    :global([data-two-lines]) .title {
+      --icon-size: 16px;
+
+      height: 36px;
+      padding-block: 0;
+      line-height: 18px;
+    }
+  }
 </style>

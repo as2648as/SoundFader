@@ -222,7 +222,7 @@
   .window {
     min-width: 400px;
     max-width: 100%;
-    min-height: 520px;
+    min-height: 428px;
     max-height: 100%;
     border: 1px solid rgb(255 255 255 / 0.14);
     border-radius: 10px;

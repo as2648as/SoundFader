@@ -215,6 +215,15 @@
     }
   }
 
+  @container panel (height < 520px) {
+    .strip {
+      --buttons-height: 26px;
+
+      gap: 4px;
+      padding-block: 6px;
+    }
+  }
+
   /* 過載：完整特效整支泛紅；簡約只有紅框與紅字；關閉時只有音量表變色 */
   :global([data-effects='full']) .strip {
     transition:

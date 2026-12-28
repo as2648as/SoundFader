@@ -27,7 +27,7 @@ use windows::core::Result;
 
 /// 96 DPI 下的最小寬高，要和 `tauri.conf.json` 的 `minWidth`、`minHeight` 一致。
 const MIN_WIDTH: i32 = 400;
-const MIN_HEIGHT: i32 = 520;
+const MIN_HEIGHT: i32 = 428;
 
 const SUBCLASS_ID: usize = 1;
 
@@ -305,6 +305,6 @@ mod tests {
             DestroyWindow(hwnd).unwrap();
         }
         // 測試程式沒有宣告支援高 DPI，系統固定以 96 DPI 計算
-        assert_eq!((rect.right, rect.bottom), (400, 520));
+        assert_eq!((rect.right, rect.bottom), (400, 428));
     }
 }

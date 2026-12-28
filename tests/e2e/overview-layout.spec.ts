@@ -79,7 +79,7 @@ for (const [name, prepare] of [
     await page.evaluate(prepare)
     for (const direction of ['vertical', 'horizontal'] as const) {
       await overview(page, direction)
-      for (const [width, height] of [[620, 520], [1180, 800]]) {
+      for (const [width, height] of [[620, 428], [620, 520], [1180, 800]]) {
         await page.setViewportSize({ width, height })
         for (const layout of ['pack', 'fill', 'side', 2] as const) {
           await chooseLayout(page, layout)
@@ -121,7 +121,7 @@ test.describe('排法面板', () => {
 
   for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
     test(`語言 ${language}_最小的視窗也放得下每種排法的選項`, async ({ page }) => {
-      await page.setViewportSize({ width: 400, height: 520 })
+      await page.setViewportSize({ width: 400, height: 428 })
       await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
       await page.locator('[data-opens=layout]').click()
       const popup = page.locator('[data-popup]')

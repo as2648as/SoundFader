@@ -61,6 +61,8 @@
 <style>
   .popup {
     position: absolute;
+    display: flex;
+    flex-direction: column;
     z-index: 18;
     width: 256px;
     max-height: calc(100% - 16px);

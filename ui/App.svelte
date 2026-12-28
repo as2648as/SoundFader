@@ -318,8 +318,9 @@
 </div>
 
 <style>
+  /* 矮視窗的間距較小，所以各元件也要看得到高度 */
   .app {
-    container: panel / inline-size;
+    container: panel / size;
     position: relative;
     display: flex;
     flex-direction: column;

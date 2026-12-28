@@ -272,6 +272,32 @@
     }
   }
 
+  /* 矮視窗：只縮小上下的間距，讓推桿與一列按鈕不用捲動。推桿最矮 56px，再放不下才捲動 */
+  @container panel (height < 520px) {
+    main {
+      --options-margin: 0 0 4px;
+
+      padding-block: 6px;
+    }
+
+    .frame {
+      min-height: 180px;
+      padding-block: 4px;
+    }
+
+    /* 高度由推桿的內容決定，標題有兩行或多一行選項時都不會重疊 */
+    main .frame.fills {
+      --fader-flex: 1 1 56px;
+      --fader-min: 56px;
+
+      min-height: min-content;
+
+      .view {
+        flex-basis: auto;
+      }
+    }
+  }
+
   /* 側欄的寬度 */
   @container content (min-width: 640.01px) {
     .open {

@@ -98,4 +98,19 @@
   .area:not(.open) svg {
     transform: rotate(180deg);
   }
+
+  @container panel (height < 520px) {
+    .area {
+      margin-top: 6px;
+
+      &.open {
+        padding-bottom: 6px;
+      }
+    }
+
+    .header {
+      height: 22px;
+      min-height: 22px;
+    }
+  }
 </style>

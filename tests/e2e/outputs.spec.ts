@@ -65,7 +65,7 @@ async function findOverflow(page: Page) {
 /** 內容區或推桿區放不下，出現捲軸。 */
 async function needsScroll(page: Page) {
   await painted(page)
-  const areas = page.locator('main, .view')
+  const areas = page.locator('main, .view, .view .group')
   return areas.evaluateAll((all) => all.some((area) => area.scrollHeight > area.clientHeight + 1))
 }
 
@@ -339,7 +339,7 @@ test.describe('上方分頁', () => {
 })
 
 test.describe('放得下', () => {
-  for (const [w, h] of [[620, 520], [400, 520]] as const) {
+  for (const [w, h] of [[620, 520], [400, 520], [620, 519], [620, 428], [400, 428]] as const) {
     test(`視窗 ${w} × ${h}_目前輸出的名稱完整顯示，推桿與按鈕都不用捲動`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h })
       await addManyOutputs(page)

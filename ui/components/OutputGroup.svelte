@@ -67,6 +67,12 @@
     padding: 3px;
   }
 
+  @container panel (height < 520px) {
+    .vertical:not(.compact) {
+      padding-block: 2px 4px;
+    }
+  }
+
   @container content (max-width: 500px) {
     .vertical:not(.compact) {
       gap: 4px;

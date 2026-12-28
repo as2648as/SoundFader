@@ -48,6 +48,8 @@
     --menu-padding: 5px 12px 5px 8px;
 
     position: absolute;
+    display: flex;
+    flex-direction: column;
     z-index: 15;
   }
 </style>

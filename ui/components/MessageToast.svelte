@@ -42,7 +42,7 @@
   onpointerleave={() => countdown?.play()}
 >
   <span class="bar" {@attach startCountdown}></span>
-  <MessageCard {message} {language} {onbutton} {ondismiss} {onjump} />
+  <div class="content scroll"><MessageCard {message} {language} {onbutton} {ondismiss} {onjump} /></div>
 </div>
 
 <style>
@@ -51,13 +51,20 @@
     right: 10px;
     bottom: 49px;
     z-index: 14;
+    display: flex;
+    flex-direction: column;
     width: min(340px, calc(100% - 20px));
+    max-height: calc(100% - 100px);
     border: 1px solid var(--popup-line);
     border-radius: 10px;
     background: var(--popup);
     box-shadow: var(--popup-shadow);
     overflow: hidden;
     animation: appear 0.2s ease-out;
+  }
+
+  .content {
+    overflow: hidden auto;
   }
 
   .bar {

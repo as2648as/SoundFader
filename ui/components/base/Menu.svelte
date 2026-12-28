@@ -69,7 +69,6 @@
   .menu {
     display: grid;
     gap: var(--menu-gap, 0);
-    max-height: inherit;
     padding: 5px;
     border: 1px solid var(--popup-line);
     border-radius: 9px;

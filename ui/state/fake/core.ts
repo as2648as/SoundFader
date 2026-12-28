@@ -845,7 +845,8 @@ export class FakeCore implements Connection {
     })
   }
 
-  propose() {
+  /** `times` 是同樣的變更重複幾次，用來看內容很多時放不放得下。 */
+  propose(times = 1) {
     this.#scene(() => {
       if (this.#state.pads.meeting) {
         delete this.#state.pads.meeting
@@ -856,7 +857,7 @@ export class FakeCore implements Connection {
         kind: 'change.proposal',
         level: 'info',
         title: { key: 'change.proposal', args: { client: { key: 'client.ai' } } },
-        items: this.#proposalItems(),
+        items: Array.from({ length: times }, () => this.#proposalItems()).flat(),
         buttons: [
           { id: 'reject', label: { key: 'button.reject' }, primary: false },
           { id: 'accept', label: { key: 'button.accept' }, primary: true },

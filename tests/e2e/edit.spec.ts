@@ -40,6 +40,7 @@ test.describe('編輯模式', () => {
     [900, 700],
     [560, 640],
     [400, 520],
+    [400, 428],
   ] as const) {
     for (const view of ['single', 'overview'] as const) {
       for (const direction of ['vertical', 'horizontal'] as const) {
