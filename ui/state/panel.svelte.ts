@@ -311,7 +311,8 @@ export class Panel {
   }
 
   #channelView(fader: Fader): ChannelView {
-    const db = this.#levels.get(fader.id) ?? (fader.db === null ? null : fromDb(fader.db))
+    const adjusting = this.#levels.get(fader.id)
+    const db = adjusting ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
       isMaster: fader.master,
@@ -320,6 +321,8 @@ export class Panel {
       titleStyle: this.#titleStyle(fader),
       color: fader.color,
       db,
+      // 還沒送達的音量，軟體的文字仍是上一個
+      levelNote: adjusting === undefined && fader.display !== null ? this.#texts.say(fader.display) : '',
       maxDb: fader.range ? fromDb(fader.range.max) : 0,
       lanes: lanes(fader.channels, fader.master ? this.#wired(fader.group) : undefined),
       muted: fader.mute,

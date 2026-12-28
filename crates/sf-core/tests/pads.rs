@@ -813,6 +813,7 @@ fn 隱藏的項目仍可嘗試_成功或在別處選用就取消隱藏() {
         items: vec![StateItem {
             id: "effect".into(),
             value: Value::Choice("hall".into()),
+            display: None,
             reason: None,
         }],
         ..State::default()

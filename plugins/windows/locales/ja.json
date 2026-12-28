@@ -9,6 +9,7 @@
   "output.missing": "取り外されたデバイス",
   "spatial.off": "オフ",
   "spatial.other": "その他の形式",
+  "volume.percent": "Windows の音量 {percent}%",
   "program.systemSounds": "システム音",
   "notice.stranded.title": "{program} の音が出ない可能性があります",
   "notice.stranded.body": "指定された出力デバイスが取り外されました。デバイスを接続し直すか、Windows の既定に従うようにしてください。",

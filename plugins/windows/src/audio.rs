@@ -18,6 +18,8 @@ pub struct Device {
 pub struct DeviceStatus {
     /// 單位是 dB
     pub volume: f64,
+    /// Windows 音量滑桿的位置，0 到 1；和 dB 的對應由裝置決定，不能自己換算
+    pub scalar: f32,
     pub muted: bool,
     pub min: f64,
     pub max: f64,

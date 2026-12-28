@@ -59,6 +59,8 @@ export interface Fader {
   icon: ApiIcon | null
   title: 'text' | 'icon' | 'both' | null
   db: Db | null
+  /** 軟體自己怎麼顯示這個音量；插件沒有提供時是 null。 */
+  display: Say | null
   range: { min: Db; max: Db } | null
   mute: boolean | null
   solo: boolean

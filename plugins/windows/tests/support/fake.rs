@@ -97,6 +97,7 @@ impl FakeWindows {
             },
             status: DeviceStatus {
                 volume: -10.0,
+                scalar: 0.52,
                 muted: false,
                 min: -65.25,
                 max: 0.0,

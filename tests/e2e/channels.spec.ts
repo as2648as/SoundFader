@@ -104,3 +104,17 @@ test('推桿超過上限的行程變淡_0 dB 的高度和其他推桿相同', as
   await page.evaluate(() => window.fakeCore.setLimited(true))
   await expect(panel.channel('f1').locator('.beyond')).toHaveCount(1)
 })
+
+test('滑鼠移到音量_顯示軟體自己的百分比，沒有提供的只有操作說明', async ({ panel, page }) => {
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.selectGroup('ws')
+  })
+  const hint = await panel.level('w1').getAttribute('title')
+  expect(hint!.split('\n')[0]).toBe('Windows 音量 50%')
+  await panel.slider('w1').press('0')
+  await expect(panel.level('w1')).toHaveAttribute('title', /^Windows 音量 100%\n/)
+  await expect(panel.level('w1')).toHaveValue('0.0')
+  await page.evaluate(() => window.panel.selectGroup('dac'))
+  await expect(panel.level('f1')).toHaveAttribute('title', hint!.split('\n')[1])
+})

@@ -51,6 +51,7 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     ],
     communicationsShort: ['通訊', '通讯', '通信', 'Calls'],
     output: ['輸出到', '输出到', '出力先', 'Play on'],
+    percent: ['Windows 音量 {percent}%', 'Windows 音量 {percent}%', 'Windows の音量 {percent}%', 'Windows volume {percent}%'],
     follow: ['跟隨 Windows 預設', '跟随 Windows 默认', 'Windows の既定に従う', 'Follow Windows default'],
     ownOutput: [
       '「{app}」自行指定了輸出裝置，Windows 無法移動它。請到該程式的音訊設定更改。',
@@ -141,6 +142,7 @@ export const fader = (
   icon: { builtin: SOURCES[source].icon },
   title: null,
   db,
+  display: null,
   range: { min: '-inf', max: MAX_DB[plugin] },
   mute: false,
   solo: false,

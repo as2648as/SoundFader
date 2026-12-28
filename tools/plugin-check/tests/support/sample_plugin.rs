@@ -30,6 +30,7 @@ fn send_state(notifier: &Notifier, id: &str, value: Value) {
         items: vec![StateItem {
             id: id.into(),
             value,
+            display: None,
             reason: None,
         }],
         ..State::default()

@@ -1232,6 +1232,17 @@
     },
     "StateItem": {
       "properties": {
+        "display": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "軟體自己怎麼顯示這個音量，例如百分比；滑鼠移到推桿的音量時顯示"
+        },
         "id": {
           "type": "string"
         },

@@ -6,7 +6,7 @@ mod support;
 use serde_json::{Value as Json, json};
 use sf_api::{AppAction, Client, ErrorCode, Files, Output, Request};
 use sf_core::{Phase, PluginEvent};
-use sf_protocol::{Channel, Connection, Db, Meter, MeterItem, Text};
+use sf_protocol::{Channel, Connection, Db, Meter, MeterItem, State, StateItem, Text, Value};
 use support::*;
 
 /// 介面合併變更的方式，見控制接口約定。
@@ -499,6 +499,45 @@ fn 選項的項目對應系統裝置_介面取得裝置識別碼() {
     let items = &rig.state()["options"][format!("{APPS}/effect")]["items"];
     assert_eq!(items[0]["systemDevice"], Json::Null);
     assert_eq!(items[1]["systemDevice"], "{hall}");
+}
+
+#[test]
+fn 插件附上音量的顯示文字_讀到新的音量時更新且離線後清除() {
+    let mut rig = Rig::new();
+    rig.start(APPS);
+    let id = browser(&mut rig);
+    let read = |rig: &mut Rig, db: f64, display: Option<&str>| {
+        let item = StateItem {
+            id: "browser.volume".to_owned(),
+            value: Value::Level(Db(db)),
+            display: display.map(Into::into),
+            reason: None,
+        };
+        let state = State {
+            items: vec![item],
+            ..State::default()
+        };
+        rig.event(APPS, PluginEvent::State(state));
+        rig.state()["faders"][&id]["display"].clone()
+    };
+    assert_eq!(read(&mut rig, -6.0, Some("50%")), "50%");
+    assert_eq!(read(&mut rig, -12.0, Some("25%")), "25%");
+    assert_eq!(read(&mut rig, -20.0, None), Json::Null);
+    assert_eq!(read(&mut rig, -6.0, Some("50%")), "50%");
+
+    // 剛改音量、軟體還沒回報時，不能顯示上一個音量的文字
+    let request = Request {
+        id: 9_000,
+        method: "fader.set".to_owned(),
+        params: Some(json!({ "id": id, "db": -30.0 })),
+    };
+    let outputs = rig.api.handle(rig.window, request, rig.time);
+    assert_eq!(rig.state()["faders"][&id]["display"], Json::Null);
+    rig.perform(outputs);
+
+    assert_eq!(read(&mut rig, -6.0, Some("50%")), "50%");
+    rig.status(APPS, Connection::Offline);
+    assert_eq!(rig.state()["faders"][&id]["display"], Json::Null);
 }
 
 #[test]

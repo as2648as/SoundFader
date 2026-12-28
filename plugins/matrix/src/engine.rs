@@ -1012,6 +1012,7 @@ impl<S: System> Engine<S> {
                 self.state.items.push(StateItem {
                     id: format!("g:{point}"),
                     value: Value::Level(Db(reading.gain)),
+                    display: None,
                     reason: gain_reason,
                 });
             }
@@ -1025,6 +1026,7 @@ impl<S: System> Engine<S> {
                 self.state.items.push(StateItem {
                     id: format!("m:{point}"),
                     value: Value::Switch(reading.muted),
+                    display: None,
                     reason: None,
                 });
             }

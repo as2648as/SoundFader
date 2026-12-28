@@ -55,6 +55,7 @@ impl MyPlugin {
             items: vec![StateItem {
                 id: "volume".into(),
                 value: Value::Level(self.volume),
+                display: None,
                 reason: None,
             }],
             ..State::default()

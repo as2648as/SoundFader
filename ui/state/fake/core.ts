@@ -201,6 +201,10 @@ export class FakeCore implements Connection {
       const members = group.faders.map((id) => faders[id])
       const soloing = members.some((fader) => fader.solo)
       for (const fader of members) {
+        if (group.plugin === 'windows') {
+          const percent = typeof fader.db === 'number' ? Math.round(10 ** (fader.db / 20) * 100) : 0
+          fader.display = say('windows', 'percent', { percent: `${percent}` })
+        }
         fader.enabled = group.online && fader.availability !== 'absent'
         fader.silent =
           fader.mute === true || (!fader.master && (faders[group.id].mute === true || (soloing && !fader.solo)))

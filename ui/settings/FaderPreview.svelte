@@ -22,6 +22,7 @@
     titleStyle: 'text',
     color: '#35e0c2',
     db: -6,
+    levelNote: '',
     maxDb: 12,
     lanes: [0, 1],
     muted: false,

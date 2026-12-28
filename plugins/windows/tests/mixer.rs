@@ -54,6 +54,10 @@ impl FakeWindows {
     }
 }
 
+fn percent(value: f64) -> Json {
+    json!({"key":"volume.percent","args":{"percent":value}})
+}
+
 #[derive(Default, Clone)]
 struct Output(Arc<Mutex<Vec<u8>>>);
 
@@ -427,7 +431,7 @@ fn 設定程式音量_換算成振幅並回報讀回的值() {
     assert!((volume - 0.1).abs() < 1e-6, "{volume}");
     assert_eq!(
         world.reported(),
-        [json!({"id":BROWSER_VOLUME,"value":-20.0})]
+        [json!({"id":BROWSER_VOLUME,"value":-20.0,"display":percent(10.0)})]
     );
 
     world.set(BROWSER_VOLUME, Value::Level(Db(6.0)));
@@ -436,9 +440,9 @@ fn 設定程式音量_換算成振幅並回報讀回的值() {
     assert_eq!(
         world.reported(),
         [
-            json!({"id":BROWSER_VOLUME,"value":0.0}),
+            json!({"id":BROWSER_VOLUME,"value":0.0,"display":percent(100.0)}),
             json!({"id":BROWSER_MUTE,"value":true}),
-            json!({"id":BROWSER_VOLUME,"value":"-inf"}),
+            json!({"id":BROWSER_VOLUME,"value":"-inf","display":percent(0.0)}),
         ]
     );
 }
@@ -469,7 +473,7 @@ fn 設定裝置音量與靜音_套用裝置的範圍() {
     assert_eq!(
         world.reported(),
         [
-            json!({"id":volume,"value":-65.25}),
+            json!({"id":volume,"value":-65.25,"display":percent(52.0)}),
             json!({"id":mute,"value":true}),
         ]
     );
@@ -491,7 +495,7 @@ fn 在別處改音量_收到通知就回報有顯示的項目() {
     world.signal(Event::SessionChanged(id));
     assert_eq!(
         world.reported(),
-        [json!({"id":BROWSER_VOLUME,"value":-6.02})]
+        [json!({"id":BROWSER_VOLUME,"value":-6.02,"display":percent(50.0)})]
     );
 }
 
@@ -696,6 +700,24 @@ fn 裝置改成單聲道_音量表跟著變成一個() {
     world.run(200);
     assert_eq!(world.notifications("changed").len(), 1);
     assert_eq!(world.list().groups[0].meters.len(), 1);
+}
+
+#[test]
+fn 音量_附上Windows顯示的百分比() {
+    let mut windows = FakeWindows::default();
+    windows.session(10, SPEAKERS).status.volume = 0.25;
+    let mut world = World::new(windows);
+    world.messages();
+    let volume = format!("device:{SPEAKERS}:volume");
+    world.watch(&[&volume, BROWSER_VOLUME, BROWSER_MUTE], &[]);
+    assert_eq!(
+        world.reported(),
+        [
+            json!({"id":BROWSER_MUTE,"value":false}),
+            json!({"id":BROWSER_VOLUME,"value":-12.04,"display":percent(25.0)}),
+            json!({"id":volume,"value":-10.0,"display":percent(52.0)}),
+        ]
+    );
 }
 
 // ---- 移動程式 ----

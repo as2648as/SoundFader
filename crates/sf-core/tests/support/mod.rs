@@ -216,6 +216,7 @@ impl Desk {
         let items = vec![StateItem {
             id: id.to_owned(),
             value,
+            display: None,
             reason: None,
         }];
         let state = State {
@@ -402,6 +403,7 @@ impl Software {
                     Some(StateItem {
                         id,
                         value,
+                        display: None,
                         reason: None,
                     })
                 })

@@ -5,11 +5,13 @@
   interface Props {
     label: string
     db: number | null
+    /** 顯示在提示的第一行。 */
+    note: string
     disabled: boolean
     onchange: (db: number) => void
   }
 
-  let { label, db, disabled, onchange }: Props = $props()
+  let { label, db, note, disabled, onchange }: Props = $props()
 
   /** 使用者改過、還沒套用的內容；有值時不被讀回的音量蓋掉。 */
   let draft = $state<string | null>(null)
@@ -46,7 +48,7 @@
   inputmode="decimal"
   autocomplete="off"
   maxlength="8"
-  title={t('levelHint')}
+  title={[note, t('levelHint')].filter(Boolean).join('\n')}
   aria-label="{label} dB"
   value={draft ?? shown}
   {disabled}

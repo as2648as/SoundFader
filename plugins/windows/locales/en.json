@@ -9,6 +9,7 @@
   "output.missing": "Disconnected device",
   "spatial.off": "Off",
   "spatial.other": "Other format",
+  "volume.percent": "Windows volume {percent}%",
   "program.systemSounds": "System sounds",
   "notice.stranded.title": "{program} may have no sound",
   "notice.stranded.body": "Its output device was removed. Reconnect the device, or let the app follow the Windows default.",

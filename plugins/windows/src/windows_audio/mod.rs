@@ -291,6 +291,7 @@ impl DeviceHandle {
             self.volume.GetVolumeRange(&mut min, &mut max, &mut step)?;
             Ok(DeviceStatus {
                 volume: self.volume.GetMasterVolumeLevel()?.into(),
+                scalar: self.volume.GetMasterVolumeLevelScalar()?,
                 muted: self.volume.GetMute()?.as_bool(),
                 min: min.into(),
                 max: max.into(),

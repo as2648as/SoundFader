@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use sf_protocol::{Connection, Db, SetResult, State, Status, Text, UnusableItem, Value};
+use sf_protocol::{Connection, Db, Label, SetResult, State, Status, Text, UnusableItem, Value};
 
 use crate::Key;
 use crate::core::{Core, Effect, Event, Failed, Failure};
@@ -16,6 +16,7 @@ use crate::plugin::{Item, Kind, News, NewsFrom, Phase, PluginEvent};
 struct Reading {
     id: String,
     value: Option<Value>,
+    display: Option<Label>,
     reason: Option<Text>,
     last: bool,
 }
@@ -263,6 +264,7 @@ impl Core {
             state.items.into_iter().map(|item| Reading {
                 id: item.id,
                 value: Some(item.value),
+                display: item.display,
                 reason: item.reason,
                 last: false,
             }),
@@ -313,6 +315,7 @@ impl Core {
             ids.map(|(id, reason)| Reading {
                 id,
                 value: None,
+                display: None,
                 reason,
                 last: true,
             }),
@@ -342,6 +345,9 @@ impl Core {
                 .is_some_and(|value| !item.accepts(value))
             {
                 continue;
+            }
+            if reading.value.is_some() {
+                item.display = reading.display;
             }
             if let Some(Value::Choice(choice)) = &reading.value {
                 self.show_item(&Key::new(name, &id), choice);

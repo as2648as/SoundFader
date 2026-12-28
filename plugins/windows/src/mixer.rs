@@ -6,7 +6,7 @@ use std::time::Duration;
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Connection, Db,
-    Direction, Fader, Group, Icon, Level, Master, Meter, MeterItem, Notice, NoticeAction,
+    Direction, Fader, Group, Icon, Label, Level, Master, Meter, MeterItem, Notice, NoticeAction,
     NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State, StateItem, Status,
     SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
 };
@@ -1044,7 +1044,12 @@ impl<A: Audio> Mixer<A> {
             if let Some(value) = self.value(&target) {
                 done.insert(id.clone());
                 self.reported.insert(id.clone(), value.clone());
-                items.push(StateItem { id, value, reason });
+                items.push(StateItem {
+                    id,
+                    value,
+                    display: self.display(&target),
+                    reason,
+                });
             }
         }
         for id in self.watched.difference(&done) {
@@ -1056,6 +1061,7 @@ impl<A: Audio> Mixer<A> {
                 items.push(StateItem {
                     id: id.clone(),
                     value,
+                    display: self.display(target),
                     reason: None,
                 });
             }
@@ -1110,11 +1116,7 @@ impl<A: Audio> Mixer<A> {
         Some(match target {
             Target::DeviceVolume(id) => Value::Level(round(self.device(id)?.status.volume)),
             Target::DeviceMute(id) => Value::Switch(self.device(id)?.status.muted),
-            // 有多條連線時，顯示最大聲的那一條
-            Target::ProgramVolume(place) => {
-                let volume = self.visible(place).map(|state| state.status.volume);
-                Value::Level(decibels(volume.reduce(f32::max)?))
-            }
+            Target::ProgramVolume(place) => Value::Level(decibels(self.program_volume(place)?)),
             Target::ProgramMute(place) => {
                 Value::Switch(self.visible(place).all(|state| state.status.muted))
             }
@@ -1133,6 +1135,23 @@ impl<A: Audio> Mixer<A> {
                     .unwrap_or_else(|| SPATIAL_OFF.to_owned()),
             ),
         })
+    }
+
+    /// 有多條連線時，以最大聲的那一條為準。
+    fn program_volume(&self, place: &Place) -> Option<f32> {
+        let volumes = self.visible(place).map(|state| state.status.volume);
+        volumes.reduce(f32::max)
+    }
+
+    /// 音量在 Windows 顯示的百分比。
+    fn display(&self, target: &Target) -> Option<Label> {
+        let scalar = match target {
+            Target::DeviceVolume(id) => self.device(id)?.status.scalar,
+            Target::ProgramVolume(place) => self.program_volume(place)?,
+            _ => return None,
+        };
+        let percent = f64::from((scalar * 100.0).round());
+        Some(Text::new("volume.percent").arg("percent", percent).into())
     }
 
     pub fn tick_meters(&mut self) {
