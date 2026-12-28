@@ -12,7 +12,7 @@ use sf_api::{
     PluginRequest, Request, SessionFile, SettingsFile, Time, UpdateAction,
 };
 use sf_core::{Effect, PluginEvent};
-use sf_protocol::{Connection, Status};
+use sf_protocol::{Ability, Connection, Status};
 
 #[allow(unused_imports)]
 pub use self::core::{APPS, MIXER, Software, on};
@@ -41,9 +41,10 @@ pub struct Rig {
 pub fn plugins() -> Vec<PluginInfo> {
     let info = |id: &str, builtin: bool| PluginInfo {
         id: id.to_owned(),
-        name: id.to_owned(),
+        name: id.into(),
         version: "1.0".to_owned(),
         builtin,
+        provides: vec![Ability::Device],
     };
     vec![
         info(MIXER, true),

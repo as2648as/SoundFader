@@ -15,7 +15,7 @@ mod value;
 pub mod wire;
 
 pub use catalog::*;
-pub use manifest::{Manifest, PROTOCOL_VERSION, is_compatible};
+pub use manifest::{Ability, Manifest, PROTOCOL_VERSION, is_compatible, is_valid_id};
 pub use message::*;
 pub use page::*;
 #[cfg(feature = "schema")]

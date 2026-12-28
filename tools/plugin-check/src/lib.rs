@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sf_host::{End, PluginHost, PluginPackage, RequestError, Timing};
 use sf_protocol::{
-    Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, List, Request, Resolve,
+    Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, Label, List, Request, Resolve,
     Resolved, RpcError, Run, Set, SetItem, Value, Watch,
 };
 use tokio::time::sleep;
@@ -74,7 +74,10 @@ fn load(dir: &Path, options: &Options, report: &mut Report) -> Option<(PluginPac
 
     let default_locale = &package.manifest.locale;
     let locales = match Locales::load(&package.dir, default_locale, options.builtin) {
-        Some((locales, problems)) => {
+        Some((locales, mut problems)) => {
+            if let Label::Text(name) = &package.manifest.name {
+                problems.extend(locales.problem(name));
+            }
             report.add("語言檔", problems);
             locales
         }
@@ -96,6 +99,10 @@ pub async fn check(dir: &Path, options: &Options) -> Report {
     let Some((package, locales)) = load(dir, options, &mut report) else {
         return report;
     };
+    if !package.has_device() {
+        report.add("裝置", Outcome::Skipped("插件沒有裝置能力".to_owned()));
+        return report;
+    }
 
     let mut host = match PluginHost::new(options.log_dir.clone(), options.timing.clone()) {
         Ok(host) => host,

@@ -113,6 +113,7 @@ export const settingsEn = {
   noWallpaper: 'There is no wallpaper, so this looks much like Solid.',
   external: 'External',
   pluginDisabled: 'Disabled',
+  pluginActive: 'In use',
   pluginStarting: 'Starting…',
   pluginConnected: 'Connected',
   pluginOffline: 'Offline',

@@ -1,14 +1,18 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-use sf_protocol::{Manifest, is_compatible};
+use sf_protocol::{Ability, Manifest, is_compatible};
 
 /// 檢查過的插件資料夾。
 #[derive(Clone, Debug)]
 pub struct PluginPackage {
     pub manifest: Manifest,
     pub dir: PathBuf,
-    pub(crate) program: PathBuf,
+    /// 在畫面裡執行的檔案
+    pub modules: BTreeMap<Ability, PathBuf>,
+    /// 沒有裝置能力時沒有
+    pub(crate) program: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -48,18 +52,29 @@ impl PluginPackage {
                 protocol: manifest.protocol,
             });
         }
-        let program = find_program(&dir, &manifest.run).map_err(PackageError::Invalid)?;
+        let find = |name: &str| find_file(&dir, name).map_err(PackageError::Invalid);
+        let program = manifest.run.first().map(|name| find(name)).transpose()?;
+        let modules = manifest.modules().into_iter();
+        let modules = modules
+            .map(|(ability, name)| Ok((ability, find(name)?)))
+            .collect::<Result<_, PackageError>>()?;
         Ok(Self {
             manifest,
             dir,
+            modules,
             program,
         })
     }
+
+    /// 有獨立執行的程式要啟動。
+    pub fn has_device(&self) -> bool {
+        self.program.is_some()
+    }
 }
 
-fn find_program(dir: &Path, run: &[String]) -> Result<PathBuf, String> {
-    let name = run.first().ok_or("run 不能是空的")?;
-    let outside = || format!("run 的「{name}」必須是插件資料夾內的檔案");
+/// `plugin.json` 提到的檔案。
+fn find_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
+    let outside = || format!("「{name}」必須是插件資料夾內的檔案");
 
     if !Path::new(name)
         .components()
@@ -67,13 +82,13 @@ fn find_program(dir: &Path, run: &[String]) -> Result<PathBuf, String> {
     {
         return Err(outside());
     }
-    let program = dir.join(name);
+    let file = dir.join(name);
     // 連結可能指到資料夾外，所以比對實際位置
-    let (Ok(real_dir), Ok(real_program)) = (dir.canonicalize(), program.canonicalize()) else {
-        return Err(format!("找不到 run 的「{name}」"));
+    let (Ok(real_dir), Ok(real_file)) = (dir.canonicalize(), file.canonicalize()) else {
+        return Err(format!("找不到「{name}」"));
     };
-    if real_program.starts_with(real_dir) && real_program.is_file() {
-        Ok(program)
+    if real_file.starts_with(real_dir) && real_file.is_file() {
+        Ok(file)
     } else {
         Err(outside())
     }

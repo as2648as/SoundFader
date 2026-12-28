@@ -193,10 +193,13 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         set(&mut entry, "user_only", &command["risky"], &json!(false));
         entry
     });
-    let plugins = entries(state, "plugins").filter(|plugin| plugin["enabled"] == true);
+    // 只有排法的插件沒有控制任何軟體
+    let plugins = entries(state, "plugins")
+        .filter(|plugin| plugin["enabled"] == true && plugin["state"] != "active");
     let plugins = plugins.map(|plugin| {
-        let name = clean(plugin["name"].as_str().unwrap_or_default());
-        json!({ "id": plugin["id"], "name": name, "state": plugin["state"] })
+        let mut entry = named(plugin);
+        entry["state"] = plugin["state"].clone();
+        entry
     });
 
     let mut summary = json!({

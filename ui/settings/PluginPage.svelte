@@ -13,6 +13,7 @@
 
   const STATES = {
     disabled: 'pluginDisabled',
+    active: 'pluginActive',
     starting: 'pluginStarting',
     connected: 'pluginConnected',
     offline: 'pluginOffline',
@@ -29,6 +30,7 @@
   } satisfies Partial<Record<Plugin['state'], MessageKey>>
 
   const { say } = $derived(panel)
+  const name = $derived(say(plugin.name))
   const phase = $derived(plugin.enabled ? plugin.state : 'disabled')
   const about = $derived(
     [
@@ -60,12 +62,13 @@
   }
 
   async function remove() {
-    const { id, name } = plugin
+    // 移除後就沒有名稱可以查
+    const removed = name
     failure = ''
     try {
-      await panel.request('plugin.remove', { id })
+      await panel.request('plugin.remove', { id: plugin.id })
     } catch {
-      failure = t('removePluginFailed', { name })
+      failure = t('removePluginFailed', { name: removed })
     }
   }
 </script>
@@ -84,9 +87,9 @@
       }}
     />
   </Field>
-  {#if phase !== 'connected' && phase !== 'disabled'}
+  {#if phase !== 'connected' && phase !== 'active' && phase !== 'disabled'}
     <div class="state" role="status">
-      <p>{t(STATES[phase], { plugin: plugin.name })}{#if help}<small>{help}</small>{/if}</p>
+      <p>{t(STATES[phase], { plugin: name })}{#if help}<small>{help}</small>{/if}</p>
       {#if phase in BROKEN}
         <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
       {/if}
@@ -117,7 +120,7 @@
 </div>
 
 {#if asking}
-  <Dialog title={t('confirmEnableTitle', { name: plugin.name })} onclose={() => (asking = false)}>
+  <Dialog title={t('confirmEnableTitle', { name })} onclose={() => (asking = false)}>
     <p>{t('confirmEnableNote')}</p>
     {#snippet actions()}
       <!-- 預設停在取消，誤按 Enter 才不會啟用 -->

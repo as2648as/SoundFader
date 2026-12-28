@@ -113,6 +113,7 @@ export const settingsJa = {
   noWallpaper: '壁紙がないため、単色に近い見た目になります。',
   external: '外部プラグイン',
   pluginDisabled: '無効',
+  pluginActive: '使用中',
   pluginStarting: '起動中…',
   pluginConnected: '接続済み',
   pluginOffline: 'オフライン',

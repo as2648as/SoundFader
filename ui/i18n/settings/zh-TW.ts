@@ -114,6 +114,7 @@ export const settingsZhTW = {
   noWallpaper: '目前沒有桌布，所以看起來和純色相近。',
   external: '外部插件',
   pluginDisabled: '未啟用',
+  pluginActive: '使用中',
   pluginStarting: '啟動中…',
   pluginConnected: '已連線',
   pluginOffline: '離線',

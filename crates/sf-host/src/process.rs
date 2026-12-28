@@ -28,8 +28,10 @@ pub struct Pipes {
 
 impl Process {
     pub fn spawn(package: &PluginPackage) -> io::Result<(Self, Pipes)> {
+        let program = package.program.as_ref();
+        let program = program.ok_or_else(|| io::Error::other("插件沒有要執行的程式"))?;
         let job = Job::new()?;
-        let mut child = Command::new(&package.program)
+        let mut child = Command::new(program)
             .args(&package.manifest.run[1..])
             .current_dir(&package.dir)
             .stdin(Stdio::piped())

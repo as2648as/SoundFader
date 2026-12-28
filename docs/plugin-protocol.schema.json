@@ -919,11 +919,18 @@
       "type": "object"
     },
     "Manifest": {
-      "description": "`plugin.json` 的內容。",
+      "description": "`plugin.json` 的內容。至少要有 `run` 或 `layouts`。",
       "properties": {
         "id": {
           "description": "不會和別人重複的識別碼，例如 `com.example.obs-audio`；只能用小寫英文、數字、`-` 與 `.`",
           "type": "string"
+        },
+        "layouts": {
+          "description": "總覽的排法：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/layout-plugins.md`",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "locale": {
           "default": "en",
@@ -931,14 +938,15 @@
           "type": "string"
         },
         "name": {
-          "type": "string"
+          "$ref": "#/definitions/Label",
+          "description": "需要翻譯時寫成 `{ \"key\": \"語言檔裡的代號\" }`"
         },
         "protocol": {
           "description": "使用的協定版本，例如 `0.1`",
           "type": "string"
         },
         "run": {
-          "description": "第一個是插件資料夾內的執行檔，其餘是啟動參數",
+          "description": "裝置：第一個是插件資料夾內的執行檔，其餘是啟動參數",
           "items": {
             "type": "string"
           },
@@ -952,7 +960,6 @@
         "id",
         "name",
         "protocol",
-        "run",
         "version"
       ],
       "type": "object"

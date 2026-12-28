@@ -5,7 +5,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, RouteSpec, Session};
-use sf_protocol::{Catalog, Configure, OnReturn, Resolve, Run, Set, SettingValues, Text, Watch};
+use sf_protocol::{
+    Ability, Catalog, Configure, Label, OnReturn, Resolve, Run, Set, SettingValues, Text, Watch,
+};
 
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
@@ -161,13 +163,27 @@ pub enum AppAction {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PluginInfo {
     pub id: String,
-    pub name: String,
+    pub name: Label,
     pub version: String,
     /// 內建插件不需要另外同意
     pub builtin: bool,
+    /// 讀不出來時是空的
+    pub provides: Vec<Ability>,
+}
+
+impl PluginInfo {
+    pub(crate) fn say_name(&self) -> Say {
+        Say::label(&self.id, &self.name)
+    }
+
+    /// 有獨立執行的程式，才有連線狀態。
+    pub fn has_device(&self) -> bool {
+        // 讀不出來的當成有，才會顯示成無法啟動
+        self.provides.is_empty() || self.provides.contains(&Ability::Device)
+    }
 }
 
 /// `settings.json` 的內容。
@@ -292,8 +308,10 @@ impl Api {
         let mut core = Core::new(files.layout, session.clone());
         files.settings.settings.convert();
         let enabled = files.settings.plugins;
-        for plugin in plugins.iter().filter(|plugin| enabled.contains(&plugin.id)) {
-            core.add_plugin(&plugin.id);
+        for plugin in &plugins {
+            if plugin.has_device() && enabled.contains(&plugin.id) {
+                core.add_plugin(&plugin.id);
+            }
         }
         let mut access = files.settings.access;
         access.entry("ai".to_owned()).or_insert(AccessLevel::Off);
@@ -807,9 +825,11 @@ impl Api {
                 return Ok(self.ask_app(caller, AppAction::CheckPlugin(id)));
             }
             Operation::PluginEnable { id } => {
-                self.installed(&id)?;
+                let has_device = self.installed(&id)?.has_device();
                 if self.enabled.insert(id.clone()) {
-                    self.state.core.add_plugin(&id);
+                    if has_device {
+                        self.state.core.add_plugin(&id);
+                    }
                     self.settings_changed = true;
                 }
                 return Ok(self.ask_app(caller, AppAction::EnablePlugin(id)));

@@ -158,7 +158,10 @@ export class Panel {
     this.#snapshot = snapshot
     const { language } = snapshot.settings
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
-    for (const plugin of Object.values(snapshot.plugins)) if (plugin.enabled) void this.#texts.load(plugin.id)
+    for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
+      // 停用的插件只有名稱會顯示
+      if (enabled || typeof name !== 'string') void this.#texts.load(id)
+    }
     for (const { icon } of [...Object.values(snapshot.groups), ...Object.values(snapshot.faders)]) {
       // 插件連線後才問得到；再次開啟時，版面會比插件先準備好
       if (icon && 'plugin' in icon && snapshot.plugins[icon.plugin]?.state === 'connected') {
@@ -288,7 +291,7 @@ export class Panel {
       name: this.#groupName(group),
       icon: this.#icons.view(icon),
       titleStyle: this.#titleStyle(faders[group.id] ?? { title: null, icon }),
-      source: { id: group.plugin, name: plugins[group.plugin].name },
+      source: { id: group.plugin, name: this.#texts.say(plugins[group.plugin].name) },
       online: group.online,
       absent: group.availability === 'absent',
       hidden: group.hidden,
@@ -410,12 +413,14 @@ export class Panel {
 
   lamps: LampView[] = $derived.by(() =>
     Object.values(this.#snapshot?.plugins ?? {})
-      .filter((plugin) => plugin.enabled && plugin.state !== 'disabled')
+      // 只有排法的插件沒有連線狀態
+      .filter(({ enabled, state }) => enabled && state !== 'disabled' && state !== 'active')
       .map((plugin) => this.#lampView(plugin)),
   )
 
   #lampView(plugin: Plugin): LampView {
-    const { id, name } = plugin
+    const { id } = plugin
+    const name = this.#texts.say(plugin.name)
     const summary = this.#summaryAt(plugin, 'lamp')
     const lamp = (state: LampView['state'], label: string, detail = '') => ({ id, name, state, label, detail, summary })
     switch (plugin.state) {
@@ -605,7 +610,7 @@ export class Panel {
     }
     for (const option of this.#optionsOf(id)) {
       sections.push({
-        heading: { text: this.#texts.say(option.name), source: this.#data.plugins[option.plugin]?.name ?? '' },
+        heading: { text: this.#texts.say(option.name), source: this.#texts.say(this.#data.plugins[option.plugin]?.name ?? '') },
         items: option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name }) =>
           item(
             'radio',

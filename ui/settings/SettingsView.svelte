@@ -2,6 +2,7 @@
   import type { Component } from 'svelte'
   import LampDot from '../components/LampDot.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
+  import type { Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import type { LampView } from '../state/view.ts'
@@ -49,9 +50,13 @@
   const page = $derived(names.includes(chosen) ? chosen : ADD)
   const plugin = $derived(plugins.find(({ id }) => pageOf(id) === page))
   const Current = $derived(page in PAGES ? PAGES[page as Fixed] : null)
-  const title = $derived(plugin?.name ?? (page === ADD ? t('addPluginPage') : t(page as Fixed)))
+  const title = $derived(plugin ? panel.say(plugin.name) : (page === ADD ? t('addPluginPage') : t(page as Fixed)))
 
-  const lampOf = (id: string) => panel.lamps.find((lamp) => lamp.id === id)?.state ?? 'offline'
+  /** 只有排法的插件沒有連線狀態，不顯示燈號。 */
+  const lampOf = ({ id, provides }: Plugin) =>
+    provides.length > 0 && !provides.includes('device')
+      ? undefined
+      : (panel.lamps.find((lamp) => lamp.id === id)?.state ?? 'offline')
 
   /** 窄視窗的分頁排成一列，放不下時把選到的捲到中間。 */
   const center = (tab: HTMLElement) => tab.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -85,7 +90,7 @@
     <div class="tabs" role="tablist" aria-orientation="vertical" tabindex="-1" {onkeydown}>
       {#each ABOVE as name (name)}{@render tab(name, t(name))}{/each}
       <span class="heading" role="presentation">{t('plugins')}</span>
-      {#each plugins as { id, name } (id)}{@render tab(pageOf(id), name, lampOf(id))}{/each}
+      {#each plugins as plugin (plugin.id)}{@render tab(pageOf(plugin.id), panel.say(plugin.name), lampOf(plugin))}{/each}
       {@render tab(ADD, `＋ ${t('addPluginPage')}`)}
       <span class="line" role="presentation"></span>
       {#each BELOW as name (name)}{@render tab(name, t(name))}{/each}

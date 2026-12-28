@@ -1,20 +1,39 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+use crate::Label;
 
 /// 目前的協定版本。
 pub const PROTOCOL_VERSION: &str = "0.1";
 
-/// `plugin.json` 的內容。
+/// 插件提供的能力；一個插件可以同時有好幾種。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Ability {
+    /// 控制其他軟體或裝置，是獨立執行的程式
+    Device,
+    /// 總覽的排法，在畫面裡執行
+    Layouts,
+}
+
+/// `plugin.json` 的內容。至少要有 `run` 或 `layouts`。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Manifest {
     /// 不會和別人重複的識別碼，例如 `com.example.obs-audio`；只能用小寫英文、數字、`-` 與 `.`
     pub id: String,
-    pub name: String,
+    /// 需要翻譯時寫成 `{ "key": "語言檔裡的代號" }`
+    pub name: Label,
     pub version: String,
     /// 使用的協定版本，例如 `0.1`
     pub protocol: String,
-    /// 第一個是插件資料夾內的執行檔，其餘是啟動參數
+    /// 裝置：第一個是插件資料夾內的執行檔，其餘是啟動參數
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub run: Vec<String>,
+    /// 總覽的排法：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/layout-plugins.md`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layouts: Option<String>,
     /// 預設語言；目前的介面語言缺字時使用
     #[serde(default = "default_locale")]
     pub locale: String,
@@ -25,7 +44,7 @@ fn default_locale() -> String {
 }
 
 impl Manifest {
-    /// 只檢查內容；`run` 指向的檔案由插件管理員檢查。
+    /// 只檢查內容；`run` 與 `layouts` 指向的檔案由插件管理員檢查。
     pub fn parse(json: &[u8]) -> Result<Self, String> {
         let manifest: Self = serde_json::from_slice(json).map_err(|error| error.to_string())?;
         if !is_valid_id(&manifest.id) {
@@ -34,17 +53,38 @@ impl Manifest {
                 manifest.id
             ));
         }
-        for (field, value) in [("name", &manifest.name), ("version", &manifest.version)] {
+        let name = match &manifest.name {
+            Label::Literal(name) => name,
+            Label::Text(text) => &text.key,
+        };
+        for (field, value) in [("name", name), ("version", &manifest.version)] {
             if value.trim().is_empty() {
                 return Err(format!("{field} 不能是空的"));
             }
         }
+        if manifest.abilities().next().is_none() {
+            return Err("run 與 layouts 至少要有一個".to_owned());
+        }
         Ok(manifest)
+    }
+
+    pub fn abilities(&self) -> impl Iterator<Item = Ability> {
+        let device = (!self.run.is_empty()).then_some(Ability::Device);
+        device.into_iter().chain(self.modules().into_keys())
+    }
+
+    /// 在畫面裡執行的能力，以及各自的檔案。
+    pub fn modules(&self) -> BTreeMap<Ability, &str> {
+        let layouts = self.layouts.as_deref();
+        layouts
+            .map(|file| (Ability::Layouts, file))
+            .into_iter()
+            .collect()
     }
 }
 
 /// 識別碼會用在檔名，所以限制字元與長度。
-fn is_valid_id(id: &str) -> bool {
+pub fn is_valid_id(id: &str) -> bool {
     id.len() <= 100
         && id.contains('.')
         && id.split('.').all(|part| {
@@ -78,6 +118,27 @@ mod tests {
         assert!(is_compatible("0.1"));
         assert!(!is_compatible("0.2"));
         assert!(!is_compatible("1.1"));
+    }
+
+    #[test]
+    fn 沒有任何能力_拒絕_只有排法時可以沒有執行檔() {
+        let json = |ability: &str| {
+            format!(r#"{{"id":"a.b","name":"a","version":"1","protocol":"0.1"{ability}}}"#)
+        };
+        let abilities = |ability: &str| {
+            let manifest = Manifest::parse(json(ability).as_bytes());
+            manifest.map(|manifest| manifest.abilities().collect::<Vec<_>>())
+        };
+        assert!(abilities("").is_err());
+        assert!(abilities(r#","run":[]"#).is_err());
+        assert_eq!(
+            abilities(r#","layouts":"layouts.js""#),
+            Ok(vec![Ability::Layouts])
+        );
+        assert_eq!(
+            abilities(r#","run":["a.exe"],"layouts":"layouts.js""#),
+            Ok(vec![Ability::Device, Ability::Layouts])
+        );
     }
 
     #[test]

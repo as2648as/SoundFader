@@ -798,7 +798,8 @@ impl Worker {
             return;
         }
         match slot.installed.load() {
-            Ok(package) => self.keeper.start(package),
+            Ok(package) if package.has_device() => self.keeper.start(package),
+            Ok(_) => {}
             Err(error) => {
                 self.log.write("app", &format!("無法啟動 {id}：{error}"));
                 let event = load_failure(&error);

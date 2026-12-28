@@ -113,6 +113,7 @@ export const settingsZhCN = {
   noWallpaper: '目前没有壁纸，所以看起来和纯色相近。',
   external: '外部插件',
   pluginDisabled: '未启用',
+  pluginActive: '使用中',
   pluginStarting: '启动中…',
   pluginConnected: '已连接',
   pluginOffline: '离线',

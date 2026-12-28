@@ -12,14 +12,21 @@ export type Direction = 'vertical' | 'horizontal'
 export type ViewMode = 'single' | 'overview'
 export type ApiIcon = { builtin: string } | { plugin: string; id: string }
 
+/** 插件的能力：控制軟體或裝置、總覽的排法。 */
+export type Ability = 'device' | 'layouts'
+
 export interface Plugin {
   id: string
-  name: string
+  name: Say
   version: string
   builtin: boolean
   enabled: boolean
+  /** 讀不出來時是空的。 */
+  provides: Ability[]
+  /** `active` 是使用中，而且沒有要連線的軟體，例如只有排法的插件。 */
   state:
     | 'disabled'
+    | 'active'
     | 'starting'
     | 'connected'
     | 'offline'

@@ -164,6 +164,7 @@ export const plugin = (id: PluginId): Plugin => ({
   version: '0.1.0',
   builtin: true,
   enabled: true,
+  provides: ['device'],
   state: 'connected',
   reason: null,
   warning: false,

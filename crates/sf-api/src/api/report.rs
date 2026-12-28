@@ -6,7 +6,7 @@ use serde_json::{Value as Json, json};
 use sf_core::{Core, Event, Failed, Failure, Key, Phase};
 use sf_protocol::{Scope, Text};
 
-use super::{Api, Time};
+use super::{Api, PluginInfo, Time};
 use crate::Say;
 use crate::changes::{command_name, item_name, option_name, pad_name, strip_name};
 use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
@@ -20,6 +20,7 @@ impl Api {
                 continue;
             }
             let core = &self.state.core;
+            let name = info.say_name();
             let reason = core.reason(id).map(|reason| Say::plugin_text(id, reason));
             let kind = match core.phase(id) {
                 Phase::Offline => Some("plugin.offline"),
@@ -29,13 +30,13 @@ impl Api {
                 _ => None,
             };
             if let Some(kind) = kind {
-                let title = Say::key(kind).with("plugin", info.name.clone());
+                let title = Say::key(kind).with("plugin", name.clone());
                 let mut message = Message::new(kind, title);
                 message.level = MessageLevel::Warning;
                 message.target = Some(Jump::new(JumpKind::Plugin, id));
-                message.body = Some(reason.unwrap_or_else(|| {
-                    Say::key(format!("{kind}.body")).with("plugin", info.name.clone())
-                }));
+                message.body = Some(
+                    reason.unwrap_or_else(|| Say::key(format!("{kind}.body")).with("plugin", name)),
+                );
                 if matches!(kind, "plugin.unresponsive" | "plugin.failed") {
                     message = message.button("restart", true);
                 }
@@ -203,8 +204,9 @@ impl Api {
     }
 
     pub(super) fn post_changed(&mut self, plugin: &str, time: Time) {
-        let name = self.plugins.get(plugin).map_or(plugin, |info| &info.name);
-        let title = Say::key("plugin.changed").with("plugin", name.to_owned());
+        let info = self.plugins.get(plugin);
+        let name = info.map_or_else(|| plugin.into(), PluginInfo::say_name);
+        let title = Say::key("plugin.changed").with("plugin", name);
         let mut message = Message::new("plugin.changed", title);
         message.level = MessageLevel::Warning;
         message.attention = true;

@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
 use sf_protocol::{
-    Availability, ChannelPair, Db, Label, Range, SettingValues, SystemDevice, Text, Value,
+    Ability, Availability, ChannelPair, Db, Label, Range, SettingValues, SystemDevice, Text, Value,
 };
 
 use crate::api::PluginInfo;
@@ -41,10 +41,11 @@ pub struct Snapshot {
 #[serde(rename_all = "camelCase")]
 pub struct PluginView {
     pub id: String,
-    pub name: String,
+    pub name: Say,
     pub version: String,
     pub builtin: bool,
     pub enabled: bool,
+    pub provides: Vec<Ability>,
     pub state: PluginState,
     pub reason: Option<Say>,
     pub warning: bool,
@@ -56,6 +57,8 @@ pub struct PluginView {
 #[serde(rename_all = "camelCase")]
 pub enum PluginState {
     Disabled,
+    /// 使用中，而且沒有要連線的軟體，例如只有排法的插件
+    Active,
     Starting,
     Connected,
     Offline,
@@ -296,14 +299,15 @@ impl Snapshot {
             let enabled = shown(id);
             let view = PluginView {
                 id: id.clone(),
-                name: info.name.clone(),
+                name: info.say_name(),
                 version: info.version.clone(),
                 builtin: info.builtin,
                 enabled,
-                state: if enabled {
-                    core.phase(id).into()
-                } else {
-                    PluginState::Disabled
+                provides: info.provides.clone(),
+                state: match (enabled, info.has_device()) {
+                    (false, _) => PluginState::Disabled,
+                    (true, true) => core.phase(id).into(),
+                    (true, false) => PluginState::Active,
                 },
                 reason: core.reason(id).map(|reason| Say::plugin_text(id, reason)),
                 warning: core

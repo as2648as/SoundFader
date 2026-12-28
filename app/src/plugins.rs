@@ -7,7 +7,7 @@ use sf_core::{Phase, PluginEvent};
 use sf_host::{
     End, PackageError, Plugin, PluginEvents, PluginHost, PluginMessage, PluginPackage, RequestError,
 };
-use sf_protocol::{List, Text};
+use sf_protocol::{Label, List, Text};
 use tokio::sync::{mpsc, oneshot};
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
@@ -37,11 +37,23 @@ impl Installed {
                 self.info.id, package.manifest.id
             )));
         }
-        if let Some(arguments) = &self.arguments {
+        if let Some(arguments) = &self.arguments
+            && package.has_device()
+        {
             package.manifest.run.truncate(1);
             package.manifest.run.extend(arguments.iter().cloned());
         }
         Ok(package)
+    }
+
+    /// 名稱、版本與能力；讀不出來時維持原樣。
+    fn describe(mut self) -> Self {
+        if let Ok(package) = self.load() {
+            self.info.provides = package.manifest.abilities().collect();
+            self.info.name = package.manifest.name;
+            self.info.version = package.manifest.version;
+        }
+        self
     }
 
     pub fn locales(&self) -> PathBuf {
@@ -62,42 +74,36 @@ pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
             let arguments = matrix_port
                 .filter(|_| id == MATRIX)
                 .map(|port| vec!["--port".to_owned(), port.to_string()]);
-            let mut installed = Installed {
+            let installed = Installed {
                 info: PluginInfo {
                     id: id.to_owned(),
-                    name: name.to_owned(),
+                    name: name.into(),
                     version: String::new(),
                     builtin: true,
+                    provides: Vec::new(),
                 },
                 dir: dir.join(folder),
                 arguments,
             };
-            if let Ok(package) = installed.load() {
-                installed.info.name = package.manifest.name;
-                installed.info.version = package.manifest.version;
-            }
-            installed
+            installed.describe()
         })
         .collect()
 }
 
 /// 外部插件。讀不出來時仍然列出，使用者才能移除。
 pub fn external(id: String, dir: PathBuf) -> Installed {
-    let mut installed = Installed {
+    let installed = Installed {
         info: PluginInfo {
-            name: id.clone(),
+            name: Label::Literal(id.clone()),
             id,
             version: String::new(),
             builtin: false,
+            provides: Vec::new(),
         },
         dir,
         arguments: None,
     };
-    if let Ok(package) = installed.load() {
-        installed.info.name = package.manifest.name;
-        installed.info.version = package.manifest.version;
-    }
-    installed
+    installed.describe()
 }
 
 pub fn is_builtin(id: &str) -> bool {
@@ -120,7 +126,7 @@ pub enum Arrived {
 }
 
 enum Order {
-    Start(PluginPackage),
+    Start(Box<PluginPackage>),
     Stop(String),
     /// 前面的插件都停止後才執行，例如刪除檔案
     Then(Box<dyn FnOnce() + Send>),
@@ -140,7 +146,7 @@ impl Keeper {
                         let id = package.manifest.id.clone();
                         // 重新啟動時先結束舊的
                         host.stop(&id).await;
-                        if let Ok((plugin, events)) = host.start(package) {
+                        if let Ok((plugin, events)) = host.start(*package) {
                             tokio::spawn(forward(id, plugin, events, arrived.clone()));
                         }
                     }
@@ -161,7 +167,7 @@ impl Keeper {
 
     /// 啟動或重新啟動。
     pub fn start(&self, package: PluginPackage) {
-        let _ = self.0.send(Order::Start(package));
+        let _ = self.0.send(Order::Start(Box::new(package)));
     }
 
     pub fn stop(&self, id: String) {
