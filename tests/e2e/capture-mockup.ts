@@ -1,6 +1,6 @@
 /**
  * 由模擬頁產生比對用的基準圖：node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
- * 模擬頁改版後要重跑一次；基準圖不能改用目前的畫面產生，否則比對就沒有意義。
+ * 模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo。改版後要重跑一次；基準圖不能改用目前的畫面產生，否則比對就沒有意義。
  */
 import { chromium } from '@playwright/test'
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
