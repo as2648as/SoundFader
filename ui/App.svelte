@@ -273,8 +273,8 @@
         {direction}
         height={settings.heights[direction]}
         measure={() => measureHeight(root)}
-        onlayout={(id) => panel.updateSettings({ layout: id })}
-        onoption={(key, value) => panel.updateSettings({ layoutOptions: { [layout.id]: { [key]: value } } })}
+        onlayout={panel.chooseLayout}
+        onoption={panel.setLayoutOption}
         onheight={(height) => panel.updateSettings({ heights: { [direction]: height } })}
         onreset={layout.edit?.reset && panel.editor.active ? () => mainView?.resetLayout() : undefined}
       />

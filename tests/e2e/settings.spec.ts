@@ -265,6 +265,48 @@ test.describe('插件', () => {
     await expect(pane.getByRole('button', { name: '刪除' })).toHaveCount(0)
   })
 
+  test('插件清單_內建與自行加入分成兩段並標示能力，沒有自行加入的不顯示第二段', async ({ page }) => {
+    await page.evaluate(() => {
+      window.fakeCore.setWindows(true)
+      window.fakeCore.chosenAbilities = ['device', 'layouts']
+    })
+    await openSettings(page, '基本排法')
+    const list = page.getByRole('tablist')
+    const builtin = ['插件 · 內建', 'Windows裝置', 'Matrix裝置', '基本排法排法']
+    const names = () => list.locator('.heading, [data-page^="plugin:"]').allTextContents()
+    await expect.poll(async () => (await names()).map((text) => text.trim())).toEqual(builtin)
+    // 只有排法的插件沒有連線狀態
+    await expect(list.getByRole('tab', { name: '基本排法' }).getByRole('img')).toHaveCount(0)
+    await expect(page.locator('footer').getByRole('img')).toHaveCount(2)
+    await page.keyboard.press('Escape')
+
+    await addExternal(page)
+    await expect.poll(async () => (await names()).map((text) => text.trim())).toEqual([
+      ...builtin,
+      '插件 · 自行加入',
+      'Mixer裝置、排法',
+    ])
+    // 方向鍵照畫面上的順序
+    await list.getByRole('tab', { name: 'Windows' }).click()
+    for (const name of ['Matrix', '基本排法', 'Mixer']) {
+      await page.keyboard.press('ArrowDown')
+      await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
+    }
+  })
+
+  test('插件頁的排法_列出它提供的並標示使用中，和總覽改的是同一份設定', async ({ page }) => {
+    await openSettings(page, '基本排法')
+    const pane = page.getByRole('tabpanel')
+    await expect(pane).toContainText('內建 · 排法')
+    await expect(pane.locator('.layouts button')).toHaveText(['靠左貼齊', '填滿空間', '收合側欄'])
+    await expect(pane.getByRole('button', { name: '填滿空間' })).toHaveAttribute('aria-pressed', 'true')
+    await pane.getByRole('button', { name: '靠左貼齊' }).click()
+    await expect(pane.getByRole('button', { name: '靠左貼齊' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => (await settingsOf(page)).layout).toBe('soundfader.layouts/pack')
+    await pane.getByLabel('啟用').click()
+    await expect(pane.locator('.layouts')).toHaveCount(0)
+  })
+
   for (const [code, reason] of [
     ['invalidParams', '這個資料夾不是插件'],
     ['unsupported', '版本不相容'],
@@ -365,7 +407,7 @@ test.describe('插件', () => {
 
 const PAGES = [
   ...['general', 'appearance', 'operation', 'scenes', 'aiPage', 'about', 'addPlugin'],
-  ...['matrix', 'windows', 'external'].map((plugin) => `plugin:${plugin}`),
+  ...['matrix', 'windows', 'soundfader.layouts', 'external'].map((plugin) => `plugin:${plugin}`),
 ]
 
 for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
@@ -375,7 +417,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
       window.fakeCore.setWindows(true)
       void window.fakeCore.request('scene.add', { name: '日常' })
       window.fakeCore.setPluginState('windows', 'failed')
-      window.fakeCore.chosenPlugin = 'Mixer'
+      Object.assign(window.fakeCore, { chosenPlugin: 'Mixer', chosenAbilities: ['device', 'layouts'] })
       void window.fakeCore.request('plugin.add', {})
       void window.fakeCore.request('plugin.enable', { id: 'external' })
       window.fakeCore.setUpdate({ mode: 'auto', state: 'ready', version: '10.20.30', notes: '- 新功能' })

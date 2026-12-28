@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
-import type { Json, LayoutPlugin } from '../layout-plugins/api.ts'
+import type { Json, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { lanes, wiredChannels } from '../layout/lanes.ts'
@@ -229,12 +229,22 @@ export class Panel {
     return this.#data.settings
   }
 
-  /** 總覽可以選的排法，依插件的順序。 */
-  layouts: LayoutPlugin[] = $derived.by(() => {
-    const plugins = Object.values(this.#snapshot?.plugins ?? {})
-    plugins.sort((a, b) => Number(b.builtin) - Number(a.builtin))
-    return plugins.flatMap(({ id }) => this.#modules.items(id, 'layouts'))
+  /** 依設定頁的順序：內建的固定在前，自行加入的依名稱。 */
+  plugins: Plugin[] = $derived.by(() => {
+    const nameOf = ({ name }: Plugin) => this.#texts.say(name)
+    return Object.values(this.#snapshot?.plugins ?? {}).sort(
+      (a, b) =>
+        Number(b.builtin) - Number(a.builtin) ||
+        a.order - b.order ||
+        nameOf(a).localeCompare(nameOf(b), locale.current, { numeric: true }),
+    )
   })
+
+  /** 總覽可以選的排法，依插件的順序。 */
+  layouts: LayoutPlugin[] = $derived(this.plugins.flatMap(({ id }) => this.layoutsOf(id)))
+
+  /** 一個插件提供的排法；沒有啟用或還沒載入時是空的。 */
+  layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts')
 
   /** 總覽目前的排法；選的排法找不到時用預設的，都沒有時用備用的。設定維持原樣。 */
   get layout(): LayoutPlugin {
@@ -512,6 +522,12 @@ export class Panel {
     }
     this.#send(this.#request('settings.update', change))
   }
+
+  chooseLayout = (layout: string) => this.updateSettings({ layout })
+
+  /** 改目前這種排法的選項；每種排法各記一份。 */
+  setLayoutOption = (key: string, value: OptionValue) =>
+    this.updateSettings({ layoutOptions: { [this.layout.id]: { [key]: value } } })
 
   setFolded(ids: readonly string[], folded: boolean) {
     const { groups } = this.#data

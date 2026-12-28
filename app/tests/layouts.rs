@@ -76,6 +76,8 @@ fn 內建排法_使用中才開放檔案_每次啟用的編號都不同() {
     let mut app = world.open();
     let first = layouts(&app, LAYOUTS)["load"].clone();
     assert_eq!(served(&app, LAYOUTS).as_deref(), Some("export default []"));
+    let order = |id: &str| app.state["plugins"][id]["order"].as_u64();
+    assert!(order(WINDOWS) < order(MATRIX) && order(MATRIX) < order(LAYOUTS));
     // 裝置插件沒有檔案可以拿
     assert_eq!(app.module(MATRIX, &first), None);
     assert_eq!(app.state["plugins"][MATRIX]["layouts"], Json::Null);

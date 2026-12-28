@@ -45,6 +45,7 @@ pub struct PluginView {
     pub name: Say,
     pub version: String,
     pub builtin: bool,
+    pub order: usize,
     pub enabled: bool,
     pub provides: Vec<Ability>,
     pub state: PluginState,
@@ -315,6 +316,7 @@ impl Snapshot {
                 name: info.say_name(),
                 version: info.version.clone(),
                 builtin: info.builtin,
+                order: info.order,
                 enabled,
                 provides: info.provides.clone(),
                 state: match (enabled, info.has_device()) {

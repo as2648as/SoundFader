@@ -14,13 +14,17 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 
 const MATRIX: &str = "soundfader.matrix";
 const WINDOWS: &str = "soundfader.windows";
+const LAYOUTS: &str = "soundfader.layouts";
 
-/// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。
+/// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。輸出第一次出現時，依這裡的順序排列。
 const BUILTIN: [(&str, &str, &str); 3] = [
     (MATRIX, "matrix", "Matrix"),
     (WINDOWS, "windows", "Windows"),
-    ("soundfader.layouts", "layouts", "Layouts"),
+    (LAYOUTS, "layouts", "Layouts"),
 ];
+
+/// 在設定的插件清單與總覽排法裡的順序。
+const LISTED: [&str; 3] = [WINDOWS, MATRIX, LAYOUTS];
 
 /// 0.1.0 的內建插件；那時的設定檔沒有記錄有哪些。
 const FIRST: [&str; 2] = [MATRIX, WINDOWS];
@@ -107,6 +111,7 @@ pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
                     name: name.into(),
                     version: String::new(),
                     builtin: true,
+                    order: LISTED.iter().position(|other| *other == id).unwrap_or(0),
                     provides: Vec::new(),
                 },
                 dir: dir.join(folder),
@@ -125,6 +130,7 @@ pub fn external(id: String, dir: PathBuf) -> Installed {
             id,
             version: String::new(),
             builtin: false,
+            order: 0,
             provides: Vec::new(),
         },
         dir,

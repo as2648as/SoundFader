@@ -1,10 +1,13 @@
 <script lang="ts">
   import Dialog from '../components/base/Dialog.svelte'
   import Field from '../components/base/Field.svelte'
+  import LayoutChoices from '../components/LayoutChoices.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import { hasDevice, type Plugin } from '../state/api.ts'
   import { hiddenItems } from '../state/hidden.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import { optionsOf } from '../layout/arranging.ts'
+  import { abilitiesOf } from './abilities.ts'
   import HiddenList from './HiddenList.svelte'
   import InfoRows from './InfoRows.svelte'
   import PluginOptions from './PluginOptions.svelte'
@@ -36,6 +39,7 @@
     [
       // 內建插件的版本和 SoundFader 相同，不必列出
       ...(plugin.builtin ? [t('builtin')] : [t('external'), plugin.version]),
+      abilitiesOf(plugin),
       plugin.software && say(plugin.software),
     ]
       .filter(Boolean)
@@ -44,6 +48,8 @@
   const help = $derived(
     phase in BROKEN ? t(BROKEN[phase as keyof typeof BROKEN]) : plugin.reason ? say(plugin.reason) : '',
   )
+  const layouts = $derived(panel.layoutsOf(plugin.id))
+  const { layout } = $derived(panel)
   const status = $derived(plugin.info.filter((section) => section.title === null))
   const lists = $derived(plugin.info.filter((section) => section.title !== null))
 
@@ -110,6 +116,16 @@
       {#each status as section, index (index)}<InfoRows {section} {say} />{/each}
     {/if}
     <PluginOptions {panel} {plugin} />
+    {#if layouts.length > 0}
+      <h3>{t('overviewLayout')}</h3>
+      <LayoutChoices
+        {layouts}
+        {layout}
+        options={optionsOf(layout, panel.settings.layoutOptions[layout.id])}
+        onlayout={panel.chooseLayout}
+        onoption={panel.setLayoutOption}
+      />
+    {/if}
   {/if}
   <HiddenList items={hiddenItems(panel, plugin.id)} />
   {#if plugin.enabled}

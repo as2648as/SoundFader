@@ -176,6 +176,8 @@ pub struct PluginInfo {
     pub version: String,
     /// 內建插件不需要另外同意
     pub builtin: bool,
+    /// 內建插件在清單的順序；外部插件由畫面依名稱排列
+    pub order: usize,
     /// 讀不出來時是空的
     pub provides: Vec<Ability>,
 }

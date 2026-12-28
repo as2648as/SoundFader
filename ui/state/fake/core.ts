@@ -1189,6 +1189,7 @@ export class FakeCore implements Connection {
         id: 'external',
         name: chosen,
         builtin: false,
+        order: 0,
         enabled: false,
         provides: this.chosenAbilities,
         state: 'disabled',

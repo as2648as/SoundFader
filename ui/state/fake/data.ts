@@ -167,6 +167,7 @@ export const plugin = (id: PluginId): Plugin => ({
   name: { matrix: 'Matrix', windows: 'Windows', [LAYOUTS]: say(LAYOUTS, 'name') }[id],
   version: '0.1.0',
   builtin: true,
+  order: ['windows', 'matrix', LAYOUTS].indexOf(id),
   enabled: true,
   ...(id === LAYOUTS
     ? { provides: ['layouts'], state: 'active', layouts: { state: 'loading', load: 1, problem: null, items: [] } }

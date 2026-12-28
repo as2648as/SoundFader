@@ -6,6 +6,7 @@
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import type { LampView } from '../state/view.ts'
+  import { abilitiesOf } from './abilities.ts'
   import About from './About.svelte'
   import AddPlugin from './AddPlugin.svelte'
   import AiAccess from './AiAccess.svelte'
@@ -39,11 +40,13 @@
   /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */
   const pageOf = (plugin: string) => `plugin:${plugin}`
 
-  /** 內建的在前；內建的排法還沒有設定可以改。 */
-  const plugins = $derived(
-    Object.values(panel.snapshot.plugins)
-      .filter((plugin) => !plugin.builtin || hasDevice(plugin))
-      .sort((a, b) => Number(b.builtin) - Number(a.builtin)),
+  const { plugins } = $derived(panel)
+  /** 沒有自行加入的插件時，第二段不顯示。 */
+  const sections = $derived(
+    [
+      { heading: t('builtin'), plugins: plugins.filter(({ builtin }) => builtin) },
+      { heading: t('addedByYou'), plugins: plugins.filter(({ builtin }) => !builtin) },
+    ].filter((section) => section.plugins.length > 0),
   )
   const names = $derived([...ABOVE, ...plugins.map(({ id }) => pageOf(id)), ADD, ...BELOW])
 
@@ -56,7 +59,7 @@
 
   /** 只有排法的插件沒有連線狀態，不顯示燈號。 */
   const lampOf = (plugin: Plugin) =>
-    hasDevice(plugin) ? (panel.lamps.find((lamp) => lamp.id === plugin.id)?.state ?? 'offline') : undefined
+    hasDevice(plugin) ? (panel.lamps.find((lamp) => lamp.id === plugin.id)?.state ?? 'offline') : null
 
   /** 窄視窗的分頁排成一列，放不下時把選到的捲到中間。 */
   const center = (tab: HTMLElement) => tab.scrollIntoView({ block: 'nearest', inline: 'center' })
@@ -70,17 +73,23 @@
   }
 </script>
 
-{#snippet tab(name: string, label: string, lamp?: LampView['state'])}
+{#snippet tab(name: string, label: string, plugin?: { lamp: LampView['state'] | null; note: string })}
   <button
     type="button"
     role="tab"
+    aria-label={plugin && label}
+    aria-describedby={plugin?.note ? `${name}-abilities` : undefined}
     data-page={name}
     aria-selected={name === page}
     tabindex={name === page ? 0 : -1}
     onclick={() => (chosen = name)}
     {@attach name === page && center}
   >
-    {#if lamp}<LampDot state={lamp} />{/if}{label}
+    {#if plugin}
+      <!-- 沒有燈號時留下位置，名稱才會對齊 -->
+      <span class="lamp">{#if plugin.lamp}<LampDot state={plugin.lamp} />{/if}</span>
+      <span>{label}{#if plugin.note}<small id="{name}-abilities">{plugin.note}</small>{/if}</span>
+    {:else}{label}{/if}
   </button>
 {/snippet}
 
@@ -89,8 +98,12 @@
     <button type="button" class="back" onclick={onback}>← {t('back')}</button>
     <div class="tabs" role="tablist" aria-orientation="vertical" tabindex="-1" {onkeydown}>
       {#each ABOVE as name (name)}{@render tab(name, t(name))}{/each}
-      <span class="heading" role="presentation">{t('plugins')}</span>
-      {#each plugins as plugin (plugin.id)}{@render tab(pageOf(plugin.id), panel.say(plugin.name), lampOf(plugin))}{/each}
+      {#each sections as { heading, plugins } (heading)}
+        <span class="heading" role="presentation">{t('plugins')} · {heading}</span>
+        {#each plugins as plugin (plugin.id)}
+          {@render tab(pageOf(plugin.id), panel.say(plugin.name), { lamp: lampOf(plugin), note: abilitiesOf(plugin) })}
+        {/each}
+      {/each}
       {@render tab(ADD, `＋ ${t('addPluginPage')}`)}
       <span class="line" role="presentation"></span>
       {#each BELOW as name (name)}{@render tab(name, t(name))}{/each}
@@ -148,6 +161,13 @@
         gap: 9px;
       }
 
+      small {
+        display: block;
+        color: var(--dim);
+        font-size: 11px;
+        line-height: 1.3;
+      }
+
       &:hover {
         color: var(--text);
       }
@@ -163,6 +183,11 @@
       margin-bottom: 10px;
       color: var(--text);
     }
+  }
+
+  .lamp {
+    flex: none;
+    width: 9px;
   }
 
   .heading {
@@ -250,6 +275,15 @@
         &[aria-selected='true'] {
           box-shadow: inset 0 -3px var(--live);
         }
+
+        /* 排成一列時放不下，插件的頁面上仍然看得到 */
+        small {
+          display: none;
+        }
+      }
+
+      .lamp:empty {
+        display: none;
       }
 
       .back {

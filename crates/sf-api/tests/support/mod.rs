@@ -44,6 +44,7 @@ pub fn plugins() -> Vec<PluginInfo> {
         name: id.into(),
         version: "1.0".to_owned(),
         builtin,
+        order: 0,
         provides: vec![Ability::Device],
     };
     vec![

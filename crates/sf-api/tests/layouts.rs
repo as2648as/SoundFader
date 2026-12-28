@@ -17,6 +17,7 @@ fn studio() -> PluginInfo {
         name: "Studio".into(),
         version: "1.0.0".to_owned(),
         builtin: false,
+        order: 0,
         provides: vec![Ability::Layouts],
     }
 }

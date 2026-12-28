@@ -39,6 +39,8 @@ export interface Plugin {
   name: Say
   version: string
   builtin: boolean
+  /** 內建插件在清單的順序；外部插件依名稱排列。 */
+  order: number
   enabled: boolean
   /** 讀不出來時是空的。 */
   provides: Ability[]

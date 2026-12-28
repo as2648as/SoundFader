@@ -527,3 +527,26 @@ test('外部排法_留下記號後才載入與執行，順利執行後清除', a
   expect([...core.trials]).toEqual([])
   stop()
 })
+
+test('插件的順序_內建照核心給的，自行加入的依名稱，總覽的排法也相同', async () => {
+  const added = new Recorder()
+  const next = new Panel({
+    connection: added,
+    languages: ['zh-TW'],
+    nextFrame: () => {},
+    now: () => 0,
+    importModule: fakeModules([], fakeLayouts('stack')),
+  })
+  const stop = next.start()
+  await settle()
+  const base = next.snapshot.plugins['soundfader.layouts']
+  const plugin = (id: string, name: string) => ({ ...base, id, name, builtin: false, order: 0 })
+  added.handlers.changed({
+    rev: next.snapshot.rev + 1,
+    state: { plugins: { a: plugin('a', '混音 10'), b: plugin('b', '混音 9') } },
+  })
+  await settle()
+  expect(next.plugins.slice(1).map(({ id }) => id)).toEqual(['soundfader.layouts', 'b', 'a'])
+  expect([...new Set(next.layouts.map(({ id }) => id.split('/')[0]))]).toEqual(['soundfader.layouts', 'b', 'a'])
+  stop()
+})
