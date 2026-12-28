@@ -1,0 +1,42 @@
+name: 準備工具
+description: 安裝 Node.js、pnpm、Rust 與套件，版本都取自 repo 裡的設定
+inputs:
+  rust:
+    description: 要不要安裝 Rust
+    default: 'true'
+  cache:
+    description: 要不要沿用上次的建置結果；發布用的檔案一律重新建置
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26
+        package-manager-cache: false
+
+    - name: 安裝 pnpm
+      shell: pwsh
+      run: npm install --global (Get-Content package.json -Raw | ConvertFrom-Json).packageManager
+
+    - name: 安裝 Rust
+      if: inputs.rust == 'true'
+      shell: pwsh
+      run: |
+        $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^rust-version = "(.+)"').Groups[1].Value
+        rustup toolchain install $version --profile minimal --component clippy,rustfmt
+        "RUSTUP_TOOLCHAIN=$version" >> $env:GITHUB_ENV
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: inputs.cache == 'true'
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target/debug
+        key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: rust-${{ runner.os }}-
+
+    - name: 安裝套件
+      shell: pwsh
+      run: pnpm install --frozen-lockfile

@@ -1,0 +1,32 @@
+name: 檢查
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # 發布前也要跑一次
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      # 每次都從快取開始，不需要增量編譯；除錯資訊只留行號，快取才不會太大
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          cache: true
+      - run: pnpm check

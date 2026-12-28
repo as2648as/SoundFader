@@ -1,0 +1,87 @@
+# 推送 v<版本> 標籤後，建置並建立草稿發布；由擁有者檢查後再按發布。
+name: 發布
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: 核對版本
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: false
+      - run: node scripts/release.ts --tag $env:TAG --check
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+
+  check:
+    name: 完整檢查
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  # 會執行所有套件的建置程式，所以拿不到私鑰，也不能寫入 repo
+  build:
+    name: 建置
+    needs: check
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm bundle
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle
+          path: |
+            target/bundle/*.exe
+            target/bundle/*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: 簽章並建立草稿
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bundle
+          path: target/bundle
+      - name: 簽章
+        shell: pwsh
+        run: node scripts/release.ts --tag $env:TAG
+        env:
+          TAG: ${{ github.ref_name }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      - name: 建立草稿
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem target/bundle/* -File -Exclude release-notes.md | ForEach-Object FullName
+          gh release create $env:TAG --draft --verify-tag --title "SoundFader $($env:TAG.Substring(1))" --notes-file target/bundle/release-notes.md @files
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
