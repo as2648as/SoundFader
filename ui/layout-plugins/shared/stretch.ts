@@ -32,37 +32,78 @@ export function stretch(groups: readonly Group[], direction: Direction, space: S
   return direction === 'vertical' ? stretchLines(items, space) : stretchColumns(items, space)
 }
 
-/** 直向：每一列一樣高，所有群組以同樣的比例加寬。 */
+/** 直向：每列各自放大寬度，先按最小列高判斷可顯示列數，再分配高度。 */
 function stretchLines(items: Item[], { x, y, width, height, gap, fixedHeight }: Space): Boxes {
   const lines = linesOf(items, width, gap)
-  const needed = tallest(items)
-  const share = Math.floor((height - gap * (lines.length - 1)) / lines.length)
-  const highest = Math.min(...items.map(({ max }) => max.height))
-  const own = fixedHeight ? needed : Math.max(needed, Math.min(highest, share))
-  const scale = Math.max(
-    1,
-    Math.min(
-      ...items.map(({ natural, max }) => max.width / natural.width),
-      ...lines.map((line) => (width - gap * (line.length - 1)) / sum(line.map((item) => widthIn(item, width)))),
-    ),
-  )
+  const minimums = lines.map((line) => Math.max(...line.map(({ min }) => min.height)))
+  const maximums = lines.map((line) => Math.min(...line.map(({ max }) => max.height)))
+  const heights = fixedHeight ? lines.map(() => tallest(items)) : stretchHeights(minimums, maximums, height, gap)
   const boxes: Boxes = {}
+  let top = y
   lines.forEach((line, index) => {
+    let naturalWidth = 0
+    let maxScale = Infinity
+    for (const item of line) {
+      const baseWidth = widthIn(item, width)
+      naturalWidth += baseWidth
+      maxScale = Math.min(maxScale, item.max.width / baseWidth)
+    }
+    const scale = Math.max(1, Math.min(maxScale, (width - gap * (line.length - 1)) / naturalWidth))
     let left = x
     for (const item of line) {
       // 先補上小數計算的誤差，剛好整除時才不會少 1px
       const wide = Math.floor(widthIn(item, width) * scale + 1e-6)
-      boxes[item.id] = { x: left, y: y + index * (own + gap), width: wide, height: own, form: item.form }
+      boxes[item.id] = { x: left, y: top, width: wide, height: heights[index], form: item.form }
       left += wide + gap
     }
+    top += heights[index] + gap
   })
   return boxes
 }
 
-/**
- * 依推桿數量估計的高度。欄數會影響寬度，而寬度不可以依實際的高度決定，
- * 否則量出高度後寬度又會改變。
- */
+/** 最小列高能放進的列先完整顯示；多出的高度平均分配，並限制各列上下限。 */
+function stretchHeights(minimums: number[], maximums: number[], available: number, gap: number): number[] {
+  const heights = [...minimums]
+  let visible = 0
+  let minTotal = 0
+  for (const minimum of minimums) {
+    if (visible > 0 && minTotal + gap + minimum > available) break
+    minTotal += minimum
+    visible++
+  }
+  const room = available - gap * (visible - 1)
+  if (room < minTotal) return heights
+
+  let low = Infinity
+  let high = 0
+  for (let index = 0; index < visible; index++) {
+    low = Math.min(low, minimums[index])
+    high = Math.max(high, maximums[index])
+  }
+  while (low < high) {
+    const level = Math.ceil((low + high) / 2)
+    let total = 0
+    for (let index = 0; index < visible; index++) total += Math.max(minimums[index], Math.min(maximums[index], level))
+    if (total <= room) low = level
+    else high = level - 1
+  }
+
+  let used = 0
+  for (let index = 0; index < visible; index++) {
+    heights[index] = Math.max(minimums[index], Math.min(maximums[index], low))
+    used += heights[index]
+  }
+  let spare = room - used
+  for (let index = 0; index < visible && spare > 0; index++) {
+    if (heights[index] < maximums[index]) {
+      heights[index]++
+      spare--
+    }
+  }
+  return heights
+}
+
+/** 決定欄數用的高度估算；放置欄位時改用量得的自然高度。 */
 const estimated = ({ folded, count }: Item) => (folded ? 84 : 58 + 46 * count)
 
 /** 橫向：依序分成幾欄，各欄盡量一樣長。 */

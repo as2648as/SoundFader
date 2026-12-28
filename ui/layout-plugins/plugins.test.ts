@@ -154,3 +154,77 @@ test('收合側欄_全部群組折疊時填滿可用空間', () => {
   const groups = [group('a', { folded: true }), group('b', { folded: true }), group('c', { folded: true })]
   expect(places(side, groups)).toEqual(places(fill, groups))
 })
+
+test('填滿空間直向_每列獨立放大，達上限後靠左', () => {
+  const positions = places(fill, wide(300, 200, 100, 300, 100), { area: { width: 700, height: 650 } })
+  expect(positions.map(([x, y, width]) => [x, y, width])).toEqual([
+    [0, 0, 340],
+    [350, 0, 226],
+    [586, 0, 113],
+    [0, 330, 435],
+    [445, 330, 145],
+  ])
+})
+
+test('填滿空間直向_兩列剛好放下時高度完整', () => {
+  const groups = wide(300, 300, 300, 300)
+  const area = { width: 700, height: 110 }
+  const result = arrange(fill, groups, { area })
+  expect(places(fill, groups, { area })).toEqual([
+    [0, 0, 345, 50],
+    [355, 0, 345, 50],
+    [0, 60, 345, 50],
+    [355, 60, 345, 50],
+  ])
+  expect(result.height).toBe(110)
+})
+
+test('填滿空間直向_放不下所有列才捲動，畫面內的列完整', () => {
+  const groups = wide(300, 300, 300, 300, 300, 300)
+  const area = { width: 700, height: 110 }
+  const result = arrange(fill, groups, { area })
+  expect(places(fill, groups, { area })).toEqual([
+    [0, 0, 345, 50],
+    [355, 0, 345, 50],
+    [0, 60, 345, 50],
+    [355, 60, 345, 50],
+    [0, 120, 345, 50],
+    [355, 120, 345, 50],
+  ])
+  expect(result.height).toBe(170)
+})
+
+test('填滿空間直向_固定高度仍保留原本列高', () => {
+  const groups = wide(300, 300, 300, 300)
+  const change = { area: { width: 700, height: 110 }, fixedHeight: true }
+  const result = arrange(fill, groups, change)
+  expect(places(fill, groups, change)).toEqual([
+    [0, 0, 345, 300],
+    [355, 0, 345, 300],
+    [0, 310, 345, 300],
+    [355, 310, 345, 300],
+  ])
+  expect(result.height).toBe(610)
+})
+
+test('填滿空間直向_不同最小列高仍可完整放下兩列', () => {
+  const groups = wide(300, 300, 300, 300)
+  groups[0].forms.strips!.min.height = 100
+  const area = { width: 700, height: 160 }
+  const result = arrange(fill, groups, { area })
+  expect(places(fill, groups, { area })).toEqual([
+    [0, 0, 345, 100],
+    [355, 0, 345, 100],
+    [0, 110, 345, 50],
+    [355, 110, 345, 50],
+  ])
+  expect(result.height).toBe(160)
+})
+
+test('填滿空間直向_列高不超過群組上限', () => {
+  const groups = wide(300, 300, 300, 300)
+  const area = { width: 700, height: 2000 }
+  const result = arrange(fill, groups, { area })
+  expect(places(fill, groups, { area }).map(([, , , height]) => height)).toEqual([560, 560, 560, 560])
+  expect(result.height).toBe(1130)
+})
