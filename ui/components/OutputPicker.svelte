@@ -11,14 +11,13 @@
   interface Props {
     groups: GroupView[]
     selected: string
-    showEngineInfo: boolean
     events: OutputEvents
     /** 展開全部輸出。 */
     open: boolean
     onopen: (open: boolean) => void
   }
 
-  let { groups, selected, showEngineInfo, events, open, onopen }: Props = $props()
+  let { groups, selected, events, open, onopen }: Props = $props()
 
   /** 滾一下會送出好幾次事件，間隔太短的不算，避免一次跳過好幾個輸出。 */
   const WHEEL_INTERVAL_MS = 90
@@ -72,7 +71,7 @@
     onclick={() => onopen(!open)}
     {@attach (element) => board.overload(() => channelIds(group), element)}
   >
-    <OutputLabel {group} shape="current" {showEngineInfo} note={sections.length > 1 ? group.source.name : undefined} />
+    <OutputLabel {group} shape="current" note={sections.length > 1 ? group.source.name : undefined} />
     <span
       class="dot"
       title={t('otherOverload')}
@@ -84,7 +83,7 @@
   {@render arrow(1, t('nextOutput'), 'M6 3.5 10.5 8 6 12.5')}
   {#if open}
     <div class="popup scroll" data-popup {@attach focusSelected}>
-      <OutputList {groups} {selected} shape="option" {showEngineInfo} events={list} />
+      <OutputList {groups} {selected} shape="option" events={list} />
     </div>
   {/if}
 </div>

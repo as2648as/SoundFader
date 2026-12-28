@@ -9,11 +9,10 @@
   interface Props {
     groups: GroupView[]
     selected: string
-    showEngineInfo: boolean
     events: OutputEvents
   }
 
-  let { groups, selected, showEngineInfo, events }: Props = $props()
+  let { groups, selected, events }: Props = $props()
 
   /** 會影響分頁寬度的內容；音量改變時不需要重新量測。 */
   const widths = $derived(JSON.stringify(groups.map(({ name, titleStyle }) => [name, titleStyle])))
@@ -42,7 +41,7 @@
   {@attach (tabs) => keepSelectedVisible(tabs, selected)}
 >
   {#each groups as group (group.id)}
-    <OutputItem {group} shape="tab" selected={group.id === selected} {showEngineInfo} {events} />
+    <OutputItem {group} shape="tab" selected={group.id === selected} {events} />
   {/each}
 </div>
 

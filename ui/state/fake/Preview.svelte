@@ -8,7 +8,7 @@
   import Segmented from '../../components/base/Segmented.svelte'
   import Stepper from '../../components/base/Stepper.svelte'
   import SwitchRow from '../../components/base/SwitchRow.svelte'
-  import type { Settings } from '../api.ts'
+  import type { Settings, SummaryPlace } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
@@ -99,9 +99,9 @@
     { value: 'subtle', label: '簡約' },
     { value: 'off', label: '關' },
   ]
-  const ENGINE_INFO: Choices<Settings['engineInfo']> = [
+  const SUMMARY: Choices<SummaryPlace> = [
     { value: 'off', label: '不顯示' },
-    { value: 'statusBar', label: '狀態列' },
+    { value: 'lamp', label: '指示燈旁' },
     { value: 'group', label: '群組標題' },
   ]
   const ACCENTS = ['#35e0c2', '#58a6ff', '#a78bfa', '#ff7ad9', '#ffb454', '#8fd14f']
@@ -165,7 +165,7 @@
     {@render choice('推桿標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
     {@render choice('狀態特效', EFFECTS, settings.effects, (effects) => panel.updateSettings({ effects }), '過載與靜音時看得出來')}
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
-    {@render choice('Hz 與延遲', ENGINE_INFO, settings.engineInfo, (to) => panel.updateSettings({ engineInfo: to }))}
+    {@render choice('Hz 與延遲', SUMMARY, settings.summaries.matrix ?? 'off', (to) => panel.updateSettings({ summaries: { matrix: to } }))}
     <SwitchRow label="顯示刻度" checked={settings.ticks} onchange={(ticks) => panel.updateSettings({ ticks })} />
     <SwitchRow
       label="顯示獨奏按鈕 (S)"

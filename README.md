@@ -62,7 +62,7 @@ target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 
 ### 外部插件
 
-在「設定 → 連線」加入，選擇含有 `plugin.json` 的資料夾。加入後預設不啟用；插件的權限和一般程式相同，啟用前會先提醒。檔案複製在設定資料夾的 `plugins/`，內容改變後要重新同意。
+在「設定 → 加入插件」加入，選擇含有 `plugin.json` 的資料夾。加入後預設不啟用；插件的權限和一般程式相同，啟用前會先提醒。檔案複製在設定資料夾的 `plugins/`，內容改變後要重新同意。
 
 用範例插件試試看：`pnpm build:plugin demo` 後選擇 `target/plugins/demo/`。
 

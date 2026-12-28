@@ -22,5 +22,7 @@
   "error.failed": "Windows が変更を拒否しました",
   "error.device": "このデバイスは取り外されています",
   "error.value": "この値には対応していません",
-  "error.unknown": "この項目はありません"
+  "error.unknown": "この項目はありません",
+  "info.default": "既定の出力",
+  "info.communications": "既定の通信デバイス"
 }

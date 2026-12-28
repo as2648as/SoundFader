@@ -1,7 +1,22 @@
 /** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
-import type { Action, ApiIcon, Fader, Group, Option, Pad, Plugin, Say, Settings, Source } from '../api.ts'
+import type {
+  Action,
+  ApiIcon,
+  Fader,
+  Field,
+  FieldGroup,
+  Group,
+  InfoSection,
+  Option,
+  Pad,
+  Plugin,
+  Say,
+  SettingValue,
+  Settings,
+  Source,
+} from '../api.ts'
 
 export type PluginId = 'matrix' | 'windows'
 export type SourceId = 'mic' | 'sys' | 'chat' | 'web'
@@ -33,11 +48,44 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
       'Open VB-Audio Matrix and it connects automatically. Your faders are kept.',
     ],
     unlimit: ['解除限制', '解除限制', '制限を解除', 'Remove limit'],
+    sampleRate: ['取樣率', '采样率', 'サンプルレート', 'Sample rate'],
+    buffer: ['緩衝', '缓冲', 'バッファ', 'Buffer'],
+    latency: ['緩衝延遲', '缓冲延迟', 'バッファ遅延', 'Buffer latency'],
+    latencyValue: ['約 1.3 ms', '约 1.3 ms', '約 1.3 ms', 'About 1.3 ms'],
+    latencyNote: [
+      '緩衝延遲是一個緩衝區的時間，不是聲音從輸入到輸出的實際延遲。',
+      '缓冲延迟是一个缓冲区的时间，不是声音从输入到输出的实际延迟。',
+      'バッファ 1 個分の時間で、入力から出力までの実際の遅延ではありません。',
+      'The time of one buffer, not the real input-to-output latency.',
+    ],
+    clock: ['主時脈', '主时钟', 'マスタークロック', 'Master clock'],
+    outputs: ['各輸出裝置', '各输出设备', '出力デバイス', 'Output devices'],
+    running: ['執行中', '运行中', '動作中', 'Running'],
+    stopped: ['未連線', '未连接', '未接続', 'Offline'],
+    delay: ['附加延遲 0 ms', '附加延迟 0 ms', '追加遅延 0 ms', 'Added delay 0 ms'],
+    summary: ['取樣率與延遲', '采样率与延迟', 'サンプルレートと遅延', 'sample rate and latency'],
+    connection: ['連線設定…', '连接设置…', '接続設定…', 'Connection settings…'],
+    connectionTitle: ['Matrix 連線設定', 'Matrix 连接设置', 'Matrix の接続設定', 'Matrix connection settings'],
+    port: ['連接埠', '端口', 'ポート', 'Port'],
+    portNote: [
+      '要和 Matrix 的 VBAN-TEXT 設定相同。',
+      '要和 Matrix 的 VBAN-TEXT 设置相同。',
+      'Matrix の VBAN-TEXT 設定と同じ値にします。',
+      'Must match the VBAN-TEXT setting in Matrix.',
+    ],
+    portUsed: ['這個連接埠不能使用', '这个端口不能使用', 'このポートは使えません', 'This port cannot be used'],
     noReply: ['Matrix 沒有回應', 'Matrix 没有响应', 'Matrix の応答なし', 'No reply from Matrix'],
   },
   windows: {
     speakers: ['喇叭', '扬声器', 'スピーカー', 'Speakers'],
     headphones: ['耳機', '耳机', 'ヘッドホン', 'Headphones'],
+    defaultDevice: ['預設輸出', '默认输出', '既定の出力', 'Default output'],
+    communicationsDevice: [
+      '預設通訊裝置',
+      '默认通讯设备',
+      '既定の通信デバイス',
+      'Default communications device',
+    ],
     spatial: ['虛擬音效', '虚拟音效', '立体音響', 'Spatial sound'],
     off: ['關閉', '关闭', 'オフ', 'Off'],
     default: ['Windows 預設輸出', 'Windows 默认输出', 'Windows の既定の出力', 'Windows default output'],
@@ -105,8 +153,112 @@ export const plugin = (id: PluginId): Plugin => ({
   state: 'connected',
   reason: null,
   warning: false,
-  sampleRate: id === 'matrix' ? 48000 : null,
-  bufferSize: id === 'matrix' ? 64 : null,
+  ...NO_PAGE,
+})
+
+/** 插件沒有執行時的設定頁。 */
+export const NO_PAGE = { software: null, summary: null, info: [], settings: [], window: false, refused: null }
+
+/** 離線時不顯示舊的數字，但設定仍可以更改。 */
+export function matrixPage(online: boolean, port: number, outputs: { name: string; slot: string; running: boolean }[]) {
+  const text = (key: string) => say('matrix', key)
+  const row = (name: string, value: Say) => ({ name: text(name), note: null, value: online ? value : '—', detail: null })
+  const info: InfoSection[] = [
+    {
+      title: null,
+      rows: [
+        row('sampleRate', '48 kHz'),
+        row('buffer', '64 samples'),
+        row('latency', text('latencyValue')),
+        row('clock', 'Topping DAC'),
+      ],
+      note: text('latencyNote'),
+    },
+    {
+      title: text('outputs'),
+      rows: outputs.map(({ name, slot, running }) => ({
+        name,
+        note: slot,
+        value: text(online && running ? 'running' : 'stopped'),
+        detail: online && running ? text('delay') : null,
+      })),
+      note: null,
+    },
+  ]
+  const settings: FieldGroup[] = [
+    {
+      title: text('connectionTitle'),
+      button: text('connection'),
+      fields: [
+        {
+          id: 'port',
+          name: text('port'),
+          note: text('portNote'),
+          type: 'number',
+          value: port,
+          min: 1,
+          max: 65535,
+          step: 1,
+          unit: null,
+        },
+      ],
+    },
+  ]
+  const summary = { name: text('summary'), value: online ? '48 kHz · 1.3 ms' : '—' }
+  return { ...NO_PAGE, software: 'VB-Audio Matrix Coconut 2.0.3.0', summary, info, settings }
+}
+
+/** 外部插件：每一種設定各一個。 */
+export const externalPage = (values: Record<string, SettingValue>) => ({
+  ...NO_PAGE,
+  software: 'Mixer 2.0',
+  window: true,
+  settings: [
+    {
+      title: null,
+      button: null,
+      fields: [
+        { id: 'paused', name: '暫停電平', note: null, type: 'switch', value: values.paused ?? false },
+        {
+          id: 'speed',
+          name: '電平速度',
+          note: null,
+          type: 'choice',
+          value: values.speed ?? 'normal',
+          items: [
+            { id: 'normal', name: '一般' },
+            { id: 'fast', name: '快' },
+          ],
+        },
+        {
+          id: 'gain',
+          name: '前級增益',
+          note: '每 0.25 dB 一格',
+          type: 'number',
+          value: values.gain ?? 0,
+          min: -1,
+          max: 1,
+          step: 0.25,
+          unit: 'dB',
+        },
+        { id: 'name', name: '引擎名稱', note: null, type: 'text', value: values.name ?? 'Demo', maxLength: 40 },
+      ] as Field[],
+    },
+  ],
+})
+
+export const windowsPage = (device: string, communications: string) => ({
+  ...NO_PAGE,
+  info: [
+    {
+      title: null,
+      rows: [
+        { name: say('windows', 'defaultDevice'), note: null, value: device, detail: null },
+        { name: say('windows', 'communicationsDevice'), note: null, value: communications, detail: null },
+      ],
+      note: null,
+    },
+  ],
 })
 
 const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0 }
@@ -457,7 +609,7 @@ export const DEFAULT_SETTINGS: Settings = {
   heights: { vertical: null, horizontal: null },
   align: 'center',
   padsOpen: true,
-  engineInfo: 'off',
+  summaries: {},
   outputPosition: 'auto',
   outputListWidth: 190,
   background: 'solid',

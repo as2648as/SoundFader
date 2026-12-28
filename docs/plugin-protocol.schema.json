@@ -260,6 +260,21 @@
       ],
       "type": "object"
     },
+    "Configure": {
+      "description": "套用設定。`initialize` 之後一定會先送一次使用者改過的設定，沒改過時是空的；之後改變時再送。\n\n每次都是全部的設定：沒寫的用預設值，不認得的略過。不能接受時回覆錯誤並附上原因， 維持原本的設定；第一次就不能接受時用預設值。",
+      "properties": {
+        "values": {
+          "additionalProperties": {
+            "$ref": "#/definitions/SettingValue"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "type": "object"
+    },
     "Connection": {
       "enum": [
         "connected",
@@ -385,6 +400,214 @@
       ],
       "type": "object"
     },
+    "Field": {
+      "oneOf": [
+        {
+          "properties": {
+            "default": {
+              "type": "boolean"
+            },
+            "type": {
+              "enum": [
+                "switch"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "default",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "items": {
+              "items": {
+                "$ref": "#/definitions/FieldChoice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "enum": [
+                "choice"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "default",
+            "items",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "default": {
+              "format": "double",
+              "type": "number"
+            },
+            "max": {
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "format": "double",
+              "type": "number"
+            },
+            "step": {
+              "description": "從 `min` 開始，每一格差多少",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "enum": [
+                "number"
+              ],
+              "type": "string"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Label"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "default",
+            "max",
+            "min",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "default": {
+              "type": "string"
+            },
+            "maxLength": {
+              "description": "最多幾個字",
+              "format": "uint16",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "text"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "default",
+            "type"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "id": {
+          "description": "存檔時使用，所以更新插件後，同一個設定要用同一個代號",
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "FieldChoice": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "FieldGroup": {
+      "properties": {
+        "button": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "有寫時整組收在這個按鈕裡，按下後用對話框填寫，按「套用」才一次送出；沒寫時改了就送出"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/definitions/Field"
+          },
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "fields"
+      ],
+      "type": "object"
+    },
+    "Form": {
+      "description": "可以調整的設定；再送一次會取代全部內容。值由 SoundFader 存檔，並用 `configure` 送給插件。",
+      "properties": {
+        "groups": {
+          "items": {
+            "$ref": "#/definitions/FieldGroup"
+          },
+          "type": "array"
+        },
+        "window": {
+          "description": "用 `run` 執行這個指令時，插件會開啟自己的視窗；不必列在 `list`",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "GetIcon": {
       "description": "依代號取得圖示內容。",
       "properties": {
@@ -487,6 +710,9 @@
           "$ref": "#/definitions/initializeRequest"
         },
         {
+          "$ref": "#/definitions/configureRequest"
+        },
+        {
           "$ref": "#/definitions/listRequest"
         },
         {
@@ -533,6 +759,113 @@
         "image/svg+xml"
       ],
       "type": "string"
+    },
+    "Info": {
+      "description": "設定頁與主畫面要顯示的資訊；再送一次會取代全部內容。離線時要不要清空由插件決定。",
+      "properties": {
+        "sections": {
+          "items": {
+            "$ref": "#/definitions/InfoSection"
+          },
+          "type": "array"
+        },
+        "software": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "正在控制的軟體名稱與版本，例如 `Mixer 2.0`"
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Summary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "可以顯示在主畫面的一小段內容，位置由使用者選擇；沒寫時不出現這個選項"
+        }
+      },
+      "type": "object"
+    },
+    "InfoRow": {
+      "properties": {
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "值下方的小字"
+        },
+        "name": {
+          "$ref": "#/definitions/Label"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "名稱下方的小字"
+        },
+        "value": {
+          "$ref": "#/definitions/Label"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "InfoSection": {
+      "description": "一段資訊。沒有標題的列在「狀態」，有標題的放在頁面最後。",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "這一段下方的說明"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/definitions/InfoRow"
+          },
+          "type": "array"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "type": "object"
     },
     "Initialize": {
       "description": "啟動後的第一個訊息，交換協定版本。",
@@ -878,6 +1211,12 @@
           "$ref": "#/definitions/statusNotification"
         },
         {
+          "$ref": "#/definitions/infoNotification"
+        },
+        {
+          "$ref": "#/definitions/settingsNotification"
+        },
+        {
           "$ref": "#/definitions/changedNotification"
         },
         {
@@ -888,6 +1227,9 @@
         },
         {
           "$ref": "#/definitions/initializeReply"
+        },
+        {
+          "$ref": "#/definitions/configureReply"
         },
         {
           "$ref": "#/definitions/listReply"
@@ -1163,6 +1505,22 @@
       ],
       "type": "object"
     },
+    "SettingValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "description": "文字，或選單項目的代號",
+          "type": "string"
+        }
+      ],
+      "description": "一個設定的值。"
+    },
     "Shutdown": {
       "description": "準備結束；插件要在 2 秒內自行結束。",
       "type": "object"
@@ -1259,15 +1617,6 @@
     "Status": {
       "description": "被控制軟體的連線狀態。`initialize` 之後要主動送一次，改變時再送。",
       "properties": {
-        "bufferSize": {
-          "description": "緩衝，單位是 samples",
-          "format": "uint32",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
         "connection": {
           "$ref": "#/definitions/Connection"
         },
@@ -1281,19 +1630,27 @@
             }
           ],
           "description": "離線的原因與解法"
-        },
-        "sampleRate": {
-          "description": "取樣率，單位是 Hz",
-          "format": "uint32",
-          "minimum": 0.0,
-          "type": [
-            "integer",
-            "null"
-          ]
         }
       },
       "required": [
         "connection"
+      ],
+      "type": "object"
+    },
+    "Summary": {
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/Label",
+          "description": "說明這是什麼，接在「在主畫面顯示」後面"
+        },
+        "value": {
+          "$ref": "#/definitions/Label",
+          "description": "要短，例如 `48 kHz · 1.3 ms`"
+        }
+      },
+      "required": [
+        "name",
+        "value"
       ],
       "type": "object"
     },
@@ -1451,6 +1808,49 @@
       ],
       "type": "object"
     },
+    "configureReply": {
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "result": {
+          "$ref": "#/definitions/Done"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "result"
+      ],
+      "type": "object"
+    },
+    "configureRequest": {
+      "properties": {
+        "id": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "configure"
+        },
+        "params": {
+          "$ref": "#/definitions/Configure"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
     "errorReply": {
       "properties": {
         "error": {
@@ -1510,6 +1910,24 @@
         "id",
         "method",
         "params"
+      ],
+      "type": "object"
+    },
+    "infoNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "info"
+        },
+        "params": {
+          "$ref": "#/definitions/Info"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
       ],
       "type": "object"
     },
@@ -1761,6 +2179,24 @@
         "id",
         "method",
         "params"
+      ],
+      "type": "object"
+    },
+    "settingsNotification": {
+      "properties": {
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "settings"
+        },
+        "params": {
+          "$ref": "#/definitions/Form"
+        }
+      },
+      "required": [
+        "jsonrpc",
+        "method"
       ],
       "type": "object"
     },

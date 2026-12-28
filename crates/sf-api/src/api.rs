@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, RouteSpec, Session};
-use sf_protocol::{Catalog, OnReturn, Resolve, Run, Set, Watch};
+use sf_protocol::{Catalog, Configure, OnReturn, Resolve, Run, Set, SettingValues, Text, Watch};
 
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
@@ -16,8 +16,10 @@ use crate::settings::{AccessLevel, Image, Settings};
 use crate::undo::UndoRecord;
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
+use configure::Asked;
 
 mod approval;
+mod configure;
 mod report;
 
 const MAX_ACTIVITY: usize = 200;
@@ -107,10 +109,29 @@ pub enum File {
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginRequest {
     List,
-    Resolve { tag: u64, request: Resolve },
+    Resolve {
+        tag: u64,
+        request: Resolve,
+    },
     Watch(Watch),
-    Set { batch: u64, request: Set },
-    Run { batch: u64, request: Run },
+    Set {
+        batch: u64,
+        request: Set,
+    },
+    Run {
+        batch: u64,
+        request: Run,
+    },
+    /// 啟動後的第一次沒有 `ticket`；回覆用 [`PluginEvent::Answered`]
+    Configure {
+        ticket: Option<u64>,
+        request: Configure,
+    },
+    /// 開啟插件自己的視窗
+    Open {
+        ticket: u64,
+        request: Run,
+    },
 }
 
 /// 需要檔案、視窗或插件管理員的操作，由主程式執行。
@@ -153,6 +174,8 @@ pub struct SettingsFile {
     pub plugins: BTreeSet<String>,
     /// 使用者同意啟用外部插件時，檔案的指紋；改變後要重新同意
     pub approved: BTreeMap<String, String>,
+    /// 使用者改過的插件設定
+    pub configured: BTreeMap<String, SettingValues>,
     pub access: BTreeMap<String, AccessLevel>,
 }
 
@@ -216,6 +239,10 @@ pub struct Api {
     plugins: BTreeMap<String, PluginInfo>,
     enabled: BTreeSet<String>,
     approved: BTreeMap<String, String>,
+    configured: BTreeMap<String, SettingValues>,
+    refused: BTreeMap<String, Option<Text>>,
+    /// 等插件回覆的設定與視窗，依送出的順序
+    asked: BTreeMap<u64, Asked>,
     access: BTreeMap<String, AccessLevel>,
     messages: Messages,
     proposals: BTreeMap<String, Proposal>,
@@ -283,6 +310,9 @@ impl Api {
                 .collect(),
             enabled,
             approved: files.settings.approved,
+            configured: files.settings.configured,
+            refused: BTreeMap::new(),
+            asked: BTreeMap::new(),
             access,
             messages: Messages::load(files.messages, &undoable, time.utc),
             proposals: BTreeMap::new(),
@@ -313,6 +343,7 @@ impl Api {
             settings: self.state.settings.clone(),
             plugins: self.enabled.clone(),
             approved: self.approved.clone(),
+            configured: self.configured.clone(),
             access: self.access.clone(),
         }
     }
@@ -338,6 +369,8 @@ impl Api {
         self.plugins.remove(plugin);
         self.settings_changed |= self.enabled.remove(plugin);
         self.settings_changed |= self.approved.remove(plugin).is_some();
+        self.settings_changed |= self.configured.remove(plugin).is_some();
+        self.settings_changed |= self.state.settings.summaries.remove(plugin).is_some();
         self.state.core.remove_plugin(plugin);
         self.meters.silence(plugin);
         self.flush(time)
@@ -443,6 +476,7 @@ impl Api {
     }
 
     pub fn plugin(&mut self, plugin: &str, event: PluginEvent, time: Time) -> Vec<Output> {
+        self.page_event(plugin, &event);
         self.state.core.plugin_event(plugin, event, time.ticks);
         if !self.is_connected(plugin) {
             self.meters.silence(plugin);
@@ -783,6 +817,14 @@ impl Api {
                 self.settings_changed |= self.enabled.remove(&id);
                 return Ok(self.ask_app(caller, AppAction::RemovePlugin(id)));
             }
+            Operation::PluginConfigure { id, values } => {
+                self.configure(caller, id, values)?;
+                return Ok(Answer::Later);
+            }
+            Operation::PluginWindow { id } => {
+                self.open_window(caller, id)?;
+                return Ok(Answer::Later);
+            }
             Operation::ImageChoose {} => {
                 return Ok(self.ask_app(caller, AppAction::ChooseImage));
             }
@@ -984,6 +1026,8 @@ impl Api {
             core: &self.state.core,
             plugins: &self.plugins,
             enabled: &self.enabled,
+            configured: &self.configured,
+            refused: &self.refused,
             messages: self.messages.entries(),
             settings: &self.state.settings,
             access: &self.access,

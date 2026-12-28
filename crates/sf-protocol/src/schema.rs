@@ -3,8 +3,9 @@ use schemars::r#gen::{SchemaGenerator, SchemaSettings};
 use serde_json::{Map, Value as Json, json};
 
 use crate::{
-    Changed, GetIcon, Initialize, List, Manifest, Meter, Notice, Notification, PROTOCOL_VERSION,
-    Request, Resolve, RpcError, Run, Set, Shutdown, State, Status, Watch, Withdraw,
+    Changed, Configure, Form, GetIcon, Info, Initialize, List, Manifest, Meter, Notice,
+    Notification, PROTOCOL_VERSION, Request, Resolve, RpcError, Run, Set, Shutdown, State, Status,
+    Watch, Withdraw,
 };
 
 /// 插件協定的 JSON Schema (draft-07)：一行訊息要符合根節點，`plugin.json` 要符合 `Manifest`。
@@ -16,6 +17,7 @@ pub fn schema() -> Json {
 
     let host = vec![
         builder.request::<Initialize>(),
+        builder.request::<Configure>(),
         builder.request::<List>(),
         builder.request::<Resolve>(),
         builder.request::<Watch>(),
@@ -28,10 +30,13 @@ pub fn schema() -> Json {
         builder.notification::<State>(),
         builder.notification::<Meter>(),
         builder.notification::<Status>(),
+        builder.notification::<Info>(),
+        builder.notification::<Form>(),
         builder.notification::<Changed>(),
         builder.notification::<Notice>(),
         builder.notification::<Withdraw>(),
         builder.reply::<Initialize>(),
+        builder.reply::<Configure>(),
         builder.reply::<List>(),
         builder.reply::<Resolve>(),
         builder.reply::<Watch>(),

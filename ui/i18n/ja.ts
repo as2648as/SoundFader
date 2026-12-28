@@ -190,7 +190,6 @@ export const ja: Messages = {
   starting: '{name} 起動中…',
   restarting: '{name} 再起動中…',
   aiChanged: 'AI が変更しました (保留中)',
-  aiConnections: 'AI と外部接続',
   aiTools: 'AI ツール (MCP)',
   'access.off': 'オフ',
   'access.view': '表示のみ',

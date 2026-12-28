@@ -155,6 +155,8 @@ pub enum Query {
     /// 裝置是否在執行，只適用有裝置的插槽。停止時 `Info` 的聲道數不會變
     Running(String),
     Device(String),
+    /// 使用者替輸出另外設定的延遲，例如 `ASIO32.OUT`
+    Delay(Side),
     Name(Channel),
     Gain(Point),
     Mute(Point),
@@ -171,6 +173,7 @@ impl Query {
             Self::Info(slot) => format!("Slot({slot}).Info"),
             Self::Running(slot) => format!("Slot({slot}).RunningStatus"),
             Self::Device(slot) => format!("Slot({slot}).Device"),
+            Self::Delay(side) => format!("Slot({side}).Delay.ms"),
             Self::Name(channel) => format!(
                 "{}({}[{}]).Name",
                 direction(&channel.side),
@@ -191,7 +194,7 @@ impl Query {
             Self::Version | Self::Engine | Self::Device(_) => 80,
             Self::Info(_) => 50,
             Self::Name(_) => 40,
-            Self::Gain(_) | Self::Mute(_) | Self::Running(_) => 10,
+            Self::Gain(_) | Self::Mute(_) | Self::Running(_) | Self::Delay(_) => 10,
             Self::Levels(_, first, last) => 10 * usize::from(last - first + 1),
         };
         self.target().len() + value
@@ -320,9 +323,11 @@ pub fn parse_gain(value: &str) -> Option<f64> {
 }
 
 /// 引擎的執行狀態。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EngineInfo {
     pub running: bool,
+    /// 主時脈的插槽
+    pub master: Option<String>,
     pub sample_rate: Option<u32>,
     pub buffer_size: Option<u32>,
 }
@@ -335,6 +340,10 @@ pub fn parse_engine(value: &str) -> EngineInfo {
     };
     EngineInfo {
         running: value.starts_with('1'),
+        master: value.split_once("master:").and_then(|(_, rest)| {
+            let master = rest.split([' ', '/', ')']).next()?;
+            (!master.is_empty()).then(|| master.to_owned())
+        }),
         sample_rate: number("SR:"),
         buffer_size: number("buffer:"),
     }
@@ -348,6 +357,12 @@ pub fn parse_info(value: &str) -> Option<(u16, u16)> {
             .find_map(|part| part.trim().strip_prefix(label)?.trim().parse().ok())
     };
     Some((count("In:")?, count("Out:")?))
+}
+
+/// 解讀以毫秒表示的延遲；不適用的插槽是 `None`。
+pub fn parse_delay(value: &str) -> Option<f64> {
+    let number = unquote(value).split_whitespace().next()?;
+    number.parse().ok().filter(|delay: &f64| delay.is_finite())
 }
 
 /// 解讀 `"-25.9" ,"-100.0"`。
@@ -365,6 +380,12 @@ pub fn parse_version(value: &str) -> Option<&str> {
         .1
         .split(|c: char| !c.is_ascii_digit() && c != '.')
         .find(|part| part.contains('.'))
+}
+
+/// `VB-Audio Matrix 2.0.3.0`，顯示在設定頁。
+pub fn software_name(value: &str) -> Option<String> {
+    let (name, _) = unquote(value).split_once("(Version")?;
+    Some(format!("{} {}", name.trim(), parse_version(value)?))
 }
 
 /// 電平查詢從 x.0.2.7 開始提供；第一碼是產品，不代表新舊。

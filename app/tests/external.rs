@@ -170,6 +170,73 @@ fn 移除使用中的外部插件_停止後刪除檔案() {
     app.close();
 }
 
+/// 設定頁上某個設定目前的值。
+fn setting<'a>(state: &'a Json, plugin: &str, id: &str) -> &'a Json {
+    let groups = state["plugins"][plugin]["settings"].as_array();
+    let fields = groups.into_iter().flatten();
+    let mut fields = fields.flat_map(|group| group["fields"].as_array().unwrap());
+    let field = fields.find(|field| field["id"] == id);
+    field.map_or(&Json::Null, |field| &field["value"])
+}
+
+#[test]
+fn 更改插件的設定_存檔並在重開後送給插件_拒絕時說明原因() {
+    let world = World::new("external-settings");
+    download(&world, "sf-test-settings.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    add_and_enable(&mut app);
+    let software = |state: &Json| state["plugins"][DEMO]["software"].clone();
+    assert_eq!(software(&app.state), "Demo Engine");
+
+    let change = json!({ "id": DEMO, "values": { "name": "Mine", "buffer": 128 } });
+    assert_eq!(app.run("plugin.configure", change)["status"], "done");
+    app.until(|state| software(state) == "Mine");
+    // 只改一個，其他的保留
+    let change = json!({ "id": DEMO, "values": { "speed": "fast" } });
+    app.run("plugin.configure", change);
+    assert_eq!(setting(&app.state, DEMO, "buffer"), 128.0);
+    let change = json!({ "id": DEMO, "values": { "name": " " } });
+    let refused = app.run("plugin.configure", change);
+    assert_eq!(refused["status"], "refused");
+    assert_eq!(refused["reason"]["key"], "error.name");
+    assert_eq!(setting(&app.state, DEMO, "name"), "Mine");
+    app.close();
+
+    let mut app = world.open();
+    app.until(|state| software(state) == "Mine");
+    assert_eq!(setting(&app.state, DEMO, "speed"), "fast");
+    app.close();
+}
+
+#[test]
+fn 更改Matrix的連接埠_改連過去並存檔() {
+    let world = World::new("matrix-port");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let mut matrix = sf_matrix_sim::Matrix::default();
+    matrix.set_point("VAIO1.IN[1]", "ASIO32.OUT[1]", -21.0, false);
+    matrix.set_point("VAIO1.IN[2]", "ASIO32.OUT[2]", -21.0, false);
+    let other = sf_matrix_sim::Server::start(matrix).unwrap();
+
+    // 測試用的插件不能改連到真的 Matrix
+    let real = json!({ "id": MATRIX, "values": { "port": 6980 } });
+    assert_eq!(app.run("plugin.configure", real)["status"], "refused");
+    let change = json!({ "id": MATRIX, "values": { "port": other.port() } });
+    app.run("plugin.configure", change);
+    let system = app.fader("VAIO1.IN", DAC);
+    app.until(|state| state["faders"][&system]["db"] == -21.0);
+    app.close();
+
+    let mut app = world.open();
+    app.until(|state| state["faders"][&system]["enabled"] == true);
+    assert_eq!(app.state["faders"][&system]["db"], -21.0);
+    assert_eq!(setting(&app.state, MATRIX, "port"), f64::from(other.port()));
+    app.close();
+    world.assert_no_writes();
+    assert_eq!(other.matrix().take_commands(), [""; 0]);
+}
+
 #[test]
 fn 選到不能用的資料夾_不加入任何東西() {
     let world = World::new("external-invalid");

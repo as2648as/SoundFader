@@ -9,7 +9,7 @@ use sf_host::{
     Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
 use sf_matrix_sim::{Matrix, Server};
-use sf_protocol::{Connection, Db, Set, SetItem, Value, Watch};
+use sf_protocol::{Configure, Connection, Db, Set, SetItem, SettingValue, Value, Watch};
 
 /// 只用來避免測試卡住，正常情況不會等到。
 const WATCHDOG: Duration = Duration::from_secs(20);
@@ -47,8 +47,18 @@ async fn start(test: &str, port: u16) -> (PluginHost, Plugin, PluginEvents) {
     let mut host = PluginHost::new(logs, Timing::default()).unwrap();
     let package = PluginPackage::load(&plugin_folder(test, port)).unwrap();
     let (plugin, mut events) = host.start(package).unwrap();
+    wait_until_running(&mut events).await;
+    plugin.request(&Configure::default()).await.unwrap();
     wait_for_connection(&mut events, Connection::Connected).await;
     (host, plugin, events)
+}
+
+async fn wait_until_running(events: &mut PluginEvents) {
+    let running =
+        async { while !matches!(events.recv().await, Some(PluginEvent::Running { .. })) {} };
+    tokio::time::timeout(WATCHDOG, running)
+        .await
+        .expect("插件沒有啟動");
 }
 
 async fn wait_for<T>(
@@ -125,6 +135,36 @@ async fn 雙向同步_離線與重連_透過真的UDP都正常() {
     server.matrix().offline = false;
     wait_for_connection(&mut events, Connection::Connected).await;
     assert_eq!(reported_gain(&mut events).await, Value::Level(Db(-15.0)));
+}
+
+fn use_port(port: u16) -> Configure {
+    Configure {
+        values: [("port".to_owned(), SettingValue::Number(port.into()))].into(),
+    }
+}
+
+#[tokio::test]
+async fn 更改連接埠_改連到新的Matrix_不能接受時維持原本的() {
+    let server = Server::start(Matrix::default()).unwrap();
+    let mut other = Matrix::default();
+    other.set_point("VAIO1.IN[1]", "ASIO32.OUT[1]", -21.0, false);
+    let other = Server::start(other).unwrap();
+    let (_host, plugin, mut events) = start("port", server.port()).await;
+    let watch = Watch {
+        items: vec![GAIN.to_owned()],
+        meters: vec![],
+    };
+    plugin.request(&watch).await.unwrap();
+    assert_eq!(reported_gain(&mut events).await, Value::Level(Db(0.0)));
+
+    // 真的 Matrix 的連接埠
+    assert!(plugin.request(&use_port(6980)).await.is_err());
+    plugin.request(&set_gain(-3.0)).await.unwrap();
+    assert_eq!(reported_gain(&mut events).await, Value::Level(Db(-3.0)));
+
+    plugin.request(&use_port(other.port())).await.unwrap();
+    wait_for_connection(&mut events, Connection::Connected).await;
+    assert_eq!(reported_gain(&mut events).await, Value::Level(Db(-21.0)));
 }
 
 #[tokio::test]

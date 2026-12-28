@@ -11,11 +11,10 @@
     group: GroupView
     shape: Exclude<OutputShape, 'current'>
     selected: boolean
-    showEngineInfo: boolean
     events: OutputEvents
   }
 
-  let { group, shape, selected, showEngineInfo, events }: Props = $props()
+  let { group, shape, selected, events }: Props = $props()
 
   const board = useMeters()
   const title = $derived(outputTitle(group))
@@ -71,7 +70,7 @@
   {@attach (element) => board.overload(() => channelIds(group), element)}
 >
   {#if group.aiMark && !selected}<AiMark mark={group.aiMark} label={false} />{/if}
-  <OutputLabel {group} {shape} {showEngineInfo} {movable} />
+  <OutputLabel {group} {shape} {movable} />
 </button>
 
 <style>

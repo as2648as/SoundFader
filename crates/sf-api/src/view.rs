@@ -5,10 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
-use sf_protocol::{Availability, ChannelPair, Db, Label, Range, SystemDevice, Value};
+use sf_protocol::{
+    Availability, ChannelPair, Db, Label, Range, SettingValues, SystemDevice, Text, Value,
+};
 
 use crate::api::PluginInfo;
 use crate::message::Message;
+use crate::page::PageView;
 use crate::settings::{AccessLevel, Settings};
 use crate::{ApiError, ConnectionId, Say};
 
@@ -41,8 +44,8 @@ pub struct PluginView {
     pub state: PluginState,
     pub reason: Option<Say>,
     pub warning: bool,
-    pub sample_rate: Option<u32>,
-    pub buffer_size: Option<u32>,
+    #[serde(flatten)]
+    pub page: PageView,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -255,6 +258,9 @@ pub(crate) struct Inputs<'a> {
     pub core: &'a Core,
     pub plugins: &'a BTreeMap<String, PluginInfo>,
     pub enabled: &'a BTreeSet<String>,
+    pub configured: &'a BTreeMap<String, SettingValues>,
+    /// 啟動時不接受設定的插件，以及它說明的原因
+    pub refused: &'a BTreeMap<String, Option<Text>>,
     pub messages: &'a BTreeMap<String, Message>,
     pub settings: &'a Settings,
     pub access: &'a BTreeMap<String, AccessLevel>,
@@ -277,7 +283,6 @@ impl Snapshot {
         };
 
         for (id, info) in from.plugins {
-            let (reason, sample_rate, buffer_size) = core.status(id);
             let enabled = shown(id);
             let view = PluginView {
                 id: id.clone(),
@@ -290,12 +295,22 @@ impl Snapshot {
                 } else {
                     PluginState::Disabled
                 },
-                reason: reason.map(|reason| Say::plugin_text(id, reason)),
+                reason: core.reason(id).map(|reason| Say::plugin_text(id, reason)),
                 warning: core
                     .notices(id)
                     .any(|notice| notice.level == sf_protocol::Level::Warning),
-                sample_rate,
-                buffer_size,
+                page: core
+                    .page(id)
+                    .map(|(info, form)| {
+                        PageView::new(
+                            id,
+                            info,
+                            form,
+                            from.configured.get(id),
+                            from.refused.get(id),
+                        )
+                    })
+                    .unwrap_or_default(),
             };
             snapshot.plugins.insert(id.clone(), view);
         }

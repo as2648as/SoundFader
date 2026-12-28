@@ -152,43 +152,43 @@ test.describe('場景', () => {
   })
 })
 
-test.describe('連線', () => {
+test.describe('插件', () => {
   test('停用插件_狀態列與面板不再顯示，重新啟用後恢復', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setWindows(true))
-    await openSettings(page, '連線')
+    await openSettings(page, 'Windows')
     const lamps = page.locator('footer').getByRole('img')
     await expect(lamps).toHaveCount(2)
-    await page.getByLabel('啟用 Windows').click()
+    await expect(page.getByText('預設通訊裝置')).toBeVisible()
+    await page.getByLabel('啟用').click()
     await expect(lamps).toHaveCount(1)
-    await expect(page.locator('[data-plugin=windows]')).toContainText('未啟用')
+    // 停用後仍列在左側，才能重新啟用
+    await expect(page.getByRole('tab', { name: 'Windows' })).toBeVisible()
+    await expect(page.getByText('預設通訊裝置')).toHaveCount(0)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('tab', { name: '喇叭' })).toHaveCount(0)
-    await openSettings(page, '連線')
-    await page.getByLabel('啟用 Windows').click()
+    await openSettings(page, 'Windows')
+    await page.getByLabel('啟用').click()
     await expect(lamps).toHaveCount(2)
     await page.keyboard.press('Escape')
     await expect(page.getByRole('tab', { name: '喇叭' })).toBeVisible()
   })
 
-  test('隱藏的程式與群組_依插件列出並可重新顯示', async ({ page, panel }) => {
+  test('隱藏的程式與群組_列在各自的插件並可重新顯示', async ({ page, panel }) => {
     await page.evaluate(() => {
       window.fakeCore.setWindows(true)
       const hide = (method: 'fader.update' | 'group.update', id: string) =>
         window.fakeCore.request(method, { id, hidden: true })
       return Promise.all([hide('fader.update', 'w3'), hide('group.update', 'ws2'), hide('fader.update', 'f1')])
     })
-    await openSettings(page, '連線')
+    await openSettings(page, 'Matrix')
     const items = page.locator('[role=tabpanel] li')
+    await expect(items).toHaveText([/麥克風\s*Topping DAC/])
+    await page.getByRole('tab', { name: 'Windows' }).click()
     // 同一個程式在三個裝置都有，只列一次
-    await expect(items).toHaveText([
-      /麥克風\s*Topping DAC/,
-      /耳機\s*群組/,
-      /Steam\s*喇叭、耳機、VBMatrix In 1/,
-      /OBS\s*喇叭/,
-    ])
+    await expect(items).toHaveText([/耳機\s*群組/, /Steam\s*喇叭、耳機、VBMatrix In 1/, /OBS\s*喇叭/])
     await page.getByRole('button', { name: '重新顯示 Steam' }).click()
     await page.getByRole('button', { name: '重新顯示 耳機' }).click()
-    await expect(items).toHaveCount(2)
+    await expect(items).toHaveCount(1)
     await page.keyboard.press('Escape')
     await page.getByRole('tab', { name: '耳機' }).click()
     await expect(panel.channel('w7')).toBeVisible()
@@ -199,7 +199,7 @@ test.describe('連線', () => {
       window.fakeCore.setWindows(true)
       window.fakeCore.setStopped('ws', true)
     })
-    await openSettings(page, '連線')
+    await openSettings(page, 'Windows')
     await expect(page.locator('[role=tabpanel] li')).toHaveText([/OBS\s*未執行/])
     await page.getByRole('button', { name: '重新顯示 OBS' }).click()
     await expect(page.locator('[role=tabpanel] li')).toHaveCount(0)
@@ -210,7 +210,7 @@ test.describe('連線', () => {
       window.fakeCore.setWindows(true)
       void window.fakeCore.request('option.item.update', { id: 'windows/spatial-ws', item: 'dolby', hidden: true })
     })
-    await openSettings(page, '連線')
+    await openSettings(page, 'Windows')
     const items = page.locator('[role=tabpanel] li')
     await expect(items.last()).toHaveText(/Dolby Atmos for Headphones\s*虛擬音效 · 喇叭/)
     await page.getByRole('button', { name: '重新顯示 Dolby Atmos for Headphones' }).click()
@@ -221,33 +221,48 @@ test.describe('連線', () => {
     await expect(page.getByRole('menuitemradio', { name: 'Dolby Atmos for Headphones' })).toBeVisible()
   })
 
-  test('啟用外部插件_先提醒並同意才啟用，停用與移除不必確認', async ({ page }) => {
+  async function addExternal(page: Page) {
     await page.evaluate(() => (window.fakeCore.chosenPlugin = 'Mixer'))
-    await openSettings(page, '連線')
+    await openSettings(page, '＋ 加入插件')
     await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
-    const row = page.locator('[data-plugin=external]')
-    await expect(row).toContainText('外部插件 · 0.1.0 · 未啟用')
+    // 加入後直接切到它的頁面
+    await expect(page.getByRole('heading', { name: 'Mixer' })).toBeVisible()
+  }
+
+  async function enableExternal(page: Page) {
+    await addExternal(page)
+    await page.getByLabel('啟用').click()
+    await page.getByRole('dialog').getByRole('button', { name: '啟用' }).click()
+    await expect(page.getByLabel('電平速度')).toBeVisible()
+  }
+
+  test('啟用外部插件_先提醒並同意才啟用，停用與移除不必確認', async ({ page }) => {
+    await addExternal(page)
+    const pane = page.getByRole('tabpanel')
+    await expect(pane).toContainText('外部插件 · 0.1.0')
     const enabled = () =>
       page.evaluate(async () => (await window.fakeCore.request('state.get', {})).plugins.external.enabled)
 
     // 按 Enter 或 Esc 都不會啟用
     for (const key of ['Enter', 'Escape']) {
-      await row.getByLabel('啟用 Mixer').click()
+      await page.getByLabel('啟用').click()
       await expect(page.getByRole('dialog')).toContainText('SoundFader 無法限制它')
       await page.keyboard.press(key)
       await expect(page.getByRole('dialog')).toHaveCount(0)
-      await expect(row.getByLabel('啟用 Mixer')).not.toBeChecked()
+      await expect(page.getByLabel('啟用')).not.toBeChecked()
       expect(await enabled()).toBe(false)
     }
-    await row.getByLabel('啟用 Mixer').click()
+    await page.getByLabel('啟用').click()
     await page.getByRole('dialog').getByRole('button', { name: '啟用' }).click()
-    await expect(row.getByLabel('啟用 Mixer')).toBeChecked()
-    await row.getByLabel('啟用 Mixer').click()
-    await expect(row).toContainText('未啟用')
-    await row.getByRole('button', { name: '移除 Mixer' }).click()
-    await expect(row).toHaveCount(0)
+    await expect(page.getByLabel('啟用')).toBeChecked()
+    await page.getByLabel('啟用').click()
+    await expect(page.getByLabel('啟用')).not.toBeChecked()
+    await pane.getByRole('button', { name: '刪除' }).click()
+    await expect(page.getByRole('tab', { name: 'Mixer' })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '加入插件' })).toBeVisible()
     // 內建插件不能移除
-    await expect(page.getByRole('button', { name: '移除 Matrix' })).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Matrix' }).click()
+    await expect(pane.getByRole('button', { name: '刪除' })).toHaveCount(0)
   })
 
   for (const [code, reason] of [
@@ -257,7 +272,7 @@ test.describe('連線', () => {
   ] as const) {
     test(`無法加入插件 ${code}_說明原因`, async ({ page }) => {
       await page.evaluate((to) => (window.fakeCore.chosenPlugin = to), code)
-      await openSettings(page, '連線')
+      await openSettings(page, '＋ 加入插件')
       await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
       await expect(page.getByRole('alert')).toContainText(reason)
     })
@@ -265,23 +280,93 @@ test.describe('連線', () => {
 
   test('插件多次當掉_說明原因並可重新啟動', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setPluginState('matrix', 'failed'))
-    await openSettings(page, '連線')
-    const row = page.locator('[data-plugin=matrix]')
-    await expect(row).toContainText('已停止自動重啟')
-    await row.getByRole('button', { name: '重新啟動' }).click()
-    await expect(row).toContainText('已連線')
+    await openSettings(page, 'Matrix')
+    const pane = page.getByRole('tabpanel')
+    await expect(pane).toContainText('已停止自動重啟')
+    await pane.getByRole('button', { name: '重新啟動' }).click()
+    await expect(pane).not.toContainText('已停止自動重啟')
+    await expect(pane.getByText('48 kHz')).toBeVisible()
   })
 
-  test('軟體離線_取樣率與裝置不顯示舊的值', async ({ page }) => {
-    await openSettings(page, '連線')
+  test('軟體離線_不顯示舊的值，仍可以更改設定', async ({ page }) => {
+    await openSettings(page, 'Matrix')
     await expect(page.getByText('48 kHz')).toBeVisible()
     await page.evaluate(() => window.fakeCore.setOffline(true))
     await expect(page.getByText('48 kHz')).toHaveCount(0)
     await expect(page.getByText('執行中')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '連線設定…' })).toBeEnabled()
+  })
+
+  test('摘要改放在指示燈旁與群組標題_立即顯示', async ({ page }) => {
+    await page.evaluate(() => window.fakeCore.setWindows(true))
+    await openSettings(page, 'Matrix')
+    const footer = page.locator('footer')
+    await expect(footer).not.toContainText('48 kHz')
+    await page.getByRole('button', { name: '指示燈旁' }).click()
+    // 接在自己的插件後面，不是全部的最後
+    await expect(footer).toHaveText(/Matrix\s*48 kHz · 1\.3 ms\s*Windows/)
+    await page.getByRole('button', { name: '群組標題' }).click()
+    await expect(footer).not.toContainText('48 kHz')
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+    const titles = page.locator('.group-title')
+    await expect(titles.filter({ hasText: '48 kHz' })).toHaveCount(4)
+    await expect(titles.filter({ hasText: '喇叭' })).not.toContainText('48 kHz')
+    // 沒提供摘要的插件沒有這個選項
+    await openSettings(page, 'Windows')
+    await expect(page.getByRole('button', { name: '指示燈旁' })).toHaveCount(0)
+  })
+
+  test('用按鈕開啟的設定_套用才送出，被拒絕時說明原因並留在對話框', async ({ page }) => {
+    await openSettings(page, 'Matrix')
+    const open = () => page.getByRole('button', { name: '連線設定…' }).click()
+    const dialog = page.getByRole('dialog')
+    const port = dialog.getByLabel('連接埠')
+    await open()
+    await expect(port).toHaveValue('6980')
+    await port.fill('7000')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await open()
+    await expect(port).toHaveValue('6980')
+
+    await port.fill('1')
+    await port.press('Enter')
+    await expect(dialog.getByRole('alert')).toHaveText('這個連接埠不能使用')
+    await port.fill('99999')
+    await dialog.getByRole('button', { name: '套用' }).click()
+    await expect(dialog).toHaveCount(0)
+    await open()
+    await expect(port).toHaveValue('65535')
+  })
+
+  test('直接列出的設定_改了就送出，不能接受時回到原本的值', async ({ page }) => {
+    await enableExternal(page)
+    await page.getByLabel('暫停電平').click()
+    await page.getByLabel('電平速度').selectOption('快')
+    const gain = page.getByLabel('前級增益')
+    // 對齊每一格的間隔
+    await gain.fill('0.3')
+    await gain.press('Enter')
+    await expect(gain).toHaveValue('0.25')
+    const name = page.getByLabel('引擎名稱')
+    await name.fill('')
+    await name.press('Enter')
+    await expect(page.getByRole('alert')).toHaveText('插件不接受這個設定。')
+    await expect(name).toHaveValue('Demo')
+    const stored = await page.evaluate(async () => {
+      const { plugins } = await window.fakeCore.request('state.get', {})
+      return plugins.external.settings.flatMap(({ fields }) => fields.map(({ value }) => value))
+    })
+    expect(stored).toEqual([true, 'fast', 0.25, 'Demo'])
+    await page.getByRole('button', { name: '開啟插件視窗' }).click()
+    expect(await page.evaluate(() => window.fakeCore.openedWindows)).toEqual(['external'])
   })
 })
 
-const PAGES = ['general', 'appearance', 'operation', 'scenes', 'connections', 'about']
+const PAGES = [
+  ...['general', 'appearance', 'operation', 'scenes', 'aiPage', 'about', 'addPlugin'],
+  ...['matrix', 'windows', 'external'].map((plugin) => `plugin:${plugin}`),
+]
 
 for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
   test(`語言 ${language}_各種寬度的設定頁都放得下`, async ({ page }) => {
@@ -290,12 +375,15 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
       window.fakeCore.setWindows(true)
       void window.fakeCore.request('scene.add', { name: '日常' })
       window.fakeCore.setPluginState('windows', 'failed')
+      window.fakeCore.chosenPlugin = 'Mixer'
+      void window.fakeCore.request('plugin.add', {})
+      void window.fakeCore.request('plugin.enable', { id: 'external' })
     }, language)
     await page.locator('footer button').nth(-2).click()
     for (const width of [400, 560, 900]) {
       await page.setViewportSize({ width, height: 640 })
       for (const name of PAGES) {
-        await page.locator(`[data-page=${name}]`).click()
+        await page.locator(`[data-page="${name}"]`).click()
         expect(await page.evaluate(findProblems), `${width} ${name}`).toEqual([])
       }
     }

@@ -122,7 +122,6 @@
   selected={single && group ? group.id : null}
   position={settings.outputPosition}
   wantedWidth={settings.outputListWidth}
-  showEngineInfo={settings.engineInfo === 'group'}
   events={outputEvents}
   onresize={(outputListWidth) => panel.updateSettings({ outputListWidth })}
   open={outputsOpen}
@@ -164,7 +163,6 @@
                   {#if shown.hidden}<HiddenGroup onshow={() => void editor.setHidden(shown.id, false)} />{/if}
                   <GroupTitle
                     group={shown}
-                    showEngineInfo={settings.engineInfo === 'group'}
                     onmenu={(x, y) => onchannelmenu(shown.id, x, y)}
                   />
                   <OutputGroup group={shown} {direction} look={settings} effects={settings.effects} {events} compact />

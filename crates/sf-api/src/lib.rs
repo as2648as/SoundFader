@@ -11,6 +11,7 @@ mod execute;
 mod message;
 mod meters;
 mod operation;
+mod page;
 mod say;
 mod settings;
 mod undo;

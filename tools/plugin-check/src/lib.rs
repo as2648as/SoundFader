@@ -12,8 +12,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sf_host::{End, PluginHost, PluginPackage, RequestError, Timing};
 use sf_protocol::{
-    Catalog, Connection, Db, Done, GetIcon, List, Request, Resolve, Resolved, RpcError, Run, Set,
-    SetItem, Value, Watch,
+    Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, List, Request, Resolve,
+    Resolved, RpcError, Run, Set, SetItem, Value, Watch,
 };
 use tokio::time::sleep;
 
@@ -154,6 +154,9 @@ async fn check_running(
     locales: &Locales,
     report: &mut Report,
 ) {
+    // SoundFader 一定先送出設定，插件可能等到這時才連線。沒有設定頁的插件可以不認得這個方法
+    let configured = session.plugin.request(&Configure::default()).await;
+
     let has_status = session
         .wait_until(|observed| observed.status.is_some())
         .await;
@@ -221,6 +224,18 @@ async fn check_running(
     report.add("不認得的要求", check_unknown(session).await);
 
     let observed = session.observed.borrow();
+    let outcome = if observed.info == Info::default() && observed.form == Form::default() {
+        Outcome::Skipped("插件沒有提供資訊與設定".to_owned())
+    } else {
+        let mut problems = rules::form_problems(&observed.form);
+        if let Err(error) = configured
+            && observed.form != Form::default()
+        {
+            problems.push(format!("不接受空的設定，應該使用預設值：{error}"));
+        }
+        problems.into()
+    };
+    report.add("設定頁", outcome);
     let notices = observed.notices.values();
     let outcome = if observed.notices.is_empty() {
         Outcome::Skipped("檢查期間沒有出現提醒".to_owned())
@@ -234,6 +249,7 @@ async fn check_running(
     let texts = rules::catalog_texts(&catalog)
         .into_iter()
         .chain(notices.flat_map(rules::notice_texts))
+        .chain(rules::page_texts(&observed.info, &observed.form))
         .chain(&observed.reasons);
     let problems: BTreeSet<String> = texts.filter_map(|text| locales.problem(text)).collect();
     report.add("文字代號", Vec::from_iter(problems));

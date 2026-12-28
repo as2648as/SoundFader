@@ -7,14 +7,13 @@
   interface Props {
     group: GroupView
     shape: OutputShape
-    showEngineInfo: boolean
     /** 名稱旁的插件名稱。 */
     note?: string
     /** 顯示可以拖曳的圓點。 */
     movable?: boolean
   }
 
-  let { group, shape, showEngineInfo, note, movable = false }: Props = $props()
+  let { group, shape, note, movable = false }: Props = $props()
 
   const name = $derived(shape === 'current' ? group.name : group.shortName)
   /** 分頁和總推桿一樣依標題設定顯示；其他擺法一定有圖示與名稱。 */
@@ -40,7 +39,7 @@
       {#if note}<small class="note">{note}</small>{/if}
       {#if movable && shape === 'tab'}<span class="dots"><Dots small /></span>{/if}
     </span>
-    {#if showEngineInfo && group.engineInfo}<small class="engine">{group.engineInfo}</small>{/if}
+    {#if group.summary}<small class="summary">{group.summary}</small>{/if}
     <!-- 沒有總輸出時保留位置，各項目的名稱才會對齊 -->
     <span class="meter">
       {#if group.hasMaster}<Meter id={group.id} scale="linear" split={false} horizontal />{/if}
@@ -91,7 +90,7 @@
     font-size: 11px;
   }
 
-  .engine {
+  .summary {
     display: block;
     line-height: 14px;
   }
@@ -153,7 +152,7 @@
       overflow-wrap: anywhere;
     }
 
-    .engine {
+    .summary {
       display: none;
     }
 
@@ -170,7 +169,7 @@
       gap: 12px;
     }
 
-    .engine {
+    .summary {
       display: none;
     }
 

@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use sf_core::{Id, Key, NewFader, Pad, PadPlace, RouteRequest};
-use sf_protocol::Db;
+use sf_protocol::{Db, SettingValues};
 
 use crate::meters::MeterFormat;
 use crate::settings::AccessLevel;
@@ -138,6 +138,9 @@ operations! {
     "plugin.restart" Window PluginRestart { id: String }
     "plugin.add" Window PluginAdd {}
     "plugin.remove" Window PluginRemove { id: String }
+    // 設定可能決定連到哪裡，插件視窗會跳到最上層，所以只有本機視窗可以使用
+    "plugin.configure" Window PluginConfigure { id: String, values: SettingValues }
+    "plugin.window" Window PluginWindow { id: String }
     "image.choose" Window ImageChoose {}
     "access.set" Window AccessSet { client: String, level: AccessLevel }
     "access.setup" Window AccessSetup {}

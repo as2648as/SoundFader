@@ -20,7 +20,7 @@ impl Api {
                 continue;
             }
             let core = &self.state.core;
-            let reason = core.status(id).0.map(|reason| Say::plugin_text(id, reason));
+            let reason = core.reason(id).map(|reason| Say::plugin_text(id, reason));
             let kind = match core.phase(id) {
                 Phase::Offline => Some("plugin.offline"),
                 Phase::Unresponsive => Some("plugin.unresponsive"),

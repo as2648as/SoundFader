@@ -3,6 +3,7 @@
 //! 只使用 `sf-protocol`。`software` 是假的音訊軟體，寫自己的插件時換成真的軟體。
 
 mod software;
+mod window;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
@@ -11,11 +12,11 @@ use std::time::{Duration, Instant};
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
 use sf_protocol::{
     Catalog, Changed, Connection, Icon, Level, Meter, MeterItem, Notice, NoticeAction,
-    NoticeButton, NoticeItem, Resolve, Resolved, RpcError, Scope, SetFailure, SetItem, State,
-    StateItem, Status, Text, Watch, Withdraw,
+    NoticeButton, NoticeItem, Resolve, Resolved, RpcError, Scope, SetFailure, SetItem,
+    SettingValues, State, StateItem, Status, Text, Watch, Withdraw,
 };
 
-use software::{MUSIC_ICON, MUSIC_OUTPUT, SAMPLE_RATE, Software};
+use software::{MUSIC_ICON, MUSIC_OUTPUT, SAMPLE_RATE, Software, WINDOW};
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 const RESTART_TIME: Duration = Duration::from_millis(500);
@@ -48,7 +49,9 @@ impl Shared {
 impl Demo {
     fn start(notifier: Notifier) -> Self {
         let software = Software::new();
-        notifier.send(&status(Connection::Connected, &software));
+        notifier.send(&status(Connection::Connected));
+        notifier.send(&software.info());
+        notifier.send(&Software::form());
         let shared = Arc::new(Shared(Mutex::new(DemoState {
             software,
             watch: Watch::default(),
@@ -119,13 +122,12 @@ impl Demo {
     }
 
     fn restart(&self) {
-        let restarting = status(Connection::Restarting, &self.shared.lock().software);
-        self.notifier.send(&restarting);
+        self.notifier.send(&status(Connection::Restarting));
         // 不能在這裡等：返回前插件無法處理其他要求
-        let (shared, notifier) = (self.shared.clone(), self.notifier.clone());
+        let notifier = self.notifier.clone();
         thread::spawn(move || {
             thread::sleep(RESTART_TIME);
-            notifier.send(&status(Connection::Connected, &shared.lock().software));
+            notifier.send(&status(Connection::Connected));
         });
     }
 }
@@ -162,8 +164,7 @@ impl Plugin for Demo {
             self.notifier.send(&Changed {});
         }
         if done.iter().any(|id| id == SAMPLE_RATE) {
-            self.notifier
-                .send(&status(Connection::Connected, &state.software));
+            self.notifier.send(&state.software.info());
         }
         failed
     }
@@ -173,12 +174,23 @@ impl Plugin for Demo {
             "limit" => self.limit(true),
             "unlimit" => self.limit(false),
             "restart" => self.restart(),
+            WINDOW => window::open(),
             _ => {
                 return Err(RpcError::invalid_params(format!(
                     "unknown command {command}"
                 )));
             }
         }
+        Ok(())
+    }
+
+    fn configure(&mut self, values: SettingValues) -> plugin::Result<()> {
+        let mut state = self.shared.lock();
+        state
+            .software
+            .configure(&values)
+            .map_err(|reason| RpcError::failed("invalid settings", reason))?;
+        self.notifier.send(&state.software.info());
         Ok(())
     }
 
@@ -198,12 +210,10 @@ impl Plugin for Demo {
     }
 }
 
-fn status(connection: Connection, software: &Software) -> Status {
+fn status(connection: Connection) -> Status {
     Status {
         connection,
         reason: None,
-        sample_rate: software.sample_rate(),
-        buffer_size: Some(64),
     }
 }
 

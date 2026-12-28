@@ -325,7 +325,7 @@ fn 沒有開啟或沒有權限_說明原因與怎麼處理() {
     app.until_ready(ROUTES);
     let off = ai.tool("get_state", json!({}));
     assert_eq!(off["error"], "denied");
-    assert!(off["message"].as_str().unwrap().contains("設定 → 連線"));
+    assert!(off["message"].as_str().unwrap().contains("設定 → AI 工具"));
 
     let system = app.fader("VAIO1.IN", DAC);
     let level = json!({ "ops": [{ "method": "fader.set", "params": { "id": system, "db": -9 } }] });

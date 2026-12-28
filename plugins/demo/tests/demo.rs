@@ -9,7 +9,10 @@ use std::time::Duration;
 use sf_host::{
     End, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
-use sf_protocol::{Db, List, Resolve, Run, Scope, Set, SetItem, State, Value, Watch};
+use sf_protocol::{
+    Configure, Db, Label, List, Resolve, Run, Scope, Set, SetItem, SettingValue, State, Value,
+    Watch,
+};
 
 /// 只用來避免測試卡住，正常情況不會等到。
 const WATCHDOG: Duration = Duration::from_secs(20);
@@ -241,6 +244,40 @@ async fn 限制增益_提醒並降低上限_解除後收回() {
     .await;
     assert_eq!(withdrawn, notice.id);
     assert_eq!(max(&plugin).await, Db(12.0));
+}
+
+#[tokio::test]
+async fn 套用設定_更新資訊_不能接受時說明原因並維持原本的() {
+    let mut host = host("configure");
+    let (plugin, mut events, _) = start(&mut host, "configure", "test.demo").await;
+    let configure = |name: &str, buffer: f64| Configure {
+        values: [
+            ("name".to_owned(), SettingValue::Text(name.to_owned())),
+            ("buffer".to_owned(), SettingValue::Number(buffer)),
+        ]
+        .into(),
+    };
+    async fn software(events: &mut PluginEvents) -> Option<Label> {
+        wait_for(events, |event| match event {
+            PluginEvent::Message(PluginMessage::Info(info)) => Some(info.software),
+            _ => None,
+        })
+        .await
+    }
+
+    assert_eq!(software(&mut events).await, Some("Demo Engine".into()));
+    plugin.request(&configure("Mine", 128.0)).await.unwrap();
+    assert_eq!(software(&mut events).await, Some("Mine".into()));
+    let refused = plugin.request(&configure(" ", 256.0)).await;
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("invalid settings")
+    );
+    // 沒寫的設定恢復預設值
+    plugin.request(&Configure::default()).await.unwrap();
+    assert_eq!(software(&mut events).await, Some("Demo Engine".into()));
 }
 
 #[tokio::test]

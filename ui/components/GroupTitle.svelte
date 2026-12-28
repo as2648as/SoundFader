@@ -4,17 +4,16 @@
 
   interface Props {
     group: GroupView
-    showEngineInfo: boolean
     onmenu: (x: number, y: number) => void
   }
 
-  let { group, showEngineInfo, onmenu }: Props = $props()
+  let { group, onmenu }: Props = $props()
 </script>
 
 <div class="group-title">
   <h3>
     <span title={group.name}>{group.shortName}</span>
-    {#if showEngineInfo && group.engineInfo}<small>{group.engineInfo}</small>{/if}
+    {#if group.summary}<small>{group.summary}</small>{/if}
   </h3>
   <GroupOptions {group} {onmenu} />
 </div>

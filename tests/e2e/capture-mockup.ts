@@ -19,7 +19,8 @@ for(const id in window.stillLevels){const l=window.stillLevels[id],k=outOf(id)?'
 const html = readFileSync(source, 'utf8')
 if (!LOOP.test(html)) throw new Error('模擬頁的音量表寫法改變了，要更新 capture-mockup.ts')
 // 移除持續變動的模擬電平，改用固定的音量
-const page = html.replace(LOOP, () => EXPOSE)
+// 模擬頁的設定頁把這個插件寫成另一個名稱，正式版只有一個名稱
+const page = html.replace(LOOP, () => EXPOSE).replace(/ws_n:\[[^\]]*\]/, "ws_n:['Windows','Windows','Windows','Windows']")
 
 /** 去掉模擬桌面，讓視窗剛好填滿頁面。 */
 const WINDOW_ONLY = `

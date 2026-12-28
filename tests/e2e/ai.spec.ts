@@ -53,7 +53,7 @@ for (const [name, size, outputPosition] of [
 test('AI 連線設定_選擇等級後可以複製', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
-  await page.getByRole('tab', { name: '連線', exact: true }).click()
+  await page.getByRole('tab', { name: 'AI 工具', exact: true }).click()
   const level = page.getByLabel('AI 工具 (MCP)')
   await expect(level).toHaveValue('off')
   const copy = page.getByRole('button', { name: '複製連線設定' })

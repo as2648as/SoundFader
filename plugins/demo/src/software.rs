@@ -3,13 +3,21 @@
 use std::collections::BTreeMap;
 
 use sf_protocol::{
-    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Direction, Fader, Group,
-    Master, OnReturn, Range, Scope, SetItem, Source, Switch, SystemDevice, Text, Value, WhenAbsent,
+    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Direction, Fader, Field,
+    FieldChoice, FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master,
+    OnReturn, Range, Scope, SetItem, SettingValue, SettingValues, Source, Summary, Switch,
+    SystemDevice, Text, Value, WhenAbsent,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
 pub const MUSIC_OUTPUT: &str = "music.output";
 pub const SAMPLE_RATE: &str = "sampleRate";
+/// 開啟插件視窗的指令，不列在清單裡
+pub const WINDOW: &str = "window";
+const PAUSED: &str = "paused";
+const SPEED: &str = "speed";
+const NAME: &str = "name";
+const BUFFER: &str = "buffer";
 const MUSIC_VOLUMES: [&str; 2] = ["music.volume.left", "music.volume.right"];
 const ROUTE_VOLUME: &str = "guitar-stream.volume";
 const ROUTE_MUTE: &str = "guitar-stream.mute";
@@ -33,6 +41,26 @@ pub struct Software {
     /// 每個項目目前的值；沒有 `guitar-stream` 代表那條路由還沒建立
     values: BTreeMap<String, Value>,
     limited: bool,
+    engine: Engine,
+}
+
+/// 設定頁調整的內容，欄位的預設值也由這裡提供。
+struct Engine {
+    paused: bool,
+    speed: String,
+    name: String,
+    buffer: f64,
+}
+
+impl Default for Engine {
+    fn default() -> Self {
+        Self {
+            paused: false,
+            speed: "normal".into(),
+            name: "Demo Engine".into(),
+            buffer: 64.0,
+        }
+    }
 }
 
 impl Software {
@@ -65,6 +93,7 @@ impl Software {
                 .map(|(id, value)| (id.to_owned(), value))
                 .collect(),
             limited: false,
+            engine: Engine::default(),
         }
     }
 
@@ -76,6 +105,128 @@ impl Software {
         match self.value(SAMPLE_RATE)? {
             Value::Choice(rate) => rate.parse().ok(),
             _ => None,
+        }
+    }
+
+    /// 設定頁調整的內容；做不到時回傳原因，並維持原本的設定。
+    pub fn configure(&mut self, values: &SettingValues) -> Result<(), Text> {
+        // 沒寫的用預設值，所以從預設值開始套用
+        let mut engine = Engine::default();
+        for (id, value) in values {
+            match (id.as_str(), value) {
+                (PAUSED, SettingValue::Switch(paused)) => engine.paused = *paused,
+                (SPEED, SettingValue::Text(speed)) => engine.speed.clone_from(speed),
+                (BUFFER, SettingValue::Number(buffer)) => engine.buffer = *buffer,
+                (NAME, SettingValue::Text(name)) => engine.name = name.trim().to_owned(),
+                _ => {}
+            }
+        }
+        if engine.name.is_empty() {
+            return Err(Text::new("error.name"));
+        }
+        self.engine = engine;
+        Ok(())
+    }
+
+    /// 設定頁可以調整的設定。SoundFader 會存檔，插件不必自己存。
+    pub fn form() -> Form {
+        let engine = Engine::default();
+        Form {
+            groups: vec![
+                // 改了就送出
+                FieldGroup {
+                    fields: vec![
+                        Field {
+                            id: PAUSED.into(),
+                            name: Text::new("settings.paused").into(),
+                            note: None,
+                            kind: FieldKind::Switch {
+                                default: engine.paused,
+                            },
+                        },
+                        Field {
+                            id: SPEED.into(),
+                            name: Text::new("settings.speed").into(),
+                            note: None,
+                            kind: FieldKind::Choice {
+                                default: engine.speed,
+                                items: ["slow", "normal", "fast"]
+                                    .map(|id| FieldChoice {
+                                        id: id.into(),
+                                        name: Text::new(format!("settings.speed.{id}")).into(),
+                                    })
+                                    .to_vec(),
+                            },
+                        },
+                    ],
+                    ..FieldGroup::default()
+                },
+                // 收在按鈕裡，按「套用」才一次送出
+                FieldGroup {
+                    title: Some(Text::new("settings.engine.title").into()),
+                    button: Some(Text::new("settings.engine").into()),
+                    fields: vec![
+                        Field {
+                            id: NAME.into(),
+                            name: Text::new("settings.name").into(),
+                            note: Some(Text::new("settings.name.note").into()),
+                            kind: FieldKind::Text {
+                                default: engine.name,
+                                max_length: 40,
+                            },
+                        },
+                        Field {
+                            id: BUFFER.into(),
+                            name: Text::new("settings.buffer").into(),
+                            note: Some(Text::new("settings.buffer.note").into()),
+                            kind: FieldKind::Number {
+                                default: engine.buffer,
+                                min: 32.0,
+                                max: 2048.0,
+                                step: 32.0,
+                                unit: Some("samples".into()),
+                            },
+                        },
+                    ],
+                },
+            ],
+            window: Some(WINDOW.into()),
+        }
+    }
+
+    /// 設定頁要顯示的資訊。
+    pub fn info(&self) -> Info {
+        let Engine { name, buffer, .. } = &self.engine;
+        let rate = self.sample_rate().unwrap_or_default();
+        let row = |key: &str, value: Label| InfoRow {
+            name: Text::new(key).into(),
+            value,
+            ..InfoRow::default()
+        };
+        Info {
+            software: Some(name.as_str().into()),
+            summary: Some(Summary {
+                name: Text::new("info.summary").into(),
+                value: format!("{} kHz · {buffer}", f64::from(rate) / 1000.0).into(),
+            }),
+            sections: vec![
+                // 沒有標題的列在「狀態」
+                InfoSection {
+                    rows: vec![
+                        row("info.sampleRate", format!("{rate} Hz").into()),
+                        row("info.buffer", format!("{buffer} samples").into()),
+                    ],
+                    ..InfoSection::default()
+                },
+                InfoSection {
+                    title: Some(Text::new("info.inputs").into()),
+                    rows: vec![
+                        row("fader.microphone", Text::new("info.connected").into()),
+                        row("source.guitar", Text::new("info.connected").into()),
+                    ],
+                    ..InfoSection::default()
+                },
+            ],
         }
     }
 
@@ -139,7 +290,15 @@ impl Software {
 
     /// 某個時間點的電平，用正弦波假裝有聲音。
     pub fn level(&self, meter: &str, seconds: f64) -> Option<Db> {
-        let wave = 8.0 * (seconds * 3.0).sin();
+        if self.engine.paused {
+            return Some(Db::SILENCE);
+        }
+        let speed = match self.engine.speed.as_str() {
+            "slow" => 1.0,
+            "fast" => 9.0,
+            _ => 3.0,
+        };
+        let wave = 8.0 * (seconds * speed).sin();
         if meter == GUITAR_METER {
             return Some(Db(wave - 12.0));
         }

@@ -10,9 +10,9 @@ use serde_json::value::RawValue;
 
 use crate::wire::{self, EncodeError, Incoming, Line, LineDecoder, MAX_MESSAGE_BYTES};
 use crate::{
-    Catalog, Done, GetIcon, Icon, Initialize, Initialized, List, Notification, PROTOCOL_VERSION,
-    Request, Resolve, Resolved, RpcError, Run, Set, SetFailure, SetItem, SetResult, Shutdown,
-    Watch,
+    Catalog, Configure, Done, GetIcon, Icon, Initialize, Initialized, List, Notification,
+    PROTOCOL_VERSION, Request, Resolve, Resolved, RpcError, Run, Set, SetFailure, SetItem,
+    SetResult, SettingValues, Shutdown, Watch,
 };
 
 pub type Result<T, E = RpcError> = std::result::Result<T, E>;
@@ -32,6 +32,13 @@ pub trait Plugin {
         Err(RpcError::invalid_params(format!(
             "unknown command {command}"
         )))
+    }
+
+    /// 套用設定，見 [`Configure`]。有送出 [`crate::Form`] 時才需要實作。
+    ///
+    /// 啟動後一定先呼叫一次；設定會影響怎麼連線時，在這裡才開始連線。
+    fn configure(&mut self, _values: SettingValues) -> Result<()> {
+        Ok(())
     }
 
     /// 有提供來源時才需要實作。
@@ -238,6 +245,9 @@ fn dispatch(
         }),
         Run::METHOD => handle(notifier, id, params, |Run { command }| {
             plugin.run(&command).map(|()| Done {})
+        }),
+        Configure::METHOD => handle(notifier, id, params, |Configure { values }| {
+            plugin.configure(values).map(|()| Done {})
         }),
         GetIcon::METHOD => handle(notifier, id, params, |GetIcon { id }| plugin.icon(&id)),
         _ => notifier.reply::<Done>(id, Err(RpcError::method_not_found(method))),

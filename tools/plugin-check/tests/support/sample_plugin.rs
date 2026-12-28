@@ -5,9 +5,9 @@ use std::io::Write;
 
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
-    Catalog, Choice, ChoiceItem, Connection, Db, Fader, Group, Icon, Meter, MeterItem, Notice,
-    NoticeAction, NoticeButton, OnReturn, Range, Scope, SetFailure, SetItem, Source, State,
-    StateItem, Status, Text, Value, Watch,
+    Catalog, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup, FieldKind, Form, Group,
+    Icon, Meter, MeterItem, Notice, NoticeAction, NoticeButton, OnReturn, Range, RpcError, Scope,
+    SetFailure, SetItem, SettingValues, Source, State, StateItem, Status, Text, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -130,6 +130,26 @@ impl Faulty {
             },
             ..Notice::default()
         });
+        let number = Field {
+            id: "number".into(),
+            name: Text::new("missing.field").into(),
+            note: None,
+            kind: FieldKind::Number {
+                default: 9.0,
+                min: 0.0,
+                max: 1.0,
+                step: 1.0,
+                unit: None,
+            },
+        };
+        notifier.send(&Form {
+            groups: vec![FieldGroup {
+                button: Some("設定".into()),
+                fields: vec![number.clone(), number],
+                ..FieldGroup::default()
+            }],
+            window: None,
+        });
         std::thread::spawn({
             let notifier = notifier.clone();
             move || {
@@ -216,6 +236,10 @@ impl Plugin for Faulty {
 
     fn run(&mut self, _: &str) -> plugin::Result<()> {
         Ok(())
+    }
+
+    fn configure(&mut self, _: SettingValues) -> plugin::Result<()> {
+        Err(RpcError::invalid_params("no"))
     }
 
     fn icon(&mut self, _: &str) -> plugin::Result<Icon> {

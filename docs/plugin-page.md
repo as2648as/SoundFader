@@ -1,0 +1,106 @@
+# 插件設定頁參考
+
+- 目的：查插件怎麼提供自己的設定頁，包括要顯示的資訊、可以調整的設定與自己的視窗。
+- 內容索引：
+  - 「頁面的內容」：每一部分顯示在哪裡。
+  - 「資訊」：`info` 的欄位，以及顯示在主畫面的摘要。
+  - 「設定」：`settings` 的欄位與每一種類型。
+  - 「套用設定」：`configure` 的時機、內容與拒絕的方式。
+  - 「插件視窗」：需要特殊畫面時的做法。
+
+每個插件在設定中各有一頁，畫面一律由 SoundFader 產生。不接受 HTML 或程式碼，因為插件出錯或有惡意時會影響整個面板。
+
+名稱與說明都可以直接寫文字，或用語言檔的代號，寫法見 [plugin-catalog.md](plugin-catalog.md)「文字」。完整範例在 `plugins/demo/`。
+
+## 頁面的內容
+
+由上到下：
+
+| 部分 | 來源 |
+|---|---|
+| 名稱、版本與正在控制的軟體 | `plugin.json` 與 `info` 的 `software` |
+| 啟用、離線的原因 | SoundFader 與 `status` |
+| 狀態 | `info` 裡沒有標題的段落 |
+| 選項 | 摘要的顯示位置、`settings` 與插件視窗 |
+| 已隱藏的群組、推桿與項目 | SoundFader |
+| 其他清單，例如各裝置的狀態 | `info` 裡有標題的段落 |
+
+- 沒有送出 `info` 與 `settings` 時，只有其他部分。
+- 插件沒有執行時，不顯示它提供的內容。
+
+## 資訊
+
+```json
+{
+  "software": "Mixer 2.0",
+  "summary": { "name": { "key": "info.summary" }, "value": "48 kHz · 1.3 ms" },
+  "sections": [
+    { "rows": [{ "name": { "key": "info.sampleRate" }, "value": "48 kHz" }], "note": { "key": "info.note" } },
+    {
+      "title": { "key": "info.outputs" },
+      "rows": [{ "name": "Speakers", "note": "Slot 1", "value": { "key": "info.running" }, "detail": "0 ms" }]
+    }
+  ]
+}
+```
+
+- 用 `info` 通知送出，每次都是全部的內容。內容改變時再送，不要定時重送。
+- 名稱下方的小字用 `rows` 的 `note`，值下方的小字用 `detail`。
+- 整段的說明用段落的 `note`，顯示在最後。
+- 離線時不會自動清空，由插件決定要送出空的值或保留。
+- `summary`：可以顯示在主畫面的一小段內容，要很短。
+  - 使用者在設定頁選擇不顯示 (預設)、指示燈旁或群組標題，由 SoundFader 記住。
+  - `name` 接在「在主畫面顯示」後面，例如「取樣率與延遲」。
+  - 沒有寫 `summary` 時，不出現這個選項。
+
+## 設定
+
+```json
+{
+  "groups": [
+    { "fields": [{ "id": "fast", "name": "Fast mode", "type": "switch", "default": false }] },
+    {
+      "title": "Connection",
+      "button": "Connection…",
+      "fields": [{ "id": "port", "name": "Port", "type": "number", "default": 8000, "min": 1, "max": 65535 }]
+    }
+  ],
+  "window": "showWindow"
+}
+```
+
+- 用 `settings` 通知送出，每次都是全部的欄位。離線時也要送，使用者才能更改連線設定。
+- `button`：整組收在按鈕裡，用對話框填寫，按「套用」才一次送出。這時 `title` 是對話框的標題。
+  - 沒寫時直接列在頁面上，改了就送出。
+- 每個欄位都要有 `id`、`name`、`type` 與 `default`，可附說明 `note`：
+
+| `type` | 其他欄位 | 值 |
+|---|---|---|
+| `switch` | 無 | `true`、`false` |
+| `choice` | `items`：`{"id":"…","name":"…"}` 的清單 | 項目的 `id` |
+| `number` | `min`、`max`；`step` 從 `min` 算起，預設 1；單位 `unit` | 數字 |
+| `text` | `maxLength`，預設 1000 | 文字 |
+
+- 設定跟著 `id` 存檔，更新插件後同一個設定要用同一個代號。
+- 存檔的值不再符合欄位時，設定頁顯示預設值。
+- 不要用來存密碼。內容以明文存檔，取得檢視權限的 AI 工具也讀得到。
+
+## 套用設定
+
+SoundFader 用 `configure` 送出 `{"values":{"fast":true,"port":9000}}`：
+
+- `initialize` 之後一定先送一次，之後使用者更改時再送。
+- 每次都包含所有改過的設定，不是只有剛改的。沒寫的用預設值，不認得的略過。
+- 使用者更改時，SoundFader 已經依欄位檢查過類型與範圍。啟動時的第一次沒有檢查。
+- 接受後才會存檔。
+- 不能接受時，回覆錯誤並附上原因，寫法見 [plugin-protocol.md](plugin-protocol.md)「錯誤」。
+  - 維持原本的設定，不能只套用一部分。原因會顯示給使用者。
+  - 啟動時的第一次就不能接受時，改用預設值。設定頁會說明目前使用預設值。
+
+## 插件視窗
+
+需要自訂畫面時，在 `settings` 的 `window` 寫一個指令代號，設定頁就會出現「開啟插件視窗」。
+
+1. 按下後 SoundFader 用 `run` 送出這個指令，不必列在 `list` 的 `commands`。
+2. 插件在自己的程序開啟視窗，並馬上回覆，不能等視窗關閉。
+3. SoundFader 會先允許插件的視窗移到最上層。已經開著時，不要再開第二個。

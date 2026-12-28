@@ -12,11 +12,10 @@
     shape: 'row' | 'rail' | 'option'
     /** 展開的清單由選擇列決定寬度。 */
     width?: number
-    showEngineInfo: boolean
     events: OutputEvents
   }
 
-  let { groups, selected, shape, width, showEngineInfo, events }: Props = $props()
+  let { groups, selected, shape, width, events }: Props = $props()
 
   const sections = $derived(sectionsOf(groups))
 </script>
@@ -33,7 +32,7 @@
     {#if sections.length > 1}<div class="heading">{section.name}</div>{/if}
     <div class="section">
       {#each section.outputs as group (group.id)}
-        <OutputItem {group} {shape} selected={group.id === selected} {showEngineInfo} {events} />
+        <OutputItem {group} {shape} selected={group.id === selected} {events} />
       {/each}
     </div>
   {/each}

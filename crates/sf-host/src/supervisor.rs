@@ -7,8 +7,8 @@ use std::time::Instant;
 
 use sf_protocol::wire::{self, Incoming, Line, MAX_MESSAGE_BYTES};
 use sf_protocol::{
-    Changed, HostInfo, Initialize, Initialized, Meter, Notice, Notification, PROTOCOL_VERSION,
-    RpcError, State, Status, Withdraw, is_compatible,
+    Changed, Form, HostInfo, Info, Initialize, Initialized, Meter, Notice, Notification,
+    PROTOCOL_VERSION, RpcError, State, Status, Withdraw, is_compatible,
 };
 use tokio::io::{AsyncRead, AsyncWriteExt};
 use tokio::process::{ChildStdin, ChildStdout};
@@ -55,6 +55,8 @@ pub enum PluginMessage {
     State(State),
     Meter(Meter),
     Status(Status),
+    Info(Info),
+    Form(Form),
     Changed,
     Notice(Notice),
     Withdraw(Withdraw),
@@ -378,6 +380,8 @@ fn read_message(line: &[u8], pending: &Pending) -> Result<Option<PluginMessage>,
         State::METHOD => wire::params(params).map(PluginMessage::State),
         Meter::METHOD => wire::params(params).map(PluginMessage::Meter),
         Status::METHOD => wire::params(params).map(PluginMessage::Status),
+        Info::METHOD => wire::params(params).map(PluginMessage::Info),
+        Form::METHOD => wire::params(params).map(PluginMessage::Form),
         Changed::METHOD => wire::params(params).map(|Changed {}| PluginMessage::Changed),
         Notice::METHOD => wire::params(params).map(PluginMessage::Notice),
         Withdraw::METHOD => wire::params(params).map(PluginMessage::Withdraw),

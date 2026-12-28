@@ -23,6 +23,7 @@ import type {
   Settings,
   SettingsChange,
   Snapshot,
+  SummaryPlace,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
@@ -285,7 +286,7 @@ export class Panel {
             off,
           }
         }),
-      engineInfo: engineInfo(plugins[group.plugin]),
+      summary: this.#summaryAt(plugins[group.plugin], 'group'),
       aiMark: this.#aiMarks('group', group.id) ?? channels.find((channel) => channel.aiMark)?.aiMark ?? null,
     }
   }
@@ -356,7 +357,8 @@ export class Panel {
 
   #lampView(plugin: Plugin): LampView {
     const { id, name } = plugin
-    const lamp = (state: LampView['state'], label: string, detail = '') => ({ id, name, state, label, detail })
+    const summary = this.#summaryAt(plugin, 'lamp')
+    const lamp = (state: LampView['state'], label: string, detail = '') => ({ id, name, state, label, detail, summary })
     switch (plugin.state) {
       case 'offline':
         return lamp('offline', t('offline', { name }))
@@ -383,11 +385,10 @@ export class Panel {
     }
   }
 
-  engineInfo: string | null = $derived.by(() => {
-    if (!this.#snapshot || this.settings.engineInfo !== 'statusBar') return null
-    const infos = Object.values(this.#snapshot.plugins).map(engineInfo)
-    return infos.find((info) => info !== null) ?? null
-  })
+  /** 使用者選擇顯示在這個位置時的摘要。 */
+  #summaryAt({ id, summary }: Plugin, place: SummaryPlace): string | null {
+    return summary && this.settings.summaries[id] === place ? this.#texts.say(summary.value) : null
+  }
 
   // ---- 操作 ----
 
@@ -402,6 +403,7 @@ export class Panel {
         directions: { ...settings.directions, ...change.directions },
         heights: { ...settings.heights, ...change.heights },
         image: { ...settings.image, ...change.image },
+        summaries: { ...settings.summaries, ...change.summaries } as Settings['summaries'],
       },
     }
     this.#send(this.#request('settings.update', change))
@@ -727,11 +729,4 @@ function mergeCollection<K extends keyof Collections>(
   const merged: Record<string, unknown> = { ...current[name], ...changes }
   for (const id in changes) if (changes[id] === null) delete merged[id]
   next[name] = merged as Snapshot[K]
-}
-
-/** 例如「48 kHz · 1.3 ms」；沒有連線時是「—」，插件沒有提供時是 null。 */
-function engineInfo(plugin: Plugin | undefined): string | null {
-  if (!plugin?.sampleRate || !plugin.bufferSize) return null
-  if (plugin.state !== 'connected') return '—'
-  return `${plugin.sampleRate / 1000} kHz · ${((plugin.bufferSize / plugin.sampleRate) * 1000).toFixed(1)} ms`
 }

@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use sf_protocol::{Connection, Db, SetResult, State, Status, Text, UnusableItem, Value};
+use sf_protocol::{
+    Connection, Db, Form, Info, SetResult, State, Status, Text, UnusableItem, Value,
+};
 
 use crate::Key;
 use crate::core::{Core, Effect, Event, Failed, Failure};
@@ -49,17 +51,15 @@ impl Core {
             .unwrap_or_default()
     }
 
-    /// 離線的原因、取樣率與緩衝。
-    pub fn status(&self, plugin: &str) -> (Option<&Text>, Option<u32>, Option<u32>) {
-        self.plugins
-            .get(plugin)
-            .map_or((None, None, None), |plugin| {
-                (
-                    plugin.reason.as_ref(),
-                    plugin.sample_rate,
-                    plugin.buffer_size,
-                )
-            })
+    /// 離線的原因。
+    pub fn reason(&self, plugin: &str) -> Option<&Text> {
+        self.plugins.get(plugin)?.reason.as_ref()
+    }
+
+    /// 設定頁的資訊與設定。插件沒有執行時是空的。
+    pub fn page(&self, plugin: &str) -> Option<(&Info, &Form)> {
+        let plugin = self.plugins.get(plugin)?;
+        Some((&plugin.info, &plugin.form))
     }
 
     pub fn notices(&self, plugin: &str) -> impl Iterator<Item = &sf_protocol::Notice> {
@@ -84,6 +84,9 @@ impl Core {
                 self.set_phase(name, Phase::Unresponsive);
             }
             PluginEvent::Status(status) => self.connection(name, status),
+            PluginEvent::Info(info) => plugin.info = info,
+            PluginEvent::Form(form) => plugin.form = form,
+            PluginEvent::Running | PluginEvent::Answered { .. } => {}
             PluginEvent::Changed => {
                 if plugin.connected() {
                     self.effects.push(Effect::List {
@@ -128,8 +131,8 @@ impl Core {
         self.set_phase(name, phase);
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.notices.clear();
-            plugin.sample_rate = None;
-            plugin.buffer_size = None;
+            plugin.info = Info::default();
+            plugin.form = Form::default();
         }
     }
 
@@ -155,8 +158,6 @@ impl Core {
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.phase = phase;
             plugin.reason = status.reason;
-            plugin.sample_rate = status.sample_rate;
-            plugin.buffer_size = status.buffer_size;
         }
         if connecting {
             self.effects.push(Effect::List {

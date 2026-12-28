@@ -14,6 +14,7 @@ use sf_api::{
 use sf_core::{Effect, PluginEvent};
 use sf_protocol::{Connection, Status};
 
+#[allow(unused_imports)]
 pub use self::core::{APPS, MIXER, Software, on};
 
 pub struct Rig {
@@ -25,6 +26,8 @@ pub struct Rig {
     pub notes: Vec<(ConnectionId, &'static str, Json)>,
     pub app: Vec<(u64, AppAction)>,
     pub closed: Vec<ConnectionId>,
+    /// 送給插件的設定與開啟視窗；由測試回覆
+    pub asked: Vec<PluginRequest>,
     pub session: SessionFile,
     /// 每次送出設定時，已經存檔的復原資料筆數
     pub undo_before_set: Vec<usize>,
@@ -80,6 +83,7 @@ impl Rig {
             notes: Vec::new(),
             app: Vec::new(),
             closed: Vec::new(),
+            asked: Vec::new(),
             session,
             undo_before_set: Vec::new(),
             last_request: 0,
@@ -142,6 +146,10 @@ impl Rig {
                 Output::Disconnect(connection) => self.closed.push(connection),
                 Output::Plugin { plugin, request } => {
                     let name = plugin.clone();
+                    if let PluginRequest::Configure { .. } | PluginRequest::Open { .. } = request {
+                        self.asked.push(request);
+                        continue;
+                    }
                     let effect = match request {
                         PluginRequest::List => Effect::List { plugin },
                         PluginRequest::Resolve { tag, request } => Effect::Resolve {
@@ -163,6 +171,9 @@ impl Rig {
                             batch,
                             request,
                         },
+                        PluginRequest::Configure { .. } | PluginRequest::Open { .. } => {
+                            unreachable!("上面處理過")
+                        }
                     };
                     for event in self.software.get_mut(&name).unwrap().answer(effect) {
                         self.event(&name, event);

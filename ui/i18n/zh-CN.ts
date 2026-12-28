@@ -190,7 +190,6 @@ export const zhCN: Messages = {
   starting: '{name} 启动中…',
   restarting: '{name} 重启中…',
   aiChanged: 'AI 改过，还没决定保留或恢复',
-  aiConnections: 'AI 与外部连接',
   aiTools: 'AI 工具 (MCP)',
   'access.off': '关闭',
   'access.view': '只能看',

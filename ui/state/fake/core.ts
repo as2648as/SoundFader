@@ -22,6 +22,7 @@ import {
   type Route,
   type Say,
   type Settings,
+  type SettingValue,
   type Snapshot,
   type Target,
 } from '../api.ts'
@@ -33,11 +34,14 @@ import {
   TWELVE_OUTPUTS,
   appIcon,
   defaultPads,
+  externalPage,
   extraSections,
   fader as createFader,
+  matrixPage,
   matrixSection,
   matrixSources,
   meetingPad,
+  NO_PAGE,
   pad as createPad,
   padText,
   plugin,
@@ -45,6 +49,7 @@ import {
   say,
   talkPad,
   windowsOptions,
+  windowsPage,
   windowsSection,
   type PluginId,
   type SourceId,
@@ -99,6 +104,10 @@ export class FakeCore implements Connection {
   chosenPlugin: string | null | ErrorCode = null
   /** 選檔視窗的答案：檔名、取消，或打不開。 */
   chosenImage: string | null | Error = null
+  /** 使用者改過的插件設定。 */
+  #configured: Record<string, Record<string, SettingValue>> = {}
+  /** 開啟過的插件視窗。 */
+  readonly openedWindows: string[] = []
   #armed: string | null = null
   #armTimer: ReturnType<typeof setTimeout> | undefined
   #nextId = 1
@@ -204,6 +213,7 @@ export class FakeCore implements Connection {
         fader.range = { min: '-inf', max: group.plugin === 'windows' || this.scenario.limited ? 0 : 12 }
       }
     }
+    for (const plugin of Object.values(plugins)) Object.assign(plugin, this.#pageOf(plugin))
     for (const option of Object.values(this.#state.options)) option.enabled = plugins[option.plugin].state === 'connected'
     for (const command of Object.values(commands)) command.enabled = plugins[command.plugin].state === 'connected'
     for (const pad of Object.values(pads)) {
@@ -226,6 +236,33 @@ export class FakeCore implements Connection {
         ),
       )
     }
+  }
+
+  /** 設定頁的內容；插件沒有執行時是空的。 */
+  #pageOf({ id, state }: Plugin) {
+    if (!['connected', 'offline', 'restarting'].includes(state)) return NO_PAGE
+    const { groups, options } = this.#state
+    const nameOf = (group: string | null | undefined) => {
+      const found = group ? groups[group] : undefined
+      return found ? (found.name ?? (found.defaultName as string)) : '—'
+    }
+    const values = this.#configured[id] ?? {}
+    if (id === 'external') return externalPage(values)
+    if (id === 'windows') {
+      const device = (option: string) => nameOf(options[`windows/${option}`]?.value)
+      return windowsPage(device('default'), device('communications'))
+    }
+    const outputs = this.#groupOrder.filter((group) => groups[group].plugin === id)
+    const slots: Record<string, string> = { dac: 'ASIO32 · Topping USB Audio Device', win: 'WIN1', vmic: 'VAIO1', phone: 'VBAN1' }
+    return matrixPage(
+      state === 'connected',
+      (values.port as number | undefined) ?? 6980,
+      outputs.map((group) => ({
+        name: nameOf(group),
+        slot: slots[group] ?? 'ASIO64B',
+        running: groups[group].availability !== 'absent',
+      })),
+    )
   }
 
   /** 把有變的部分送給畫面。 */
@@ -1034,13 +1071,23 @@ export class FakeCore implements Connection {
       const chosen = this.chosenPlugin
       if (chosen === 'conflict' || chosen === 'invalidParams' || chosen === 'unsupported') throw new ApiError(chosen, '')
       if (chosen === null) return { id: null }
-      const base = { ...plugin('matrix'), sampleRate: null, bufferSize: null }
+      const base = plugin('matrix')
       this.#state.plugins.external = { ...base, id: 'external', name: chosen, builtin: false, enabled: false, state: 'disabled' }
       return { id: 'external' }
     },
     'plugin.remove': ({ id }) => {
       delete this.#state.plugins[id]
       return {}
+    },
+    'plugin.configure': ({ id, values }) => {
+      if (values.port === 1) return { status: 'refused', reason: say('matrix', 'portUsed') }
+      if (values.name === '') return { status: 'refused', reason: null }
+      this.#configured[id] = { ...this.#configured[id], ...values }
+      return { status: 'done' }
+    },
+    'plugin.window': ({ id }) => {
+      this.openedWindows.push(id)
+      return { status: 'done' }
     },
     'access.set': ({ client, level }) => {
       this.#state.access[client] = level
@@ -1049,11 +1096,12 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { directions, heights, image, ...rest } = change
+      const { directions, heights, image, summaries, ...rest } = change
       Object.assign(settings, rest)
       Object.assign(settings.directions, directions)
       Object.assign(settings.heights, heights)
       Object.assign(settings.image, image)
+      Object.assign(settings.summaries, summaries)
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()
       return {}

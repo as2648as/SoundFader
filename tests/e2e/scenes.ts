@@ -446,7 +446,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => (window.mockup.state.hz = 'foot'),
-    ours: () => window.panel.updateSettings({ engineInfo: 'statusBar' }),
+    ours: () => window.panel.updateSettings({ summaries: { matrix: 'lamp' } }),
   },
   {
     name: 'engine-info-group',
@@ -454,7 +454,7 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { hz: 'group', view: 'all' }),
-    ours: () => window.panel.updateSettings({ engineInfo: 'group', view: 'overview' }),
+    ours: () => window.panel.updateSettings({ summaries: { matrix: 'group' }, view: 'overview' }),
   },
   {
     name: 'language-zh-cn',
@@ -485,8 +485,12 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 1040,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'look' }),
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'look' })
+    },
     ours: async () => {
+      window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
@@ -497,8 +501,12 @@ export const SCENES: Scene[] = [
     width: 400,
     height: 640,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'look' }),
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'look' })
+    },
     ours: async () => {
+      window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
@@ -509,8 +517,12 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false }),
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false })
+    },
     ours: async () => {
+      window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=general]')!.click()
@@ -521,8 +533,12 @@ export const SCENES: Scene[] = [
     width: 400,
     height: 640,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false }),
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false })
+    },
     ours: async () => {
+      window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=general]')!.click()
@@ -533,8 +549,12 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' }),
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' })
+    },
     ours: async () => {
+      window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=operation]')!.click()
@@ -545,11 +565,52 @@ export const SCENES: Scene[] = [
     width: 400,
     height: 640,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' }),
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' })
+    },
     ours: async () => {
+      window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=operation]')!.click()
+    },
+  },
+  {
+    // 兩邊隱藏的程式不同，所以都改成沒有隱藏
+    name: 'settings-plugin',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      for (const fader of window.mockup.state.fad) fader.hid = false
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'p_ws' })
+    },
+    ours: async () => {
+      window.fakeCore.setWindows(true)
+      for (const { id, hidden } of Object.values(window.panel.snapshot.faders)) {
+        if (hidden) await window.fakeCore.request('fader.update', { id, hidden: false })
+      }
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page="plugin:windows"]')!.click()
+    },
+  },
+  {
+    name: 'settings-ai-narrow',
+    width: 400,
+    height: 640,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      Object.assign(window.mockup.state, { page: 'settings', tab: 'ai' })
+    },
+    ours: async () => {
+      window.fakeCore.setWindows(true)
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=aiPage]')!.click()
     },
   },
   {

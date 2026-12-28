@@ -190,7 +190,6 @@ export const zhTW = {
   starting: '{name} 啟動中…',
   restarting: '{name} 重啟中…',
   aiChanged: 'AI 改過，還沒決定保留或復原',
-  aiConnections: 'AI 與外部連線',
   aiTools: 'AI 工具 (MCP)',
   'access.off': '關閉',
   'access.view': '只能看',

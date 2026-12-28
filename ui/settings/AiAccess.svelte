@@ -28,7 +28,6 @@
   }
 </script>
 
-<h3>{t('aiConnections')}</h3>
 <SelectField
   label={t('aiTools')}
   options={LEVELS.map((value) => ({ value, label: t(`access.${value}`) }))}

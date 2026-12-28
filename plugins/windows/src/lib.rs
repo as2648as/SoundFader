@@ -7,5 +7,6 @@
 
 pub mod audio;
 pub mod mixer;
+mod page;
 pub mod windows_audio;
 pub mod worker;

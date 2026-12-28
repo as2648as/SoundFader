@@ -62,9 +62,7 @@ impl Problem {
         let code = error["code"].as_str().unwrap_or("failed");
         let detail = error["message"].as_str().unwrap_or_default();
         let message = match code {
-            "denied" => format!(
-                "{detail}。請使用者在 SoundFader 的「設定 → 連線」調整「AI 工具 (MCP)」的權限。"
-            ),
+            "denied" => format!("{detail}。請使用者在 SoundFader 的「設定 → AI 工具」調整權限。"),
             "localOnly" => "這件事只能由使用者在 SoundFader 視窗操作，請使用者自己按。".to_owned(),
             "offline" => format!("{detail}。對應的軟體沒有開啟，或裝置不在。"),
             _ => detail.to_owned(),
@@ -82,7 +80,7 @@ impl From<ConnectError> for Problem {
             ),
             ConnectError::Refused(refusal) if refusal.code == "denied" => Self::new(
                 "denied",
-                "SoundFader 沒有開放 AI 連線。請使用者在 SoundFader 的「設定 → 連線」，\
+                "SoundFader 沒有開放 AI 連線。請使用者在 SoundFader 的「設定 → AI 工具」，\
                  把「AI 工具 (MCP)」從「關閉」改成需要的等級。",
             ),
             ConnectError::Refused(refusal) => Self::new(&refusal.code, refusal.message),

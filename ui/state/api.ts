@@ -28,9 +28,41 @@ export interface Plugin {
     | 'incompatible'
   reason: Say | null
   warning: boolean
-  sampleRate: number | null
-  bufferSize: number | null
+  /** 正在控制的軟體名稱與版本。以下在插件沒有執行時都是空的 */
+  software: Say | null
+  summary: { name: Say; value: Say } | null
+  info: InfoSection[]
+  settings: FieldGroup[]
+  /** 可以開啟插件自己的視窗。 */
+  window: boolean
+  /** 啟動時不接受存檔的設定，目前使用預設值；內容是原因。 */
+  refused: Say | null
 }
+
+/** 沒有標題的列在「狀態」，有標題的放在頁面最後。 */
+export interface InfoSection {
+  title: Say | null
+  rows: { name: Say; note: Say | null; value: Say; detail: Say | null }[]
+  note: Say | null
+}
+
+export type SettingValue = boolean | number | string
+
+/** 有 `button` 時收在對話框，按「套用」才一次送出。 */
+export interface FieldGroup {
+  title: Say | null
+  button: Say | null
+  fields: Field[]
+}
+
+export type Field = { id: string; name: Say; note: Say | null } & (
+  | { type: 'switch'; value: boolean }
+  | { type: 'choice'; value: string; items: { id: string; name: Say }[] }
+  | { type: 'number'; value: number; min: number; max: number; step: number; unit: Say | null }
+  | { type: 'text'; value: string; maxLength: number }
+)
+
+export type SummaryPlace = 'off' | 'lamp' | 'group'
 
 export interface Group {
   id: string
@@ -201,7 +233,8 @@ export interface Settings {
   heights: Record<Direction, number | null>
   align: 'left' | 'center' | 'right'
   padsOpen: boolean
-  engineInfo: 'off' | 'statusBar' | 'group'
+  /** 每個插件的摘要顯示在主畫面的哪裡；沒有的不顯示。 */
+  summaries: Record<string, SummaryPlace>
   outputPosition: 'auto' | 'top' | 'left' | 'right'
   outputListWidth: number
 
@@ -234,7 +267,7 @@ export interface Settings {
 
 /** 更新設定時，巢狀物件也只要寫要改的欄位。 */
 export type SettingsChange = {
-  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' ? Partial<Settings[K]> : Settings[K]
+  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'summaries' ? Partial<Settings[K]> : Settings[K]
 }
 
 /** 以識別碼為鍵的項目；變更通知只列出有變的，null 代表已移除。 */
@@ -276,6 +309,8 @@ export interface MeterTable {
 export interface Pressed {
   status: 'done' | 'confirm'
 }
+
+export type Configured = { status: 'done' } | { status: 'refused'; reason: Say | null }
 
 export type ErrorCode =
   | 'invalidParams'
@@ -369,6 +404,9 @@ export interface Methods {
   'plugin.restart': [params: ById, result: Nothing]
   'plugin.add': [params: Nothing, result: { id: string | null }]
   'plugin.remove': [params: ById, result: Nothing]
+  /** 只寫要改的設定。插件不接受時全部不變。 */
+  'plugin.configure': [params: ById & { values: Record<string, SettingValue> }, result: Configured]
+  'plugin.window': [params: ById, result: Configured]
   'access.set': [params: { client: string; level: Wholes['access'][string] }, result: Nothing]
   /** AI 工具要啟動的程式。 */
   'access.setup': [params: Nothing, result: { command: string; args: string[] }]

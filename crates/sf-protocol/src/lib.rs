@@ -6,6 +6,7 @@
 mod catalog;
 mod manifest;
 mod message;
+mod page;
 pub mod plugin;
 #[cfg(feature = "schema")]
 mod schema;
@@ -16,6 +17,7 @@ pub mod wire;
 pub use catalog::*;
 pub use manifest::{Manifest, PROTOCOL_VERSION, is_compatible};
 pub use message::*;
+pub use page::*;
 #[cfg(feature = "schema")]
 pub use schema::schema;
 pub use text::{Arg, Label, Text};

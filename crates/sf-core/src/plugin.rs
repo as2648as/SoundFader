@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use sf_protocol::{Catalog, Notice, SetResult, State, Status, Text, Value, Watch, Withdraw};
+use sf_protocol::{
+    Catalog, Form, Info, Notice, SetResult, State, Status, Text, Value, Watch, Withdraw,
+};
 
 use crate::Key;
 use crate::layout::Id;
@@ -27,6 +29,8 @@ pub enum Phase {
 #[derive(Clone, Debug)]
 pub enum PluginEvent {
     Starting,
+    /// 可以送出要求了，但不一定連上軟體
+    Running,
     /// 意外結束，等待自動重啟
     Restarting,
     /// 不再執行：`Disabled`、`Failed` 或 `Incompatible`
@@ -34,6 +38,10 @@ pub enum PluginEvent {
     /// 要求逾時沒有回覆
     Unresponsive,
     Status(Status),
+    /// 設定頁要顯示的資訊
+    Info(Info),
+    /// 設定頁可以調整的設定
+    Form(Form),
     /// 清單變了
     Changed,
     State(State),
@@ -56,14 +64,19 @@ pub enum PluginEvent {
         batch: u64,
         result: Result<(), Option<Text>>,
     },
+    /// 套用設定或開啟插件視窗的回覆；和核心的狀態無關，由控制接口處理
+    Answered {
+        ticket: Option<u64>,
+        result: Result<(), Option<Text>>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Plugin {
     pub phase: Phase,
     pub reason: Option<Text>,
-    pub sample_rate: Option<u32>,
-    pub buffer_size: Option<u32>,
+    pub info: Info,
+    pub form: Form,
     pub catalog: Catalog,
     /// 這次連線已經收過清單；之後才出現的推桿要套用記住的設定
     pub listed: bool,

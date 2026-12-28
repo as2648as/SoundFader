@@ -22,5 +22,7 @@
   "error.failed": "Windows 拒絕了這次更改",
   "error.device": "這個裝置已經移除",
   "error.value": "不支援這個值",
-  "error.unknown": "沒有這個項目"
+  "error.unknown": "沒有這個項目",
+  "info.default": "預設輸出",
+  "info.communications": "預設通訊裝置"
 }

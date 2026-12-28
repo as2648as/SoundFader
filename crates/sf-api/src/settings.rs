@@ -1,5 +1,7 @@
 //! 外觀與操作設定。
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 use sf_core::Title;
@@ -31,7 +33,8 @@ choices! {
     Side { Left, Center, Right }
     /// 單一輸出切換輸出的方式；自動依視窗寬度選用左側清單或上方的選擇列
     OutputPosition { Auto, Top, Left, Right }
-    EngineInfo { Off, StatusBar, Group }
+    /// 插件提供的摘要顯示在主畫面的哪裡。`statusBar` 是舊存檔的寫法
+    SummaryPlace { Off, #[serde(alias = "statusBar")] Lamp, Group }
     Background { Solid, Mica, Acrylic, Image }
     Fit { Fill, Contain }
     Effects { Full, Subtle, Off }
@@ -61,7 +64,11 @@ pub struct Settings {
     pub heights: Heights,
     pub align: Side,
     pub pads_open: bool,
-    pub engine_info: EngineInfo,
+    /// 每個插件的摘要顯示在哪裡；沒有選過的不顯示
+    pub summaries: BTreeMap<String, SummaryPlace>,
+    /// 舊存檔的設定，沒有分插件；第一個提供摘要的內建插件沿用後就移除
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_info: Option<SummaryPlace>,
     pub output_position: OutputPosition,
     pub output_list_width: u16,
 
@@ -127,7 +134,8 @@ impl Default for Settings {
             heights: Heights::default(),
             align: Side::Center,
             pads_open: true,
-            engine_info: EngineInfo::Off,
+            summaries: BTreeMap::new(),
+            engine_info: None,
             output_position: OutputPosition::Auto,
             output_list_width: 190,
             background: Background::Mica,
@@ -177,6 +185,15 @@ impl Settings {
     /// 只改有寫的欄位，並檢查範圍；不正確時原本的設定不變。
     pub(crate) fn patched(&self, patch: &Json) -> Result<Self, ApiError> {
         let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
+        // 還沒選過的插件沒有欄位可以合併，先補上
+        if let (Some(places), Some(changed)) = (
+            json["summaries"].as_object_mut(),
+            patch["summaries"].as_object(),
+        ) {
+            for plugin in changed.keys() {
+                places.entry(plugin.clone()).or_insert("off".into());
+            }
+        }
         merge(&mut json, patch)?;
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;

@@ -8,7 +8,6 @@
 
   interface Props {
     lamps: LampView[]
-    engineInfo: string | null
     /** 設定頁開著時，只留下和畫面切換無關的按鈕。 */
     inSettings: boolean
     mode: ViewMode
@@ -33,7 +32,6 @@
 
   let {
     lamps,
-    engineInfo,
     inSettings,
     mode,
     direction,
@@ -74,8 +72,10 @@
 {/snippet}
 
 <footer class={{ editing: editTools }}>
-  {#each lamps as lamp (lamp.id)}<StatusLamp {lamp} />{/each}
-  {#if engineInfo}<span class="engine">{engineInfo}</span>{/if}
+  {#each lamps as lamp (lamp.id)}
+    <StatusLamp {lamp} />
+    {#if lamp.summary}<span class="summary">{lamp.summary}</span>{/if}
+  {/each}
   <div class={['tools', { settings: inSettings }]}>
     {#if mode === 'overview'}
       <button
@@ -184,7 +184,7 @@
     scrollbar-width: none;
   }
 
-  .engine {
+  .summary {
     margin-left: -6px;
     opacity: 0.8;
   }
@@ -297,8 +297,8 @@
     }
   }
 
-  @container panel (max-width: 560px) {
-    .engine {
+  @container panel (max-width: 700px) {
+    .summary {
       display: none;
     }
   }
@@ -312,7 +312,7 @@
   /* 編輯版面時按鈕較多，先隱藏燈號的名稱，再隱藏較少用的按鈕 */
   @container panel (max-width: 760px) {
     .editing :global(.lamp .name),
-    .editing .engine {
+    .editing .summary {
       display: none;
     }
   }

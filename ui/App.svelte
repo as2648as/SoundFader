@@ -210,7 +210,6 @@
     {/snippet}
     <StatusBar
       lamps={panel.lamps}
-      engineInfo={inSettings ? null : panel.engineInfo}
       {inSettings}
       mode={settings.view}
       {direction}

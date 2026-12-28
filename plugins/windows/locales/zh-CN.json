@@ -22,5 +22,7 @@
   "error.failed": "Windows 拒绝了这次更改",
   "error.device": "这个设备已经移除",
   "error.value": "不支持这个值",
-  "error.unknown": "没有这个项目"
+  "error.unknown": "没有这个项目",
+  "info.default": "默认输出",
+  "info.communications": "默认通讯设备"
 }

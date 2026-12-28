@@ -84,6 +84,8 @@ pub struct Matrix {
     pub stopped: BTreeSet<String>,
     /// 使用者在 Matrix 取的名稱，例如 `VAIO1.IN[1]`
     pub names: BTreeMap<String, String>,
+    /// 輸出另外設定的延遲 (毫秒)，例如 `ASIO32.OUT`；沒有寫的是 0
+    pub delays: BTreeMap<String, f64>,
     /// 目前的電平，例如 `VAIO1.IN[1]`；沒有寫的是 −100 dB
     pub levels: BTreeMap<String, f64>,
     pub version: [u32; 4],
@@ -145,6 +147,7 @@ impl Default for Matrix {
                 .collect(),
             stopped: BTreeSet::new(),
             names: BTreeMap::new(),
+            delays: BTreeMap::new(),
             levels: BTreeMap::new(),
             version: [2, 0, 3, 0],
             running: true,
@@ -354,6 +357,12 @@ impl Matrix {
                         slot.inputs, slot.outputs
                     )
                 }
+            },
+            ("Slot", "Delay.ms") => match inner.strip_suffix(".OUT") {
+                Some(slot) if self.slots.contains_key(slot) || self.slots.contains_key(inner) => {
+                    format!("{:.1}", self.delays.get(inner).unwrap_or(&0.0))
+                }
+                _ => ERROR.to_owned(),
             },
             ("Input" | "Output", "Name") => match self.channel_state(inner) {
                 Channel::Unknown => ERROR.to_owned(),

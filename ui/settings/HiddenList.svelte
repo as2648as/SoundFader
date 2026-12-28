@@ -21,15 +21,15 @@
 
 <style>
   h4 {
-    margin: 12px 0 0;
+    margin: 22px 0 0;
     color: var(--dim);
     font-size: 12px;
     font-weight: 400;
   }
 
   ul {
-    margin: 0 0 12px;
-    padding: 0 0 0 12px;
+    margin: 0;
+    padding: 0;
     list-style: none;
   }
 

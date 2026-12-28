@@ -12,11 +12,11 @@ use serde_json::{Value as Json, json};
 use sf_matrix_sim::{Matrix, Slot};
 use sf_plugin_matrix::engine::Engine;
 use sf_plugin_matrix::system::System;
-use sf_plugin_matrix::target_port;
+use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::Notifier;
 use sf_protocol::{
     Availability, Catalog, ChannelPair, Db, Direction, Label, Resolve, Resolved, RpcError,
-    SetFailure, SetItem, Text, Value, Watch,
+    SetFailure, SetItem, SettingValue, SettingValues, Text, Value, Watch,
 };
 
 const GAIN: &str = "g:VAIO1.IN/1>ASIO32.OUT/1";
@@ -265,7 +265,7 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
     world.run(300);
     assert_eq!(
         world.notifications("status"),
-        [json!({"connection":"connected","sampleRate":48000,"bufferSize":64})]
+        [json!({"connection":"connected"})]
     );
     let catalog = world.list();
     let ids: Vec<&str> = catalog
@@ -693,9 +693,9 @@ fn 重新連線_以Matrix目前的值重新回報() {
         .iter()
         .map(|message| message["method"].as_str().unwrap())
         .collect();
-    assert_eq!(methods, ["status", "changed", "state"]);
+    assert_eq!(methods, ["status", "info", "changed", "state"]);
     assert_eq!(
-        messages[2]["params"]["items"],
+        messages[3]["params"]["items"],
         json!([{"id":GAIN,"value":-40.0},{"id":MUTE,"value":false}])
     );
 }
@@ -860,7 +860,7 @@ fn 重啟音訊引擎_期間拒絕操作_完成後恢復連線() {
         .into_iter()
         .map(|message| message["method"].clone())
         .collect();
-    assert_eq!(methods, ["status"]);
+    assert_eq!(methods, ["status", "info"]);
     assert_eq!(world.set(&[(GAIN, level(-3.0), false)]), []);
 }
 
@@ -937,11 +937,95 @@ fn 音量表_每秒更新約30次_取消後不再查詢() {
 
 #[test]
 fn 啟動參數_沒有明確要求就不連真的Matrix() {
-    let port = |arguments: &[&str]| target_port(arguments.iter().map(|part| (*part).to_owned()));
-    assert_eq!(port(&["--port", "50123"]), Ok(50123));
-    assert_eq!(port(&["--real"]), Ok(6980));
-    assert!(port(&[]).is_err());
-    assert!(port(&["--port", "6980"]).is_err());
+    let parse = |arguments: &[&str]| target(arguments.iter().map(|part| (*part).to_owned()));
+    let fake = Target {
+        port: 50123,
+        is_real: false,
+    };
+    let real = Target {
+        port: 6980,
+        is_real: true,
+    };
+    assert_eq!(parse(&["--port", "50123"]), Ok(fake));
+    assert_eq!(parse(&["--real"]), Ok(real));
+    assert!(parse(&[]).is_err());
+    assert!(parse(&["--port", "6980"]).is_err());
+
+    // 從設定頁也不能把測試用的插件改連到真的 Matrix
+    let port = |target, port: f64| {
+        let values = [("port".to_owned(), SettingValue::Number(port))];
+        page::port(target, &values.into()).ok()
+    };
+    assert_eq!(port(fake, 6980.0), None);
+    assert_eq!(port(fake, 50124.0), Some(50124));
+    assert_eq!(port(real, 7000.0), Some(7000));
+    assert_eq!(page::port(real, &SettingValues::new()), Ok(6980));
+}
+
+// ---- 設定頁 ----
+
+/// 設定頁上某一列的值與下方的小字。
+fn row<'a>(info: &'a Json, section: usize, name: &str) -> (&'a Json, &'a Json) {
+    let rows = info["sections"][section]["rows"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["name"] == name || row["name"]["key"] == name)
+        .unwrap();
+    (&row["value"], &row["detail"])
+}
+
+#[test]
+fn 設定頁_列出引擎與各輸出的狀態_離線後不留舊的數字() {
+    let mut matrix = Matrix::default();
+    matrix.delays.insert("ASIO32.OUT".into(), 12.5);
+    matrix.stopped.insert("WIN1.OUT".into());
+    let mut world = World::new(matrix);
+    world.run(4000);
+    let info = world.notifications("info").pop().unwrap();
+    assert_eq!(info["software"], "VB-Audio Matrix 2.0.3.0");
+    assert_eq!(info["summary"]["value"], "48 kHz · 1.3 ms");
+    assert_eq!(row(&info, 0, "info.sampleRate").0, "48 kHz");
+    assert_eq!(row(&info, 0, "info.buffer").0, "64 samples");
+    assert_eq!(row(&info, 0, "info.latency").0["args"]["ms"], 1.3);
+    assert_eq!(row(&info, 0, "info.masterClock").0, "Studio DAC ASIO");
+    let (state, delay) = row(&info, 1, "Studio DAC ASIO");
+    assert_eq!(state["key"], "info.running");
+    assert_eq!(delay["args"]["ms"], 12.5);
+    let (state, delay) = row(&info, 1, "Monitor (Display Audio)");
+    assert_eq!(
+        (&state["key"], delay),
+        (&json!("info.stopped"), &Json::Null)
+    );
+
+    world.matrix.offline = true;
+    world.run(1000);
+    let info = world.notifications("info").pop().unwrap();
+    assert_eq!(info["summary"]["value"], "—");
+    assert_eq!(row(&info, 0, "info.sampleRate").0, "—");
+    assert_eq!(row(&info, 1, "Studio DAC ASIO").0["key"], "info.stopped");
+}
+
+#[test]
+fn 改連到另一個連接埠_先離線再重新連線且不送出指令() {
+    let mut world = World::connected(Matrix::default());
+    world.watch(&[GAIN], &[]);
+    world.run(100);
+    world.messages();
+    world.engine.reconnect(world.now);
+    world
+        .matrix
+        .set_point("VAIO1.IN[1]", "ASIO32.OUT[1]", -20.0, false);
+    world.run(1000);
+    let messages = world.messages();
+    let connections: Vec<_> = messages
+        .iter()
+        .filter(|message| message["method"] == "status")
+        .map(|message| message["params"]["connection"].clone())
+        .collect();
+    assert_eq!(connections, ["offline", "connected"]);
+    let state = messages.iter().find(|message| message["method"] == "state");
+    assert_eq!(state.unwrap()["params"]["items"][0]["value"], -20.0);
+    assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
 
 #[test]

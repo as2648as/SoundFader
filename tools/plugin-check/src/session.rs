@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use sf_host::{End, Plugin, PluginEvent, PluginEvents, PluginMessage};
-use sf_protocol::{Db, Notice, Set, SetItem, Status, Text, Value};
+use sf_protocol::{Db, Form, Info, Notice, Set, SetItem, Status, Text, Value};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -13,6 +13,8 @@ pub struct Observed {
     pub running: bool,
     pub end: Option<End>,
     pub status: Option<Status>,
+    pub info: Info,
+    pub form: Form,
     /// 每個項目最後的值，以及回報過幾次
     pub values: HashMap<String, (Value, usize)>,
     pub meters: HashMap<String, Db>,
@@ -46,6 +48,8 @@ impl Observed {
                     self.reasons.extend(status.reason.clone());
                     self.status = Some(status);
                 }
+                PluginMessage::Info(info) => self.info = info,
+                PluginMessage::Form(form) => self.form = form,
                 PluginMessage::Notice(notice) => {
                     self.notices.insert(notice.id.clone(), notice);
                 }

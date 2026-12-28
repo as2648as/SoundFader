@@ -6,7 +6,7 @@ use std::time::Duration;
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Connection, Db,
-    Direction, Fader, Group, Icon, Level, Master, Meter, MeterItem, Notice, NoticeAction,
+    Direction, Fader, Group, Icon, Info, Level, Master, Meter, MeterItem, Notice, NoticeAction,
     NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State, StateItem, Status,
     SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
 };
@@ -15,6 +15,7 @@ use crate::audio::{
     Assigned, Audio, Device, DeviceStatus, Event, Program, Role, Session, SessionId, SessionStatus,
     Spatial, SpatialError, SpatialFormat,
 };
+use crate::page;
 
 /// 移動程式後，多久內要在新裝置上播放。
 const MOVE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -68,6 +69,8 @@ pub struct Mixer<A> {
     /// 最後一次處理工作的時間
     now: Duration,
 
+    /// 最後一次送出的設定頁資訊
+    info: Option<Info>,
     view: View,
     watched: BTreeSet<String>,
     meters: Vec<(String, MeterTarget)>,
@@ -174,6 +177,7 @@ impl<A: Audio> Mixer<A> {
             next_stranded_check: Duration::ZERO,
             noticed: BTreeSet::new(),
             now: Duration::ZERO,
+            info: None,
             view: View::default(),
             watched: BTreeSet::new(),
             meters: Vec::new(),
@@ -185,6 +189,7 @@ impl<A: Audio> Mixer<A> {
             connection: Connection::Connected,
             ..Status::default()
         });
+        mixer.publish_info();
         mixer
     }
 
@@ -1018,6 +1023,7 @@ impl<A: Audio> Mixer<A> {
             });
         }
         self.publish_stranded();
+        self.publish_info();
         // 項目可能因為這次設定而從清單消失，仍要回報結果
         let forced: Vec<_> = forced
             .into_iter()
@@ -1059,6 +1065,21 @@ impl<A: Audio> Mixer<A> {
                 unusable,
                 ..State::default()
             });
+        }
+    }
+
+    fn publish_info(&mut self) {
+        let name = |id: &Option<String>| {
+            let state = self.device(id.as_ref()?)?;
+            Some(state.device.name.as_str())
+        };
+        let info = page::info(
+            name(&self.default_device),
+            name(&self.communications_device),
+        );
+        if self.info.as_ref() != Some(&info) {
+            self.notifier.send(&info);
+            self.info = Some(info);
         }
     }
 

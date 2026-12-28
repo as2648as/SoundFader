@@ -196,7 +196,7 @@ impl Devices {
             groups: sides(false)
                 .map(|active| Group {
                     id: active.side.to_string(),
-                    name: self.name(active, 1, || active.side.to_string()),
+                    name: self.side_name(active),
                     master: Some(Master::Host),
                     meters: meters("o", active, active.channels.min(GROUP_METERS), features),
                     channels: self.catalog_channels(active),
@@ -214,7 +214,7 @@ impl Devices {
                 .filter(|active| active.running)
                 .map(|active| Source {
                     id: active.side.to_string(),
-                    name: self.name(active, 1, || active.side.to_string()),
+                    name: self.side_name(active),
                     channels: self.catalog_channels(active),
                     meters: meters("i", active, active.channels, features),
                 })
@@ -222,6 +222,11 @@ impl Devices {
             commands,
             ..Catalog::default()
         }
+    }
+
+    /// 群組的名稱，也用在設定頁。
+    pub fn side_name(&self, active: &ActiveSide) -> Label {
+        self.name(active, 1, || active.side.to_string())
     }
 
     /// 依序採用 Matrix 內的名稱、裝置名稱，都沒有時用插槽代號。

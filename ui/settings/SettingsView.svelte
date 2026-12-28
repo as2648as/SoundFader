@@ -1,13 +1,17 @@
 <script lang="ts">
   import type { Component } from 'svelte'
+  import LampDot from '../components/LampDot.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
+  import type { LampView } from '../state/view.ts'
   import About from './About.svelte'
+  import AddPlugin from './AddPlugin.svelte'
+  import AiAccess from './AiAccess.svelte'
   import Appearance from './Appearance.svelte'
-  import Connections from './Connections.svelte'
   import General from './General.svelte'
   import Operation from './Operation.svelte'
+  import PluginPage from './PluginPage.svelte'
   import Scenes from './Scenes.svelte'
 
   interface Props {
@@ -24,45 +28,80 @@
     appearance: Appearance,
     operation: Operation as PageComponent,
     scenes: Scenes as PageComponent,
-    connections: Connections as PageComponent,
+    aiPage: AiAccess as PageComponent,
     about: About as PageComponent,
   } satisfies Partial<Record<MessageKey, PageComponent>>
-  type Page = keyof typeof PAGES
-  const NAMES = Object.keys(PAGES) as Page[]
+  type Fixed = keyof typeof PAGES
+  const ABOVE: Fixed[] = ['general', 'appearance', 'operation', 'scenes']
+  const BELOW: Fixed[] = ['aiPage', 'about']
+  const ADD = 'addPlugin'
+  /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */
+  const pageOf = (plugin: string) => `plugin:${plugin}`
 
-  let page = $state<Page>('general')
-  const Current = $derived(PAGES[page])
+  /** 內建的在前。 */
+  const plugins = $derived(
+    Object.values(panel.snapshot.plugins).sort((a, b) => Number(b.builtin) - Number(a.builtin)),
+  )
+  const names = $derived([...ABOVE, ...plugins.map(({ id }) => pageOf(id)), ADD, ...BELOW])
+
+  let chosen = $state<string>('general')
+  // 正在看的插件被移除時，停在「加入插件」
+  const page = $derived(names.includes(chosen) ? chosen : ADD)
+  const plugin = $derived(plugins.find(({ id }) => pageOf(id) === page))
+  const Current = $derived(page in PAGES ? PAGES[page as Fixed] : null)
+  const title = $derived(plugin?.name ?? (page === ADD ? t('addPluginPage') : t(page as Fixed)))
+
+  const lampOf = (id: string) => panel.lamps.find((lamp) => lamp.id === id)?.state ?? 'offline'
+
+  /** 窄視窗的分頁排成一列，放不下時把選到的捲到中間。 */
+  const center = (tab: HTMLElement) => tab.scrollIntoView({ block: 'nearest', inline: 'center' })
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key]
     if (!step) return
     event.preventDefault()
-    page = NAMES[(NAMES.indexOf(page) + step + NAMES.length) % NAMES.length]
-    event.currentTarget.querySelector<HTMLElement>(`[data-page=${page}]`)?.focus()
+    chosen = names[(names.indexOf(page) + step + names.length) % names.length]
+    event.currentTarget.querySelector<HTMLElement>(`[data-page=${CSS.escape(chosen)}]`)?.focus()
   }
 </script>
+
+{#snippet tab(name: string, label: string, lamp?: LampView['state'])}
+  <button
+    type="button"
+    role="tab"
+    data-page={name}
+    aria-selected={name === page}
+    tabindex={name === page ? 0 : -1}
+    onclick={() => (chosen = name)}
+    {@attach name === page && center}
+  >
+    {#if lamp}<LampDot state={lamp} />{/if}{label}
+  </button>
+{/snippet}
 
 <div class="settings">
   <nav>
     <button type="button" class="back" onclick={onback}>← {t('back')}</button>
     <div class="tabs" role="tablist" aria-orientation="vertical" tabindex="-1" {onkeydown}>
-      {#each NAMES as name (name)}
-        <button
-          type="button"
-          role="tab"
-          data-page={name}
-          aria-selected={name === page}
-          tabindex={name === page ? 0 : -1}
-          onclick={() => (page = name)}>{t(name)}</button
-        >
-      {/each}
+      {#each ABOVE as name (name)}{@render tab(name, t(name))}{/each}
+      <span class="heading" role="presentation">{t('plugins')}</span>
+      {#each plugins as { id, name } (id)}{@render tab(pageOf(id), name, lampOf(id))}{/each}
+      {@render tab(ADD, `＋ ${t('addPluginPage')}`)}
+      <span class="line" role="presentation"></span>
+      {#each BELOW as name (name)}{@render tab(name, t(name))}{/each}
     </div>
   </nav>
   {#key page}
-    <div class="pane scroll" role="tabpanel" aria-label={t(page)}>
+    <div class="pane scroll" role="tabpanel" aria-label={title}>
       <div class={['content', { wide: page === 'appearance' }]}>
-        <h2>{t(page)}</h2>
-        <Current {panel} {scenery} />
+        <h2>{title}</h2>
+        {#if plugin}
+          <PluginPage {panel} {plugin} />
+        {:else if Current}
+          <Current {panel} {scenery} />
+        {:else}
+          <AddPlugin {panel} onadded={(id) => (chosen = pageOf(id))} />
+        {/if}
       </div>
     </div>
   {/key}
@@ -98,6 +137,12 @@
       text-align: left;
       white-space: nowrap;
 
+      &[role='tab'] {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
       &:hover {
         color: var(--text);
       }
@@ -113,6 +158,17 @@
       margin-bottom: 10px;
       color: var(--text);
     }
+  }
+
+  .heading {
+    padding: 14px 12px 4px;
+    color: var(--dim);
+    font-size: 12px;
+  }
+
+  .line {
+    margin: 8px 4px;
+    border-top: 1px solid var(--line);
   }
 
   .pane {
@@ -194,6 +250,21 @@
       .back {
         margin: 0;
       }
+    }
+
+    /* 縮小的話，捲到最後會少了右側的留白 */
+    .tabs {
+      flex: none;
+    }
+
+    .heading {
+      flex: none;
+      align-self: center;
+      padding: 0 4px 0 12px;
+    }
+
+    .line {
+      display: none;
     }
 
     .pane {

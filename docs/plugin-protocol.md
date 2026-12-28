@@ -8,7 +8,7 @@
   - 「值」「錯誤」：音量、開關、選項與錯誤代碼的寫法。
   - 「啟動、重啟與結束」「版本」：時限與相容規則。
 
-這份是協定 0.1。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)。
+這份是協定 0.1。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)，設定頁的欄位見 [plugin-page.md](plugin-page.md)。
 
 ## 傳輸
 
@@ -27,15 +27,17 @@
 ```text
 → {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocol":"0.1","host":{"name":"SoundFader","version":"0.1.0"}}}
 ← {"jsonrpc":"2.0","id":0,"result":{"protocol":"0.1"}}
+→ {"jsonrpc":"2.0","id":1,"method":"configure","params":{"values":{}}}
+← {"jsonrpc":"2.0","id":1,"result":{}}
 ← {"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}
-→ {"jsonrpc":"2.0","id":1,"method":"list","params":{}}
-← {"jsonrpc":"2.0","id":1,"result":{"groups":[{"id":"main","name":"My software"}],"faders":[{"id":"master","group":"main","name":"Volume","range":{"max":0.0},"volumes":["volume"]}]}}
-→ {"jsonrpc":"2.0","id":2,"method":"watch","params":{"items":["volume"],"meters":[]}}
+→ {"jsonrpc":"2.0","id":2,"method":"list","params":{}}
+← {"jsonrpc":"2.0","id":2,"result":{"groups":[{"id":"main","name":"My software"}],"faders":[{"id":"master","group":"main","name":"Volume","range":{"max":0.0},"volumes":["volume"]}]}}
+→ {"jsonrpc":"2.0","id":3,"method":"watch","params":{"items":["volume"],"meters":[]}}
 ← {"jsonrpc":"2.0","method":"state","params":{"items":[{"id":"volume","value":-10.0}]}}
-← {"jsonrpc":"2.0","id":2,"result":{}}
-→ {"jsonrpc":"2.0","id":3,"method":"set","params":{"items":[{"id":"volume","value":-20.0}]}}
+← {"jsonrpc":"2.0","id":3,"result":{}}
+→ {"jsonrpc":"2.0","id":4,"method":"set","params":{"items":[{"id":"volume","value":-20.0}]}}
 ← {"jsonrpc":"2.0","method":"state","params":{"items":[{"id":"volume","value":-20.0}]}}
-← {"jsonrpc":"2.0","id":3,"result":{"sent":1,"failed":[]}}
+← {"jsonrpc":"2.0","id":4,"result":{"sent":1,"failed":[]}}
 → {"jsonrpc":"2.0","method":"shutdown","params":{}}
 ```
 
@@ -44,6 +46,7 @@
 | 方法 | 用途 | 結果 |
 |---|---|---|
 | `initialize` | 第一個訊息，交換版本 | `{"protocol":"0.1"}` |
+| `configure` | 套用設定頁的設定，見 [plugin-page.md](plugin-page.md)「套用設定」 | `{}` |
 | `list` | 取得能控制的內容 | 群組、推桿、來源、開關、選項與指令 |
 | `resolve` | 把「來源 → 群組」換成一支推桿 | `{"fader":{…},"missing":[…]}` |
 | `watch` | 指定要回報的項目與電平，取代上一次的指定 | `{}` |
@@ -53,8 +56,10 @@
 | `shutdown` | 準備結束；沒有 `id`，不用回覆 | 2 秒內自行結束 |
 
 - 每個要求都要在 5 秒內回覆。耗時的工作先回覆，結果再用 `state` 或 `status` 通知。
+- `configure` 在 `initialize` 之後一定先送一次，內容是使用者改過的設定，沒改過時是空的。
+  - 設定會影響怎麼連線時，收到後才開始連線。
 - `resolve` 只查詢，不能改變軟體。
-- 用不到 `resolve` 或 `icon`，或收到不認得的方法時，回覆錯誤 `-32601`。
+- 用不到 `configure`、`resolve` 或 `icon`，或收到不認得的方法時，回覆錯誤 `-32601`。
 - `set` 的回覆只代表已經送給軟體，實際結果以 `state` 為準。
 - `set` 的項目有 `"create": true` 時，才能建立還不存在的路由，而且要先靜音再建立。
   - 例外：沒有 `"create": true` 時不能建立，要列入 `failed`。
@@ -64,6 +69,8 @@
 | 方法 | 用途 | 什麼時候送 |
 |---|---|---|
 | `status` | 和軟體的連線狀態 | `initialize` 之後送一次，改變時再送 |
+| `info` | 設定頁要顯示的資訊 | 內容改變時，每次都送全部 |
+| `settings` | 設定頁可以調整的設定 | 啟動時；欄位改變時再送全部 |
 | `state` | 實際的值，以及推桿與群組的狀態 | 見下方 |
 | `meter` | 即時電平 | 有 `watch` 電平時，建議每秒 30 次 |
 | `changed` | 清單變了 | 清單有任何改變時；SoundFader 會重新詢問 |
@@ -72,7 +79,7 @@
 
 - 插件不能送出要求，只能回覆與通知。
 - `status` 的 `connection` 是 `connected`、`offline` 或 `restarting`。
-  - 可附原因 `reason`、取樣率 `sampleRate` (Hz) 與緩衝 `bufferSize` (samples)。
+  - 可附原因 `reason`。取樣率這類資訊用 `info` 送出。
 - `state` 的 `items` 在三種時候送出：
   - 收到 `watch` 後，馬上回報每個項目目前的值。
   - `watch` 的項目改變時。
@@ -116,7 +123,7 @@
 - 插件意外結束時會自動重啟，依序等 1、2、5、10、30 秒。
   - 穩定執行 5 分鐘後，重新從 1 秒算起。
   - 停止：5 分鐘內失敗 5 次就不再重啟，由使用者重新啟動。
-- 重啟後 SoundFader 會重新 `list`、`resolve` 與 `watch`，不會補送先前的設定。
+- 重啟後 SoundFader 會重新 `configure`、`list`、`resolve` 與 `watch`，不會補送先前的音量與開關。
 - 被控制的軟體沒有開啟時，插件要繼續執行並回報 `offline`，自己等它回來。
   - 停止：離線時收到的 `set` 要列入 `failed`，不能存起來等恢復後補送。
 - 標準輸入關閉代表 SoundFader 已經結束，插件也要結束。

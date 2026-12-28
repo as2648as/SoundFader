@@ -7,7 +7,9 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
-use crate::{Availability, Catalog, Db, Fader, Scope, Text, Value, is_default};
+use crate::{
+    Availability, Catalog, Configure, Db, Fader, Form, Info, Scope, Text, Value, is_default,
+};
 
 /// SoundFader 送出、等待插件回覆的方法。
 pub trait Request: Serialize + DeserializeOwned {
@@ -44,6 +46,7 @@ requests! {
     Watch => "watch", Done;
     Set => "set", SetResult;
     Run => "run", Done;
+    Configure => "configure", Done;
     GetIcon => "icon", Icon;
 }
 
@@ -52,6 +55,8 @@ notifications! {
     State => "state";
     Meter => "meter";
     Status => "status";
+    Info => "info";
+    Form => "settings";
     Changed => "changed";
     Notice => "notice";
     Withdraw => "withdraw";
@@ -313,18 +318,11 @@ pub struct MeterItem {
 /// 被控制軟體的連線狀態。`initialize` 之後要主動送一次，改變時再送。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
 pub struct Status {
     pub connection: Connection,
     /// 離線的原因與解法
     #[serde(default, skip_serializing_if = "is_default")]
     pub reason: Option<Text>,
-    /// 取樣率，單位是 Hz
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub sample_rate: Option<u32>,
-    /// 緩衝，單位是 samples
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub buffer_size: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

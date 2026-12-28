@@ -190,7 +190,6 @@ export const en: Messages = {
   starting: '{name} starting…',
   restarting: '{name} restarting…',
   aiChanged: 'Changed by AI, not yet kept or undone',
-  aiConnections: 'AI and other connections',
   aiTools: 'AI tools (MCP)',
   'access.off': 'Off',
   'access.view': 'View only',

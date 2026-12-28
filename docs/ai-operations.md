@@ -59,6 +59,8 @@
   - 例如更換輸出裝置。
 - `settings.update`：`{…要改的欄位}`
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
+  - `summaries` 是各插件的摘要 (例如取樣率) 顯示在哪裡：`{"<插件代號>":"off|lamp|group"}`。
+    - `off` 不顯示，`lamp` 在指示燈旁，`group` 在群組標題。
 
 ## 動作
 

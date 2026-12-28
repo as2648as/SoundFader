@@ -9,6 +9,7 @@ use sf_host::{
 };
 use sf_protocol::{List, Text};
 use tokio::sync::{mpsc, oneshot};
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
 const MATRIX: &str = "soundfader.matrix";
 
@@ -208,15 +209,15 @@ pub fn translate(event: sf_host::PluginEvent) -> Option<PluginEvent> {
         sf_host::PluginEvent::Message(message) => match message {
             PluginMessage::State(state) => PluginEvent::State(state),
             PluginMessage::Status(status) => PluginEvent::Status(status),
+            PluginMessage::Info(info) => PluginEvent::Info(info),
+            PluginMessage::Form(form) => PluginEvent::Form(form),
             PluginMessage::Changed => PluginEvent::Changed,
             PluginMessage::Notice(notice) => PluginEvent::Notice(notice),
             PluginMessage::Withdraw(withdraw) => PluginEvent::Withdraw(withdraw),
             PluginMessage::Meter(_) => return None,
         },
-        // 可以送出要求了，但要等插件回報已經連到軟體
-        sf_host::PluginEvent::Running { .. } | sf_host::PluginEvent::Skipped { .. } => {
-            return None;
-        }
+        sf_host::PluginEvent::Running { .. } => PluginEvent::Running,
+        sf_host::PluginEvent::Skipped { .. } => return None,
     })
 }
 
@@ -251,6 +252,19 @@ async fn answer(plugin: &Plugin, request: PluginRequest) -> Result<Option<Plugin
             batch,
             result: settle(plugin.request(&request).await)?.map(|_| ()),
         },
+        PluginRequest::Configure { ticket, request } => PluginEvent::Answered {
+            ticket,
+            result: settle(plugin.request(&request).await)?.map(|_| ()),
+        },
+        PluginRequest::Open { ticket, request } => {
+            // 使用者剛按過 SoundFader 的按鈕，把帶到最上層的權利交給插件的視窗
+            // SAFETY: 沒有指標參數；失敗時視窗只是不會自動跳到前面。
+            let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+            PluginEvent::Answered {
+                ticket: Some(ticket),
+                result: settle(plugin.request(&request).await)?.map(|_| ()),
+            }
+        }
         PluginRequest::Watch(request) => {
             // 被拒絕時沒有其他補救方法，插件管理員已經記錄原因
             let _ = settle(plugin.request(&request).await)?;

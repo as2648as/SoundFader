@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
-    Availability, AvailabilityItem, Catalog, Changed, Connection, Db, Fader, Level, Meter,
+    Availability, AvailabilityItem, Catalog, Changed, Connection, Db, Fader, Info, Level, Meter,
     MeterItem, Notice, NoticeAction, NoticeButton, Resolve, Resolved, RpcError, SetFailure,
     SetItem, State, StateItem, Status, Text, Value, Watch, Withdraw,
 };
 
 use crate::devices::{ActiveSide, Devices, Features, SILENT_GAIN, slot_names};
+use crate::page;
 use crate::system::System;
 use crate::vban::{
     self, Channel, Command, EngineInfo, MAX_POINTS, Packets, Point, Query, Side, batches,
@@ -58,6 +59,13 @@ pub struct Engine<S> {
     restart: Option<Restart>,
     engine: EngineInfo,
     status: Option<Status>,
+    /// 軟體名稱與版本
+    software: Option<String>,
+    /// 各輸出另外設定的延遲；不支援的沒有
+    delays: BTreeMap<Side, f64>,
+    /// 沒有回覆時不再查，否則每次都要等逾時，推桿的同步會變慢
+    asks_delays: bool,
+    info: Option<Info>,
 
     scan: VecDeque<ScanBatch>,
     scanned: Scanned,
@@ -259,6 +267,10 @@ impl<S: System> Engine<S> {
             restart: None,
             engine: EngineInfo::default(),
             status: None,
+            software: None,
+            delays: BTreeMap::new(),
+            asks_delays: true,
+            info: None,
             scan: VecDeque::new(),
             scanned: Scanned::default(),
             next_scan: Duration::ZERO,
@@ -604,6 +616,12 @@ impl<S: System> Engine<S> {
                 let name = (!vban::is_error(name)).then(|| name.to_owned());
                 self.scanned.devices.insert(slot, name);
             }
+            Query::Delay(side) => {
+                match vban::parse_delay(&value) {
+                    Some(delay) => self.delays.insert(side, delay),
+                    None => self.delays.remove(&side),
+                };
+            }
             Query::Name(channel) => {
                 let name = vban::unquote(&value);
                 let name = if vban::is_error(name) { "" } else { name };
@@ -666,6 +684,10 @@ impl<S: System> Engine<S> {
                 });
                 return;
             }
+            let is_delay = |query: &Query| matches!(query, Query::Delay(_));
+            if flight.waiting.values().any(is_delay) {
+                self.asks_delays = false;
+            }
             self.complete(now, true);
         }
     }
@@ -675,6 +697,8 @@ impl<S: System> Engine<S> {
     fn connect(&mut self, now: Duration, version: &str) {
         self.link = Link::Reading;
         self.misses = 0;
+        self.software = vban::software_name(version);
+        self.asks_delays = true;
         let version = vban::parse_version(version);
         // 看不懂版本時當成新版本；真的不支援時電平會是空的
         self.features.meters = version.is_none_or(vban::supports_levels);
@@ -704,6 +728,15 @@ impl<S: System> Engine<S> {
         self.scan.clear();
         self.scanned = Scanned::default();
         self.start_scan(now);
+    }
+
+    /// 改連到另一個連接埠：先當成離線，再馬上重新連線。
+    pub fn reconnect(&mut self, now: Duration) {
+        self.flight = None;
+        self.misses = 0;
+        self.restart = None;
+        self.go_down(now);
+        self.next_probe = now;
     }
 
     fn go_down(&mut self, now: Duration) {
@@ -772,7 +805,6 @@ impl<S: System> Engine<S> {
             Status {
                 connection: Connection::Offline,
                 reason: Some(self.offline_reason()),
-                ..Status::default()
             }
         } else {
             Status {
@@ -782,13 +814,25 @@ impl<S: System> Engine<S> {
                     Connection::Restarting
                 },
                 reason: (!self.engine.running).then(|| Text::new("offline.engineStopped")),
-                sample_rate: self.engine.sample_rate,
-                buffer_size: self.engine.buffer_size,
             }
         };
         if self.status.as_ref() != Some(&status) {
             self.notifier.send(&status);
             self.status = Some(status);
+        }
+        let is_live = self
+            .status
+            .as_ref()
+            .is_some_and(|status| status.connection == Connection::Connected);
+        let info = page::info(
+            self.software.as_deref(),
+            is_live.then_some(&self.engine),
+            &self.devices,
+            &self.delays,
+        );
+        if self.info.as_ref() != Some(&info) {
+            self.notifier.send(&info);
+            self.info = Some(info);
         }
     }
 
@@ -818,6 +862,12 @@ impl<S: System> Engine<S> {
             let cursor = self.name_cursor % names.len();
             self.name_cursor = cursor + 1;
             self.queue_scan([names[cursor].clone()]);
+        }
+        if self.link == Link::Up && self.asks_delays {
+            // 和其他查詢分開，沒有回覆時才不會影響它們
+            let outputs = self.devices.sides.iter().map(|active| &active.side);
+            let outputs = outputs.filter(|side| !side.is_input).cloned();
+            self.queue_scan(batches(outputs.map(Query::Delay)));
         }
     }
 

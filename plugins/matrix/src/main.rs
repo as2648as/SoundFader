@@ -8,22 +8,23 @@ use std::time::{Duration, Instant};
 
 use sf_plugin_matrix::engine::Engine;
 use sf_plugin_matrix::system::Windows;
-use sf_plugin_matrix::target_port;
+use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Resolve, Resolved, SetFailure, SetItem, Watch};
+use sf_protocol::{Catalog, Resolve, Resolved, SetFailure, SetItem, SettingValues, Watch};
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 
 fn main() -> ExitCode {
-    let port = match target_port(std::env::args().skip(1)) {
-        Ok(port) => port,
+    let target = match target(std::env::args().skip(1)) {
+        Ok(target) => target,
         Err(error) => {
             eprintln!("{error}");
             return ExitCode::from(2);
         }
     };
-    let result = connect(port).and_then(|socket| {
-        plugin::serve(move |notifier| MatrixPlugin::start(notifier, Arc::new(socket)))
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0));
+    let result = socket.and_then(|socket| {
+        plugin::serve(move |notifier| MatrixPlugin::start(target, notifier, Arc::new(socket)))
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -34,28 +35,26 @@ fn main() -> ExitCode {
     }
 }
 
-/// 只和本機的指定連接埠往來；其他來源的封包由系統略過。
-fn connect(port: u16) -> std::io::Result<UdpSocket> {
-    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
-    socket.connect((Ipv4Addr::LOCALHOST, port))?;
-    Ok(socket)
-}
-
 type Call = Box<dyn FnOnce(&mut Engine<Windows>, Duration) + Send>;
 
 enum Event {
     Packet(Vec<u8>),
     MeterTick,
     Call(Call),
+    /// 連到這個連接埠
+    Connect(u16),
 }
 
 struct MatrixPlugin {
+    target: Target,
+    is_configured: bool,
     events: Sender<Event>,
     meters: Ticker,
 }
 
 impl MatrixPlugin {
-    fn start(notifier: Notifier, socket: Arc<UdpSocket>) -> Self {
+    fn start(target: Target, notifier: Notifier, socket: Arc<UdpSocket>) -> Self {
+        notifier.send(&page::form(target));
         let (events, received) = mpsc::channel();
         thread::spawn({
             let (socket, events) = (socket.clone(), events.clone());
@@ -67,7 +66,12 @@ impl MatrixPlugin {
             // 工作執行緒只會和整個插件一起結束
             move || drop(events.send(Event::MeterTick))
         });
-        Self { events, meters }
+        Self {
+            target,
+            is_configured: false,
+            events,
+            meters,
+        }
     }
 
     /// 交給工作執行緒處理，並等待結果。
@@ -103,6 +107,18 @@ impl Plugin for MatrixPlugin {
         self.call(move |engine, now, reply| reply(engine.run(now, &command)))
     }
 
+    fn configure(&mut self, values: SettingValues) -> plugin::Result<()> {
+        let port = page::port(self.target, &values);
+        // 第一次就不能接受時用預設值，否則會一直沒有連線
+        let first = (!self.is_configured).then_some(self.target.port);
+        self.is_configured = true;
+        if let Some(port) = port.as_ref().ok().copied().or(first) {
+            // 工作執行緒只會和整個插件一起結束
+            let _ = self.events.send(Event::Connect(port));
+        }
+        port.map(drop)
+    }
+
     fn resolve(&mut self, route: Resolve) -> plugin::Result<Resolved> {
         self.call(move |engine, now, reply| engine.resolve(now, &route, reply))
     }
@@ -130,9 +146,30 @@ fn receive(socket: &UdpSocket, events: &Sender<Event>) {
     }
 }
 
+/// 只和本機的指定連接埠往來；其他來源的封包由系統略過。
+fn connect(socket: &UdpSocket, port: u16) -> Option<u16> {
+    match socket.connect((Ipv4Addr::LOCALHOST, port)) {
+        Ok(()) => Some(port),
+        Err(error) => {
+            eprintln!("無法使用連接埠 {port}：{error}");
+            None
+        }
+    }
+}
+
 fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
     let started = Instant::now();
     let mut engine = Engine::new(Windows::new(), notifier);
+    // 收到設定才知道要連到哪裡，在那之前不送出任何封包
+    let mut current = None;
+    while current.is_none() {
+        match events.recv() {
+            Ok(Event::Connect(port)) => current = connect(socket, port),
+            Ok(Event::Call(call)) => call(&mut engine, started.elapsed()),
+            Ok(Event::Packet(_) | Event::MeterTick) => {}
+            Err(_) => return,
+        }
+    }
     loop {
         engine.advance(started.elapsed());
         for packet in engine.take_packets() {
@@ -144,6 +181,12 @@ fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
             Ok(Event::Packet(packet)) => engine.receive(started.elapsed(), &packet),
             Ok(Event::MeterTick) => engine.tick_meters(started.elapsed()),
             Ok(Event::Call(call)) => call(&mut engine, started.elapsed()),
+            Ok(Event::Connect(port)) => {
+                if current != Some(port) {
+                    current = connect(socket, port).or(current);
+                    engine.reconnect(started.elapsed());
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }

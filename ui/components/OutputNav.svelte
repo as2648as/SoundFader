@@ -15,7 +15,6 @@
     position: Settings['outputPosition']
     /** 設定的清單寬度；放不下時畫面上會比較窄。 */
     wantedWidth: number
-    showEngineInfo: boolean
     events: OutputEvents
     onresize: (width: number) => void
     /** 選擇列是否展開全部輸出。 */
@@ -25,7 +24,7 @@
     children: Snippet
   }
 
-  let { groups, selected, position, wantedWidth, showEngineInfo, events, onresize, open, onopen, children }: Props =
+  let { groups, selected, position, wantedWidth, events, onresize, open, onopen, children }: Props =
     $props()
 
   let panelWidth = $state<number>()
@@ -47,19 +46,18 @@
 <div class={['layout', { beside: placement === 'list', reversed: side === 'right' }]} bind:clientWidth={panelWidth}>
   {#if selected !== null}
     {#if placement === 'tabs'}
-      <OutputTabs {groups} {selected} {showEngineInfo} {events} />
+      <OutputTabs {groups} {selected} {events} />
     {:else if placement === 'list'}
       <OutputList
         {groups}
         {selected}
         shape={width === LIST_WIDTH.icons ? 'rail' : 'row'}
         {width}
-        {showEngineInfo}
         {events}
       />
       <OutputListEdge {width} {side} {fit} onpreview={(to) => (preview = to)} onchange={onresize} />
     {:else if placement === 'picker'}
-      <OutputPicker {groups} {selected} {showEngineInfo} {events} {open} {onopen} />
+      <OutputPicker {groups} {selected} {events} {open} {onopen} />
     {/if}
   {/if}
   {@render children()}

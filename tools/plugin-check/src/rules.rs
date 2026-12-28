@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Catalog, Label, Master, Notice, NoticeAction, OnReturn, Range, Scope, Text, Value,
+    Catalog, FieldKind, Form, Info, Label, Master, Notice, NoticeAction, OnReturn, Range, Scope,
+    Text, Value,
 };
 
 /// 可以設定的項目，以及它能接受的值。
@@ -231,6 +232,10 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
     labels.extend(catalog.faders.iter().map(|fader| &fader.name));
     labels.extend(catalog.switches.iter().map(|switch| &switch.name));
     labels.extend(catalog.commands.iter().map(|command| &command.name));
+    texts(labels)
+}
+
+fn texts(labels: Vec<&Label>) -> Vec<&Text> {
     labels
         .into_iter()
         .filter_map(|label| match label {
@@ -238,6 +243,65 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
             Label::Literal(_) => None,
         })
         .collect()
+}
+
+/// 設定的代號、範圍與預設值。
+pub fn form_problems(form: &Form) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for group in &form.groups {
+        if group.button.is_some() && group.title.is_none() {
+            problems.push("用按鈕開啟的設定要有標題，顯示在對話框".to_owned());
+        }
+        if group.fields.is_empty() {
+            problems.push("有一組設定是空的".to_owned());
+        }
+        for field in &group.fields {
+            let id = &field.id;
+            if id.is_empty() {
+                problems.push("設定的代號不能是空的".to_owned());
+            } else if !seen.insert(id) {
+                problems.push(format!("設定「{id}」重複"));
+            }
+            if let FieldKind::Number { step, .. } = field.kind
+                && step <= 0.0
+            {
+                problems.push(format!("設定「{id}」的 step 要大於 0"));
+            } else if !field.accepts(&field.default_value()) {
+                problems.push(format!("設定「{id}」的預設值不在可以選的範圍內"));
+            }
+        }
+    }
+    problems
+}
+
+pub fn page_texts<'a>(info: &'a Info, form: &'a Form) -> Vec<&'a Text> {
+    let mut labels: Vec<&Label> = info.software.iter().collect();
+    if let Some(summary) = &info.summary {
+        labels.extend([&summary.name, &summary.value]);
+    }
+    for section in &info.sections {
+        labels.extend(section.title.iter().chain(&section.note));
+        for row in &section.rows {
+            labels.extend([&row.name, &row.value]);
+            labels.extend(row.note.iter().chain(&row.detail));
+        }
+    }
+    for group in &form.groups {
+        labels.extend(group.title.iter().chain(&group.button));
+        for field in &group.fields {
+            labels.push(&field.name);
+            labels.extend(&field.note);
+            match &field.kind {
+                FieldKind::Choice { items, .. } => {
+                    labels.extend(items.iter().map(|item| &item.name));
+                }
+                FieldKind::Number { unit, .. } => labels.extend(unit),
+                FieldKind::Switch { .. } | FieldKind::Text { .. } => {}
+            }
+        }
+    }
+    texts(labels)
 }
 
 pub fn notice_texts(notice: &Notice) -> Vec<&Text> {

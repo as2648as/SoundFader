@@ -22,5 +22,7 @@
   "error.failed": "Windows rejected the change",
   "error.device": "This device has been removed",
   "error.value": "This value is not supported",
-  "error.unknown": "This item does not exist"
+  "error.unknown": "This item does not exist",
+  "info.default": "Default output",
+  "info.communications": "Default communications device"
 }
