@@ -8,7 +8,7 @@
   - 「值」「錯誤」：音量、開關、選項與錯誤代碼的寫法。
   - 「啟動、重啟與結束」「版本」：時限與相容規則。
 
-這份是協定 0.1。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)，設定頁的欄位見 [plugin-page.md](plugin-page.md)。
+這份是協定 0.1，只適用提供裝置能力 (`plugin.json` 有 `run`) 的插件；總覽的排法不使用這些訊息，見[寫一種總覽排法](layout-plugins.md)。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)，設定頁的欄位見 [plugin-page.md](plugin-page.md)。
 
 ## 傳輸
 

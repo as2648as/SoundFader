@@ -56,7 +56,7 @@
 
 ## 測試
 
-`ui/layout-plugins/conformance.test.ts` 自動檢查每一種登記的排法，新增時不必修改：
+`pnpm check:plugin <插件資料夾>` 對每一種排法執行合格測試。內建的排法由 `plugins/layouts/layouts.test.ts` 執行同一組測試，加到 `plugins/layouts/layouts.ts` 就會自動檢查：
 
 - 不同的區域大小、0 到 12 個群組、折疊、方向與選項的組合，都符合「結果的規則」。
 - `move` 不是 `free` 時，直向保持輸入順序；橫向保持同欄內順序，跨欄依欄高分配。折疊與展開的群組可以分開放。
@@ -64,9 +64,10 @@
 - 不修改傳入的內容；重複執行、經過 JSON 的結果都相同。
 - 存的內容壞掉時不會拋出錯誤。
 - 每一種支援的動作都執行一次，包含超出範圍的位置，傳回的內容可以存檔，套用後仍然符合規則。
+- 檢查指令另外確認只有一個檔案、宣告的欄位正確，而且每次執行不超過 500 毫秒。
 
-`tests/e2e/layout-worker.spec.ts` 另外確認在 Web Worker 執行的結果相同。
+`tests/e2e/layout-worker.spec.ts` 另外確認內建排法在 Web Worker 執行的結果相同。
 
-這種排法特有的行為，例如換行與對齊，在自己的資料夾加上 `*.test.ts`。`ui/layout-plugins/test-cells.ts` 是測試用的排法，用到每一種動作、選項與存的內容，可以參考寫法；它不會出現在畫面上。
+內建排法特有的行為，例如換行與對齊，寫在 `plugins/layouts/layouts.test.ts`；外部插件的由自己的專案測試。`ui/layout-plugins/test-cells.ts` 是測試用的排法，用到每一種動作、選項與存的內容，可以參考寫法；它不會出現在畫面上。
 
-有選項或存的內容時，把格式寫進 [ai-operations.md](ai-operations.md) 的 `settings.update` 或 `group.arrange`，AI 工具才知道怎麼設定。
+內建排法有選項或存的內容時，把格式寫進 [ai-operations.md](ai-operations.md) 的 `settings.update` 或 `group.arrange`，AI 工具才知道怎麼設定。

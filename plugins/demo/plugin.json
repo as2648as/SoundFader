@@ -4,5 +4,6 @@
   "version": "0.1.0",
   "protocol": "0.1",
   "run": ["soundfader-demo.exe"],
+  "layouts": "layouts.js",
   "locale": "en"
 }

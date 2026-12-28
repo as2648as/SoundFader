@@ -62,11 +62,14 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 
 ## 插件
 
-插件是獨立程式，用標準輸入輸出和 SoundFader 交換 JSON。寫法見[插件開發](plugin-development.md)。總覽的排法是另一種，內建在介面裡，寫法見[寫一種總覽排法](layout-plugins.md)。
+插件是一個資料夾，可以提供裝置、總覽的排法，或兩種都有，格式見[插件開發](plugin-development.md)：
+
+- 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
+- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種總覽排法](layout-plugins.md)。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 
 ```sh
 pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/
-cargo run -p sf-plugin-check -- target/plugins/demo    # 檢查插件是否符合協定
+pnpm check:plugin target/plugins/demo    # 檢查插件是否符合協定，以及排法是否正確
 pnpm schema               # 修改協定後，更新 docs/plugin-protocol.schema.json
 ```
 
@@ -114,6 +117,14 @@ pnpm check
 - 推送到 main 與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
 - GitHub 的 Windows 是伺服器版，字型不同，所以在那裡 (環境變數 `GITHUB_ACTIONS` 是 `true`) 略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行；介面測試開始時會印出有沒有略過。
 
+正式版的畫面有內容安全政策，插件的檔案也由主程式提供，這些在預覽裡測不到。修改插件的載入方式後，先執行 `pnpm build` 再實際開啟正式版檢查：
+
+```sh
+pnpm check:app
+```
+
+測試使用假的 Matrix、獨立的設定資料夾與留在系統匣的視窗，不載入 Windows 音效插件，所以不會影響使用中的聲音。它不在 `pnpm check` 裡，因為要先建置正式版。
+
 ## 安裝檔
 
 ```sh
@@ -144,14 +155,16 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `crates/sf-host/` | 插件管理員 |
 | `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
 | `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
-| `plugins/demo/` | 範例插件，也是測試用的假軟體 |
+| `plugins/demo/` | 範例插件，同時提供裝置與排法，也是測試用的假軟體 |
+| `plugins/layouts/` | 內建的總覽排法 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 是總覽的排法 |
+| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 是排法的接口與合格測試 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
+| `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |
 | `.github/` | GitHub Actions 的檢查與發布 |
 | `docs/` | 插件與排法的開發說明、協定參考，以及提供給 AI 的說明 |

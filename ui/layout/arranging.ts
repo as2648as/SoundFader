@@ -110,7 +110,8 @@ function depthOf(json: Json): number {
 /** 之後不再執行這個排法，畫面才不會一直停住。 */
 export class TooSlow extends Error {}
 
-function timed<T>(run: () => T): T {
+/** 和畫面用相同的時限；太久時拋出 {@link TooSlow}。 */
+export function timed<T>(run: () => T): T {
   const start = performance.now()
   const result = run()
   if (performance.now() - start > MAX_MS) throw new TooSlow('算太久')

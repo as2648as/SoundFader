@@ -125,6 +125,9 @@ impl World {
         let manifest = fs::read(source.join("plugin.json")).unwrap();
         let mut manifest: Json = serde_json::from_slice(&manifest).unwrap();
         manifest["run"] = json!([&[program], arguments].concat());
+        if let Some(layouts) = manifest["layouts"].as_str() {
+            fs::write(target.join(layouts), "export default []").unwrap();
+        }
         fs::write(target.join("plugin.json"), manifest.to_string()).unwrap();
     }
 
