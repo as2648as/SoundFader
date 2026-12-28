@@ -58,10 +58,10 @@ Closing the window keeps the app running in the system tray. This can be changed
 
 ### Plugins
 
-Select the plugin's folder in Settings > Add plugin, then enable it.
+Plugins can add support for other software and devices, or new overview layouts. Select the plugin's folder in Settings > Add plugin, then enable it.
 
 > [!WARNING]
-> Plugins are separate programs with the same permissions as any other program, and SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
+> Device plugins are separate programs with the same permissions as any other program. Layout plugins run inside the SoundFader window with the same permissions as SoundFader. SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
 
 ### AI tools
 
@@ -91,8 +91,17 @@ pnpm check    # run all checks
 ```
 
 - [Development guide](docs/development.md): required tools, building, testing and releasing
-- [Plugin development](docs/plugin-development.md): any programming language; example in [plugins/demo](plugins/demo/)
+- [Plugin development](docs/plugin-development.md): device plugins in any programming language; example in [plugins/demo](plugins/demo/)
+- [Overview layout development](docs/layout-plugins.md): JavaScript or TypeScript
 - [AI guide](docs/ai-guide.md): operations available to AI tools
+
+### Architecture
+
+<p align="center"><img src="docs/images/architecture.svg" width="700" alt="Architecture diagram: the window and AI tools both go through the control API to the core, which controls Windows audio and Matrix through the plugin host and device plugins; layout plugins run inside the window"></p>
+
+- The window and AI tools both operate through the control API, which handles permission checks and undo in one place.
+- The core contains no software-specific logic. Supporting new software only requires a device plugin.
+- Device plugins are separate programs, so a crash does not affect the main app. Layout plugins run inside the window.
 
 ## License
 

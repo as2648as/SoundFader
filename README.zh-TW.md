@@ -58,10 +58,10 @@ SoundFader 只傳送控制指令，聲音不會經過本程式，因此不會增
 
 ### 插件
 
-在「設定 → 加入插件」選擇插件的資料夾，加入後再啟用。
+插件可以增加能控制的軟體或裝置，也可以增加總覽的排法。在「設定 → 加入插件」選擇插件的資料夾，加入後再啟用。
 
 > [!WARNING]
-> 插件是獨立執行的程式，權限與一般程式相同，SoundFader 無法限制其行為。請只啟用來源可信任的插件。
+> 裝置插件是獨立執行的程式，權限與一般程式相同；排法插件在 SoundFader 的畫面中執行，權限與 SoundFader 相同。SoundFader 無法限制其行為，請只啟用來源可信任的插件。
 
 ### AI 工具
 
@@ -91,8 +91,17 @@ pnpm check    # 執行所有檢查
 ```
 
 - [開發說明](docs/development.md)：所需工具、建置、測試與發布
-- [插件開發](docs/plugin-development.md)：不限程式語言，範例位於 [plugins/demo](plugins/demo/)
+- [插件開發](docs/plugin-development.md)：裝置插件不限程式語言，範例位於 [plugins/demo](plugins/demo/)
+- [總覽排法開發](docs/layout-plugins.md)：使用 JavaScript 或 TypeScript
 - [AI 使用說明](docs/ai-guide.md)：AI 工具可執行的操作
+
+### 架構
+
+<p align="center"><img src="docs/images/zh-TW/architecture.svg" width="700" alt="架構圖：畫面與 AI 工具都經由控制接口到核心，核心再透過插件管理員與裝置插件控制 Windows 音效與 Matrix；排法插件在畫面中執行"></p>
+
+- 畫面與 AI 工具都經由控制接口操作，權限檢查與復原集中處理。
+- 核心不包含特定軟體的邏輯；支援新的軟體時加入裝置插件即可。
+- 裝置插件是獨立的程式，當掉時不影響主程式；排法插件在畫面中執行。
 
 ## 授權
 
