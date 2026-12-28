@@ -11,6 +11,7 @@ const folder = path.join(targetDir, 'debug/plugins')
 await buildPlugin('matrix', { folder, profile: 'debug' })
 await buildPlugin('windows', { folder, profile: 'debug' })
 await buildPlugin('layouts', { folder })
+await buildPlugin('styles', { folder })
 execFileSync('cargo', ['build', '--locked', '-p', 'sf-matrix-sim', '-p', 'sf-mcp'], { cwd: root, stdio: 'inherit' })
 
 const matrix = spawn(path.join(targetDir, 'debug/sf-matrix-sim.exe'), { stdio: ['inherit', 'pipe', 'inherit'] })

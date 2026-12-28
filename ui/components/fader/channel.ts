@@ -39,6 +39,7 @@ export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situa
     lanes: view.lanes,
     hasMute: view.muted !== null,
     hasSolo: soloButton && !isMaster,
+    soloSpace: soloButton,
     muted: view.muted === true,
     soloed: view.soloed,
     silent: view.silent,

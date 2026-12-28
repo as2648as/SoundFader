@@ -15,9 +15,11 @@ pub enum Ability {
     Device,
     /// 總覽的排法，在畫面裡執行
     Layouts,
+    /// 推桿的樣式，在畫面裡執行
+    Styles,
 }
 
-/// `plugin.json` 的內容。至少要有 `run` 或 `layouts`。
+/// `plugin.json` 的內容。至少要有 `run`、`layouts` 或 `styles`。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Manifest {
@@ -34,6 +36,9 @@ pub struct Manifest {
     /// 總覽的排法：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/layout-plugins.md`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layouts: Option<String>,
+    /// 推桿的樣式：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/style-plugins.md`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub styles: Option<String>,
     /// 預設語言；目前的介面語言缺字時使用
     #[serde(default = "default_locale")]
     pub locale: String,
@@ -44,7 +49,7 @@ fn default_locale() -> String {
 }
 
 impl Manifest {
-    /// 只檢查內容；`run` 與 `layouts` 指向的檔案由插件管理員檢查。
+    /// 只檢查內容；`run`、`layouts` 與 `styles` 指向的檔案由插件管理員檢查。
     pub fn parse(json: &[u8]) -> Result<Self, String> {
         let manifest: Self = serde_json::from_slice(json).map_err(|error| error.to_string())?;
         if !is_valid_id(&manifest.id) {
@@ -63,7 +68,7 @@ impl Manifest {
             }
         }
         if manifest.abilities().next().is_none() {
-            return Err("run 與 layouts 至少要有一個".to_owned());
+            return Err("run、layouts 與 styles 至少要有一個".to_owned());
         }
         Ok(manifest)
     }
@@ -75,11 +80,13 @@ impl Manifest {
 
     /// 在畫面裡執行的能力，以及各自的檔案。
     pub fn modules(&self) -> BTreeMap<Ability, &str> {
-        let layouts = self.layouts.as_deref();
-        layouts
-            .map(|file| (Ability::Layouts, file))
-            .into_iter()
-            .collect()
+        [
+            (Ability::Layouts, &self.layouts),
+            (Ability::Styles, &self.styles),
+        ]
+        .into_iter()
+        .filter_map(|(ability, file)| Some((ability, file.as_deref()?)))
+        .collect()
     }
 }
 
@@ -121,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn 沒有任何能力_拒絕_只有排法時可以沒有執行檔() {
+    fn 沒有任何能力_拒絕_只有排法或樣式時可以沒有執行檔() {
         let json = |ability: &str| {
             format!(r#"{{"id":"a.b","name":"a","version":"1","protocol":"0.1"{ability}}}"#)
         };
@@ -136,8 +143,12 @@ mod tests {
             Ok(vec![Ability::Layouts])
         );
         assert_eq!(
-            abilities(r#","run":["a.exe"],"layouts":"layouts.js""#),
-            Ok(vec![Ability::Device, Ability::Layouts])
+            abilities(r#","styles":"styles.js""#),
+            Ok(vec![Ability::Styles])
+        );
+        assert_eq!(
+            abilities(r#","run":["a.exe"],"styles":"styles.js","layouts":"layouts.js""#),
+            Ok(vec![Ability::Device, Ability::Layouts, Ability::Styles])
         );
     }
 

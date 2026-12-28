@@ -18,12 +18,20 @@
   provideMeters(board)
 
   const ignore = () => {}
-  const events: ChannelEvents = { hold: ignore, level: ignore, mute: ignore, solo: ignore, menu: ignore }
+  const eventsOf = (name: string): ChannelEvents => ({
+    hold: ignore,
+    level: ignore,
+    mute: ignore,
+    solo: ignore,
+    menu: ignore,
+    styleFailed: (_, reason) => onfail(name, reason),
+    styleShown: ignore,
+  })
   const look = { soloButton: true, step: 1, fineStep: 0.5 }
 </script>
 
 <div class="stage">
-  {#each stage.scenes as { name, style, options, channel, horizontal, place, width, height } (name)}
+  {#each stage.scenes as { name, channel, horizontal, place, width, height } (name)}
     <!-- 橫向的一列不夠高時會自己變高，直向由主程式決定高度 -->
     <div
       class={['content', { horizontal, group: place !== 'single' }]}
@@ -33,7 +41,7 @@
       data-scene={name}
     >
       <div class="card">
-        <Slot {channel} {style} {options} {look} {events} {horizontal} {place} onfail={(_, reason) => onfail(name, reason)} onshown={ignore} />
+        <Slot {channel} {look} events={eventsOf(name)} {horizontal} {place} />
       </div>
     </div>
   {/each}

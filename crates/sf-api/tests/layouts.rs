@@ -1,4 +1,4 @@
-//! 插件提供的排法：狀態、清單與失敗時的處理。
+//! 插件提供的排法與推桿樣式：狀態、清單與失敗時的處理。
 #![allow(non_snake_case)]
 
 mod support;
@@ -110,4 +110,32 @@ fn 排法不能用_裝置照常連線_訊息可以重新啟動_停用後移除�
     assert!(rig.messages("layouts.failed").is_empty());
     rig.status(MIXER, sf_protocol::Connection::Offline);
     assert_eq!(plugin(&mut rig, MIXER)["layouts"]["state"], "loading");
+}
+
+#[test]
+fn 同時提供排法與樣式_各自回報_一種不能用時另一種照常() {
+    let mut rig = Rig::new();
+    let both = PluginInfo {
+        provides: vec![Ability::Layouts, Ability::Styles],
+        ..studio()
+    };
+    install(&mut rig, both);
+    rig.send(rig.window, "plugin.enable", json!({ "id": STUDIO }));
+    publish(&mut rig, STUDIO, 1);
+    let outputs = rig
+        .api
+        .set_module(STUDIO, Ability::Styles, ModuleFile::Ready(2), rig.time);
+    rig.perform(outputs);
+
+    let grid = json!([{ "id": format!("{STUDIO}/grid"), "name": { "en": "Grid" } }]);
+    rig.run("page.module", report(STUDIO, 1, grid));
+    let failed = json!({ "plugin": STUDIO, "ability": "styles", "load": 2, "items": null });
+    rig.run("page.module", failed);
+    let view = plugin(&mut rig, STUDIO);
+    assert_eq!(view["layouts"]["state"], "ready");
+    assert_eq!(view["styles"]["problem"], "invalid");
+    assert_eq!(view["state"], "failed");
+    assert!(rig.messages("layouts.failed").is_empty());
+    let messages = rig.messages("styles.failed");
+    assert_eq!(messages[0]["buttons"][0]["id"], "restart");
 }

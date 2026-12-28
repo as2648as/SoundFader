@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { clampDb, dbAt, formatDb, parseDb, positionOf, tickBackground } from './fader.ts'
+import { clampDb, dbAt, formatDb, parseDb, positionOf } from './fader.ts'
 
 test.each([
   [0, 0.75],
@@ -47,10 +47,4 @@ test.each([
   ['1-2', null],
 ])('輸入音量「%s」_讀成 %s', (text, db) => {
   expect(parseDb(text)).toBe(db)
-})
-
-test('刻度_依推桿曲線放在對應位置', () => {
-  // -6 dB 在 0.612，直向由上往下算是 38.80%
-  expect(tickBackground(false)).toContain('0 38.80% / 100% 1px')
-  expect(tickBackground(true)).toContain('61.20% 0 / 1px 100%')
 })

@@ -9,6 +9,8 @@ export class PanelPage {
   }
 
   channel = (id: string): Locator => this.page.locator(`[data-channel=${id}]`)
+  /** 樣式畫的外框。 */
+  frame = (id: string) => this.channel(id).locator('.body > *')
   slider = (id: string) => this.channel(id).getByRole('slider')
   level = (id: string) => this.channel(id).getByRole('textbox')
   pad = (id: string) => this.page.locator(`[data-pad=${id}]`)

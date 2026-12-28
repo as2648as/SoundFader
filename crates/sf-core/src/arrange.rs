@@ -18,9 +18,9 @@ const MAX_DEPTH: usize = 16;
 const MAX_LAYOUTS: usize = 32;
 const MAX_CODE: usize = 32;
 
-/// 排法的識別碼是「插件識別碼/排法代號」，代號只能用小寫英數與連字號。
-/// 是不是真的有這種排法由畫面判斷。
-pub fn is_layout_id(id: &str) -> bool {
+/// 排法與推桿樣式的識別碼是「插件識別碼/代號」，代號只能用小寫英數與連字號。
+/// 是不是真的有這一種由畫面判斷。
+pub fn is_item_id(id: &str) -> bool {
     let is_plain = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
     id.split_once('/').is_some_and(|(plugin, code)| {
         is_valid_id(plugin) && (1..=MAX_CODE).contains(&code.len()) && code.bytes().all(is_plain)
@@ -73,7 +73,7 @@ impl Core {
         shared: Option<Json>,
         folded: &BTreeMap<Id, bool>,
     ) -> Result<(), Error> {
-        if !is_layout_id(layout) {
+        if !is_item_id(layout) {
             return Err(Error::Invalid("排法要寫成 插件識別碼/排法代號"));
         }
         check_order(&self.layout.group_order, order)?;

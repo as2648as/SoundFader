@@ -481,7 +481,8 @@ test('排法還沒載入_先標示等待，太久改用備用的，載入後換�
     languages: ['zh-TW'],
     nextFrame: () => {},
     now: () => 0,
-    importModule: () => new Promise((resolve) => (loaded = resolve)),
+    importModule: (...file) =>
+      file[1] === 'layouts' ? new Promise((resolve) => (loaded = resolve)) : fakeModules()(...file),
   })
   const stop = next.start()
   await settle()
@@ -530,7 +531,7 @@ test('外部排法_留下記號後才載入與執行，順利執行後清除', a
     now: () => 0,
     importModule: (plugin, ...rest) => {
       marked.push([plugin, core.trials.has(plugin)])
-      return fakeModules([], [grid])(plugin, ...rest)
+      return fakeModules({ external: { layouts: [grid] } })(plugin, ...rest)
     },
   })
   const stop = next.start()
@@ -539,7 +540,7 @@ test('外部排法_留下記號後才載入與執行，順利執行後清除', a
   await next.request('plugin.add', {})
   await next.request('plugin.enable', { id: 'external' })
   await settle()
-  expect(marked).toEqual([['soundfader.layouts', false], ['external', true]])
+  expect(marked).toEqual([['soundfader.layouts', false], ['soundfader.styles', false], ['external', true]])
   expect([...core.trials]).toEqual([])
 
   next.updateSettings({ view: 'overview', layout: 'external/grid' })
@@ -573,7 +574,7 @@ test('插件的順序_內建照核心給的，自行加入的依名稱，總覽�
     languages: ['zh-TW'],
     nextFrame: () => {},
     now: () => 0,
-    importModule: fakeModules([], fakeLayouts('stack')),
+    importModule: fakeModules({ external: { layouts: fakeLayouts('stack') } }),
   })
   const stop = next.start()
   await settle()
@@ -584,7 +585,7 @@ test('插件的順序_內建照核心給的，自行加入的依名稱，總覽�
     state: { plugins: { a: plugin('a', '混音 10'), b: plugin('b', '混音 9') } },
   })
   await settle()
-  expect(next.plugins.slice(1).map(({ id }) => id)).toEqual(['soundfader.layouts', 'b', 'a'])
+  expect(next.plugins.slice(1).map(({ id }) => id)).toEqual(['soundfader.layouts', 'soundfader.styles', 'b', 'a'])
   expect([...new Set(next.layouts.map(({ id }) => id.split('/')[0]))]).toEqual(['soundfader.layouts', 'b', 'a'])
   stop()
 })

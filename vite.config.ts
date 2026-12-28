@@ -1,10 +1,11 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineConfig } from 'vitest/config'
+import { basicStyles } from './scripts/basic-styles.ts'
 import { readVersion } from './scripts/version.ts'
 
 export default defineConfig({
   root: 'ui',
-  plugins: [svelte({ configFile: false })],
+  plugins: [svelte({ configFile: false }), basicStyles()],
   define: { __APP_VERSION__: JSON.stringify(readVersion()) },
   clearScreen: false,
   // Tauri 以固定網址載入開發中的介面，見 app/tauri.conf.json 的 devUrl

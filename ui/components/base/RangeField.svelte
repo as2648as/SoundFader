@@ -5,16 +5,17 @@
     label: string
     min: number
     max: number
+    step?: number
     value: number
     unit?: string
     onchange: (value: number) => void
   }
 
-  let { label, min, max, value, unit = '', onchange }: Props = $props()
+  let { label, min, max, step = 1, value, unit = '', onchange }: Props = $props()
 </script>
 
 <Field label="{label} {value}{unit}">
-  <input type="range" {min} {max} {value} oninput={(event) => onchange(event.currentTarget.valueAsNumber)} />
+  <input type="range" {min} {max} {step} {value} oninput={(event) => onchange(event.currentTarget.valueAsNumber)} />
 </Field>
 
 <style>

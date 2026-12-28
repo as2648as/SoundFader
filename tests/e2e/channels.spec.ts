@@ -6,7 +6,7 @@ test.use({ viewport: { width: 900, height: 700 } })
 const openTheater = (page: Page) =>
   page.evaluate(() => {
     window.fakeCore.addSurround()
-    window.panel.updateSettings({ meterChannels: 'split' })
+    window.useStyle('inside', { channels: 'split' })
     window.panel.selectGroup('theater')
   })
 
@@ -24,22 +24,22 @@ test('各聲道分開_每個有接線的聲道一條', async ({ panel, page }) =
 test('音量表太窄_多聲道自動合併成一條，變寬後再分開', async ({ panel, page }) => {
   await openTheater(page)
   const bars = panel.channel('s3').locator('.bar')
-  await page.evaluate(() => window.panel.updateSettings({ faderStyle: 'meterFirst' }))
+  await page.evaluate(() => window.useStyle('meter', { channels: 'split' }))
   await expect(bars).toHaveCount(6)
-  await page.evaluate(() => window.panel.updateSettings({ faderStyle: 'split' }))
+  await page.evaluate(() => window.useStyle('beside', { channels: 'split' }))
   await expect(bars).toHaveCount(1)
-  await page.evaluate(() => window.panel.updateSettings({ faderStyle: 'meterFirst' }))
+  await page.evaluate(() => window.useStyle('meter'))
   await expect(bars).toHaveCount(6)
 })
 
 test('第三聲道以後過載_整支推桿變紅', async ({ panel, page }) => {
   await openTheater(page)
   await page.evaluate(() => {
-    window.panel.updateSettings({ effects: 'subtle', meterChannels: 'merged' })
+    window.useStyle('inside', { effects: 'subtle', channels: 'merged' })
     window.fakeCore.holdLevels({ s3: [-30, -30, -30, -30, 1, -30], s4: Array(8).fill(-30) })
   })
-  await expect(panel.channel('s3')).toHaveCSS('border-color', 'rgb(255, 93, 119)')
-  await expect(panel.channel('s4')).not.toHaveCSS('border-color', 'rgb(255, 93, 119)')
+  await expect(panel.frame('s3')).toHaveCSS('border-color', 'rgb(255, 93, 119)')
+  await expect(panel.frame('s4')).not.toHaveCSS('border-color', 'rgb(255, 93, 119)')
 })
 
 test('新增推桿時選全部聲道_一對一接上，已有推桿的聲道不能再選', async ({ panel, page }) => {

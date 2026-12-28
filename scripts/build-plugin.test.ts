@@ -22,3 +22,15 @@ test('建置內建排法_打包成一個模組，四種語言都有名稱', asyn
     for (const { id, name } of layouts) expect(name[locale], `${id} ${locale}`).toBeTruthy()
   }
 })
+
+test('建置內建樣式_打包成一個模組，樣式表放在模組裡，每次載入都有自己的一份', async () => {
+  const folder = await buildPlugin('styles', { folder: path.join(targetDir, 'tmp/build-plugin') })
+  const manifest = JSON.parse(readFileSync(path.join(folder, 'plugin.json'), 'utf8'))
+  expect(manifest).toMatchObject({ id: 'soundfader.styles', version: readVersion(), styles: 'styles.js' })
+  const script = readFileSync(path.join(folder, manifest.styles), 'utf8')
+  expect(script).not.toMatch(/\b(?:from\s*|import\s*\(?\s*)["']/)
+  // 正式版的安全規則不允許插入 <style>
+  expect(script).not.toContain("createElement('style')")
+  expect(script).toContain('adoptedStyleSheets')
+  expect(script).not.toContain('__SOUNDFADER_CSS__')
+})

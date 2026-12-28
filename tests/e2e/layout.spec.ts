@@ -265,17 +265,14 @@ test.describe('沒有聲音時', () => {
       test('音量表邊緣_沒有漏出漸層的顏色', async ({ page, panel, context }) => {
         await page.evaluate(() => window.fakeCore.holdLevels({}))
         const inspector = await context.newPage()
-        for (const style of ['meterInside', 'split'] as const) {
+        for (const style of ['inside', 'beside']) {
           for (const view of ['single', 'overview'] as const) {
             for (const direction of ['vertical', 'horizontal'] as const) {
               await page.evaluate(
-                ([s, v, d]) =>
-                  window.panel.updateSettings({
-                    faderStyle: s,
-                    meterChannels: 'split',
-                    view: v,
-                    directions: { [v]: d },
-                  }),
+                ([s, v, d]) => {
+                  window.useStyle(s, { channels: 'split' })
+                  window.panel.updateSettings({ view: v, directions: { [v]: d } })
+                },
                 [style, view, direction] as const,
               )
               await expect(panel.channel('f1')).toBeVisible()

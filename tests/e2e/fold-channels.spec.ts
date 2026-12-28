@@ -54,8 +54,8 @@ test.describe('折疊的多聲道群組', () => {
   })
 
   test('各聲道分開_放得下就分開，放不下自動合併，都不超出音量表', async ({ panel, page }) => {
-    for (const faderStyle of ['split', 'meterInside', 'meterFirst'] as const) {
-      await page.evaluate((style) => window.panel.updateSettings({ meterChannels: 'split', faderStyle: style }), faderStyle)
+    for (const style of ['beside', 'inside', 'meter']) {
+      await page.evaluate((key) => window.useStyle(key, { channels: 'split' }), style)
       // 環繞喇叭用到 8 個聲道，錄音用到 4 個
       await expect(panel.channel('theater').locator('.bar')).toHaveCount(1)
       await expect(panel.channel('recorder').locator('.bar')).toHaveCount(4)
@@ -74,7 +74,7 @@ test.describe('折疊的多聲道群組', () => {
             })
           }),
         )
-        expect(problems, `${faderStyle} ${width}`).toEqual([])
+        expect(problems, `${style} ${width}`).toEqual([])
       }
     }
   })

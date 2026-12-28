@@ -71,6 +71,8 @@
           </select>
         {/if}
       </div>
+      {const note = $derived(option.choices.find((choice) => choice.value === value)?.note)}
+      {#if note}<small>{say(note)}</small>{/if}
     {/if}
   {/each}
 </div>

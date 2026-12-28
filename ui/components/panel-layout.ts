@@ -1,10 +1,13 @@
 import { extraRowHeight } from '../layout/overview.ts'
 import { showIconsOnly, titleColumnWidth } from '../layout/titles.ts'
 
-/** 編輯版面時，橫向的名稱前面多一個拖曳圓點與間距。 */
-const GRIP_WIDTH = 18
+/** 一支推桿的名稱；樣式沒有用共用的 Title 時，以放上操作的元素代替。 */
+const textIn = (channel: Element) => channel.querySelector('[data-title-text], [data-title]:not(:has([data-title-text], [data-title-icon]))')
 
-const isCut = (text: Element) => text.scrollWidth > text.clientWidth + 1
+const isCut = (channel: Element) => {
+  const text = textIn(channel)
+  return text !== null && text.scrollWidth > text.clientWidth + 1
+}
 
 /** 量出實際大小，決定橫向名稱欄的寬度，以及空間不足時是否只留圖示。 */
 export function fitTitles(view: HTMLElement) {
@@ -14,36 +17,28 @@ export function fitTitles(view: HTMLElement) {
   const fitColumn = () => {
     const titles = rows.map((row) => {
       const icon = row.querySelector('[data-title-icon]')
-      const text = row.querySelector('[data-title-text]')
-      return { hasIcon: !!icon?.getBoundingClientRect().width, textWidth: text?.scrollWidth ?? 0 }
+      return { hasIcon: !!icon?.getBoundingClientRect().width, textWidth: textIn(row)?.scrollWidth ?? 0 }
     })
     if (titles.length > 0) {
-      const grip = view.querySelector('[data-grip]') ? GRIP_WIDTH : 0
-      view.style.setProperty('--title-column', `${titleColumnWidth(titles, view.dataset.mode === 'single') + grip}px`)
+      view.style.setProperty('--title-column', `${titleColumnWidth(titles, view.dataset.mode === 'single')}px`)
     }
   }
 
   fitColumn()
-  const cut = (parent: Element) => [...parent.querySelectorAll('[data-title-text]')].some(isCut)
   let iconsOnly = false
   for (const group of view.querySelectorAll<HTMLElement>('.group')) {
     group.removeAttribute('data-icons-only')
     const groupRows = [...group.querySelectorAll<HTMLElement>('[data-row]')]
     const groupStrips = [...group.querySelectorAll<HTMLElement>('[data-strip]')]
-    const titleIcons = [...group.querySelectorAll<HTMLElement>('[data-title-icon]')]
-    const iconKeys = titleIcons.map((icon) => {
-      const rendered = icon.firstElementChild
-      return rendered?.tagName === 'IMG'
-        ? `image:${rendered.getAttribute('src') ?? ''}`
-        : `svg:${rendered?.querySelector('path')?.getAttribute('d') ?? ''}`
-    })
-    const hasDefaultIcon = titleIcons.some((icon) => icon.hasAttribute('data-default-icon'))
+    const titled = [...groupRows, ...groupStrips]
+    const iconKeys = titled.map((channel) => channel.dataset.icon!)
+    const hasDefaultIcon = titled.some((channel) => channel.hasAttribute('data-default-icon'))
     const useIcons =
       (groupRows.length > 0 &&
-        showIconsOnly({ layout: 'rows', ...measureRow(groupRows[0]), truncated: groupRows.some(cut) }, iconKeys, hasDefaultIcon)) ||
+        showIconsOnly({ layout: 'rows', ...measureRow(groupRows[0]), truncated: groupRows.some(isCut) }, iconKeys, hasDefaultIcon)) ||
       (groupStrips.length > 0 &&
         showIconsOnly(
-          { layout: 'strips', strips: groupStrips.map((strip) => ({ width: strip.offsetWidth, truncated: cut(strip) })) },
+          { layout: 'strips', strips: groupStrips.map((strip) => ({ width: strip.offsetWidth, truncated: isCut(strip) })) },
           iconKeys,
           hasDefaultIcon,
         ))
@@ -57,7 +52,7 @@ export function fitTitles(view: HTMLElement) {
 
 function measureRow(row: HTMLElement) {
   const middle = (element: HTMLElement) => element.getBoundingClientRect().top + element.offsetHeight / 2
-  const title = row.querySelector<HTMLElement>('[data-title-text]')?.parentElement
+  const title = row.querySelector<HTMLElement>('[data-title]')
   const fader = row.querySelector<HTMLElement>('[role=slider]')!
   return {
     oneLine: !title || Math.abs(middle(title) - middle(row)) < 4,
@@ -69,13 +64,12 @@ function measureRow(row: HTMLElement) {
 /** 單一輸出：決定名稱欄；橫向時每一列平均分到剩下的空間。 */
 export function layOutSingle(view: HTMLElement) {
   fitTitles(view)
-  view.style.removeProperty('--row-height')
-  view.style.removeProperty('--master-row-height')
   const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
+  for (const row of rows) row.style.removeProperty('--row-height')
   const extra = extraRowHeight(view.clientHeight - (view.firstElementChild as HTMLElement).offsetHeight, rows.length)
-  const [row, master] = [false, true].map((isMaster) => rows.find((r) => r.hasAttribute('data-master') === isMaster))
-  if (row) view.style.setProperty('--row-height', `${row.offsetHeight + extra}px`)
-  if (master) view.style.setProperty('--master-row-height', `${master.offsetHeight + extra}px`)
+  // 樣式不同時每一列的高度也不同，先全部量完再改
+  const heights = rows.map((row) => row.offsetHeight + extra)
+  rows.forEach((row, index) => row.style.setProperty('--row-height', `${heights[index]}px`))
 }
 
 /** 目前畫面上推桿的高度：直向是推桿本身，橫向是整列。 */

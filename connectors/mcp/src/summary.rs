@@ -223,13 +223,14 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
     );
     if with_settings {
         summary["settings"] = state["settings"].clone();
-        summary["layouts"] = layouts(state);
+        summary["layouts"] = choices(state, "layouts");
+        summary["styles"] = choices(state, "styles");
     }
     summary
 }
 
-/// 總覽可以選的排法，以及各自的選項。
-fn layouts(state: &Json) -> Json {
+/// 插件提供、可以在設定選用的總覽排法或推桿樣式，以及各自的選項。
+fn choices(state: &Json, ability: &str) -> Json {
     let language = language::of(state);
     let list = |json: &Json| json.as_array().cloned().unwrap_or_default();
     // 插件自己提供的名稱，沒有這種語言時用英文
@@ -248,7 +249,7 @@ fn layouts(state: &Json) -> Json {
         set(&mut entry, "choices", &choices.collect(), &json!([]));
         entry
     };
-    let items = entries(state, "plugins").flat_map(|plugin| list(&plugin["layouts"]["items"]));
+    let items = entries(state, "plugins").flat_map(|plugin| list(&plugin[ability]["items"]));
     items
         .map(|item| {
             let options: Vec<_> = list(&item["options"]).into_iter().map(option).collect();

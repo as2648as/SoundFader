@@ -29,8 +29,8 @@ const html = (fake: Fake) => fake as unknown as HTMLElement
 test('左右聲道音量不同_合併顯示較大的那邊', () => {
   const board = boardWith([['a', 0], ['a', 1]])
   const [combined, left] = [element(), element()]
-  board.meter({ id: 'a', scale: 'linear', horizontal: false }, html(combined), null)
-  board.meter({ id: 'a', channel: 0, scale: 'linear', horizontal: false }, html(left), null)
+  board.cover({ id: 'a', scale: 'linear' }, () => false, html(combined))
+  board.cover({ id: 'a', channel: 0, scale: 'linear' }, () => false, html(left))
   board.receive(frame(1, [-30, -15]), 0)
   expect(combined.style.transform).toBe('scaleY(0.25)')
   expect(left.style.transform).toBe('scaleY(0.5)')
@@ -39,7 +39,7 @@ test('左右聲道音量不同_合併顯示較大的那邊', () => {
 test('單聲道來源_左右兩條相同', () => {
   const board = boardWith([['a', 0]])
   const right = element()
-  board.meter({ id: 'a', channel: 1, scale: 'linear', horizontal: true }, html(right), null)
+  board.cover({ id: 'a', channel: 1, scale: 'linear' }, () => true, html(right))
   board.receive(frame(1, [-30]), 0)
   expect(right.style.transform).toBe('scaleX(0.5)')
 })
@@ -48,8 +48,8 @@ test('第三聲道以後過載_合併的音量表與過載標示都看得出來'
   const board = boardWith([['a', 0], ['a', 1], ['a', 2], ['a', 3]])
   const [strip, combined, third] = [element(), element(), element()]
   board.overload(() => ['a'], html(strip))
-  board.meter({ id: 'a', scale: 'linear', horizontal: false }, html(combined), null)
-  board.meter({ id: 'a', channel: 2, scale: 'linear', horizontal: false }, html(third), null)
+  board.cover({ id: 'a', scale: 'linear' }, () => false, html(combined))
+  board.cover({ id: 'a', channel: 2, scale: 'linear' }, () => false, html(third))
   board.receive(frame(1, [-30, -30, 0, -30]), 0)
   expect(strip.hasAttribute('data-overload')).toBe(true)
   expect(combined.style.transform).toBe('scaleY(0)')
@@ -59,7 +59,7 @@ test('第三聲道以後過載_合併的音量表與過載標示都看得出來'
 test('音量表在推桿內_和推桿共用同一把尺', () => {
   const board = boardWith([['a', 0]])
   const cover = element()
-  board.meter({ id: 'a', scale: 'fader', horizontal: false }, html(cover), null)
+  board.cover({ id: 'a', scale: 'fader' }, () => false, html(cover))
   board.receive(frame(1, [0]), 0)
   expect(cover.style.transform).toBe('scaleY(0.25)')
 })
@@ -67,7 +67,8 @@ test('音量表在推桿內_和推桿共用同一把尺', () => {
 test('聲音停止_峰值線先停留 1.4 秒才落下', () => {
   const board = boardWith([['a', 0]])
   const [cover, peak] = [element(), element()]
-  board.meter({ id: 'a', scale: 'linear', horizontal: false }, html(cover), html(peak))
+  board.cover({ id: 'a', scale: 'linear' }, () => false, html(cover))
+  board.peak({ id: 'a', scale: 'linear' }, () => false, html(peak))
   board.receive(frame(1, [-30]), 0)
   board.receive(frame(1, [-60]), 1400)
   expect(peak.style.transform).toBe('translateY(50%)')
@@ -88,7 +89,7 @@ test('任一支推桿過載_標示過載並在峰值落下後取消', () => {
 test('元件移除後_不再更新該元素', () => {
   const board = boardWith([['a', 0]])
   const cover = element()
-  const stop = board.meter({ id: 'a', scale: 'linear', horizontal: false }, html(cover), null)
+  const stop = board.cover({ id: 'a', scale: 'linear' }, () => false, html(cover))
   stop()
   board.receive(frame(1, [0]), 0)
   expect(cover.style.transform).toBe('scaleY(1)')
@@ -97,10 +98,22 @@ test('元件移除後_不再更新該元素', () => {
 test('對照表已更換_丟掉用舊表編號的資料', () => {
   const board = boardWith([['a', 0]])
   const cover = element()
-  board.meter({ id: 'b', scale: 'linear', horizontal: false }, html(cover), null)
+  board.cover({ id: 'b', scale: 'linear' }, () => false, html(cover))
   board.setTable({ version: 2, columns: [{ id: 'b', channel: 0 }] })
   board.receive(frame(1, [-30]), 0)
   expect(cover.style.transform).toBe('scaleY(1)')
   board.receive(frame(2, [-30]), 0)
   expect(cover.style.transform).toBe('scaleY(0.5)')
+})
+
+test('中途改變方向_遮罩改成沿著另一個方向', () => {
+  const board = boardWith([['a', 0]])
+  const cover = element()
+  let horizontal = false
+  board.cover({ id: 'a', scale: 'linear' }, () => horizontal, html(cover))
+  board.receive(frame(1, [-30]), 0)
+  expect(cover.style.transform).toBe('scaleY(0.5)')
+  horizontal = true
+  board.receive(frame(1, [-30]), 33)
+  expect(cover.style.transform).toBe('scaleX(0.5)')
 })

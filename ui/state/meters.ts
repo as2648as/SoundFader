@@ -8,7 +8,6 @@ const FALL = 1.6
 const PEAK_HOLD_MS = 1400
 /** 變化小於這個比例看不出來，不更新畫面。 */
 const VISIBLE_CHANGE = 0.002
-const BREATHE_MS = 1800
 
 /** 0 dB 以上視為過載，見 docs/plugin-protocol.md。 */
 const OVERLOAD_DB = 0
@@ -165,41 +164,6 @@ export class MeterBoard {
     return this.#register(change)
   }
 
-  /** 音量表：遮罩蓋住沒有聲音的部分，峰值線移到最高點。 */
-  meter(target: MeterTarget & { horizontal: boolean }, cover: HTMLElement, peak: HTMLElement | null): () => void {
-    const id = key(target.id, target.channel)
-    let shown = -1
-    let shownPeak = -1
-    return this.#register(() => {
-      const meter = this.#levels.get(id)
-      const level = scaled(meter?.shown ?? SILENCE, target.scale)
-      if (Math.abs(level - shown) > VISIBLE_CHANGE || (level !== shown && (level === 0 || level === 1))) {
-        shown = level
-        cover.style.transform = target.horizontal ? `scaleX(${1 - level})` : `scaleY(${1 - level})`
-      }
-      if (!peak) return
-      const top = scaled(meter?.peak ?? SILENCE, target.scale)
-      if (top === shownPeak) return
-      shownPeak = top
-      peak.style.transform = `translateY(${(1 - top) * 100}%)`
-    })
-  }
-
-  /** 完整特效下，推桿色條跟著聲音變亮。 */
-  glow(id: string, scale: MeterTarget['scale'], element: HTMLElement): () => void {
-    let shown = -1
-    const stop = this.#register(() => {
-      const level = Math.round(scaled(this.#levels.get(id)?.shown ?? SILENCE, scale) * 50) / 50
-      if (level === shown) return
-      shown = level
-      element.style.opacity = String(0.5 + level * 0.4)
-    })
-    return () => {
-      stop()
-      element.style.opacity = ''
-    }
-  }
-
   /** 任一個過載的狀態改變時呼叫。 */
   watchOverload(ids: () => readonly string[], change: (overloaded: boolean) => void): () => void {
     let shown = false
@@ -217,17 +181,6 @@ export class MeterBoard {
     return () => {
       stop()
       element.toggleAttribute('data-overload', false)
-    }
-  }
-
-  /** 靜音鈕的明暗。CSS 無限動畫會讓 CPU 從約 1% 升到 4%，所以和音量表一起更新。 */
-  breathe(element: HTMLElement): () => void {
-    const stop = this.#register((now) => {
-      element.style.opacity = (0.7 + 0.3 * Math.cos(((now % BREATHE_MS) / BREATHE_MS) * 2 * Math.PI)).toFixed(3)
-    })
-    return () => {
-      stop()
-      element.style.opacity = ''
     }
   }
 }

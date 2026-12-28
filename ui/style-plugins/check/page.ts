@@ -1,12 +1,10 @@
 /** 檢查用的頁面提供給 scripts/check-styles.ts 的接口，以及舞台上的一種情況。 */
 import type { ChannelView } from '../../state/view.ts'
-import type { FaderStyleProps, Place, ReadyStyle } from '../api.ts'
+import type { Place } from '../api.ts'
 
 export interface Scene {
   /** 不重複；換成新的名稱就會重新建立。 */
   name: string
-  style: ReadyStyle
-  options: FaderStyleProps['options']
   channel: ChannelView
   horizontal: boolean
   place: Place

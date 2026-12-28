@@ -1,9 +1,14 @@
 import { expect, test } from 'vitest'
-import { formsOf, sizesOf, type Content } from './group-size.ts'
+import { barSize } from '../style-plugins/kit/bar-size.ts'
+import { formsOf, sizesOf, type Content, type StripSize } from './group-size.ts'
 
-const text = { isMaster: false, iconOnly: false }
-const icon = { isMaster: false, iconOnly: true }
-const master = { isMaster: true, iconOnly: false }
+const bar =
+  (master: boolean, iconOnly: boolean): StripSize =>
+  (situation) =>
+    barSize({ ...situation, master, iconOnly })
+const [text, icon, master] = [bar(false, false), bar(false, true), bar(true, false)]
+/** 寬 130、高 220 的旋鈕，高度固定；橫向高 60。 */
+const knob: StripSize = ({ horizontal }) => (horizontal ? { min: [200, 60], natural: [300, 60] } : { min: [130, 220], natural: [130, 220] })
 const content = (strips: Content['strips'], change: Partial<Content> = {}): Content => ({
   strips,
   masterOnly: false,
@@ -33,4 +38,17 @@ test('量到高度後_最矮的高度不會切掉內容', () => {
   // 橫向可以在群組裡捲動，折疊的只有一列
   expect(least('rows', content([text, master]))).toBe(94)
   expect(least('rows', content([master], { masterOnly: true }))).toBe(400)
+})
+
+test('混用不同大小的樣式_直向以最高的決定高度，橫向每一列各自相加', () => {
+  const mixed = content([text, knob, master])
+  // 18 + 90 + 136 + 106；最高的是直條的 284，可以縮到旋鈕的 220
+  expect(sizesOf('strips', mixed)).toMatchObject({ min: { height: 54 + 220 }, natural: { width: 350, height: 54 + 284 } })
+  // 48 + 46 + 60 + 56；捲動時至少看得到旋鈕的一列
+  expect(sizesOf('rows', mixed)).toMatchObject({ min: { height: 48 + 60 }, natural: { height: 210 } })
+})
+
+test('全部是高度固定的樣式_不能拉高也不能縮短', () => {
+  const { min, natural, max } = sizesOf('strips', content([knob, knob]))
+  expect([min.height, natural.height, max.height]).toEqual([274, 274, 274])
 })

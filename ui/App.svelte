@@ -187,7 +187,6 @@
 <div
   class="app"
   lang={language}
-  data-effects={settings?.effects}
   style:--live={settings?.accent}
   style:--on-live={onAccent}
   bind:this={root}
@@ -300,7 +299,12 @@
       />
     {/if}
 
-    {#if failedLayout}
+    {#if panel.failedStyle}
+      <Notice
+        text={t('styleFailed', { name: textOf(panel.failedStyle.name, locale.current) })}
+        onclose={() => (panel.failedStyle = null)}
+      />
+    {:else if failedLayout}
       {const name = $derived(textOf(failedLayout.name, locale.current))}
       <Notice
         text={t('layoutFailed', { name })}

@@ -118,7 +118,7 @@ fn 復原AI的改動_保留使用者之後的修改() {
         { "method": "fader.update", "params": { "id": music, "name": "AI 取的名字", "color": "#112233" } },
         { "method": "fader.set", "params": { "id": music, "db": -20 } },
         { "method": "fader.mute", "params": { "id": music, "mute": true } },
-        { "method": "settings.update", "params": { "step": 3, "ticks": false } },
+        { "method": "settings.update", "params": { "step": 3, "soloButton": false } },
     ]});
     let applied = accept(&mut rig, ai, changes);
 
@@ -138,7 +138,7 @@ fn 復原AI的改動_保留使用者之後的修改() {
     assert_eq!(fader["db"], -8.0);
     assert_eq!(fader["mute"], false);
     assert_eq!(state["settings"]["step"], 2.0);
-    assert_eq!(state["settings"]["ticks"], true);
+    assert_eq!(state["settings"]["soloButton"], true);
     assert!(state["faders"][&mic].is_object());
 }
 

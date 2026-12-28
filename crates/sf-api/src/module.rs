@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
-use sf_core::is_layout_id;
+use sf_core::is_item_id;
 
 use crate::ApiError;
 
@@ -91,7 +91,7 @@ impl ModuleView {
         };
         let ids: BTreeSet<&String> = items.iter().map(|item| &item.id).collect();
         let is_own = |id: &str| {
-            is_layout_id(id) && id.split_once('/').is_some_and(|(owner, _)| owner == plugin)
+            is_item_id(id) && id.split_once('/').is_some_and(|(owner, _)| owner == plugin)
         };
         if ids.len() != items.len() || !ids.into_iter().all(|id| is_own(id)) {
             return Err(ApiError::invalid("項目的識別碼不正確或重複"));

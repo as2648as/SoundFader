@@ -44,6 +44,8 @@
     mute: panel.setMute,
     solo: panel.setSolo,
     menu: onchannelmenu,
+    styleFailed: panel.styleFailed,
+    styleShown: panel.styleShown,
     edit: editor.active
       ? {
           selected: editor.selection?.kind === 'channel' ? editor.selection.id : null,
@@ -67,9 +69,8 @@
   /** 單一輸出的內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
   function arrange(view: HTMLElement) {
     void [shape, locale.current]
-    if (!single) return
+    if (!single || !group || panel.stylePending) return
     const update = () => {
-      if (!group) return
       layOutSingle(view)
       fadeEdges(view)
     }
@@ -85,10 +86,9 @@
       JSON.stringify([
         direction,
         settings.align,
-        settings.faderStyle,
         settings.soloButton,
         editor.active,
-        group && [group.id, group.name, group.hidden, group.titleOptions, group.channels.map((c) => [c.title, c.titleStyle, c.missing])],
+        group && [group.id, group.name, group.hidden, group.titleOptions, group.channels.map((c) => [c.title, c.titleStyle, c.missing, c.style.id, c.styleOptions])],
       ]),
   )
 
@@ -140,8 +140,10 @@
               <span>{t('allHidden')}</span>
               <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
             </div>
+          {:else if panel.stylePending}
+            <!-- 馬上就會載入完成，先不要閃過別種樣式 -->
           {:else if single}
-            <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
+            <OutputGroup {group} {direction} look={settings} {events} place="single" />
           {:else if !panel.layoutPending}
             <Overview {panel} {events} onmenu={onchannelmenu} onproblem={onlayoutproblem} />
           {/if}

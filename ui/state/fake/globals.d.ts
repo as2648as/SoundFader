@@ -1,4 +1,5 @@
-import type { LayoutPlugin } from '../../layout-plugins/api.ts'
+import type { LayoutPlugin, OptionValue } from '../../layout-plugins/api.ts'
+import type { ReadyStyle } from '../../style-plugins/api.ts'
 import type { Panel } from '../panel.svelte.ts'
 import type { FakeCore, StillLevels } from './core.ts'
 import type { FakeScenery } from './scenery.ts'
@@ -14,6 +15,10 @@ declare global {
     extraLayouts?: LayoutPlugin[]
     /** 外部插件提供的排法。 */
     externalLayouts?: LayoutPlugin[]
+    /** 外部插件提供的樣式。 */
+    externalStyles?: ReadyStyle[]
+    /** 全部推桿改用內建的一種樣式，並改它的選項。 */
+    useStyle: (key: string, options?: Record<string, OptionValue>) => void
     /** 關閉視窗後怎麼離開。 */
     left?: 'tray' | 'quit'
   }

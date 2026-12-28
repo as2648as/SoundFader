@@ -140,7 +140,7 @@ test.describe('推桿與總推桿', () => {
     await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示' }).uncheck()
     const last = page.locator('[data-channel]').last()
     await expect(last).toHaveAttribute('data-channel', 'f1')
-    await expect(last).toHaveCSS('border-style', 'dashed')
+    await expect(last.locator('.body > *')).toHaveCSS('border-style', 'dashed')
     await page.getByRole('button', { name: '完成' }).click()
     await expect(panel.channel('f1')).toHaveCount(0)
     await panel.startEditing()

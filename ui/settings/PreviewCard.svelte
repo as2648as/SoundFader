@@ -1,22 +1,21 @@
 <script lang="ts">
-  import ChannelRow from '../components/ChannelRow.svelte'
-  import ChannelStrip from '../components/ChannelStrip.svelte'
   import { provideMeters } from '../components/context.ts'
+  import Slot from '../components/fader/Slot.svelte'
   import { titleColumnWidth } from '../layout/titles.ts'
-  import type { Settings } from '../state/api.ts'
   import type { MeterBoard } from '../state/meters.ts'
+  import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, ChannelView } from '../state/view.ts'
 
   interface Props {
     /** 建立後不會更換。 */
     board: MeterBoard
     channels: [fader: ChannelView, master: ChannelView]
-    settings: Settings
+    panel: Panel
     /** 窄視窗只有橫向推桿，過載要看總輸出那一列。 */
     showMasterRow: boolean
   }
 
-  let { board, channels, settings, showMasterRow }: Props = $props()
+  let { board, channels, panel, showMasterRow }: Props = $props()
 
   // svelte-ignore state_referenced_locally
   provideMeters(board)
@@ -33,20 +32,29 @@
 
   const ignore = () => {}
   /** 預覽不接受操作，不會影響實際音量。 */
-  const events: ChannelEvents = { hold: ignore, level: ignore, mute: ignore, solo: ignore, menu: ignore }
+  const events: ChannelEvents = $derived({
+    hold: ignore,
+    level: ignore,
+    mute: ignore,
+    solo: ignore,
+    menu: ignore,
+    styleFailed: panel.styleFailed,
+    styleShown: panel.styleShown,
+  })
+  const twoLines = $derived(channels.some(({ titleStyle }) => titleStyle === 'both'))
 </script>
 
 <div class="card" inert>
   <div class="strips">
     {#each channels as channel (channel.id)}
-      <ChannelStrip {channel} look={settings} effects={settings.effects} {events} compact />
+      <Slot {channel} look={panel.settings} {events} horizontal={false} place="group" {twoLines} />
     {/each}
   </div>
   <div class="rows" {@attach fitNames}>
-    <ChannelRow channel={channels[0]} look={settings} effects={settings.effects} {events} compact />
+    <Slot channel={channels[0]} look={panel.settings} {events} horizontal place="group" />
     {#if showMasterRow}
       <div class="master">
-        <ChannelRow channel={channels[1]} look={settings} effects={settings.effects} {events} compact />
+        <Slot channel={channels[1]} look={panel.settings} {events} horizontal place="group" />
       </div>
     {/if}
   </div>

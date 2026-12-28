@@ -21,9 +21,10 @@ import type {
   Source,
 } from '../api.ts'
 
-/** 內建的排法插件；識別碼和正式的相同，才能用同樣的預設值。 */
+/** 內建的排法與樣式插件；識別碼和正式的相同，才能用同樣的預設值。 */
 export const LAYOUTS = 'soundfader.layouts'
-export type PluginId = 'matrix' | 'windows' | typeof LAYOUTS
+export const STYLES = 'soundfader.styles'
+export type PluginId = 'matrix' | 'windows' | typeof LAYOUTS | typeof STYLES
 export type SourceId = 'mic' | 'sys' | 'chat' | 'web' | 'film' | 'game'
 
 /** 依序是繁中、簡中、日文、英文，模擬插件自己提供的翻譯。 */
@@ -82,6 +83,7 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     noReply: ['Matrix 沒有回應', 'Matrix 没有响应', 'Matrix の応答なし', 'No reply from Matrix'],
   },
   [LAYOUTS]: { name: ['基本排法', '基本排法', '基本の配置', 'Basic layouts'] },
+  [STYLES]: { name: ['基本樣式', '基本样式', '基本のスタイル', 'Basic styles'] },
   windows: {
     speakers: ['喇叭', '扬声器', 'スピーカー', 'Speakers'],
     headphones: ['耳機', '耳机', 'ヘッドホン', 'Headphones'],
@@ -162,22 +164,25 @@ export const UNROUTED: readonly [group: string, source: SourceId][] = [
   ['vmic', 'web'],
 ]
 
+const LOADING: Module = { state: 'loading', load: 1, problem: null, items: [] }
+
 export const plugin = (id: PluginId): Plugin => ({
   id,
-  name: { matrix: 'Matrix', windows: 'Windows', [LAYOUTS]: say(LAYOUTS, 'name') }[id],
+  name: { matrix: 'Matrix', windows: 'Windows', [LAYOUTS]: say(LAYOUTS, 'name'), [STYLES]: say(STYLES, 'name') }[id],
   version: '0.1.0',
   builtin: true,
-  order: ['windows', 'matrix', LAYOUTS].indexOf(id),
+  order: ['windows', 'matrix', LAYOUTS, STYLES].indexOf(id),
   enabled: true,
-  ...(id === LAYOUTS
-    ? { provides: ['layouts'], state: 'active', layouts: { state: 'loading', load: 1, problem: null, items: [] } }
-    : { provides: ['device'], state: 'connected', layouts: null }),
+  provides: [id === LAYOUTS ? 'layouts' : id === STYLES ? 'styles' : 'device'],
+  state: id === LAYOUTS || id === STYLES ? 'active' : 'connected',
+  layouts: id === LAYOUTS ? LOADING : null,
+  styles: id === STYLES ? LOADING : null,
   reason: null,
   warning: false,
   ...NO_PAGE,
 })
 
-/** 停用時的排法。 */
+/** 停用時的排法或樣式。 */
 export const NO_MODULE: Module = { state: 'disabled', load: null, problem: null, items: [] }
 
 /** 插件沒有執行時的設定頁。 */
@@ -285,7 +290,7 @@ export const windowsPage = (device: string, communications: string) => ({
   ],
 })
 
-const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0, [LAYOUTS]: 0 }
+const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0, [LAYOUTS]: 0, [STYLES]: 0 }
 
 export const fader = (
   id: string,
@@ -682,12 +687,9 @@ export const DEFAULT_SETTINGS: Settings = {
   acrylicTransparency: 35,
   image: { name: null, fit: 'fill', zoom: 100, x: 50, y: 50, blur: 0, dim: 60, saturation: 100 },
   accent: '#35e0c2',
-  effects: 'full',
   title: null,
-  faderStyle: 'meterInside',
-  knob: 'glass',
-  meterChannels: 'merged',
-  ticks: true,
+  style: `${STYLES}/inside`,
+  styleOptions: {},
   soloButton: true,
   previewOpen: true,
   step: 1,

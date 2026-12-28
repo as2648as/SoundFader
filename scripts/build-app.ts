@@ -24,6 +24,7 @@ export async function buildApp() {
   await buildPlugin('matrix', { folder, startArguments: ['--real'] })
   await buildPlugin('windows', { folder })
   await buildPlugin('layouts', { folder })
+  await buildPlugin('styles', { folder })
 }
 
 if (import.meta.main) {

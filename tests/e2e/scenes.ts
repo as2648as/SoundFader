@@ -335,7 +335,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { fs: 'split', mc: 'lr' }),
-    ours: () => window.panel.updateSettings({ faderStyle: 'split', meterChannels: 'split' }),
+    ours: () => window.useStyle('beside', { channels: 'split' }),
   },
   {
     name: 'meter-separate-horizontal',
@@ -346,12 +346,10 @@ export const SCENES: Scene[] = [
       Object.assign(window.mockup.state, { fs: 'split', mc: 'lr' })
       window.mockup.state.dirs.focus = 'h'
     },
-    ours: () =>
-      window.panel.updateSettings({
-        faderStyle: 'split',
-        meterChannels: 'split',
-        directions: { single: 'horizontal' },
-      }),
+    ours: () => {
+      window.useStyle('beside', { channels: 'split' })
+      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+    },
   },
   {
     name: 'meter-first-vertical',
@@ -359,7 +357,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { fs: 'slim', mc: 'lr' }),
-    ours: () => window.panel.updateSettings({ faderStyle: 'meterFirst', meterChannels: 'split' }),
+    ours: () => window.useStyle('meter', { channels: 'split' }),
   },
   {
     name: 'meter-first-horizontal',
@@ -370,7 +368,10 @@ export const SCENES: Scene[] = [
       window.mockup.state.fs = 'slim'
       window.mockup.state.dirs.focus = 'h'
     },
-    ours: () => window.panel.updateSettings({ faderStyle: 'meterFirst', directions: { single: 'horizontal' } }),
+    ours: () => {
+      window.useStyle('meter')
+      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+    },
   },
   {
     name: 'meter-separate-overview',
@@ -381,8 +382,10 @@ export const SCENES: Scene[] = [
       Object.assign(window.mockup.state, { view: 'all', fs: 'split' })
       window.mockup.state.dirs.all = 'v'
     },
-    ours: () =>
-      window.panel.updateSettings({ view: 'overview', faderStyle: 'split', directions: { overview: 'vertical' } }),
+    ours: () => {
+      window.useStyle('beside')
+      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+    },
   },
   {
     name: 'cap-line-no-ticks',
@@ -390,7 +393,10 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { kn: 'line', tk: false, so: false }),
-    ours: () => window.panel.updateSettings({ knob: 'line', ticks: false, soloButton: false }),
+    ours: () => {
+      window.useStyle('inside', { cap: 'line', ticks: false })
+      window.panel.updateSettings({ soloButton: false })
+    },
   },
   {
     name: 'cap-arrows-horizontal',
@@ -401,7 +407,10 @@ export const SCENES: Scene[] = [
       window.mockup.state.kn = 'ptr'
       window.mockup.state.dirs.focus = 'h'
     },
-    ours: () => window.panel.updateSettings({ knob: 'arrows', directions: { single: 'horizontal' } }),
+    ours: () => {
+      window.useStyle('inside', { cap: 'arrows' })
+      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+    },
   },
   {
     name: 'cap-arrows-vertical',
@@ -409,7 +418,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => (window.mockup.state.kn = 'ptr'),
-    ours: () => window.panel.updateSettings({ knob: 'arrows' }),
+    ours: () => window.useStyle('inside', { cap: 'arrows' }),
   },
   {
     name: 'title-icon-and-text',
@@ -452,7 +461,10 @@ export const SCENES: Scene[] = [
       window.mockup.state.fx = 'lite'
       window.mockup.state.dirs.focus = 'h'
     },
-    ours: () => window.panel.updateSettings({ effects: 'subtle', directions: { single: 'horizontal' } }),
+    ours: () => {
+      window.useStyle('inside', { effects: 'subtle' })
+      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+    },
   },
   {
     name: 'overload-off',
@@ -460,7 +472,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: OVERLOAD,
     mockup: () => (window.mockup.state.fx = 'off'),
-    ours: () => window.panel.updateSettings({ effects: 'off' }),
+    ours: () => window.useStyle('inside', { effects: 'off' }),
   },
   {
     name: 'plugin-offline',

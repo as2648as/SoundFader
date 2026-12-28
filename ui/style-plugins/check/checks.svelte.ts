@@ -11,7 +11,7 @@ const USUAL_DB = -20
 const OVERLOAD_DB = 3
 const FRAME_MS = 33
 
-const CHANNEL: ChannelView = {
+const CHANNEL: Omit<ChannelView, 'style' | 'styleOptions'> = {
   id: '',
   isMaster: false,
   title: 'Music',
@@ -89,7 +89,8 @@ function optionSets(options: Option[] = []): { name: string; values: FaderStyleP
 
 const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
 
-type Wanted = Pick<Scene, 'name'> & Partial<Scene> & { change?: Partial<ChannelView>; size?: 'min' | 'natural' }
+type Wanted = Pick<Scene, 'name'> &
+  Partial<Scene> & { change?: Partial<ChannelView>; options?: FaderStyleProps['options']; size?: 'min' | 'natural' }
 
 export class StyleChecks {
   readonly board = new MeterBoard()
@@ -117,12 +118,15 @@ export class StyleChecks {
   async #show(style: ReadyStyle, wanted: Wanted[], levels: Record<string, number> = {}) {
     this.#round++
     this.#failures.clear()
-    this.scenes = wanted.map(({ name, change, size = 'natural', ...rest }) => {
+    const usual = optionSets(style.options)[0].values
+    this.scenes = wanted.map(({ name, change, options = usual, size = 'natural', ...rest }) => {
       const key = `${this.#round} ${name}`
-      const channel = { ...CHANNEL, ...change, id: key }
       const { horizontal = false, place = 'group' } = rest
+      // 折疊的群組只剩總輸出
+      const isMaster = place === 'folded' || place === 'line'
+      const channel = { ...CHANNEL, isMaster, ...change, id: key, style, styleOptions: options }
       const [width, height] = style.size(shapeOf(channel, { horizontal, place, fixed: null }))[size]
-      return { options: optionSets(style.options)[0].values, width, height, ...rest, name: key, style, channel, horizontal, place }
+      return { width, height, ...rest, name: key, channel, horizontal, place }
     })
     this.#levels = Object.fromEntries(wanted.map(({ name }) => [`${this.#round} ${name}`, levels[name] ?? USUAL_DB]))
     const columns = this.scenes.map(({ channel }) => ({ id: channel.id, channel: 0 }))

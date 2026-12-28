@@ -147,7 +147,6 @@ export class OverviewLayout {
       card.style.removeProperty('height')
       card.removeAttribute('data-short')
     }
-    for (const name of ['--row-height', '--master-row-height']) view.style.removeProperty(name)
     fitTitles(view)
     const inputs = parts.map(({ input, contents }) => ({
       ...input,

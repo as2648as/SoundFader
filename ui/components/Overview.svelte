@@ -5,6 +5,7 @@
   import { textOf, type ContentOf } from '../layout/arranging.ts'
   import { formFor } from '../layout/fallback.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
+  import { shapeOf } from './fader/channel.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'
   import { GroupDrag } from './edit/group-drag.svelte.ts'
@@ -33,6 +34,11 @@
   const direction = $derived(settings.directions.overview)
   /** 使用者固定的推桿高度，只適用狀態列選的方向；null 是自動。 */
   const height = $derived(plugin.usesFaderHeight ? settings.heights[direction] : null)
+
+  const fixed = $derived({
+    vertical: direction === 'vertical' ? height : null,
+    horizontal: direction === 'horizontal' ? height : null,
+  })
 
   let cards: HTMLElement
   const uid = $props.id()
@@ -74,11 +80,8 @@
     const { shown, masterOnly } = splitFaders({ folded, channels }, picked)
     return {
       masterOnly,
-      strips: shown.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
-      fixed: {
-        vertical: direction === 'vertical' ? height : null,
-        horizontal: direction === 'horizontal' ? height : null,
-      },
+      strips: shown.map((channel) => (situation) => channel.style.size(shapeOf(channel, situation))),
+      fixed,
     }
   }
 
@@ -135,14 +138,13 @@
   const shape = $derived(
     JSON.stringify([
       height,
-      settings.faderStyle,
       settings.soloButton,
       editor.active,
       panel.groups.map((group) => [
         group.name,
         group.titleOptions,
         steadyFaders(group),
-        group.channels.map(({ title, titleStyle, missing }) => [title, titleStyle, missing]),
+        group.channels.map(({ title, titleStyle, missing, style, styleOptions }) => [title, titleStyle, missing, style.id, styleOptions]),
       ]),
     ]),
   )
@@ -270,10 +272,9 @@
         channels={shown}
         direction={form === 'strips' ? 'vertical' : 'horizontal'}
         look={settings}
-        effects={settings.effects}
         events={channelEvents}
-        compact
-        folded={masterOnly}
+        place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
+        fixed={fixed[form === 'strips' ? 'vertical' : 'horizontal']}
       />
       {#if edit.resize && !group.hidden}
         <span
@@ -377,25 +378,15 @@
       overflow: hidden auto;
     }
 
-    :global([data-row]) {
-      flex: 1 0 auto;
-    }
   }
 
+  /* 每一列都一起拉高，但不超過這個高度；樣式本來就比較高的不縮小 */
   .auto .rows :global([data-row]) {
-    max-height: 76px;
+    max-height: max(76px, var(--natural-height));
   }
 
-  .cards:not(.auto) .rows {
-    --row-height: var(--height);
-    --master-row-height: calc(var(--height) + 10px);
-  }
-
-  /* 側欄的一行：比折疊的橫向群組更窄更矮，但仍顯示音量 */
+  /* 側欄的一行 */
   .card.line {
-    --folded-columns: minmax(0, 1fr) 34px 30px;
-    --folded-height: 32px;
-    --folded-level: grid;
     --folded-title-margin: 0;
 
     padding: 5px 8px;

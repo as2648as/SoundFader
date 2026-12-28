@@ -55,6 +55,7 @@ fn folder(plugin: &str, ability: Ability) -> String {
     let ability = match ability {
         Ability::Device => "device",
         Ability::Layouts => "layouts",
+        Ability::Styles => "styles",
     };
     format!("/{plugin}/{ability}/")
 }

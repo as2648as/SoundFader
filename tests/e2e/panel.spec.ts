@@ -142,7 +142,7 @@ test.describe('推桿', () => {
     await expect(tab).toHaveCSS('opacity', '0.55')
     await expect(tab).toHaveAttribute('title', /裝置離線或已移除/)
     await expect(panel.channel('f1')).toHaveCSS('opacity', '0.45')
-    await expect(panel.channel('f1')).toHaveCSS('border-style', 'dashed')
+    await expect(panel.frame('f1')).toHaveCSS('border-style', 'dashed')
     for (const button of await panel.channel('f1').getByRole('button', { name: /靜音|獨奏/ }).all())
       await expect(button).toBeDisabled()
     await expect(panel.level('f1')).toBeDisabled()
@@ -150,7 +150,7 @@ test.describe('推桿', () => {
 
   test('裝置被移除_顯示虛線框並鎖住', async ({ panel, page }) => {
     await page.evaluate(() => window.fakeCore.setUnplugged(true))
-    await expect(panel.channel('f1')).toHaveCSS('border-style', 'dashed')
+    await expect(panel.frame('f1')).toHaveCSS('border-style', 'dashed')
     await expect(panel.level('f1')).toBeDisabled()
   })
 })

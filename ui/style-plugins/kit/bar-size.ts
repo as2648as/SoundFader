@@ -5,7 +5,7 @@ const OTHERS = 134
 const FADER = { usual: 150, least: 56, single: 100 }
 
 /** 直向的寬度：[總輸出, 名稱, 只有圖示, 總輸出最窄, 其他最窄]。 */
-const WIDTHS = { single: [124, 108, 92, 72, 58], group: [100, 84, 76, 68, 54], folded: [124, 124, 124, 68, 68] } as const
+const WIDTHS = { single: [124, 108, 92, 60, 60], group: [100, 84, 76, 68, 54], folded: [124, 124, 124, 68, 68] } as const
 /** 橫向每一列的高度與最窄的寬度；總輸出比較高。 */
 const ROWS = { single: 56, group: 46, folded: 40, line: 32 }
 const ROW_WIDTHS = { single: 240, group: 132, folded: 132, line: 132 }

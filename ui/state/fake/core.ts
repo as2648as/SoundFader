@@ -32,6 +32,7 @@ import {
 import {
   DEFAULT_SETTINGS,
   SOURCES,
+  STYLES,
   UNROUTED,
   DEVICE_NAMES,
   TWELVE_OUTPUTS,
@@ -152,7 +153,7 @@ export class FakeCore implements Connection {
     const byId = <T extends { id: string }>(items: T[]) => Object.fromEntries(items.map((item) => [item.id, item]))
     this.#state = {
       rev: 1,
-      plugins: byId([plugin('matrix'), plugin(LAYOUTS)]),
+      plugins: byId([plugin('matrix'), plugin(LAYOUTS), plugin(STYLES)]),
       groups: byId(groups),
       faders: byId(faders),
       pads: byId(defaultPads(this.#systemLocale)),
@@ -673,18 +674,20 @@ export class FakeCore implements Connection {
     return language === 'system' ? this.#systemLocale : language
   }
 
-  /** 上次使用這個插件的排法時畫面停住了。 */
-  setStuck(id: string) {
+  /** 上次使用這個插件的排法或樣式時畫面停住了。 */
+  setStuck(id: string, ability: 'layouts' | 'styles' = 'layouts') {
     this.#scene(() => {
-      this.#state.plugins[id].layouts = { ...NO_MODULE, state: 'failed', problem: 'stuck' }
+      this.#state.plugins[id][ability] = { ...NO_MODULE, state: 'failed', problem: 'stuck' }
     })
   }
 
   #loads = 1
 
-  /** 開放畫面重新載入插件的排法。 */
-  #publish({ layouts }: Plugin) {
-    if (layouts) Object.assign(layouts, { state: 'loading', load: ++this.#loads, problem: null, items: [] })
+  /** 開放畫面重新載入插件的排法與樣式。 */
+  #publish(plugin: Plugin) {
+    for (const ability of ['layouts', 'styles'] as const) {
+      if (plugin[ability]) plugin[ability] = { state: 'loading', load: ++this.#loads, problem: null, items: [] }
+    }
   }
 
   // ---- 情境：由預覽頁與測試觸發 ----
@@ -1173,12 +1176,12 @@ export class FakeCore implements Connection {
     'plugin.disable': ({ id }) => {
       const plugin = this.#state.plugins[id]
       Object.assign(plugin, { enabled: false, state: 'disabled' })
-      if (plugin.layouts) plugin.layouts = { ...NO_MODULE }
+      for (const ability of ['layouts', 'styles'] as const) if (plugin[ability]) plugin[ability] = { ...NO_MODULE }
       return {}
     },
     'plugin.restart': ({ id }) => {
       const plugin = this.#state.plugins[id]
-      if (plugin.layouts?.state === 'failed') this.#publish(plugin)
+      if ([plugin.layouts, plugin.styles].some((module) => module?.state === 'failed')) this.#publish(plugin)
       else plugin.state = 'connected'
       return {}
     },
@@ -1196,6 +1199,7 @@ export class FakeCore implements Connection {
         provides: this.chosenAbilities,
         state: 'disabled',
         layouts: this.chosenAbilities.includes('layouts') ? { ...NO_MODULE } : null,
+        styles: this.chosenAbilities.includes('styles') ? { ...NO_MODULE } : null,
       }
       return { id: 'external' }
     },
@@ -1239,24 +1243,25 @@ export class FakeCore implements Connection {
       else this.trials.delete(plugin)
       return {}
     },
-    'page.module': ({ plugin, load, items }) => {
-      const { layouts } = this.#state.plugins[plugin]
-      if (layouts?.load !== load) return {}
-      if (items) Object.assign(layouts, { state: 'ready', items })
-      else Object.assign(layouts, { state: 'failed', load: null, problem: 'invalid' })
+    'page.module': ({ plugin, ability, load, items }) => {
+      const current = this.#state.plugins[plugin][ability]
+      if (current?.load !== load) return {}
+      this.#state.plugins[plugin][ability] = items
+        ? { ...current, state: 'ready', items }
+        : { ...current, state: 'failed', load: null, problem: 'invalid' }
       return {}
     },
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { directions, heights, image, layoutOptions, summaries, ...rest } = change
+      const { directions, heights, image, layoutOptions, styleOptions, summaries, ...rest } = change
       Object.assign(settings, rest)
       Object.assign(settings.directions, directions)
       Object.assign(settings.heights, heights)
       Object.assign(settings.image, image)
       Object.assign(settings.summaries, summaries)
-      for (const [id, options] of Object.entries(layoutOptions ?? {})) {
-        settings.layoutOptions[id] = { ...settings.layoutOptions[id], ...options }
+      for (const [saved, changed] of [[settings.layoutOptions, layoutOptions], [settings.styleOptions, styleOptions]] as const) {
+        for (const [id, options] of Object.entries(changed ?? {})) saved[id] = { ...saved[id], ...options }
       }
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()

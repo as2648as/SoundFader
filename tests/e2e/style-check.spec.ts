@@ -1,5 +1,7 @@
 /** 樣式的合格測試：沒有問題的都要通過，壞掉的一定要說出原因，寫插件的人才知道要改哪裡。 */
 import { expect, test } from '@playwright/test'
+import path from 'node:path'
+import { buildStyles } from '../../scripts/build-plugin.ts'
 import { checkStyles, type Finding } from '../../scripts/check-styles.ts'
 import { plainStyle, styleModule } from './fake-styles.ts'
 
@@ -12,6 +14,11 @@ test('主程式的備用樣式_全部通過', async ({ page }) => {
   const findings = await checkStyles(page, ID, null)
   expect(problemsOf(findings)).toEqual([])
   expect(findings.length).toBeGreaterThan(8)
+})
+
+test('內建樣式_全部通過', async ({ page }) => {
+  const code = await buildStyles(path.join(import.meta.dirname, '../../plugins/styles'), 'styles.js')
+  expect(problemsOf(await checkStyles(page, 'soundfader.styles', code))).toEqual([])
 })
 
 test('不使用 Svelte 的樣式_全部通過', async ({ page }) => {

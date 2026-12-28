@@ -101,12 +101,15 @@
       {/if}
     </div>
   {/if}
-  {#if plugin.layouts?.problem}
-    <div class="state" role="status">
-      <p>{t('layouts.failed', { plugin: name })}<small>{t(`layouts.failed.${plugin.layouts.problem}`)}</small></p>
-      <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
-    </div>
-  {/if}
+  {#each ['layouts', 'styles'] as const as ability (ability)}
+    {const problem = $derived(plugin[ability]?.problem)}
+    {#if problem}
+      <div class="state" role="status">
+        <p>{t(`${ability}.failed`, { plugin: name })}<small>{t(`module.failed.${problem}`)}</small></p>
+        <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
+      </div>
+    {/if}
+  {/each}
   {#if plugin.enabled}
     {#if plugin.refused}
       <small class="note failed">{t('settingsNotUsed', { reason: say(plugin.refused) })}</small>

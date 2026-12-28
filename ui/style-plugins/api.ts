@@ -83,6 +83,8 @@ export interface Channel {
   hasMute: boolean
   /** 總輸出沒有獨奏，使用者也可以在設定關掉。 */
   hasSolo: boolean
+  /** 同一組的其他推桿有獨奏按鈕；橫向時總輸出也要留位置，各列才會對齊。 */
+  soloSpace: boolean
   muted: boolean
   soloed: boolean
   /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */

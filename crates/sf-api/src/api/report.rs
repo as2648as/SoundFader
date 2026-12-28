@@ -20,7 +20,14 @@ impl Api {
             if !self.enabled.contains(id) {
                 continue;
             }
-            conditions.extend(self.module_condition(id, info));
+            conditions.extend(
+                [
+                    (Ability::Layouts, "layouts.failed"),
+                    (Ability::Styles, "styles.failed"),
+                ]
+                .into_iter()
+                .filter_map(|(ability, kind)| self.module_condition(id, info, ability, kind)),
+            );
             if !info.has_device() {
                 continue;
             }
@@ -55,15 +62,20 @@ impl Api {
         conditions
     }
 
-    /// 排法不能使用；同一個插件的裝置照常運作。
-    fn module_condition(&self, id: &str, info: &PluginInfo) -> Option<(String, Message)> {
-        let module = self.modules.get(&(id.to_owned(), Ability::Layouts))?;
+    /// 排法或樣式不能使用；同一個插件的其他能力照常運作。
+    fn module_condition(
+        &self,
+        id: &str,
+        info: &PluginInfo,
+        ability: Ability,
+        kind: &str,
+    ) -> Option<(String, Message)> {
+        let module = self.modules.get(&(id.to_owned(), ability))?;
         let reason = match module.problem? {
-            ModuleProblem::Unreadable => "layouts.failed.unreadable",
-            ModuleProblem::Invalid => "layouts.failed.invalid",
-            ModuleProblem::Stuck => "layouts.failed.stuck",
+            ModuleProblem::Unreadable => "module.failed.unreadable",
+            ModuleProblem::Invalid => "module.failed.invalid",
+            ModuleProblem::Stuck => "module.failed.stuck",
         };
-        let kind = "layouts.failed";
         let title = Say::key(kind).with("plugin", info.say_name());
         let mut message = Message::new(kind, title).button("restart", true);
         message.level = MessageLevel::Warning;

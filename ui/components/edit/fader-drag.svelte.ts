@@ -20,7 +20,7 @@ export class FaderDrag {
     const grip = event.currentTarget as HTMLElement
     grip.focus({ preventScroll: true })
     const list = grip.closest('[data-channel]')!.parentElement!
-    const byRows = list.hasAttribute('data-rows')
+    const byRows = grip.closest('[data-row]') !== null
     const editor = this.#editor()
     this.dragging = id
 

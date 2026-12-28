@@ -51,8 +51,9 @@ pub struct PluginView {
     pub state: PluginState,
     pub reason: Option<Say>,
     pub warning: bool,
-    /// 提供的排法；沒有這種能力時是 `None`
+    /// 提供的排法與推桿樣式；沒有這種能力時是 `None`
     pub layouts: Option<ModuleView>,
+    pub styles: Option<ModuleView>,
     #[serde(flatten)]
     pub page: PageView,
 }
@@ -307,10 +308,11 @@ impl Snapshot {
                 let provides = info.provides.contains(&ability);
                 provides.then(|| view.unwrap_or_default())
             };
-            let layouts = module(Ability::Layouts);
-            let is_failed = layouts
-                .as_ref()
-                .is_some_and(|module| module.state == ModuleState::Failed);
+            let [layouts, styles] = [Ability::Layouts, Ability::Styles].map(module);
+            let is_failed = [&layouts, &styles]
+                .into_iter()
+                .flatten()
+                .any(|module| module.state == ModuleState::Failed);
             let view = PluginView {
                 id: id.clone(),
                 name: info.say_name(),
@@ -330,6 +332,7 @@ impl Snapshot {
                     .notices(id)
                     .any(|notice| notice.level == sf_protocol::Level::Warning),
                 layouts,
+                styles,
                 page: core
                     .page(id)
                     .map(|(info, form)| {

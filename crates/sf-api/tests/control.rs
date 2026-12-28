@@ -323,6 +323,48 @@ fn 舊設定的每列幾組_轉成靠左貼齊並保留組數_自動的改成填
     assert_eq!(settings["layoutOptions"], json!({}));
 }
 
+/// 樣式以前是三種寫死的設定，選項三種共用。
+#[test]
+fn 舊設定的推桿樣式_轉成內建樣式與選項_沒有寫的用預設() {
+    let old = json!({
+        "faderStyle": "split", "knob": "arrows", "effects": "subtle", "ticks": false, "meterChannels": "split",
+    });
+    let mut rig = open_with_settings(old);
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["style"], "soundfader.styles/beside");
+    let options =
+        json!({ "cap": "arrows", "effects": "subtle", "ticks": false, "channels": "split" });
+    for style in ["beside", "inside", "meter"] {
+        assert_eq!(
+            settings["styleOptions"][format!("soundfader.styles/{style}")],
+            options,
+            "{style}"
+        );
+    }
+    assert_eq!(settings.get("faderStyle"), None);
+
+    // 之後改的不能在重新開啟時又被轉換蓋掉
+    let change = json!({
+        "style": "soundfader.styles/meter",
+        "styleOptions": { "soundfader.styles/beside": { "ticks": true } },
+    });
+    rig.run("settings.update", change);
+    let mut rig = rig.reopen();
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["style"], "soundfader.styles/meter");
+    let beside = &settings["styleOptions"]["soundfader.styles/beside"];
+    assert_eq!(beside["ticks"], true);
+    assert_eq!(beside["cap"], "arrows");
+
+    for (old, new) in [("meterInside", "inside"), ("meterFirst", "meter")] {
+        let settings = open_with_settings(json!({ "faderStyle": old })).state()["settings"].clone();
+        assert_eq!(settings["style"], format!("soundfader.styles/{new}"));
+        assert_eq!(settings["styleOptions"], json!({}));
+    }
+    let settings = open_with_settings(json!({ "step": 2 })).state()["settings"].clone();
+    assert_eq!(settings["style"], "soundfader.styles/inside");
+}
+
 #[test]
 fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維持() {
     let mut rig = Rig::new();
@@ -360,6 +402,8 @@ fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維�
         json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": [1] } } }),
         json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": null } } }),
         json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": "x".repeat(9000) } } }),
+        json!({ "style": "knob" }),
+        json!({ "styleOptions": { "soundfader.styles/inside": { "cap": null } } }),
     ] {
         let error = rig.call(window, "settings.update", patch).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidParams);

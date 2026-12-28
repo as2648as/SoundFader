@@ -85,15 +85,4 @@
       color: #ff8a9d;
     }
   }
-
-  :global([data-effects='full']) .layout :global([data-output]) {
-    transition:
-      background-color 0.7s ease-in-out,
-      color 0.7s ease-in-out,
-      box-shadow 0.7s ease-in-out;
-
-    &:global([data-overload]) {
-      transition-duration: 0.4s;
-    }
-  }
 </style>

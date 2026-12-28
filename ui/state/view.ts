@@ -1,6 +1,7 @@
 /** 元件要顯示的內容：由連線層整理好，元件不必認識控制接口的格式。 */
 import type { AiMark } from './ai-marks.ts'
-import type { Json } from '../layout-plugins/api.ts'
+import type { Json, OptionValue } from '../layout-plugins/api.ts'
+import type { ReadyStyle } from '../style-plugins/api.ts'
 import type { Jump, Settings } from './api.ts'
 
 export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
@@ -16,6 +17,9 @@ export interface ChannelView {
   iconIsDefault: boolean
   titleStyle: TitleStyle
   color: string
+  /** 目前使用的樣式與它的選項。 */
+  style: ReadyStyle
+  styleOptions: Record<string, OptionValue>
   /** 最底是 -Infinity；null 是還沒讀到，或沒有音量。 */
   db: number | null
   /** 軟體自己怎麼顯示這個音量，例如百分比；沒有時是空的。 */
@@ -141,12 +145,8 @@ export interface MessageView {
   time: number
 }
 
-export type FaderLook = Pick<
-  Settings,
-  'faderStyle' | 'knob' | 'meterChannels' | 'ticks' | 'soloButton' | 'step' | 'fineStep'
->
-
-export type Effects = Settings['effects']
+/** 每支推桿都相同、不屬於樣式的設定。 */
+export type FaderLook = Pick<Settings, 'soloButton' | 'step' | 'fineStep'>
 
 /** 輸出的顯示方式：上方分頁、清單、只留圖示的清單、展開的清單，以及選擇列上目前的輸出。 */
 export type OutputShape = 'tab' | 'row' | 'rail' | 'option' | 'current'
@@ -172,6 +172,10 @@ export interface ChannelEvents {
   mute: (id: string, mute: boolean) => void
   solo: (id: string, solo: boolean) => void
   menu: (id: string, x: number, y: number) => void
+  /** 樣式不能使用，要換成別的。 */
+  styleFailed: (style: ReadyStyle, reason: unknown) => void
+  /** 樣式已經放到畫面上，沒有讓畫面停住。 */
+  styleShown: (style: ReadyStyle) => void
   /** 編輯版面時才有。 */
   edit?: ChannelEditing
 }

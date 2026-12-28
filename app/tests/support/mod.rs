@@ -25,6 +25,7 @@ const WATCHDOG: Duration = Duration::from_secs(20);
 pub const MATRIX: &str = "soundfader.matrix";
 pub const WINDOWS: &str = "soundfader.windows";
 pub const LAYOUTS: &str = "soundfader.layouts";
+pub const STYLES: &str = "soundfader.styles";
 pub const SPEAKERS: &str = "{0.0.0.00000000}.{speakers}";
 
 /// 建置成範例的測試用程式，見 `app/Cargo.toml`。
@@ -42,12 +43,18 @@ pub fn example(name: &str) -> PathBuf {
 
 /// 只有排法的插件資料夾。測試不執行畫面，內容只用來確認提供的是哪一份。
 pub fn write_layouts(dir: &Path, id: &str, script: &str) {
+    write_module(dir, id, "layouts", script);
+}
+
+/// 只有一種在畫面裡執行的能力；`ability` 是 `layouts` 或 `styles`。
+pub fn write_module(dir: &Path, id: &str, ability: &str, script: &str) {
     fs::create_dir_all(dir).unwrap();
+    let file = format!("{ability}.js");
     let manifest = json!({
-        "id": id, "name": id, "version": "1.0", "protocol": "0.1", "layouts": "layouts.js",
+        "id": id, "name": id, "version": "1.0", "protocol": "0.1", ability: file,
     });
     fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
-    fs::write(dir.join("layouts.js"), script).unwrap();
+    fs::write(dir.join(file), script).unwrap();
 }
 
 /// 一份設定、一組插件資料夾與一個假的 Matrix；可以重複開啟主程式。
@@ -103,6 +110,12 @@ impl World {
         let journal = journal.to_str().unwrap();
         world.install("windows", "soundfader-windows.exe", &["--journal", journal]);
         write_layouts(&world.plugin("layouts"), LAYOUTS, "export default []");
+        write_module(
+            &world.plugin("styles"),
+            STYLES,
+            "styles",
+            "export default []",
+        );
         world
     }
 

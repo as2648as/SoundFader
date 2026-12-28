@@ -3,8 +3,8 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
-  import type { ChannelEvents, ChannelView } from '../../state/view.ts'
-  import type { Channel, Mounted, Option, Place, ReadyStyle } from '../../style-plugins/api.ts'
+  import type { ChannelEvents, ChannelView, FaderLook } from '../../state/view.ts'
+  import type { Channel, Mounted, Place } from '../../style-plugins/api.ts'
   import AiMark from '../AiMark.svelte'
   import { useMeters } from '../context.ts'
   import Grip from '../edit/Grip.svelte'
@@ -15,9 +15,7 @@
 
   interface Props {
     channel: ChannelView
-    style: ReadyStyle
-    options: Record<Option['key'], string | boolean | number>
-    look: { soloButton: boolean; step: number; fineStep: number }
+    look: FaderLook
     events: ChannelEvents
     horizontal: boolean
     place: Place
@@ -25,28 +23,22 @@
     fixed?: number | null
     /** 同一組有推桿同時顯示圖示與名稱。 */
     twoLines?: boolean
-    /** 樣式不能使用。 */
-    onfail: (style: ReadyStyle, reason: unknown) => void
-    /** 樣式放到畫面上並檢查過，畫面沒有停住。 */
-    onshown: (style: ReadyStyle) => void
   }
 
   let {
     channel,
-    style,
-    options,
     look,
     events,
     horizontal,
     place,
     fixed = null,
     twoLines = false,
-    onfail,
-    onshown,
   }: Props = $props()
 
   const board = useMeters()
   const id = $derived(channel.id)
+  const style = $derived(channel.style)
+  const options = $derived(channel.styleOptions)
   let overload = $state(false)
   let hovered = $state(false)
   let dragging = $state(false)
@@ -54,9 +46,13 @@
   const shown: Channel = $derived(
     channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, overload, hovered, dragging }),
   )
-  const size = $derived(style.size(shapeOf(channel, { horizontal, place, fixed })))
+  const sizeWhen = (fixed: number | null) => style.size(shapeOf(channel, { horizontal, place, fixed }))
+  const size = $derived(sizeWhen(fixed))
   /** 高度固定的樣式不拉高。 */
-  const isRigid = $derived(size.min[1] === size.natural[1])
+  const isRigid = $derived.by(() => {
+    const { min, natural } = sizeWhen(null)
+    return min[1] === natural[1]
+  })
 
   let body: HTMLElement
 
@@ -67,10 +63,10 @@
 
   // 換樣式或換成另一支推桿時才重新建立，其他改變只更新內容
   let mounted: Mounted | null = null
-  let last: { channel: Channel; options: Props['options'] } | null = null
+  let last: { channel: Channel; options: ChannelView['styleOptions'] } | null = null
   $effect(() => {
     const [current, target] = [style, id]
-    const fail = (reason: unknown) => onfail(current, reason)
+    const fail = (reason: unknown) => events.styleFailed(current, reason)
     // 樣式的程式會讀取推桿的狀態，不能因此變成這裡的依賴
     untrack(() => {
       const meter = createMeter({ board, id: target, isHorizontal: () => horizontal, onerror: fail })
@@ -100,7 +96,7 @@
         try {
           mounted?.update(next)
         } catch (error) {
-          onfail(style, error)
+          events.styleFailed(style, error)
         }
       }
     })
@@ -119,9 +115,9 @@
       // 看不到時沒有大小，例如收起來的預覽
       if (width === 0) return
       const { hasMute, hasSolo } = shown
-      const problem = problemOf(controls.placed, { horizontal, place, hasMute, hasSolo, width })
-      if (problem === null) onshown(current)
-      else onfail(current, problem)
+      const problem = problemOf(controls.placed, body, { horizontal, place, hasMute, hasSolo, width })
+      if (problem === null) events.styleShown(current)
+      else events.styleFailed(current, problem)
     })
     return () => cancelAnimationFrame(frame)
   })
@@ -146,6 +142,7 @@
   data-channel={id}
   data-strip={horizontal ? undefined : ''}
   data-row={isRow ? '' : undefined}
+  data-master={isRow && channel.isMaster ? '' : undefined}
   data-overload={overload ? '' : undefined}
   data-icon={channel.icon.kind === 'image' ? channel.icon.url : channel.icon.name}
   data-default-icon={channel.iconIsDefault ? '' : undefined}
@@ -165,7 +162,7 @@
     position: relative;
     isolation: isolate;
     display: flex;
-    flex: 0 1 var(--natural-width);
+    flex: 0 calc((var(--natural-width) - var(--edges, 0px)) / var(--natural-width)) var(--natural-width);
     min-width: var(--min-width);
 
     &.rigid {

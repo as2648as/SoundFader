@@ -53,9 +53,10 @@
 </button>
 
 <style>
+  /* 直向時在樣式的外框裡面，讓出 1px 的框線 */
   .grip {
     position: absolute;
-    inset: 0 0 auto;
+    inset: 1px 0 auto;
     z-index: 1;
     display: grid;
     place-items: center;
@@ -90,8 +91,10 @@
   .horizontal {
     position: static;
     flex: none;
+    align-self: center;
     width: 14px;
     height: 34px;
+    margin-right: 4px;
   }
 
   .hidden {

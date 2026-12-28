@@ -15,16 +15,18 @@ use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow
 const MATRIX: &str = "soundfader.matrix";
 const WINDOWS: &str = "soundfader.windows";
 const LAYOUTS: &str = "soundfader.layouts";
+const STYLES: &str = "soundfader.styles";
 
 /// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。輸出第一次出現時，依這裡的順序排列。
-const BUILTIN: [(&str, &str, &str); 3] = [
+const BUILTIN: [(&str, &str, &str); 4] = [
     (MATRIX, "matrix", "Matrix"),
     (WINDOWS, "windows", "Windows"),
     (LAYOUTS, "layouts", "Layouts"),
+    (STYLES, "styles", "Styles"),
 ];
 
-/// 在設定的插件清單與總覽排法裡的順序。
-const LISTED: [&str; 3] = [WINDOWS, MATRIX, LAYOUTS];
+/// 在設定的插件清單、總覽排法與推桿樣式裡的順序。
+const LISTED: [&str; 4] = [WINDOWS, MATRIX, LAYOUTS, STYLES];
 
 /// 0.1.0 的內建插件；那時的設定檔沒有記錄有哪些。
 const FIRST: [&str; 2] = [MATRIX, WINDOWS];

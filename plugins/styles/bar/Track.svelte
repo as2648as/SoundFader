@@ -1,160 +1,58 @@
+<!-- 直條的操作區：刻度、色條、推桿帽與音量表 -->
 <script lang="ts">
-  import { FaderWheel } from '../layout/fader-wheel.ts'
-  import { clampDb, dbAt, formatDb, MIN_DB, positionOf, tickBackground } from '../layout/fader.ts'
-  import type { ChannelEvents, ChannelView, Effects, FaderLook } from '../state/view.ts'
-  import { useMeters } from './context.ts'
-  import Meter from './Meter.svelte'
-  import { isPanning } from './panning.ts'
+  import type { FaderStyleProps } from '../../../ui/style-plugins/api.ts'
+  import { glow } from '../../../ui/style-plugins/kit/effects.ts'
+  import Meter from '../../../ui/style-plugins/kit/Meter.svelte'
+  import type { Kind } from './options.ts'
 
-  interface Props {
-    channel: ChannelView
-    look: FaderLook
-    effects: Effects
-    events: ChannelEvents
-    disabled: boolean
-    horizontal?: boolean
-    /** 放在總覽的卡片內，尺寸較小。 */
-    compact?: boolean
-  }
+  let { channel, controls, meter, options, kind }: FaderStyleProps & { kind: Kind } = $props()
 
-  let { channel, look, effects, events, disabled, horizontal = false, compact = false }: Props = $props()
+  const meterInside = $derived(kind !== 'beside')
+  const split = $derived(options.channels === 'split')
+  const scale = $derived(meterInside ? 'fader' : 'linear')
 
-  const PAGE_STEP = 3
-  /** 按住 Shift 拖曳時的速度。 */
-  const FINE_DRAG = 0.2
-
-  const board = useMeters()
-  // 音量改變時 channel 會換成新物件；識別碼沒變就不必重新登記音量表
-  const id = $derived(channel.id)
-  const level = $derived(channel.db ?? -Infinity)
-  const position = $derived(positionOf(level))
-  /** 推桿可用的行程；上限到頂時不用變淡。 */
-  const reach = $derived(positionOf(channel.maxDb))
-  const meterInside = $derived(look.faderStyle !== 'split')
-  const split = $derived(look.meterChannels === 'split')
-  const lanes = $derived(split ? channel.lanes : [])
-
-  let track: HTMLElement
-  let drag: { last: number; position: number; length: number } | null = null
-
-  const set = (db: number) => events.level(id, clampDb(db, channel.maxDb))
-  const nudge = (db: number) => set(Math.max(MIN_DB, level) + db)
-
-  function startDrag(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (event.button !== 0 || disabled) return
-    drag = {
-      last: horizontal ? event.clientX : event.clientY,
-      position,
-      length: horizontal ? track.clientWidth : track.clientHeight,
-    }
-    event.currentTarget.setPointerCapture(event.pointerId)
-    event.currentTarget.focus({ preventScroll: true })
-    event.preventDefault()
-    events.hold(id, true)
-  }
-
-  function moveDrag(event: PointerEvent) {
-    if (!drag) return
-    const at = horizontal ? event.clientX : event.clientY
-    const moved = ((horizontal ? at - drag.last : drag.last - at) / drag.length) * (event.shiftKey ? FINE_DRAG : 1)
-    drag.last = at
-    if (moved === 0) return
-    drag.position = Math.min(1, Math.max(0, drag.position + moved))
-    set(dbAt(drag.position))
-  }
-
-  function endDrag() {
-    if (!drag) return
-    drag = null
-    events.hold(id, false)
-  }
-
-  function onkeydown(event: KeyboardEvent) {
-    if (disabled || event.ctrlKey || event.altKey || event.metaKey) return
-    const step = event.shiftKey ? look.fineStep : look.step
-    const actions: Record<string, () => void> = {
-      ArrowUp: () => nudge(step),
-      ArrowRight: () => nudge(step),
-      ArrowDown: () => nudge(-step),
-      ArrowLeft: () => nudge(-step),
-      PageUp: () => nudge(PAGE_STEP),
-      PageDown: () => nudge(-PAGE_STEP),
-      Home: () => set(MIN_DB),
-      End: () => set(channel.maxDb),
-      '0': () => set(0),
-    }
-    const action = actions[event.key]
-    if (!action) return
-    event.preventDefault()
-    action()
-  }
-
-  /** 完整特效下，色條跟著聲音變亮。 */
-  const glow = (element: HTMLElement) => board.glow(id, meterInside ? 'fader' : 'linear', element)
-
-  const fromWheel = new FaderWheel()
-
-  // 滾輪要能阻止畫面捲動，所以不能用 Svelte 預設的 passive 監聽
-  function wheel(element: HTMLElement) {
-    const onwheel = (event: WheelEvent) => {
-      if (isPanning(event as WheelEvent & { currentTarget: HTMLElement })) return
-      event.preventDefault()
-      const delta = event.deltaY || event.deltaX
-      if (delta === 0 || disabled) return
-      const change = (delta < 0 ? 1 : -1) * (event.shiftKey ? look.fineStep : look.step)
-      const to = clampDb(fromWheel.next(Math.max(MIN_DB, level), change, event.timeStamp), channel.maxDb)
-      // 停在 0 dB、已經到頂或到底時不變，不要重送
-      if (change > 0 ? to > level : to < level) events.level(id, to)
-    }
-    element.addEventListener('wheel', onwheel, { passive: false })
-    return () => element.removeEventListener('wheel', onwheel)
-  }
+  /** 刻度畫成背景，不替每條線建立元素。 */
+  const ticks = $derived.by(() => {
+    const line = 'linear-gradient(rgb(190 205 235 / 0.22), rgb(190 205 235 / 0.22))'
+    return channel.ticks
+      .map((tick) => {
+        const place = `${((channel.horizontal ? tick : 1 - tick) * 100).toFixed(2)}%`
+        return `${line} ${channel.horizontal ? `${place} 0 / 1px 100%` : `0 ${place} / 100% 1px`} no-repeat`
+      })
+      .join(', ')
+  })
 </script>
 
 <div
   class={[
     'fader',
-    look.faderStyle,
-    look.knob,
-    { horizontal, compact, master: channel.isMaster, silent: channel.silent },
+    { inside: 'inside', beside: 'beside', meter: 'first' }[kind],
+    options.cap,
+    {
+      horizontal: channel.horizontal,
+      compact: channel.place !== 'single',
+      master: channel.master,
+      silent: channel.silent,
+      full: options.effects === 'full',
+    },
   ]}
 >
-  <div
-    class="well"
-    role="slider"
-    tabindex="0"
-    aria-label={channel.title}
-    aria-orientation={horizontal ? 'horizontal' : 'vertical'}
-    aria-valuemin={MIN_DB}
-    aria-valuemax={channel.maxDb}
-    aria-valuenow={Math.max(MIN_DB, level)}
-    aria-valuetext="{formatDb(level)} dB"
-    aria-disabled={disabled}
-    style:--position={position}
-    onpointerdown={startDrag}
-    onpointermove={moveDrag}
-    onpointerup={endDrag}
-    onpointercancel={endDrag}
-    onlostpointercapture={endDrag}
-    ondblclick={() => !disabled && set(0)}
-    {onkeydown}
-    {@attach wheel}
-  >
-    <span class="track" bind:this={track}>
+  <div class="well" style:--position={channel.position} {@attach controls.fader}>
+    <span class="track">
       {#if meterInside}
-        <span class="inner-meter"><Meter {id} scale="fader" {lanes} {horizontal} /></span>
+        <span class="inner-meter"><Meter {channel} {meter} {split} /></span>
       {/if}
-      {#if look.ticks}<span class="ticks" style:background={tickBackground(horizontal)}></span>{/if}
-      {#if look.faderStyle !== 'meterFirst'}
-        <span class="rail"><span class="fill" {@attach effects === 'full' && glow}></span></span>
+      {#if options.ticks}<span class="ticks" style:background={ticks}></span>{/if}
+      {#if kind !== 'meter'}
+        <span class="rail"><span class="fill" {@attach options.effects === 'full' && glow(meter.of({ scale }))}></span></span>
       {/if}
-      {#if reach < 1}<span class="beyond" style:--reach={reach}></span>{/if}
-      <span class="zero"></span>
+      {#if channel.reach < 1}<span class="beyond" style:--reach={channel.reach}></span>{/if}
+      <span class="zero" style:--zero={channel.zero}></span>
       <span class="cap"></span>
     </span>
   </div>
   {#if !meterInside}
-    <span class={['outer-meter', { split }]}><Meter {id} scale="linear" {lanes} {horizontal} /></span>
+    <span class={['outer-meter', { split }]}><Meter {channel} {meter} {split} scale="linear" /></span>
   {/if}
 </div>
 
@@ -162,6 +60,7 @@
   /*
    * 推桿框 (.well) 與音量表是兩個獨立元件。
    * 行程 (.track) 上下內縮 --inset，推桿帽推到底也不會碰到框，各推桿的 0 dB 也會對齊。
+   * 內縮寫成 padding，主程式才知道拖曳多遠是整段行程。
    */
   .fader {
     --inset: 20px;
@@ -199,7 +98,7 @@
     --meter: 12px;
   }
 
-  .meterInside {
+  .inside {
     --inset: 14px;
     --well: 62px;
     --cap: 48px;
@@ -227,7 +126,7 @@
     }
   }
 
-  .meterFirst {
+  .first {
     --inset: 12px;
     --well: 58px;
     --cap: 50px;
@@ -258,12 +157,12 @@
     position: relative;
     flex: none;
     width: var(--well);
+    padding: var(--inset) 0;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: rgb(6 9 15 / 0.38);
     /* 維持一般箭頭游標，改以推桿帽變亮表示可以拖曳 */
     cursor: default;
-    touch-action: none;
 
     &:hover {
       border-color: rgb(150 172 214 / 0.42);
@@ -279,8 +178,9 @@
   }
 
   .track {
-    position: absolute;
-    inset: var(--inset) 0;
+    position: relative;
+    display: block;
+    height: 100%;
   }
 
   .inner-meter {
@@ -310,7 +210,7 @@
     background: var(--groove);
   }
 
-  .meterInside .rail {
+  .inside .rail {
     left: calc(50% - var(--meter) / 2 + var(--offset) - var(--rail) - 3px);
   }
 
@@ -337,7 +237,7 @@
 
   .zero {
     inset-inline: 4px;
-    top: 25%;
+    top: calc((1 - var(--zero)) * 100%);
     height: 1px;
     background: rgb(190 205 235 / 0.55);
   }
@@ -374,7 +274,7 @@
     --direction: 90deg;
   }
 
-  .glass:not(.meterFirst) {
+  .glass:not(.first) {
     .cap {
       height: 10px;
       border-radius: 5px;
@@ -412,7 +312,7 @@
     }
   }
 
-  .line:not(.meterFirst) {
+  .line:not(.first) {
     .cap {
       height: 4px;
       border-radius: 2px;
@@ -430,7 +330,7 @@
     }
   }
 
-  .arrows:not(.meterFirst) {
+  .arrows:not(.first) {
     .cap {
       height: 12px;
       outline: 0;
@@ -477,7 +377,7 @@
     }
   }
 
-  .meterFirst .cap {
+  .first .cap {
     height: var(--cap-length);
     border: 1px solid var(--groove);
     border-radius: 3px;
@@ -485,7 +385,7 @@
     background: linear-gradient(var(--groove) 0 20%, var(--channel) 20% 80%, var(--groove) 80%);
   }
 
-  .meterFirst.horizontal .cap {
+  .first.horizontal .cap {
     background: linear-gradient(90deg, var(--groove) 0 20%, var(--channel) 20% 80%, var(--groove) 80%);
   }
 
@@ -509,7 +409,7 @@
       --meter: 8px;
     }
 
-    &.meterInside {
+    &.inside {
       --well: 32px;
       --cap: 22px;
       --rail: 3px;
@@ -517,21 +417,21 @@
       --offset: 3px;
     }
 
-    &.meterInside.master {
+    &.inside.master {
       --well: 40px;
       --cap: 28px;
       --rail: 4px;
       --meter: 12px;
     }
 
-    &.meterFirst {
+    &.first {
       --well: 32px;
       --cap: 26px;
       --cap-length: 7px;
       --meter: 16px;
     }
 
-    &.meterFirst.master {
+    &.first.master {
       --well: 40px;
       --cap: 32px;
       --cap-length: 9px;
@@ -541,10 +441,7 @@
     .well {
       width: auto;
       height: var(--well);
-    }
-
-    .track {
-      inset: 0 calc(var(--cap-length) / 2 + 5px);
+      padding: 0 calc(var(--cap-length) / 2 + 5px);
     }
 
     .inner-meter {
@@ -570,7 +467,7 @@
       height: var(--rail);
     }
 
-    &.meterInside .rail {
+    &.inside .rail {
       top: calc(50% - var(--meter) / 2 + var(--offset) - var(--rail) - 2px);
       left: 0;
     }
@@ -591,7 +488,7 @@
     }
 
     .zero {
-      inset: 3px auto 3px 75%;
+      inset: 3px auto 3px calc(var(--zero) * 100%);
       width: 1px;
       height: auto;
     }
@@ -619,13 +516,13 @@
 
       gap: 9px;
 
-      &.meterInside {
+      &.inside {
         --well: 64px;
         --cap: 52px;
         --meter: 20px;
       }
 
-      &.meterFirst {
+      &.first {
         --well: 60px;
         --cap: 52px;
         --meter: 36px;
@@ -639,13 +536,13 @@
       --cap: 30px;
       --meter: 10px;
 
-      &.meterInside {
+      &.inside {
         --well: 56px;
         --cap: 44px;
         --meter: 16px;
       }
 
-      &.meterFirst {
+      &.first {
         --well: 54px;
         --cap: 46px;
         --meter: 30px;
@@ -661,13 +558,13 @@
 
       gap: 8px;
 
-      &.meterInside {
+      &.inside {
         --well: 44px;
         --cap: 34px;
         --meter: 11px;
       }
 
-      &.meterFirst {
+      &.first {
         --well: 42px;
         --cap: 36px;
         --meter: 20px;
@@ -676,21 +573,21 @@
   }
 
   @container strip (max-width: 46px) {
-    .fader:not(.master, .horizontal):is(.meterInside, .meterFirst) {
+    .fader:not(.master, .horizontal):is(.inside, .first) {
       --well: 38px;
       --cap: 30px;
     }
   }
 
-  :global([data-effects='full']) .cap {
+  .full .cap {
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.47);
   }
 
-  :global([data-effects='full']) .glass:not(.meterFirst) .cap {
+  .full.glass:not(.first) .cap {
     box-shadow: inset 0 0 0 1px rgb(222 233 255 / 0.5);
   }
 
-  :global([data-effects='full']) :is(.line, .arrows):not(.meterFirst) .cap {
+  .full:is(.line, .arrows):not(.first) .cap {
     box-shadow: none;
   }
 </style>

@@ -47,7 +47,7 @@ export class World {
     this.data = path.join(dir, 'data')
     this.#plugins = path.join(dir, 'plugins')
     mkdirSync(path.join(this.data, 'plugins'), { recursive: true })
-    for (const name of ['matrix', 'layouts']) {
+    for (const name of ['matrix', 'layouts', 'styles']) {
       cpSync(path.join(release, 'plugins', name), path.join(this.#plugins, name), { recursive: true })
     }
     // 0.1.0 的設定檔，直接開在總覽

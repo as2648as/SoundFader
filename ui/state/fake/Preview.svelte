@@ -7,10 +7,12 @@
   import IconPicker from '../../components/base/IconPicker.svelte'
   import Segmented from '../../components/base/Segmented.svelte'
   import SwitchRow from '../../components/base/SwitchRow.svelte'
+  import StyleOptions from '../../settings/StyleOptions.svelte'
   import type { Settings, SummaryPlace } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
+  import { STYLES } from './data.ts'
   import { fakeModules } from './modules.ts'
   import { FakeScenery } from './scenery.ts'
 
@@ -21,7 +23,10 @@
     languages: navigator.languages,
     nextFrame: (run) => requestAnimationFrame(run),
     now: () => performance.now(),
-    importModule: fakeModules(window.extraLayouts, window.externalLayouts),
+    importModule: fakeModules({
+      layouts: window.extraLayouts,
+      external: { layouts: window.externalLayouts, styles: window.externalStyles },
+    }),
   })
   // 截圖比對需要固定的音量，要在開始接收前設定
   if (window.stillLevels) core.holdLevels(window.stillLevels)
@@ -34,6 +39,10 @@
   window.fakeScenery = source
   window.fakeCore = core
   window.panel = panel
+  window.useStyle = (key, options = {}) => {
+    const style = `${STYLES}/${key}`
+    panel.updateSettings({ style, styleOptions: { [style]: options } })
+  }
 
   let note = $state('')
   const windowOnly = () => (note = '視窗按鈕只在正式程式有作用')
@@ -71,20 +80,6 @@
     { value: 'ja', label: '日文' },
     { value: 'en', label: 'EN' },
   ]
-  const STYLES: Choices<Settings['faderStyle']> = [
-    { value: 'split', label: '分開' },
-    { value: 'meterInside', label: '音量表在內' },
-    { value: 'meterFirst', label: '音量表為主' },
-  ]
-  const KNOBS: Choices<Settings['knob']> = [
-    { value: 'glass', label: '薄玻璃片' },
-    { value: 'line', label: '細光線' },
-    { value: 'arrows', label: '兩側箭頭' },
-  ]
-  const CHANNELS: Choices<Settings['meterChannels']> = [
-    { value: 'merged', label: '合併' },
-    { value: 'split', label: '各聲道分開' },
-  ]
   const TITLES: Choices<NonNullable<Settings['title']>> = [
     { value: 'text', label: '文字' },
     { value: 'icon', label: '圖示' },
@@ -95,11 +90,6 @@
     { value: 'tag', label: '只有標籤' },
     { value: 'none', label: '不標示' },
   ]
-  const EFFECTS: Choices<Settings['effects']> = [
-    { value: 'full', label: '完整' },
-    { value: 'subtle', label: '簡約' },
-    { value: 'off', label: '關' },
-  ]
   const SUMMARY: Choices<SummaryPlace> = [
     { value: 'off', label: '不顯示' },
     { value: 'lamp', label: '指示燈旁' },
@@ -107,6 +97,7 @@
   ]
   const ACCENTS = ['#35e0c2', '#58a6ff', '#a78bfa', '#ff7ad9', '#ffb454', '#8fd14f']
 
+  const styles = $derived(panel.ready ? panel.styles.map(({ id, name }) => ({ value: id, label: name['zh-TW'] ?? name.en })) : [])
   const first = $derived(panel.selectedGroup?.channels[0])
 </script>
 
@@ -162,14 +153,11 @@
 {#snippet options(settings: Settings)}
   <aside class="scroll">
     {@render choice('語言', LANGUAGES, settings.language, (language) => panel.updateSettings({ language }))}
-    {@render choice('推桿樣式', STYLES, settings.faderStyle, (faderStyle) => panel.updateSettings({ faderStyle }))}
-    {@render choice('推桿帽', KNOBS, settings.knob, (knob) => panel.updateSettings({ knob }), '音量表為主時固定用細線')}
-    {@render choice('音量表聲道', CHANNELS, settings.meterChannels, (to) => panel.updateSettings({ meterChannels: to }))}
+    {@render choice('推桿樣式', styles, panel.style.id, panel.chooseStyle)}
+    <StyleOptions style={panel.style} options={panel.styleOptionsOf(panel.style)} onoption={panel.setStyleOption} />
     {@render choice('推桿標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
-    {@render choice('狀態特效', EFFECTS, settings.effects, (effects) => panel.updateSettings({ effects }), '過載與靜音時看得出來')}
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     {@render choice('Hz 與延遲', SUMMARY, settings.summaries.matrix ?? 'off', (to) => panel.updateSettings({ summaries: { matrix: to } }))}
-    <SwitchRow label="顯示刻度" checked={settings.ticks} onchange={(ticks) => panel.updateSettings({ ticks })} />
     <SwitchRow
       label="顯示獨奏按鈕 (S)"
       checked={settings.soloButton}

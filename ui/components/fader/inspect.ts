@@ -38,15 +38,24 @@ function required({ horizontal, place, hasMute, hasSolo, width }: Placed): Contr
   return names.filter(([, isRequired]) => isRequired).map(([name]) => name)
 }
 
-/** 哪裡不合格；null 是可以使用。 */
-export function problemOf(controls: ReadonlyMap<ControlName, HTMLElement>, placed: Placed): string | null {
+/** 樣式自己有沒有把元素藏起來；主程式淡入群組等造成的透明不算。 */
+function isHidden(element: HTMLElement, body: HTMLElement): boolean {
+  const { width, height } = element.getBoundingClientRect()
+  if (width === 0 || height === 0) return true
+  if (getComputedStyle(element).visibility !== getComputedStyle(body).visibility) return true
+  for (let one: HTMLElement | null = element; one && one !== body; one = one.parentElement) {
+    if (getComputedStyle(one).opacity === '0') return true
+  }
+  return false
+}
+
+/** 哪裡不合格；null 是可以使用。`body` 是樣式所在的元素。 */
+export function problemOf(controls: ReadonlyMap<ControlName, HTMLElement>, body: HTMLElement, placed: Placed): string | null {
   for (const name of required(placed)) {
     const element = controls.get(name)
     if (!element) return `沒有放上${NAMES[name]}`
+    if (isHidden(element, body)) return `看不見${NAMES[name]}`
     const { width, height } = element.getBoundingClientRect()
-    if (width === 0 || height === 0 || !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
-      return `看不見${NAMES[name]}`
-    }
     const isText = name === 'title' || name === 'level'
     // 縮放時會有小數誤差
     if (!isText && (width < LEAST - 0.5 || height < LEAST - 0.5)) {

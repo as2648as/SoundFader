@@ -63,7 +63,7 @@ test('獨奏按鈕_直向剛好放得下內容時完整顯示，橫向太窄或�
     await arranged(page)
     return page.locator('.card [data-channel]').evaluateAll((all) =>
       all
-        .filter((one) => !one.classList.contains('master') && !one.querySelector<HTMLElement>('.solo[aria-pressed]')?.offsetWidth)
+        .filter((one) => !one.querySelector('.body > .master') && !one.querySelector<HTMLElement>('.solo[aria-pressed]')?.offsetWidth)
         .map((one) => (one as HTMLElement).dataset.channel),
     )
   }

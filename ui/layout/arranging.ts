@@ -18,7 +18,7 @@ export const textOf = (text: Text, locale: keyof Text): string => text[locale] ?
 
 /** 存檔的選項補上預設值；不認得或超出範圍的也改用預設值。 */
 export function optionsOf(
-  { options = [] }: LayoutPlugin,
+  { options = [] }: Pick<LayoutPlugin, 'options'>,
   saved: Readonly<Record<string, unknown>> = {},
 ): Record<string, OptionValue> {
   return Object.fromEntries(

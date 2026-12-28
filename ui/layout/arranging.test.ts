@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { Change, Fader, Input, LayoutPlugin, Result, SelectInput, Sizes } from '../layout-plugins/api.ts'
+import { barSize } from '../style-plugins/kit/bar-size.ts'
 import { optionsOf, prepare, runArrange, runChange, runSelect, settle } from './arranging.ts'
+import type { StripSize } from './group-size.ts'
 
 const sizes: Sizes = {
   min: { width: 100, height: 80 },
@@ -76,9 +78,10 @@ test.each<[string, unknown, RegExp]>([
 test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折疊的不附', () => {
   const faders = ['x', 'y', 'm'].map((id) => ({ id, master: id === 'm' }) as Fader)
   const groups = [true, false].map((folded) => ({ id: folded ? 'shut' : 'open', folded, faders, data: null }))
-  const strip = { isMaster: false, iconOnly: false }
+  const strip: StripSize = (situation) => barSize({ ...situation, master: false, iconOnly: false })
+  const master: StripSize = (situation) => barSize({ ...situation, master: true, iconOnly: false })
   const { input: prepared } = prepare(plugin(good), { ...input, groups }, (_id, _picked, folded) => ({
-    strips: folded ? [{ ...strip, isMaster: true }] : [strip, strip, { ...strip, isMaster: true }],
+    strips: folded ? [master] : [strip, strip, master],
     masterOnly: folded,
     fixed: { vertical: null, horizontal: null },
   }))

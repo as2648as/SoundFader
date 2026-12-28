@@ -919,7 +919,7 @@
       "type": "object"
     },
     "Manifest": {
-      "description": "`plugin.json` 的內容。至少要有 `run` 或 `layouts`。",
+      "description": "`plugin.json` 的內容。至少要有 `run`、`layouts` 或 `styles`。",
       "properties": {
         "id": {
           "description": "不會和別人重複的識別碼，例如 `com.example.obs-audio`；只能用小寫英文、數字、`-` 與 `.`",
@@ -951,6 +951,13 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "styles": {
+          "description": "推桿的樣式：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/style-plugins.md`",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "version": {
           "type": "string"

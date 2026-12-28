@@ -272,7 +272,7 @@ test.describe('插件', () => {
     })
     await openSettings(page, '基本排法')
     const list = page.getByRole('tablist')
-    const builtin = ['插件 · 內建', 'Windows裝置', 'Matrix裝置', '基本排法排法']
+    const builtin = ['插件 · 內建', 'Windows裝置', 'Matrix裝置', '基本排法排法', '基本樣式樣式']
     const names = () => list.locator('.heading, [data-page^="plugin:"]').allTextContents()
     await expect.poll(async () => (await names()).map((text) => text.trim())).toEqual(builtin)
     // 只有排法的插件沒有連線狀態
@@ -288,7 +288,7 @@ test.describe('插件', () => {
     ])
     // 方向鍵照畫面上的順序
     await list.getByRole('tab', { name: 'Windows' }).click()
-    for (const name of ['Matrix', '基本排法', 'Mixer']) {
+    for (const name of ['Matrix', '基本排法', '基本樣式', 'Mixer']) {
       await page.keyboard.press('ArrowDown')
       await expect(page.getByRole('heading', { name, level: 2 })).toBeVisible()
     }

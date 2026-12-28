@@ -12,10 +12,10 @@ export type Direction = 'vertical' | 'horizontal'
 export type ViewMode = 'single' | 'overview'
 export type ApiIcon = { builtin: string } | { plugin: string; id: string }
 
-/** 插件的能力：控制軟體或裝置、總覽的排法。 */
-export type Ability = 'device' | 'layouts'
+/** 插件的能力：控制軟體或裝置、總覽的排法、推桿的樣式。 */
+export type Ability = 'device' | 'layouts' | 'styles'
 
-/** 插件提供的一種排法。 */
+/** 插件提供的一種排法或樣式。 */
 export interface ModuleItem {
   /** 「插件識別碼/代號」。 */
   id: string
@@ -44,7 +44,7 @@ export interface Plugin {
   enabled: boolean
   /** 讀不出來時是空的。 */
   provides: Ability[]
-  /** `active` 是使用中，而且沒有要連線的軟體，例如只有排法的插件。 */
+  /** `active` 是使用中，而且沒有要連線的軟體，例如只有排法或樣式的插件。 */
   state:
     | 'disabled'
     | 'active'
@@ -57,8 +57,9 @@ export interface Plugin {
     | 'incompatible'
   reason: Say | null
   warning: boolean
-  /** 提供的排法；沒有這種能力時是 null。 */
+  /** 提供的排法與樣式；沒有這種能力時是 null。 */
   layouts: Module | null
+  styles: Module | null
   /** 正在控制的軟體名稱與版本。以下在插件沒有執行時都是空的 */
   software: Say | null
   summary: { name: Say; value: Say } | null
@@ -295,12 +296,11 @@ export interface Settings {
     saturation: number
   }
   accent: string
-  effects: 'full' | 'subtle' | 'off'
   title: 'text' | 'icon' | 'both' | null
-  faderStyle: 'split' | 'meterInside' | 'meterFirst'
-  knob: 'glass' | 'line' | 'arrows'
-  meterChannels: 'merged' | 'split'
-  ticks: boolean
+  /** 推桿的樣式，寫成「插件識別碼/樣式代號」；和排法一樣不一定找得到。 */
+  style: string
+  /** 使用者改過的選項：樣式的識別碼 → 選項 → 值。 */
+  styleOptions: Record<string, Record<string, OptionValue>>
   soloButton: boolean
   previewOpen: boolean
 
@@ -310,7 +310,7 @@ export interface Settings {
 
 /** 更新設定時，巢狀物件也只要寫要改的欄位。 */
 export type SettingsChange = {
-  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'layoutOptions' | 'summaries' ? Partial<Settings[K]> : Settings[K]
+  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'layoutOptions' | 'styleOptions' | 'summaries' ? Partial<Settings[K]> : Settings[K]
 }
 
 /** 什麼時候更新：按了才更新、下次結束時、閒置時自動重新啟動、不自動檢查。 */

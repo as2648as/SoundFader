@@ -50,12 +50,3 @@ export function parseDb(input: string): number | null {
 
 /** 每 6 dB 一條；-36 以下太密，改成每 12 dB。 */
 export const TICKS = [12, 6, -6, -12, -18, -24, -30, -36, -48]
-
-/** 刻度畫成背景，不替每條線建立元素。 */
-export function tickBackground(horizontal: boolean): string {
-  const line = 'linear-gradient(rgb(190 205 235 / 0.22), rgb(190 205 235 / 0.22))'
-  return TICKS.map((db) => {
-    const place = `${((horizontal ? positionOf(db) : 1 - positionOf(db)) * 100).toFixed(2)}%`
-    return `${line} ${horizontal ? `${place} 0 / 1px 100%` : `0 ${place} / 100% 1px`} no-repeat`
-  }).join(', ')
-}

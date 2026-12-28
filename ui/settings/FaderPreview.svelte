@@ -14,7 +14,7 @@
 
   let { panel, overloaded = $bindable() }: Props = $props()
 
-  const SAMPLE: ChannelView = {
+  const SAMPLE: Omit<ChannelView, 'style' | 'styleOptions'> = {
     id: 'preview',
     isMaster: false,
     title: 'SoundFader',
@@ -42,11 +42,13 @@
 
   const settings = $derived(panel.settings)
   const channels = $derived.by((): [fader: ChannelView, master: ChannelView] => {
+    const { style } = panel
+    const sample = { ...SAMPLE, style, styleOptions: panel.styleOptionsOf(style) }
     const faders = panel.groups.flatMap((group) => group.channels.filter((channel) => !channel.isMaster))
-    const fader = faders.find((channel) => !channel.silent) ?? faders[0] ?? SAMPLE
+    const fader = faders.find((channel) => !channel.silent) ?? faders[0] ?? sample
     const group = panel.groups.find((group) => group.channels.includes(fader))
     const master = group?.channels.find((channel) => channel.isMaster) ?? {
-      ...SAMPLE,
+      ...sample,
       id: 'preview-master',
       isMaster: true,
       title: t('master'),
@@ -100,7 +102,7 @@
   </div>
   {#if settings.previewOpen}
     {#key overloaded}
-      <PreviewCard board={overloaded ? demo : panel.meters} {channels} {settings} showMasterRow={overloaded} />
+      <PreviewCard {panel} board={overloaded ? demo : panel.meters} {channels} showMasterRow={overloaded} />
     {/key}
   {/if}
 </div>

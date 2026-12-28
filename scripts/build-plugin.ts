@@ -4,7 +4,8 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { build, type Rolldown } from 'vite'
+import { svelte } from '@sveltejs/vite-plugin-svelte'
+import { build, type Plugin, type Rolldown } from 'vite'
 import { readVersion } from './version.ts'
 
 const root = path.dirname(import.meta.dirname)
@@ -15,6 +16,7 @@ interface Manifest {
   version: string
   run?: string[]
   layouts?: string
+  styles?: string
 }
 
 interface Options {
@@ -24,24 +26,59 @@ interface Options {
   folder?: string
 }
 
-/** 在畫面裡執行的檔案：把同名的 TypeScript 與它用到的程式打包成一個檔案。 */
-async function buildModule(source: string, file: string): Promise<string> {
-  const entry = path.join(source, file.replace(/\.js$/, '.ts'))
+/** 在畫面裡執行的檔案：把 `entry` 與它用到的程式打包成一個檔案。 */
+async function bundle(entry: string, plugins: Plugin[][] = []) {
   const [{ output }] = (await build({
     configFile: false,
     logLevel: 'warn',
-    build: { write: false, target: 'es2023', lib: { entry, formats: ['es'] } },
+    plugins,
+    build: { write: false, target: 'es2023', lib: { entry, formats: ['es'], cssFileName: 'styles' } },
   })) as Rolldown.RolldownOutput[]
-  if (output.length !== 1) throw new Error(`${file} 應該只有一個檔案，實際有 ${output.length} 個`)
-  return output[0].code
+  const [code, ...others] = output.filter((file) => file.type === 'chunk').map((file) => file.code)
+  if (others.length > 0) throw new Error(`${path.basename(entry)} 應該打包成一個檔案，實際有 ${others.length + 1} 個`)
+  const css = output.flatMap((file) => (file.type === 'asset' && file.fileName.endsWith('.css') ? [String(file.source)] : []))
+  return { code, css: css.join('\n') }
 }
+
+const sourceOf = (source: string, file: string) => path.join(source, file.replace(/\.js$/, '.ts'))
+
+const buildLayouts = async (source: string, file: string) => (await bundle(sourceOf(source, file))).code
+
+const READY = path.join(root, 'ui/style-plugins/ready.svelte.ts')
+/** 打包後換成 CSS 的內容。 */
+const CSS_PLACE = '__SOUNDFADER_CSS__'
+
+/**
+ * 樣式：元件連同它的 Svelte 包成 `mount`，元件的 CSS 改用 adoptedStyleSheets 加入。
+ * 主程式的內容安全政策會擋下執行時加入的 `<style>`。
+ */
+export async function buildStyles(source: string, file: string): Promise<string> {
+  const entry = sourceOf(source, file)
+  const wrapper: Plugin = {
+    name: 'soundfader-styles',
+    enforce: 'pre',
+    // 從原本的檔案進入時換成包好的樣子；包好的裡面再匯入一次，才是真正的內容
+    load: (id) =>
+      path.normalize(id) === path.normalize(entry)
+        ? `import styles from ${JSON.stringify(`${entry}?source`)}
+import { readyStyles } from ${JSON.stringify(READY)}
+export default Array.isArray(styles) ? readyStyles(styles, '${CSS_PLACE}') : styles`
+        : null,
+  }
+  const { code, css } = await bundle(entry, [[wrapper], svelte({ configFile: false }) as Plugin[]])
+  const place = new RegExp(`(["'\`])${CSS_PLACE}\\1`)
+  if (!place.test(code)) throw new Error('沒有地方可以放 CSS')
+  return code.replace(place, () => JSON.stringify(css))
+}
+
+const MODULES = { layouts: buildLayouts, styles: buildStyles }
 
 export async function buildPlugin(name: string, options: Options = {}): Promise<string> {
   const { startArguments = [], profile = 'release', folder = path.join(targetDir, 'plugins') } = options
   const source = path.join(root, 'plugins', name)
   const target = path.join(folder, name)
   const manifest: Manifest = JSON.parse(readFileSync(path.join(source, 'plugin.json'), 'utf8'))
-  const { run, layouts } = manifest
+  const { run } = manifest
   const optimize = profile === 'release' ? ['--release'] : []
   if (run) {
     execFileSync('cargo', ['build', ...optimize, '--locked', '--bin', path.parse(run[0]).name], {
@@ -49,7 +86,11 @@ export async function buildPlugin(name: string, options: Options = {}): Promise<
       stdio: 'inherit',
     })
   }
-  const module = layouts && (await buildModule(source, layouts))
+  const modules: [file: string, code: string][] = []
+  for (const [ability, buildModule] of Object.entries(MODULES)) {
+    const file = manifest[ability as keyof typeof MODULES]
+    if (file) modules.push([file, await buildModule(source, file)])
+  }
 
   rmSync(target, { recursive: true, force: true })
   mkdirSync(target, { recursive: true })
@@ -57,7 +98,7 @@ export async function buildPlugin(name: string, options: Options = {}): Promise<
     cpSync(path.join(targetDir, profile, run[0]), path.join(target, run[0]))
     run.push(...startArguments)
   }
-  if (module) writeFileSync(path.join(target, layouts), module)
+  for (const [file, code] of modules) writeFileSync(path.join(target, file), code)
   manifest.version = readVersion()
   writeFileSync(path.join(target, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   for (const item of ['locales', 'icon.svg']) {

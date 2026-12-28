@@ -2,13 +2,15 @@ import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
-import { textOf, type Picked } from '../layout/arranging.ts'
+import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
+import { optionsOf, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
 import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
+import type { ReadyStyle } from '../style-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
 import {
   hasDevice,
@@ -36,6 +38,7 @@ import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
+import { DEFAULT_STYLE, Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import { Trials } from './trials.svelte.ts'
 import type {
@@ -82,7 +85,8 @@ export interface PanelOptions {
 /** 選的排法不能用時改用這個；和核心的預設值相同。 */
 const DEFAULT_LAYOUT = 'soundfader.layouts/fill'
 
-const ownerOf = (layout: string) => layout.split('/')[0]
+/** 排法或樣式屬於哪個插件。 */
+const ownerOf = (item: string) => item.split('/')[0]
 
 interface Sending {
   /** 還沒送出的最新數值。 */
@@ -99,11 +103,14 @@ export class Panel {
   picked = $state.raw<Picked>({})
   /** 由總覽執行排法的動作；排法不處理時回傳 false。沒有顯示總覽時是 null。 */
   actOnLayout: ((action: Action) => boolean) | null = null
+  /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
+  failedStyle = $state.raw<ReadyStyle | null>(null)
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
   #trials: Trials
   #modules: Modules
+  #styles: Styles
   #snapshot = $state.raw<Snapshot | null>(null)
   /** 使用者正在調整的音量，核心確認前先顯示這個值。 */
   #levels = new SvelteMap<string, number>()
@@ -120,6 +127,7 @@ export class Panel {
     this.#icons = new Icons(options.connection)
     this.#trials = new Trials(this.#request)
     this.#modules = new Modules(options.importModule, this.#request, this.#trials)
+    this.#styles = new Styles(() => this.styles, FALLBACK_STYLE)
     this.editor = new Editor({
       data: () => this.#data,
       request: this.#request,
@@ -175,8 +183,8 @@ export class Panel {
 
   #replace(snapshot: Snapshot) {
     this.#snapshot = snapshot
-    this.#modules.sync(Object.values(snapshot.plugins), ownerOf(snapshot.settings.layout))
-    const { language } = snapshot.settings
+    const { language, layout, style } = snapshot.settings
+    this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(layout), ownerOf(style)])
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
       // 停用的插件只有名稱會顯示
@@ -279,6 +287,41 @@ export class Panel {
 
   /** 排法執行過一次，畫面沒有停住。 */
   layoutRan = (layout: LayoutPlugin) => this.#trials.ran(ownerOf(layout.id), layout)
+
+  /** 可以選的推桿樣式，依插件的順序。 */
+  styles: ReadyStyle[] = $derived(this.plugins.flatMap(({ id }) => this.stylesOf(id)))
+
+  /** 一個插件提供的樣式；沒有啟用或還沒載入時是空的。 */
+  stylesOf = (plugin: string) => this.#modules.items(plugin, 'styles')
+
+  /** 全部推桿目前的樣式；選的不能用時改用預設的，再來是備用的。設定維持原樣。 */
+  get style(): ReadyStyle {
+    return this.#styles.pick([this.settings.style])
+  }
+
+  /** 每種樣式的選項各記一份，使用同一種樣式的推桿都相同。 */
+  #styleOptions = $derived.by(() => {
+    const saved = this.#snapshot?.settings.styleOptions ?? {}
+    const known = new Map([...this.styles, FALLBACK_STYLE].map((style) => [style, optionsOf(style, saved[style.id])]))
+    return (style: ReadyStyle) => known.get(style) ?? optionsOf(style)
+  })
+
+  styleOptionsOf = (style: ReadyStyle) => this.#styleOptions(style)
+
+  /** 選的樣式還在載入，這時先不要顯示推桿。 */
+  get stylePending(): boolean {
+    const { style } = this
+    const wanted = [this.settings.style, DEFAULT_STYLE]
+    const better = wanted.includes(style.id) ? wanted.slice(0, wanted.indexOf(style.id)) : wanted
+    return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
+  }
+
+  /** 樣式不合格或拋出錯誤：全部推桿都不再用它，並提示一次。 */
+  styleFailed = (style: ReadyStyle, reason: unknown) => {
+    if (this.#styles.fail(style, reason)) this.failedStyle = style
+  }
+
+  styleShown = (_style: ReadyStyle) => {}
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
   get layoutShared(): Json {
@@ -418,6 +461,7 @@ export class Panel {
 
   #channelView(fader: Fader): ChannelView {
     const adjusting = this.#levels.get(fader.id)
+    const { style } = this
     const db = adjusting ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
@@ -427,6 +471,8 @@ export class Panel {
       iconIsDefault: this.#icons.isDefault(fader.icon),
       titleStyle: this.#titleStyle(fader),
       color: fader.color,
+      style,
+      styleOptions: this.#styleOptions(style),
       db,
       // 還沒送達的音量，軟體的文字仍是上一個
       levelNote: adjusting === undefined && fader.display !== null ? this.#texts.say(fader.display) : '',
@@ -530,6 +576,7 @@ export class Panel {
         heights: { ...settings.heights, ...change.heights },
         image: { ...settings.image, ...change.image },
         layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
+        styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
         summaries: { ...settings.summaries, ...change.summaries } as Settings['summaries'],
       },
     }
@@ -541,6 +588,12 @@ export class Panel {
   /** 改目前這種排法的選項；每種排法各記一份。 */
   setLayoutOption = (key: string, value: OptionValue) =>
     this.updateSettings({ layoutOptions: { [this.layout.id]: { [key]: value } } })
+
+  chooseStyle = (style: string) => this.updateSettings({ style })
+
+  /** 改全部推桿目前這種樣式的選項；每種樣式各記一份。 */
+  setStyleOption = (key: string, value: OptionValue) =>
+    this.updateSettings({ styleOptions: { [this.style.id]: { [key]: value } } })
 
   setFolded(ids: readonly string[], folded: boolean) {
     const { groups } = this.#data
@@ -928,9 +981,12 @@ export class Panel {
   }
 }
 
-function mergeOptions(options: Settings['layoutOptions'], change: Partial<Settings['layoutOptions']> = {}) {
+/** 排法與樣式的選項，格式相同。 */
+type SavedOptions = Record<string, Record<string, OptionValue>>
+
+function mergeOptions(options: SavedOptions, change: Partial<SavedOptions> = {}): SavedOptions {
   const changed = Object.entries(change).map(([id, values]) => [id, { ...options[id], ...values }])
-  return { ...options, ...Object.fromEntries(changed) } as Settings['layoutOptions']
+  return { ...options, ...Object.fromEntries(changed) }
 }
 
 /** 新的訊息，或等待同意的期間內容有變的提案。 */

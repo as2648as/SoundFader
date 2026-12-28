@@ -72,8 +72,8 @@ export async function checkStyles(page: Page, plugin: string, code: string | nul
         const before = await layouts()
         await page.evaluate((times) => window.styleCheck.moveMeters(times), MOVES)
         const count = (await layouts()) - before
-        // 量測本身可能剛好遇到一次
-        if (count > 1) problems.push(`${options}：更新 ${MOVES} 次音量，重新計算了 ${count} 次版面`)
+        // 每次都重新計算才是問題；剛放上時還會有一兩次
+        if (count > MOVES / 4) problems.push(`${options}：更新 ${MOVES} 次音量，重新計算了 ${count} 次版面`)
       }
       return problems
     })

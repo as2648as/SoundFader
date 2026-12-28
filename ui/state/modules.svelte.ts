@@ -1,6 +1,8 @@
 import type { LayoutPlugin } from '../layout-plugins/api.ts'
 import { readLayouts } from '../layout-plugins/read.ts'
-import type { Ability, Connection, ModuleItem, Plugin } from './api.ts'
+import type { ReadyStyle } from '../style-plugins/api.ts'
+import { readStyles } from '../style-plugins/read.ts'
+import type { Ability, Connection, Plugin } from './api.ts'
 import type { Trials } from './trials.svelte.ts'
 
 /** 在畫面裡執行的能力。 */
@@ -12,17 +14,13 @@ export type ImportModule = (plugin: string, ability: ModuleAbility, load: number
 /** 每一種能力提供的內容。 */
 interface Contents {
   layouts: LayoutPlugin
+  styles: ReadyStyle
 }
 
-/** 每一種能力只有讀取與說明內容的方式不同，載入的流程都一樣。 */
-const READERS: {
-  [A in ModuleAbility]: {
-    /** 內容不正確時拋出原因。 */
-    read: (plugin: string, module: unknown) => Contents[A][]
-    describe: (item: Contents[A]) => ModuleItem
-  }
-} = {
-  layouts: { read: readLayouts, describe: ({ id, name, options }) => ({ id, name, options }) },
+/** 每一種能力只有讀取的方式不同，載入的流程都一樣。內容不正確時拋出原因。 */
+const READERS: { [A in ModuleAbility]: (plugin: string, module: unknown) => Contents[A][] } = {
+  layouts: readLayouts,
+  styles: readStyles,
 }
 const ABILITIES = Object.keys(READERS) as ModuleAbility[]
 
@@ -47,8 +45,8 @@ export class Modules {
   #trials: Trials
   #entries = $state.raw<Record<string, Entry>>({})
   #running = false
-  /** 最先載入的插件。 */
-  #first = ''
+  /** 正在使用的插件，最先載入。 */
+  #first: readonly string[] = []
 
   constructor(load: ImportModule, request: Connection['request'], trials: Trials) {
     this.#import = load
@@ -57,7 +55,7 @@ export class Modules {
   }
 
   /** 核心的插件改變時呼叫；沒有改變的不會重新載入。 */
-  sync(plugins: readonly Plugin[], first: string) {
+  sync(plugins: readonly Plugin[], first: readonly string[]) {
     this.#first = first
     const entries: Record<string, Entry> = {}
     for (const plugin of plugins) {
@@ -79,7 +77,7 @@ export class Modules {
   }
 
   items<A extends ModuleAbility>(plugin: string, ability: A): readonly Contents[A][] {
-    return this.#entries[keyOf(plugin, ability)]?.items ?? []
+    return (this.#entries[keyOf(plugin, ability)]?.items ?? []) as Contents[A][]
   }
 
   /** 還在載入，而且沒有等太久。 */
@@ -93,7 +91,7 @@ export class Modules {
     this.#running = true
     for (;;) {
       const waiting = Object.values(this.#entries).filter(({ state }) => state === 'waiting')
-      const next = waiting.find(({ plugin }) => plugin === this.#first) ?? waiting[0]
+      const next = waiting.find(({ plugin }) => this.#first.includes(plugin)) ?? waiting[0]
       if (!next) break
       await this.#load(next)
     }
@@ -110,18 +108,17 @@ export class Modules {
 
   async #read(entry: Entry) {
     const { plugin, ability, load, builtin } = entry
-    const { read, describe } = READERS[ability]
     let items: Contents[ModuleAbility][] | null = null
     if (!builtin) await this.#trials.mark(plugin)
     try {
-      items = read(plugin, await this.#import(plugin, ability, load))
+      items = READERS[ability](plugin, await this.#import(plugin, ability, load))
     } catch (error) {
       console.warn(`無法使用插件 ${plugin} 的 ${ability}`, error)
     }
     if (!builtin) this.#trials.unmark(plugin)
     if (!this.#change(entry, (current) => ({ ...current, state: items ? 'ready' : 'failed', items: items ?? [] }))) return
     try {
-      await this.#request('page.module', { plugin, ability, load, items: items && items.map(describe) })
+      await this.#request('page.module', { plugin, ability, load, items: items && items.map(({ id, name, options }) => ({ id, name, options })) })
     } catch (error) {
       console.warn(`無法回報插件 ${plugin} 的 ${ability}`, error)
     }
