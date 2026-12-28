@@ -1,5 +1,5 @@
 /** 每種排法都要通過的檢查；測試、檢查指令與 Web Worker 用同一組輸入。 */
-import { prepare, problemOf, runChange, runSelect, type Unsized } from '../layout/arranging.ts'
+import { isInSection, prepare, problemOf, runChange, runSelect, type Unsized } from '../layout/arranging.ts'
 import { fadersOf } from '../layout/group-faders.ts'
 import { sizesOf } from '../layout/group-size.ts'
 import type { Action, ActionItem, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
@@ -178,13 +178,14 @@ export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared 
   return sized(plugin, { ...input, groups, shared })
 }
 
-/** 前面的群組不能排到後面的右下方；橫向每欄各自保留順序。 */
-function orderProblem({ direction, groups }: Input, { boxes }: Result): string | null {
+/** 前面的群組不能排到後面的右下方；橫向每欄、每個區塊各自保留順序。 */
+function orderProblem({ direction, groups }: Input, { boxes, sections = [] }: Result): string | null {
+  const sectionOf = (id: string) => sections.findIndex((section) => isInSection(boxes[id], section))
   for (const [index, later] of groups.entries()) {
     const before = groups.slice(0, index).find(({ id, folded }) => {
       const [a, b] = [boxes[id], boxes[later.id]]
       const sameColumn = direction !== 'horizontal' || a.x === b.x
-      return folded === later.folded && sameColumn && a.x >= b.x && a.y >= b.y
+      return folded === later.folded && sectionOf(id) === sectionOf(later.id) && sameColumn && a.x >= b.x && a.y >= b.y
     })
     if (before) return `${later.id} 排到 ${before.id} 前面`
   }

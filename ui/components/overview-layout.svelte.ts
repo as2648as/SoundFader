@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte'
-import type { Box, Direction, Fader, Form, Input, Json, LayoutPlugin, OptionValue, Result } from '../layout-plugins/api.ts'
-import { optionsOf, prepare, runArrange, settle, TooSlow, type Picked } from '../layout/arranging.ts'
+import type { Box, Direction, Fader, Form, Input, Json, LayoutPlugin, OptionValue, Result, Section } from '../layout-plugins/api.ts'
+import { isInSection, optionsOf, prepare, runArrange, settle, TooSlow, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { sizesOf, type Content } from '../layout/group-size.ts'
 import { Glide } from './glide.ts'
@@ -55,6 +55,8 @@ export class OverviewLayout {
   /** 各群組要用哪一種方式畫。 */
   forms = $state.raw<Record<string, Form>>({})
   guides = $state.raw<Result['guides']>()
+  /** 區塊的外框，以及裡面有哪些群組。 */
+  sections = $state.raw<(Section & { groups: string[] })[]>([])
   placed: Placed | null = null
   #wanted: () => Wanted
   #on: Events
@@ -77,6 +79,7 @@ export class OverviewLayout {
     const elements = cardsIn(cards)
     const before = animated ? this.#glide.before(cards, elements) : null
     this.#glide.stop()
+    cards.toggleAttribute('data-animated', before !== null)
     const wanted = this.#wanted()
     const boxes = this.#attempt(wanted, view, cards, elements)
     this.#glide.play(before, elements, boxes, dragged)
@@ -172,6 +175,10 @@ export class OverviewLayout {
     }
     cards.style.height = `${hidden.height > 0 ? top + hidden.height : shown.height}px`
     this.guides = shown.guides
+    this.sections = (shown.sections ?? []).map((section) => ({
+      ...section,
+      groups: Object.keys(shown.boxes).filter((id) => isInSection(shown.boxes[id], section)),
+    }))
     this.placed = { plugin, input: inputs[0], result: shown }
     return boxes
   }

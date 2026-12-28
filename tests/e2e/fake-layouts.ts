@@ -1,6 +1,6 @@
 /** 測試用的排法，接在內建的後面。 */
 import type { Page } from '@playwright/test'
-import type { Box, Input, LayoutPlugin } from '../../ui/layout-plugins/api.ts'
+import type { Box, Input, LayoutPlugin, Result } from '../../ui/layout-plugins/api.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
 import { arranged, overview } from './fixtures.ts'
 import { openPanel } from './setup.ts'
@@ -34,7 +34,7 @@ function install(cells: LayoutPlugin) {
           boxes[id] = { x: 0, y, width: Math.min(width, area.width), height, form }
           y += height + gap
         }
-        return { height: y, boxes }
+        return window.layoutHooks?.finish?.({ height: y, boxes }) ?? { height: y, boxes }
       }),
       ...window.layoutHooks,
       select: (input) => window.layoutHooks?.select?.(input) ?? {},
@@ -60,7 +60,10 @@ declare global {
     /** 測試格子最後一次收到的內容。 */
     layoutInput?: Input
     /** `test-hooks` 每個群組各佔一列，其他能力由各個測試決定。 */
-    layoutHooks?: Partial<Pick<LayoutPlugin, 'select' | 'edit' | 'actions' | 'change'>>
+    layoutHooks?: Partial<Pick<LayoutPlugin, 'select' | 'edit' | 'actions' | 'change'>> & {
+      /** 改變排好的結果，例如加上分區。 */
+      finish?: (result: Result) => Result
+    }
   }
 }
 

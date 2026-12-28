@@ -145,6 +145,17 @@ export interface Result {
   boxes: Record<string, Box>
   /** 編輯時要畫的格線：把寬度平分成幾欄，以及每列多高；欄與列之間都隔著 `gap`。 */
   guides?: { columns: number; rowHeight: number }
+  /** 把群組分成幾區，外框與標題由主程式畫。 */
+  sections?: Section[]
+}
+
+/** 上方 28px 是標題，群組放在標題下面；每個群組要完全在區塊裡面或完全在外面。 */
+export interface Section extends Size {
+  /** 在同一個結果裡不重複。 */
+  id: string
+  title: Text
+  x: number
+  y: number
 }
 
 export type Action =

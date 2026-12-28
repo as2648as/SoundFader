@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Fader, LayoutPlugin } from '../layout-plugins/api.ts'
+  import { textOf } from '../layout/arranging.ts'
   import { formFor } from '../layout/fallback.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -35,6 +36,7 @@
   const edit = $derived(editor.active ? (plugin.edit ?? {}) : {})
 
   let cards: HTMLElement
+  const uid = $props.id()
   const layout = new OverviewLayout(
     () => ({
       plugin,
@@ -215,15 +217,30 @@
       style:--row={`${layout.guides.rowHeight}px`}
     ></div>
   {/if}
+  {#each layout.sections as { id, title, x, y, width, height }, index (id)}
+    {const name = $derived(textOf(title, locale.current))}
+    <div
+      class="zone"
+      data-section={id}
+      style:left="{x}px"
+      style:top="{y}px"
+      style:width="{width}px"
+      style:height="{height}px"
+    >
+      <h2 id="{uid}-{index}" title={name}>{name}</h2>
+    </div>
+  {/each}
   {#each panel.groups as group (group.id)}
     {const { shown, concealed, masterOnly } = $derived(splitFaders(group, panel.picked[group.id]))}
     {const form = $derived(layout.forms[group.id] ?? formFor(direction))}
+    {const zone = $derived(layout.sections.findIndex(({ groups }) => groups.includes(group.id)))}
     <section
       class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.id === group.id }]}
       data-group={group.id}
       data-form={form}
       data-folded={group.folded ? '' : undefined}
       aria-label={group.name}
+      aria-describedby={zone < 0 ? undefined : `${uid}-${zone}`}
     >
       {#if group.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
       <GroupTitle
@@ -387,6 +404,32 @@
       var(--pitch) calc(var(--row) + 10px);
     mask: linear-gradient(#000 var(--row), transparent 0) 0 0 / 100% calc(var(--row) + 10px);
     pointer-events: none;
+  }
+
+  /* 排法分的區塊；標題的高度和 arranging.ts 的 SECTION_TITLE 一致 */
+  .zone {
+    position: absolute;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: rgb(150 172 214 / 0.05);
+
+    > h2 {
+      margin: 0;
+      padding: 0 10px;
+      color: var(--dim);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 27px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  /* 和群組的動畫一起移動，見 glide.ts */
+  .cards:global([data-animated]) > .zone {
+    transition: 200ms cubic-bezier(0.2, 0, 0, 1);
+    transition-property: left, top, width, height;
   }
 
   .drop {

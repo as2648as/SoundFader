@@ -1,5 +1,5 @@
 /** 總覽的主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, Box, Change, Input, Json, LayoutPlugin, Option, OptionValue, Result, SelectInput, Text } from '../layout-plugins/api.ts'
+import type { Action, Box, Change, Input, Json, LayoutPlugin, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
 import { defaultShown } from './group-faders.ts'
 import { formsOf, type Content } from './group-size.ts'
 
@@ -11,6 +11,8 @@ const MAX_DEPTH = 16
 const MAX_MS = 500
 /** 小數計算的誤差。 */
 const TOLERANCE = 0.5
+/** 區塊上方留給標題的高度，和 Overview 的樣式一致。 */
+const SECTION_TITLE = 28
 
 export const textOf = (text: Text, locale: keyof Text): string => text[locale] ?? text.en
 
@@ -83,7 +85,7 @@ export function prepare(
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */
-export function problemOf({ area, groups }: Input, { height, boxes }: Result): string | null {
+export function problemOf({ area, groups }: Input, { height, boxes, sections = [] }: Result): string | null {
   if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
   if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
   const placed: { id: string; box: Box }[] = []
@@ -98,15 +100,45 @@ export function problemOf({ area, groups }: Input, { height, boxes }: Result): s
     if (box.width < Math.min(min.width, area.width) - TOLERANCE || box.height < min.height - TOLERANCE) return `${id} 太小`
     if (x < -TOLERANCE || y < -TOLERANCE || x + box.width > area.width + TOLERANCE) return `${id} 超出區域`
     if (y + box.height > height + TOLERANCE) return `${id} 超出整體高度`
-    const other = placed.find(
-      ({ box: { x: left, y: top, width, height: tall } }) =>
-        x + TOLERANCE < left + width &&
-        left + TOLERANCE < x + box.width &&
-        y + TOLERANCE < top + tall &&
-        top + TOLERANCE < y + box.height,
-    )
+    const other = placed.find((one) => overlaps(box, one.box))
     if (other) return `${id} 和 ${other.id} 重疊`
     placed.push({ id, box })
+  }
+  return sectionProblem(area, height, sections, placed)
+}
+
+type Rect = Size & { x: number; y: number }
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.x + TOLERANCE < b.x + b.width &&
+  b.x + TOLERANCE < a.x + a.width &&
+  a.y + TOLERANCE < b.y + b.height &&
+  b.y + TOLERANCE < a.y + a.height
+
+/** 群組在區塊裡面，而且沒有蓋到標題。 */
+export const isInSection = (box: Rect, { x, y, width, height }: Rect): boolean =>
+  box.x >= x - TOLERANCE &&
+  box.y >= y + SECTION_TITLE - TOLERANCE &&
+  box.x + box.width <= x + width + TOLERANCE &&
+  box.y + box.height <= y + height + TOLERANCE
+
+function sectionProblem(area: Size, height: number, sections: Section[], placed: { id: string; box: Box }[]): string | null {
+  if (!Array.isArray(sections)) return 'sections 要是陣列'
+  for (const [index, section] of sections.entries()) {
+    const { id, title, x, y } = section
+    const name = `區塊 ${id}`
+    if (typeof id !== 'string' || id === '') return '區塊沒有 id'
+    if (typeof title?.en !== 'string') return `${name} 的 title 至少要有英文 (en)`
+    if (![x, y, section.width, section.height].every(Number.isFinite)) return `${name} 的位置或大小不是數字`
+    if (section.width <= 0 || section.height < SECTION_TITLE) return `${name} 放不下標題`
+    if (x < -TOLERANCE || y < -TOLERANCE || x + section.width > area.width + TOLERANCE) return `${name} 超出區域`
+    if (y + section.height > height + TOLERANCE) return `${name} 超出整體高度`
+    const before = sections.slice(0, index)
+    if (before.some((other) => other.id === id)) return `${name} 重複`
+    const other = before.find((one) => overlaps(section, one))
+    if (other) return `${name} 和 ${other.id} 重疊`
+    const crossing = placed.find(({ box }) => overlaps(box, section) && !isInSection(box, section))
+    if (crossing) return `${crossing.id} 蓋到${name} 的標題或外框`
   }
   return null
 }

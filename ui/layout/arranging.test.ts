@@ -48,6 +48,29 @@ test.each<[string, object, RegExp]>([
   expect(() => runArrange(plugin({ ...good, ...change }), input)).toThrow(reason)
 })
 
+const zone = (id: string, change = {}) => ({ id, title: { en: id }, x: 0, y: 0, width: 200, height: 128, ...change })
+const apart = { height: 270, boxes: { a: box(0, 28), b: box(0, 170) } }
+
+test('分區_群組在標題下面或完全在外面，可以使用', () => {
+  const result = { ...apart, sections: [zone('live'), zone('game', { x: 210 })] }
+  expect(runArrange(plugin(result), input)).toEqual(result)
+})
+
+test.each<[string, unknown, RegExp]>([
+  ['群組蓋到標題', [zone('live', { y: 5 })], /a 蓋到區塊 live/],
+  ['群組只有一部分在裡面', [zone('live', { width: 100 })], /a 蓋到區塊 live/],
+  ['區塊重疊', [zone('live'), zone('game', { y: 120, height: 150 })], /game 和 live 重疊/],
+  ['識別碼重複', [zone('live'), zone('live', { x: 210 })], /重複/],
+  ['沒有標題', [zone('live', { title: 'Live' })], /英文/],
+  ['超出右邊', [zone('live', { width: 501 })], /超出區域/],
+  ['超出整體高度', [zone('live', { height: 271 })], /超出整體高度/],
+  ['放不下標題', [zone('live', { x: 210, height: 20 })], /放不下標題/],
+  ['不是數字', [zone('live', { x: NaN })], /不是數字/],
+  ['不是陣列', {}, /陣列/],
+])('分區%s_不使用', (_case, sections, reason) => {
+  expect(() => runArrange(plugin({ ...apart, sections }), input)).toThrow(reason)
+})
+
 test('挑選推桿_不正確的群組用預設的並列出原因，其他群組照用', () => {
   const faders = ['x', 'y'].map((id) => ({ id }) as Fader)
   const groups = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, folded: false, faders, data: null }))
