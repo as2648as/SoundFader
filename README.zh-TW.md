@@ -1,0 +1,101 @@
+<p align="center"><img src="docs/images/icon.svg" width="88" alt="SoundFader"></p>
+
+<h1 align="center">SoundFader</h1>
+
+<p align="center">控制 VB-Audio Matrix 與 Windows 音效的推桿與按鈕面板，可用插件擴充</p>
+
+<p align="center"><a href="https://github.com/as2648as/SoundFader/releases/latest"><b>下載</b></a> ｜ Windows 11 ｜ <a href="README.md">English</a></p>
+
+![主畫面](docs/images/zh-TW/main.png)
+
+SoundFader 將 Matrix 的路由與 Windows 各程式的音量顯示為推桿，可在同一個視窗中調整。未安裝 Matrix 時，仍可單獨控制 Windows 音效。
+
+> [!NOTE]
+> 本專案以 vibe coding 方式開發，程式碼主要由 AI 撰寫，並經自動測試與實機操作驗證。
+
+## 功能
+
+- 依輸出裝置分組顯示推桿，提供靜音、獨奏、總輸出與即時音量表
+- 調整 Windows 個別程式的音量與輸出裝置，切換預設裝置與虛擬音效
+- 自訂按鈕，一次執行多個動作，支援按一下、切換、按住與多選項
+- 將目前的音量與靜音儲存為場景，之後可重新套用
+- 與 Matrix 及 Windows 雙向同步，在其他地方變更音量時，推桿會一併更新
+- 自訂推桿的順序、名稱、顏色與圖示，以及視窗背景
+- 透過插件支援其他軟體
+- 透過 MCP 連接 AI 工具，由 AI 提出版面與按鈕的修改，經使用者同意後套用
+- 介面語言：繁體中文、簡體中文、日文、英文
+
+SoundFader 只傳送控制指令，聲音不會經過本程式，因此不會增加音訊延遲。
+
+| 總覽 | 多選項按鈕 |
+|---|---|
+| ![總覽](docs/images/zh-TW/overview.png) | ![多選項按鈕](docs/images/zh-TW/pads.png) |
+| **編輯版面** | **外觀** |
+| ![編輯版面](docs/images/zh-TW/edit.png) | ![外觀](docs/images/zh-TW/appearance.png) |
+
+## 使用方式
+
+1. 從[下載頁](https://github.com/as2648as/SoundFader/releases/latest) 取得其中一種版本：
+   - `setup.exe`：安裝版，支援自動更新，不需要系統管理員權限
+   - `portable.zip`：免安裝版，解壓縮後執行 `SoundFader.exe`，需手動更新
+2. 啟動 SoundFader，推桿會自動列出。Matrix 執行中時，才會顯示它的路由。
+3. 按右下角的鉛筆圖示可編輯版面，包含新增按鈕、隱藏推桿與調整順序。
+
+> [!WARNING]
+> 程式目前沒有程式碼簽章，首次執行時 Windows 可能顯示「Windows 已保護您的電腦」，選擇「其他資訊 → 仍要執行」即可繼續。下載頁提供 SHA-256 供核對檔案。
+
+### 操作
+
+| 操作 | 作用 |
+|---|---|
+| 在推桿上捲動滾輪 | 每格調整 1 dB，按住 Shift 時為 0.5 dB |
+| 雙擊推桿 | 重設為 0 dB |
+| 點選音量數字 | 輸入數值 |
+| 在推桿上按右鍵 | 開啟選單，包含輸出裝置等選項 |
+| 點選群組標題 | 在總覽中折疊或展開群組 |
+
+關閉視窗後，程式會保留在系統匣。可在「設定 → 一般」改為直接結束。
+
+### 插件
+
+在「設定 → 加入插件」選擇插件的資料夾，加入後再啟用。
+
+> [!WARNING]
+> 插件是獨立執行的程式，權限與一般程式相同，SoundFader 無法限制其行為。請只啟用來源可信任的插件。
+
+### AI 工具
+
+在「設定 → AI 工具」開放權限，按「複製連線設定」，再貼到 AI 工具的 MCP 設定。權限預設為關閉。
+
+### 更新
+
+安裝版每天檢查一次更新，預設會先詢問再安裝。可在「設定 → 關於」改為自動更新或停用檢查。
+
+網路連線只用於從 GitHub 檢查與下載更新。SoundFader 不收集使用資料。
+
+### 移除
+
+- 安裝版：從 Windows 的「設定 → 應用程式」移除。
+- 免安裝版：先關閉「開機時自動啟動」，再刪除資料夾。
+
+設定檔預設保留在 `%APPDATA%/SoundFader/`，可手動刪除，或在移除安裝版時勾選刪除應用程式資料。
+
+## 開發
+
+使用 Rust、Tauri 2 與 Svelte 5。
+
+```sh
+pnpm install
+pnpm dev      # 啟動開發版，連接模擬的 Matrix；Windows 音效為實際裝置
+pnpm check    # 執行所有檢查
+```
+
+- [開發說明](docs/development.md)：所需工具、建置、測試與發布
+- [插件開發](docs/plugin-development.md)：不限程式語言，範例位於 [plugins/demo](plugins/demo/)
+- [AI 使用說明](docs/ai-guide.md)：AI 工具可執行的操作
+
+## 授權
+
+本專案採用 [MIT](LICENSE) 授權。
+
+SoundFader 是獨立專案，與 VB-Audio 沒有關聯。
