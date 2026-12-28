@@ -120,7 +120,7 @@ operations! {
     }
     "option.item.update" Edit OptionItemUpdate { id: Key, item: String, hidden: bool }
     "group.order" Edit GroupOrder { ids: Vec<Id> }
-    // 總覽的一次拖放：順序、多個群組的內容與共用的內容一起換。內容由排法決定，核心不認識
+    // 總覽的一次調整：順序、折疊、多個群組的內容與共用的內容一起換。內容由排法決定，核心不認識
     "group.arrange" Edit GroupArrange {
         layout: String,
         #[serde(default)]
@@ -130,6 +130,8 @@ operations! {
         // 沒寫是不變，null 是清掉
         #[serde(default, deserialize_with = "present")]
         shared: Option<Json>,
+        #[serde(default)]
+        folded: BTreeMap<Id, bool>,
     }
     "pad.place" Edit PadsPlace { pads: Vec<PadPlace> }
     "pad.remove" Edit PadRemove { id: Id }

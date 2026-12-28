@@ -57,7 +57,6 @@
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
-  let mainView = $state<MainView>()
   /** 排不出來、已經改用備援的排法。 */
   let failedLayout = $state.raw<LayoutPlugin | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
@@ -206,7 +205,6 @@
       <SettingsView {panel} {scenery} onback={toggleSettings} />
     {:else}
       <MainView
-        bind:this={mainView}
         {panel}
         menuPad={padPopup?.id ?? null}
         outputsOpen={popup?.kind === 'outputs'}
@@ -283,7 +281,8 @@
         onlayout={panel.chooseLayout}
         onoption={panel.setLayoutOption}
         onheight={(height) => panel.updateSettings({ heights: { [direction]: height } })}
-        onreset={layout.edit?.reset && panel.editor.active ? () => mainView?.resetLayout() : undefined}
+        onaction={(action) => panel.actOnLayout?.(action)}
+        editing={panel.editor.active}
       />
     {:else if popup?.kind === 'position' && settings.view === 'single'}
       <OutputPositionPopover

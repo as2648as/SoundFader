@@ -1,7 +1,9 @@
 /** 讀取插件的排法檔案：先檢查宣告的內容，主程式之後就不必再判斷。 */
-import type { Edit, LayoutPlugin, Option, Text } from './api.ts'
+import type { ActionItem, Edit, LayoutPlugin, Option, Text } from './api.ts'
 
 const MAX_LAYOUTS = 32
+const CODE = /^[a-z0-9-]{1,32}$/
+const CODE_RULE = '只能用小寫英數與連字號，最多 32 個字'
 
 function fail(reason: string): never {
   throw new Error(reason)
@@ -38,10 +40,17 @@ function checkOption(where: string, option: unknown): asserts option is Option {
   } else fail(`${name} 的 type 要是 choice、toggle 或 number`)
 }
 
+function checkAction(where: string, action: unknown): asserts action is ActionItem {
+  if (!isObject(action) || typeof action.key !== 'string' || !CODE.test(action.key)) fail(`${where}的 actions 的 key ${CODE_RULE}`)
+  const name = `${where}的動作 ${action.key}`
+  checkText(`${name} 的 label `, action.label)
+  if (action.scope !== 'group' && action.scope !== 'overview') fail(`${name} 的 scope 要是 group 或 overview`)
+}
+
 function readLayout(plugin: string, value: unknown): LayoutPlugin {
   if (!isObject(value)) fail('匯出的陣列裡有不是排法的內容')
-  const { api, id, name, icon, options = [], edit = {}, usesFaderHeight, select, arrange, change } = value
-  if (typeof id !== 'string' || !/^[a-z0-9-]{1,32}$/.test(id)) fail(`代號「${String(id)}」只能用小寫英數與連字號，最多 32 個字`)
+  const { api, id, name, icon, options = [], edit = {}, actions = [], usesFaderHeight, select, arrange, change } = value
+  if (typeof id !== 'string' || !CODE.test(id)) fail(`代號「${String(id)}」${CODE_RULE}`)
   const where = `排法 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
@@ -53,13 +62,17 @@ function readLayout(plugin: string, value: unknown): LayoutPlugin {
   if (typeof arrange !== 'function') fail(`${where}沒有 arrange`)
   if (select !== undefined && typeof select !== 'function') fail(`${where}的 select 要是函式`)
   if (!isObject(edit)) fail(`${where}的 edit 要是物件`)
-  const { move, resize, direction, reset } = edit as Edit
+  const { move, resize, direction, reset, toggle } = edit as Edit
   if (move !== undefined && move !== 'order' && move !== 'free') fail(`${where}的 edit.move 要是 order 或 free`)
-  if ((move === 'free' || resize || direction || reset) && typeof change !== 'function') fail(`${where}的 edit 需要 change`)
+  if ((move === 'free' || resize || direction || reset || toggle) && typeof change !== 'function') fail(`${where}的 edit 需要 change`)
+  if (!Array.isArray(actions)) fail(`${where}的 actions 要是陣列`)
+  for (const action of actions as unknown[]) checkAction(where, action)
+  if (new Set((actions as ActionItem[]).map(({ key }) => key)).size !== actions.length) fail(`${where}的動作 key 重複`)
+  if (actions.length > 0 && typeof change !== 'function') fail(`${where}的 actions 需要 change`)
   const layout = value as unknown as LayoutPlugin
   return {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name, icon, options, edit, usesFaderHeight })) as LayoutPlugin),
+    ...(JSON.parse(JSON.stringify({ api, name, icon, options, edit, actions, usesFaderHeight })) as LayoutPlugin),
     id: `${plugin}/${id}`,
     ...(select !== undefined && { select: (input) => layout.select!(input) }),
     arrange: (input) => layout.arrange(input),

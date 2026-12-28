@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { Box, Input, LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
+import { arranged, overview } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
 /** 在頁面內執行，不能使用外面的變數。 */
@@ -35,6 +36,7 @@ function install(cells: LayoutPlugin) {
         }
         return { height: y, boxes }
       }),
+      ...window.layoutHooks,
       select: (input) => window.layoutHooks?.select?.(input) ?? {},
     },
     failing('test-throws', 'Throws', () => {
@@ -58,7 +60,7 @@ declare global {
     /** 測試格子最後一次收到的內容。 */
     layoutInput?: Input
     /** `test-hooks` 每個群組各佔一列，其他能力由各個測試決定。 */
-    layoutHooks?: Pick<LayoutPlugin, 'select'>
+    layoutHooks?: Partial<Pick<LayoutPlugin, 'select' | 'edit' | 'actions' | 'change'>>
   }
 }
 
@@ -66,4 +68,13 @@ declare global {
 export async function openWithFakes(page: Page) {
   await page.addInitScript({ content: `(${install})((${createTestCells})())` })
   await openPanel(page)
+}
+
+/** 開啟總覽並使用 `test-hooks`。`hooks` 是程式碼，在頁面內執行。 */
+export async function openWithHooks(page: Page, direction: 'vertical' | 'horizontal', hooks: string) {
+  await page.addInitScript({ content: `window.layoutHooks = ${hooks}` })
+  await openWithFakes(page)
+  await overview(page, direction)
+  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/test-hooks' }))
+  await arranged(page)
 }

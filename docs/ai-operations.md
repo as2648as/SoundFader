@@ -35,10 +35,10 @@
 - `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
   - `folded` 讓總覽只顯示這個輸出的名稱與總推桿。
 - `group.order`：`{"ids": [依順序的輸出]}`
-- `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容}`
-  - 一次換好總覽的順序、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order` 就可以。
+- `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}}`
+  - 一次換好總覽的順序、折疊、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只折疊一個輸出時用 `group.update`。
   - 內容的格式由排法決定。內建的「靠左貼齊」「填滿空間」「收合側欄」沒有內容可以改。
-  - `data` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
+  - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
 
 ## 按鈕
 

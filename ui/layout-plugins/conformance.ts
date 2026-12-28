@@ -2,7 +2,7 @@
 import { prepare, problemOf, runChange, runSelect, type Unsized } from '../layout/arranging.ts'
 import { fadersOf } from '../layout/group-faders.ts'
 import { sizesOf } from '../layout/group-size.ts'
-import type { Action, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
+import type { Action, ActionItem, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
 
 const AREAS = [
   [90, 200],
@@ -145,10 +145,14 @@ export const measured = (input: Input): Input => ({
   }),
 })
 
-/** 插件宣告支援的每一種動作，包含超出範圍的。 */
-export function actionsFor({ edit = {} }: LayoutPlugin, { groups, area }: Input): Action[] {
+/** 插件宣告的每一種動作，包含超出範圍的位置。 */
+export function actionsFor({ edit = {}, actions: own = [] }: LayoutPlugin, { groups, area }: Input): Action[] {
   const actions: Action[] = edit.reset ? [{ kind: 'reset' }] : []
+  const keysOf = (wanted: ActionItem['scope']) => own.filter(({ scope }) => scope === wanted).map(({ key }) => key)
+  for (const key of keysOf('overview')) actions.push({ kind: 'action', key })
   for (const { id } of groups) {
+    if (edit.toggle) actions.push({ kind: 'toggle', id })
+    for (const key of keysOf('group')) actions.push({ kind: 'action', key, id })
     if (edit.move === 'free') {
       for (const [x, y] of [[0, 0], [area.width / 2, 130], [-500, -500], [9000, 9000]]) actions.push({ kind: 'move', id, x, y })
     }
@@ -168,8 +172,8 @@ export function actionsFor({ edit = {} }: LayoutPlugin, { groups, area }: Input)
 }
 
 /** 套用編輯的結果，和主程式存檔後再讀回來相同。 */
-export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared = input.shared, order }: Change): Input {
-  const groups = input.groups.map((one) => (Object.hasOwn(data, one.id) ? { ...one, data: data[one.id] } : one))
+export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared = input.shared, order, folded = {} }: Change): Input {
+  const groups = input.groups.map((one) => ({ ...one, data: data[one.id] ?? (one.id in data ? null : one.data), folded: folded[one.id] ?? one.folded }))
   if (order) groups.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
   return sized(plugin, { ...input, groups, shared })
 }
@@ -277,7 +281,7 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
     run: (plugin) => problems(fewCases(plugin).flatMap((one) => brokenCases(plugin, one)), (input) => arrange(plugin, input)),
   },
   {
-    name: '每一種編輯動作_結果可以存檔，套用後仍然正確',
+    name: '每一種動作_結果可以存檔，套用後仍然正確',
     run: (plugin) => {
       if (!plugin.change) return []
       const few = fewCases(plugin)

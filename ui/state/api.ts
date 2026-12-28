@@ -440,9 +440,9 @@ export interface Methods {
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
   'group.order': [params: { ids: string[] }, result: Nothing]
-  /** 總覽的一次調整：順序與排法存的內容一起換；`data` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。 */
+  /** 總覽的一次調整：順序、折疊與排法存的內容一起換；`data` 與 `folded` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。 */
   'group.arrange': [
-    params: { layout: string; order?: string[]; data?: Record<string, Json>; shared?: Json },
+    params: { layout: string; order?: string[]; data?: Record<string, Json>; shared?: Json; folded?: Record<string, boolean> },
     result: Nothing,
   ]
   'group.update': [params: ById & { name?: string | null; hidden?: boolean; folded?: boolean }, result: Nothing]

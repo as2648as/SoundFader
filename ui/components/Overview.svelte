@@ -193,8 +193,11 @@
             : undefined,
         }
 
-  /** 照目前的排法重新開始。 */
-  export const reset = () => drag.run({ kind: 'reset' })
+  // 選單與「總覽排法」在別的地方，由面板轉過來
+  $effect(() => {
+    panel.actOnLayout = drag.run
+    return () => (panel.actOnLayout = null)
+  })
 </script>
 
 <div
@@ -228,7 +231,7 @@
         {concealed}
         soloButton={settings.soloButton}
         onmenu={(x, y) => onmenu(group.id, x, y)}
-        ontoggle={() => panel.setFolded([group.id], !group.folded)}
+        ontoggle={() => panel.toggleFolded(group.id)}
         edit={editor.active ? titleEdit(group, form === 'strips') : undefined}
       />
       <OutputGroup

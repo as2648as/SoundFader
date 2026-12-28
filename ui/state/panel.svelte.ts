@@ -1,8 +1,8 @@
 import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
-import type { Json, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
-import type { Picked } from '../layout/arranging.ts'
+import type { Action, Json, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
+import { textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
@@ -62,6 +62,7 @@ const MENU = {
   hide: 'hide',
   option: 'option',
   find: 'find',
+  act: 'act',
 } as const
 
 const fromDb = (db: Db) => (db === '-inf' ? -Infinity : db)
@@ -96,6 +97,8 @@ export class Panel {
   readonly editor: Editor
   /** 總覽的排法挑選的推桿；沒有列出的群組用預設的。 */
   picked = $state.raw<Picked>({})
+  /** 由總覽執行排法的動作；排法不處理時回傳 false。沒有顯示總覽時是 null。 */
+  actOnLayout: ((action: Action) => boolean) | null = null
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
@@ -350,7 +353,7 @@ export class Panel {
       online: group.online,
       absent: group.availability === 'absent',
       hidden: group.hidden,
-      folded: group.folded,
+      folded: this.#isFolded(group),
       layoutData: this.#layoutData(group),
       channels,
       hasMaster: group.faders.includes(group.id),
@@ -380,6 +383,11 @@ export class Panel {
       summary: this.#summaryAt(plugins[group.plugin], 'group'),
       aiMark: this.#aiMarks('group', group.id) ?? channels.find((channel) => channel.aiMark)?.aiMark ?? null,
     }
+  }
+
+  #isFolded({ id, folded }: Group): boolean {
+    const { arrangement } = this.editor
+    return (arrangement?.layout === this.layout.id ? arrangement.folded?.[id] : undefined) ?? folded
   }
 
   #layoutData({ id, layoutData }: Group): Json {
@@ -536,17 +544,26 @@ export class Panel {
 
   setFolded(ids: readonly string[], folded: boolean) {
     const { groups } = this.#data
-    const changed = ids.filter((id) => groups[id].folded !== folded)
+    const changed = ids.filter((id) => this.#isFolded(groups[id]) !== folded)
     // 先套用再送出，展開後才能立刻捲到裡面的推桿
     const next = Object.fromEntries(changed.map((id) => [id, { ...groups[id], folded }]))
     this.#snapshot = { ...this.#data, groups: { ...groups, ...next } }
     for (const id of changed) this.run('group.update', { id, folded })
   }
 
+  /** 使用者折疊或展開一個群組；排法可以自己決定結果。 */
+  toggleFolded(id: string) {
+    if (!this.actOnLayout?.({ kind: 'toggle', id })) this.setFolded([id], !this.#isFolded(this.#data.groups[id]))
+  }
+
   /** 總覽折疊的群組看不到裡面的推桿，跳到它之前先展開。 */
   #unfoldFor = (id: string) => {
-    const fader = this.#data.faders[id]
-    if (fader && !fader.master && this.settings.view === 'overview') this.setFolded([fader.group], false)
+    const { faders, groups } = this.#data
+    const fader = faders[id]
+    if (!fader || fader.master || this.settings.view !== 'overview' || !this.#isFolded(groups[fader.group])) return
+    this.toggleFolded(fader.group)
+    // 排法可能決定不展開
+    this.setFolded([fader.group], false)
   }
 
   /** 拖曳開始與結束。拖曳中核心不會用讀回的值改這支推桿。 */
@@ -694,12 +711,17 @@ export class Panel {
     }
     if (isGroup && this.settings.view === 'overview') {
       const others = this.#visibleGroups.filter((other) => other.id !== id)
-      const items = [item('action', MENU.fold, t(group.folded ? 'unfoldGroup' : 'foldGroup'), false, true)]
+      const items = [item('action', MENU.fold, t(this.#isFolded(group) ? 'unfoldGroup' : 'foldGroup'), false, true)]
       if (others.length > 0) {
-        const kind = others.every((other) => other.folded) ? 'unfoldAll' : 'foldOthers'
+        const kind = others.every((other) => this.#isFolded(other)) ? 'unfoldAll' : 'foldOthers'
         items.push(item('action', MENU[kind], t(kind), false, true))
       }
       sections.push({ heading: null, items })
+      const actions = group.hidden ? [] : (this.layout.actions ?? []).filter(({ scope }) => scope === 'group')
+      if (actions.length > 0) {
+        const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
+        sections.push({ heading: null, items: own })
+      }
       const concealed = this.#concealedItems(id)
       if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
@@ -735,7 +757,8 @@ export class Panel {
     if (kind === MENU.option) return this.#confirmable('option.set', { id: option, item })
     if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
-    else if (kind === MENU.fold) this.setFolded([id], !this.#data.groups[id].folded)
+    else if (kind === MENU.act) this.actOnLayout?.({ kind: 'action', key: option, id })
+    else if (kind === MENU.fold) this.toggleFolded(id)
     else if (kind === MENU.foldOthers || kind === MENU.unfoldAll) {
       const shown = this.#visibleGroups.map((group) => group.id)
       this.setFolded(kind === MENU.unfoldAll ? shown : [id], false)

@@ -92,13 +92,9 @@
       ]),
   )
 
-  let overview = $state<Overview>()
   $effect(() => {
     if (!single && panel.layoutPending) panel.prepareLayout()
   })
-
-  /** 讓總覽目前的排法重新開始。 */
-  export const resetLayout = () => overview?.reset()
 
   function oncontextmenu(event: MouseEvent) {
     const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group]')
@@ -147,7 +143,7 @@
           {:else if single}
             <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
           {:else if !panel.layoutPending}
-            <Overview bind:this={overview} {panel} {events} onmenu={onchannelmenu} onproblem={onlayoutproblem} />
+            <Overview {panel} {events} onmenu={onchannelmenu} onproblem={onlayoutproblem} />
           {/if}
         </div>
       </div>

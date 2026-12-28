@@ -72,6 +72,7 @@ export function createTestCells(): LayoutPlugin {
 
     change(input, action) {
       const { area, gap, groups, options } = input
+      if (action.kind === 'action') return {}
       if (action.kind === 'reset') return { data: Object.fromEntries(groups.map(({ id }) => [id, null])), shared: null }
       const indent = options.indent as number
       const [column, row] = [(area.width - indent + gap) / COLUMNS, ROW + gap]

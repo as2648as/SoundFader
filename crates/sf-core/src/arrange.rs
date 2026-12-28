@@ -61,15 +61,17 @@ fn store(saved: &mut BTreeMap<String, Json>, layout: &str, value: Json) {
 }
 
 impl Core {
-    /// 一次換好順序、多個群組的內容與整個排法共用的內容；有一項不正確就全部不變。
+    /// 一次換好順序、折疊、多個群組的內容與整個排法共用的內容；有一項不正確就全部不變。
     ///
-    /// `order` 沒列出的群組留在原位；`data` 只列有改變的群組，`null` 是清掉；`shared` 是 `None` 時不變。
+    /// `order` 沒列出的群組留在原位；`data` 與 `folded` 只列有改變的群組，`data` 的 `null` 是清掉；
+    /// `shared` 是 `None` 時不變。
     pub fn arrange_groups(
         &mut self,
         layout: &str,
         order: &[Id],
         data: BTreeMap<Id, Json>,
         shared: Option<Json>,
+        folded: &BTreeMap<Id, bool>,
     ) -> Result<(), Error> {
         if !is_layout_id(layout) {
             return Err(Error::Invalid("排法要寫成 插件識別碼/排法代號"));
@@ -83,6 +85,12 @@ impl Core {
                 .ok_or_else(|| Error::NotFound(id.clone()))?;
             check(&group.layout_data, layout, value, MAX_DATA)?;
         }
+        if let Some(id) = folded
+            .keys()
+            .find(|id| !self.layout.groups.contains_key(*id))
+        {
+            return Err(Error::NotFound(id.clone()));
+        }
         if let Some(value) = &shared {
             check(&self.layout.layout_shared, layout, value, MAX_SHARED)?;
         }
@@ -90,6 +98,11 @@ impl Core {
         for (id, value) in data {
             if let Some(group) = self.layout.groups.get_mut(&id) {
                 store(&mut group.layout_data, layout, value);
+            }
+        }
+        for (id, folded) in folded {
+            if let Some(group) = self.layout.groups.get_mut(id) {
+                group.folded = *folded;
             }
         }
         if let Some(value) = shared {

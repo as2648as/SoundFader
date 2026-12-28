@@ -54,7 +54,8 @@ impl State {
                 order,
                 data,
                 shared,
-            } => core.arrange_groups(&layout, &order, data, shared)?,
+                folded,
+            } => core.arrange_groups(&layout, &order, data, shared, &folded)?,
             Operation::PadAdd(pad) => return Ok(json!({ "id": core.add_pad(pad)? })),
             Operation::PadUpdate(params) => {
                 let (id, patch): (String, Map<String, Json>) = split_id(params)?;

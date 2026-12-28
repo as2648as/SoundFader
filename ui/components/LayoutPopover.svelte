@@ -1,7 +1,8 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { t } from '../i18n/index.svelte.ts'
-  import type { LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
+  import { locale, t } from '../i18n/index.svelte.ts'
+  import type { Action, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
+  import { textOf } from '../layout/arranging.ts'
   import { HEIGHT_RANGE } from '../layout/overview.ts'
   import type { Direction } from '../state/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
@@ -20,11 +21,13 @@
     onlayout: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
     onheight: (height: number | null) => void
-    /** 重新開始；目前不能用時沒有。 */
-    onreset?: () => void
+    /** 執行排法的動作。 */
+    onaction: (action: Action) => void
+    /** 編輯版面時才能重新開始排列。 */
+    editing: boolean
   }
 
-  let { layouts, layout, options, direction, height, measure, onlayout, onoption, onheight, onreset }: Props = $props()
+  let { layouts, layout, options, direction, height, measure, onlayout, onoption, onheight, onaction, editing }: Props = $props()
 
   let measured = $state(untrack(() => measure()))
 
@@ -36,6 +39,8 @@
   })
 
   const range = $derived(HEIGHT_RANGE[direction])
+  const actions = $derived((layout.actions ?? []).filter(({ scope }) => scope === 'overview'))
+  const canReset = $derived(editing && layout.edit?.reset)
   const shown = $derived(height ?? Math.min(range[1], Math.max(range[0], Math.round(measured))))
 </script>
 
@@ -66,8 +71,15 @@
       {t('fillWindow')}
     </label>
   {/if}
-  {#if onreset}
-    <button type="button" class="reset" onclick={onreset}>{t('resetLayout')}</button>
+  {#if canReset || actions.length > 0}
+    <div class="actions">
+      {#each actions as { key, label } (key)}
+        <button type="button" onclick={() => onaction({ kind: 'action', key })}>{textOf(label, locale.current)}</button>
+      {/each}
+      {#if canReset}
+        <button type="button" onclick={() => onaction({ kind: 'reset' })}>{t('resetLayout')}</button>
+      {/if}
+    </div>
   {/if}
 </div>
 
@@ -131,8 +143,9 @@
     accent-color: var(--live);
   }
 
-  .reset {
-    width: 100%;
+  .actions {
+    display: grid;
+    gap: 6px;
     margin-top: 12px;
   }
 </style>

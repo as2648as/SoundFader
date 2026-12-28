@@ -1027,14 +1027,15 @@ export class FakeCore implements Connection {
       this.#groupOrder = rearrange(this.#groupOrder, ids)
       return {}
     },
-    'group.arrange': ({ layout, order = [], data = {}, shared }) => {
+    'group.arrange': ({ layout, order = [], data = {}, shared, folded = {} }) => {
       const { groups, layoutShared } = this.#state
-      for (const id of Object.keys(data)) if (!(id in groups)) throw new ApiError('notFound', id)
+      for (const id of Object.keys({ ...data, ...folded })) if (!(id in groups)) throw new ApiError('notFound', id)
       this.#groupOrder = rearrange(this.#groupOrder, order)
       for (const [id, value] of Object.entries(data)) {
         if (value === null) delete groups[id].layoutData[layout]
         else groups[id].layoutData[layout] = structuredClone(value)
       }
+      for (const [id, value] of Object.entries(folded)) groups[id].folded = value
       if (shared === null) delete layoutShared[layout]
       else if (shared !== undefined) layoutShared[layout] = structuredClone(shared)
       return {}

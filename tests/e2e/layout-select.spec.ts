@@ -1,8 +1,8 @@
 /** 排法挑選與排列推桿：畫面、標題的提示、選單，以及操作推桿時延後重新排列。 */
 import type { Page } from '@playwright/test'
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
-import { openWithFakes } from './fake-layouts.ts'
-import { arranged, card, expect, findProblems, overview, test } from './fixtures.ts'
+import { openWithHooks } from './fake-layouts.ts'
+import { arranged, card, expect, findProblems, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 1500 } })
 
@@ -14,13 +14,8 @@ const run = (page: Page, method: 'fader.mute' | 'fader.solo', id: string, on: bo
   page.evaluate(([name, fader, to]) => window.fakeCore.request(name, { id: fader, mute: to, solo: to }), [method, id, on] as const)
 
 /** 開啟總覽，用測試決定的方式挑選推桿。 */
-async function open(page: Page, direction: 'vertical' | 'horizontal', select: NonNullable<LayoutPlugin['select']>) {
-  await page.addInitScript({ content: `window.layoutHooks = { select: ${select} }` })
-  await openWithFakes(page)
-  await overview(page, direction)
-  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/test-hooks' }))
-  await arranged(page)
-}
+const open = (page: Page, direction: 'vertical' | 'horizontal', select: NonNullable<LayoutPlugin['select']>) =>
+  openWithHooks(page, direction, `{ select: ${select} }`)
 
 for (const direction of ['vertical', 'horizontal'] as const) {
   test(`${direction} 挑選推桿_依排法的順序與數量顯示，折疊後多留的推桿看得到名稱`, async ({ panel, page }) => {

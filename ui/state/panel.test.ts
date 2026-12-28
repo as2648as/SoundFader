@@ -419,6 +419,44 @@ test('總覽連續調整不同的群組_核心確認前後都看得到兩次的�
   expect(shown()).toEqual([1, 2, ['a']])
 })
 
+test('排法決定折疊哪些群組_確認前就看得到，之後改用核心的狀態', async () => {
+  const { editor } = panel
+  const folded = () => panel.groups.filter((group) => group.folded).map(({ id }) => id)
+  const waiting: (() => void)[] = (connection.waiting = [])
+  editor.arrange('soundfader.layouts/fill', { folded: { dac: true, win: true } }, null)
+  void editor.commitArrangement()
+  editor.arrange('soundfader.layouts/fill', { folded: { win: false } }, editor.arrangement)
+  void editor.commitArrangement()
+  expect(folded()).toEqual(['dac'])
+  for (const confirm of waiting) {
+    confirm()
+    await settle()
+    expect(folded()).toEqual(['dac'])
+  }
+  connection.waiting = null
+  panel.setFolded(['dac'], false)
+  await settle()
+  expect(folded()).toEqual([])
+})
+
+test('總覽拖曳後回到原位_不送出，上一次的也不重送', async () => {
+  const { editor } = panel
+  connection.waiting = []
+  const sent = () => connection.sent.filter(([method]) => method === 'group.arrange')
+  editor.arrange('soundfader.layouts/fill', { shared: 1 }, null)
+  editor.arrange('soundfader.layouts/fill', {}, null)
+  await editor.commitArrangement()
+  expect(sent()).toEqual([])
+  editor.arrange('soundfader.layouts/fill', { shared: 2 }, null)
+  void editor.commitArrangement()
+  const base = editor.arrangement
+  editor.arrange('soundfader.layouts/fill', { shared: 3 }, base)
+  editor.arrange('soundfader.layouts/fill', {}, base)
+  void editor.commitArrangement()
+  expect(sent()).toHaveLength(1)
+  expect(panel.layoutShared).toBe(2)
+})
+
 test('總覽拖曳到一半取消_留下上一次還沒確認的調整', async () => {
   const { editor } = panel
   const waiting: (() => void)[] = (connection.waiting = [])

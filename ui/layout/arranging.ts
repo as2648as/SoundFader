@@ -139,7 +139,7 @@ export function settle(plugin: LayoutPlugin, measured: Input, first: Result): Re
 
 /** 執行編輯動作；傳回的內容不正確時會拋出原因。 */
 export function runChange(plugin: LayoutPlugin, input: Input, action: Action): Change {
-  const { data = {}, shared, order } = timed(() => plugin.change!(input, action))
+  const { data = {}, shared, order, folded } = timed(() => plugin.change!(input, action))
   const ids = input.groups.map(({ id }) => id)
   if (order && (order.length !== ids.length || !ids.every((id) => order.includes(id)))) throw new Error('順序不是同一批群組')
   for (const [id, value] of Object.entries(data)) {
@@ -147,8 +147,13 @@ export function runChange(plugin: LayoutPlugin, input: Input, action: Action): C
     checkSaved(id, value, MAX_DATA)
   }
   if (shared !== undefined) checkSaved('共用', shared, MAX_SHARED)
+  if (folded && !plugin.edit?.toggle) throw new Error('沒有宣告 edit.toggle，不能折疊或展開群組')
+  for (const [id, value] of Object.entries(folded ?? {})) {
+    if (!ids.includes(id)) throw new Error(`沒有 ${id}`)
+    if (typeof value !== 'boolean') throw new Error(`${id} 的 folded 要是 true 或 false`)
+  }
   // 沒寫的欄位與 undefined 在存檔後都會不見，先去掉才和重新開啟後相同
-  return JSON.parse(JSON.stringify({ data, shared, order })) as Change
+  return JSON.parse(JSON.stringify({ data, shared, order, folded })) as Change
 }
 
 function checkSaved(name: string, value: Json, limit: number) {

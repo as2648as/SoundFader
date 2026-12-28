@@ -34,6 +34,7 @@ export interface Arrangement {
   data: Record<string, Json>
   /** 沒有改變時是 undefined；null 是清掉。 */
   shared: Json | undefined
+  folded: Record<string, boolean> | undefined
 }
 
 /** 編輯需要從面板取得的東西。 */
@@ -268,22 +269,28 @@ export class Editor {
 
   /**
    * 先只改畫面，放開後才送出。
-   * `base` 是動作開始時還沒確認的調整；拖曳的每一步都從它算起，不累加。
+   * `base` 是動作開始時還沒確認的調整；拖曳的每一步都從它算起，不累加。沒有改變時回到 `base`。
    */
-  arrange(layout: string, { order, data, shared }: Change, base: Arrangement | null) {
+  arrange(layout: string, { order, data = {}, shared, folded }: Change, base: Arrangement | null) {
+    if (!order && !folded && shared === undefined && Object.keys(data).length === 0) {
+      this.#arrangement = base
+      return
+    }
     const kept = base?.layout === layout ? base : null
     this.#arrangement = {
       layout,
       order: order ?? kept?.order,
       data: { ...kept?.data, ...data },
       shared: shared === undefined ? kept?.shared : shared,
+      folded: folded || kept?.folded ? { ...kept?.folded, ...folded } : undefined,
     }
   }
 
   /** 一次動作只送一次，順序與內容才會一起存檔、一起復原。 */
   async commitArrangement() {
     const arrangement = this.#arrangement
-    if (!arrangement) return
+    // 沒有改變時留下的是上一次的，已經送出了
+    if (!arrangement || arrangement === this.#sending) return
     this.#sending = arrangement
     await this.run(this.host.request('group.arrange', arrangement))
     if (this.#sending === arrangement) this.#sending = null

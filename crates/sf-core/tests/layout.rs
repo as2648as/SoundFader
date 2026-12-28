@@ -478,10 +478,22 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
     desk.connect(MIXER);
     let main = desk.group(MIXER, "main");
     let core = &mut desk.core;
-    core.arrange_groups("test.a/x", &[], data(&[(&main, json!({ "x": 1 }))]), None)
-        .unwrap();
-    core.arrange_groups("test.b/x", &[], data(&[(&main, json!([true, "二"]))]), None)
-        .unwrap();
+    core.arrange_groups(
+        "test.a/x",
+        &[],
+        data(&[(&main, json!({ "x": 1 }))]),
+        None,
+        &BTreeMap::new(),
+    )
+    .unwrap();
+    core.arrange_groups(
+        "test.b/x",
+        &[],
+        data(&[(&main, json!([true, "二"]))]),
+        None,
+        &BTreeMap::new(),
+    )
+    .unwrap();
     let kept = |core: &sf_core::Core| core.layout().groups[&main].layout_data.clone();
     assert_eq!(
         kept(core),
@@ -490,8 +502,14 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
             ("test.b/x", json!([true, "二"]))
         ])
     );
-    core.arrange_groups("test.a/x", &[], data(&[(&main, json!(null))]), None)
-        .unwrap();
+    core.arrange_groups(
+        "test.a/x",
+        &[],
+        data(&[(&main, json!(null))]),
+        None,
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(kept(core), data(&[("test.b/x", json!([true, "二"]))]));
 
     let shared = |core: &sf_core::Core| core.layout().layout_shared.clone();
@@ -499,10 +517,10 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
         ("test.a/x", json!([1])),
         ("test.b/x", json!({ "zones": 2 })),
     ] {
-        core.arrange_groups(layout, &[], data(&[]), Some(value))
+        core.arrange_groups(layout, &[], data(&[]), Some(value), &BTreeMap::new())
             .unwrap();
     }
-    core.arrange_groups("test.a/x", &[], data(&[]), None)
+    core.arrange_groups("test.a/x", &[], data(&[]), None, &BTreeMap::new())
         .unwrap();
     assert_eq!(
         shared(core),
@@ -511,8 +529,14 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
             ("test.b/x", json!({ "zones": 2 }))
         ])
     );
-    core.arrange_groups("test.a/x", &[], data(&[]), Some(json!(null)))
-        .unwrap();
+    core.arrange_groups(
+        "test.a/x",
+        &[],
+        data(&[]),
+        Some(json!(null)),
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(shared(core), data(&[("test.b/x", json!({ "zones": 2 }))]));
 }
 
@@ -547,7 +571,7 @@ fn 排列有一項不正確_順序與內容都不變() {
         ),
     ] {
         assert!(
-            core.arrange_groups(layout, &order, data, Some(json!(1)))
+            core.arrange_groups(layout, &order, data, Some(json!(1)), &BTreeMap::new())
                 .is_err(),
             "{layout}"
         );
@@ -556,12 +580,18 @@ fn 排列有一項不正確_順序與內容都不變() {
     let good = || data(&[(main, json!("x".repeat(2046)))]);
     let large = Some(json!("x".repeat(16383)));
     assert!(
-        core.arrange_groups("test.a/grid", &order, good(), large)
+        core.arrange_groups("test.a/grid", &order, good(), large, &BTreeMap::new())
+            .is_err()
+    );
+    assert_eq!(*core.layout(), before);
+    let folded = [(main.clone(), true), ("g99".into(), true)].into();
+    assert!(
+        core.arrange_groups("test.a/grid", &order, good(), None, &folded)
             .is_err()
     );
     assert_eq!(*core.layout(), before);
     let shared = Some(json!("x".repeat(16382)));
-    core.arrange_groups("test.a/grid", &order, good(), shared)
+    core.arrange_groups("test.a/grid", &order, good(), shared, &BTreeMap::new())
         .unwrap();
     assert_eq!(core.layout().group_order, order);
 }

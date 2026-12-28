@@ -23,8 +23,10 @@ export interface LayoutPlugin {
   icon: string
   /** 主程式依宣告畫出選項。 */
   options?: Option[]
-  /** 編輯版面時支援的動作；除了 `order` 以外都要寫 `change`。 */
+  /** 編輯版面時支援的動作；除了 `move: 'order'` 以外都要寫 `change`。 */
   edit?: Edit
+  /** 排法自己的動作；觸發時 `change` 收到 `action`。 */
+  actions?: ActionItem[]
   /** 是否適用「推桿高度」設定。 */
   usesFaderHeight: boolean
   /**
@@ -43,6 +45,16 @@ export interface Edit {
   /** 各群組可以單獨選直向或橫向。 */
   direction?: boolean
   reset?: boolean
+  /** 折疊與展開由 `change` 決定，不在編輯版面時也一樣；沒寫時主程式直接切換那個群組。 */
+  toggle?: boolean
+}
+
+export interface ActionItem {
+  /** 小寫英數與連字號，在同一種排法裡不重複。 */
+  key: string
+  label: Text
+  /** `group`：放進各群組的右鍵選單；`overview`：放進「總覽排法」。 */
+  scope: 'group' | 'overview'
 }
 
 export type Option =
@@ -143,6 +155,10 @@ export type Action =
   | { kind: 'step'; id: string; dx: -1 | 0 | 1; dy: -1 | 0 | 1; resize: boolean }
   | { kind: 'direction'; id: string; direction: Direction }
   | { kind: 'reset' }
+  /** 使用者要折疊或展開這個群組；目前的狀態見 `folded`。 */
+  | { kind: 'toggle'; id: string }
+  /** 排法自己的動作；`group` 範圍的才有 `id`。 */
+  | { kind: 'action'; key: string; id?: string }
 
 export interface Change {
   /** 只列有改變的群組，每個最多 2 KB；null 是清掉。 */
@@ -151,4 +167,6 @@ export interface Change {
   shared?: Json | null
   /** 要換順序時才給，必須是同一批群組。 */
   order?: string[]
+  /** 只列要折疊或展開的群組；要宣告 `edit.toggle` 才能用。 */
+  folded?: Record<string, boolean>
 }

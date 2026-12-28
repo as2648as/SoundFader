@@ -289,7 +289,7 @@ fn arrange(group: &str, data: Json) -> Json {
 }
 
 #[test]
-fn AI修改排列_同意後順序與內容一起生效_復原後回到原本() {
+fn AI修改排列_同意後順序_折疊與內容一起生效_復原一次就回到原本() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let main = rig.group("main");
@@ -305,21 +305,33 @@ fn AI修改排列_同意後順序與內容一起生效_復原後回到原本() {
     let mut change = arrange(&main, after.clone());
     change["order"] = json!(reversed);
     change["shared"] = json!({ "zones": ["b"], "gap": 1 });
+    change["folded"] = json!({ &main: true });
     let pending = rig.call(ai, "group.arrange", change).unwrap();
     let shown = |rig: &mut Rig| {
         let state = rig.state();
         let data = state["groups"][&main]["layoutData"]["test.layouts/demo"].clone();
         let shared = state["layoutShared"]["test.layouts/demo"]["zones"].clone();
-        (data, state["groupOrder"].clone(), shared)
+        let folded = state["groups"][&main]["folded"].clone();
+        (data, state["groupOrder"].clone(), shared, folded)
     };
     assert_eq!(
         shown(&mut rig),
-        (before.clone(), order.clone(), json!(["a", "b"]))
+        (
+            before.clone(),
+            order.clone(),
+            json!(["a", "b"]),
+            json!(false)
+        )
     );
     press(&mut rig, pending["message"].as_str().unwrap(), "accept").unwrap();
-    assert_eq!(shown(&mut rig), (after, json!(reversed), json!(["b"])));
+    assert_eq!(
+        shown(&mut rig),
+        (after, json!(reversed), json!(["b"]), json!(true))
+    );
     let applied = rig.messages("change.applied").remove(0);
-    assert_eq!(applied["items"][0]["body"][0]["key"], "field.position");
+    let body = applied["items"][0]["body"].as_array().unwrap().iter();
+    let body: Vec<_> = body.map(|say| say["key"].clone()).collect();
+    assert_eq!(body, ["field.folded", "field.position"]);
     let titles = applied["items"].as_array().unwrap().iter();
     let titles: Vec<_> = titles.map(|item| item["title"]["key"].clone()).collect();
     assert_eq!(
@@ -327,7 +339,10 @@ fn AI修改排列_同意後順序與內容一起生效_復原後回到原本() {
         ["change.group.update", "change.order", "change.layout"]
     );
     press(&mut rig, applied["id"].as_str().unwrap(), "undo").unwrap();
-    assert_eq!(shown(&mut rig), (before, order, json!(["a", "b"])));
+    assert_eq!(
+        shown(&mut rig),
+        (before, order, json!(["a", "b"]), json!(false))
+    );
 }
 
 /// 內容的意思只有排法知道，不能把兩邊的欄位混在一起。

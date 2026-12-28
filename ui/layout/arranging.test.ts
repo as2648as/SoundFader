@@ -80,9 +80,18 @@ test.each<[string, unknown, RegExp]>([
   ['順序重複', { order: ['a', 'a'] }, /同一批/],
   ['改到別的群組', { data: { c: 1 } }, /沒有 c/],
   ['內容太大', { data: { a: '字'.repeat(700) } }, /2 KB/],
+  ['沒有宣告就折疊群組', { folded: { a: true } }, /edit.toggle/],
   ['共用的內容太大', { shared: '字'.repeat(5500) }, /16 KB/],
 ])('編輯的結果%s_不使用', (_case, change, reason) => {
   expect(() => runChange(plugin(good, change), input, { kind: 'reset' })).toThrow(reason)
+})
+
+test('自行處理折疊_只能改看得到的群組，要是開或關', () => {
+  const run = (folded: unknown) =>
+    runChange({ ...plugin(good, { folded }), edit: { toggle: true } }, input, { kind: 'toggle', id: 'a' })
+  expect(run({ a: true, b: false })).toHaveProperty('folded', { a: true, b: false })
+  expect(() => run({ c: true })).toThrow(/沒有 c/)
+  expect(() => run({ a: 1 })).toThrow(/true 或 false/)
 })
 
 test('共用的內容_沒有給、清掉與改變分得出來', () => {

@@ -1,5 +1,5 @@
 import { tick } from 'svelte'
-import type { Action, Box, Change } from '../../layout-plugins/api.ts'
+import type { Action, Box } from '../../layout-plugins/api.ts'
 import { runChange } from '../../layout/arranging.ts'
 import type { Arrangement, Editor } from '../../state/editor.svelte.ts'
 import type { Placed } from '../overview-layout.svelte.ts'
@@ -18,6 +18,13 @@ interface Host {
   placed: () => Placed | null
   /** 放開後讓群組移到定位。 */
   settle: () => void
+}
+
+/** 改用備援時，選的排法宣告的動作就不能用；隱藏的群組也不交給排法。 */
+function handles({ plugin, input }: Placed, action: Action): boolean {
+  if ('id' in action && !input.groups.some(({ id }) => id === action.id)) return false
+  if (action.kind === 'toggle') return plugin.edit?.toggle === true
+  return action.kind !== 'action' || plugin.actions?.some(({ key }) => key === action.key) === true
 }
 
 /** 把一個群組換到第幾個；超出範圍時是 undefined。 */
@@ -117,25 +124,24 @@ export class GroupDrag {
     this.active = this.drop = this.#position = this.#cards = null
   }
 
-  /** 執行排法的編輯動作，只改畫面。沒有改變時回傳 false。 */
+  /** 執行排法的動作，只改畫面。沒有算出正確的結果時回傳 false。 */
   #act({ plugin, input }: Placed, base: Arrangement | null, action: Action): boolean {
-    let change: Change
     try {
-      change = runChange(plugin, input, action)
+      this.#host.editor().arrange(plugin.id, runChange(plugin, input, action), base)
+      return true
     } catch (error) {
       console.warn(`排法 ${plugin.id} 沒有算出正確的結果`, error)
       return false
     }
-    if (!change.order && change.shared === undefined && Object.keys(change.data ?? {}).length === 0) return false
-    this.#host.editor().arrange(plugin.id, change, base)
-    return true
   }
 
-  /** 不用拖曳的動作：馬上存檔。 */
-  run(action: Action) {
+  /** 不用拖曳的動作：馬上存檔。排法不處理這個動作，或沒有算出正確的結果時回傳 false。 */
+  run = (action: Action): boolean => {
     const placed = this.#host.placed()
     const editor = this.#host.editor()
-    if (placed && this.#act(placed, editor.arrangement, action)) void editor.commitArrangement()
+    if (!placed || !handles(placed, action) || !this.#act(placed, editor.arrangement, action)) return false
+    void editor.commitArrangement()
+    return true
   }
 
   /** 方向鍵移動一格；按住 Shift 是調整大小。 */
