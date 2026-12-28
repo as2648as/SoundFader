@@ -25,7 +25,7 @@ export class WindowState {
   constructor(window: Window, handlers: Handlers) {
     this.#window = window
     const update = async () => {
-      this.maximized = await window.isMaximized()
+      this.maximized = await invoke<boolean>('is_maximized')
     }
     addEventListener('resize', update)
     void update()

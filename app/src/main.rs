@@ -79,6 +79,7 @@ fn main() -> ExitCode {
             bridge::connect,
             bridge::send,
             desktop::window_events,
+            desktop::is_maximized,
             desktop::leave,
             desktop::page_ready,
             desktop::page_flushed,
@@ -160,11 +161,7 @@ fn open(
     let place = hub.window();
     app.manage(Bridge::new(hub));
     cover.set_place(place);
-    app.manage(Desktop::new(
-        cover.clone(),
-        !options.starts_in_tray,
-        place.is_some_and(|place| place.maximized),
-    ));
+    app.manage(Desktop::new(cover.clone(), !options.starts_in_tray, place));
     // 建立視窗可能很久，這段時間重複開啟或關閉底色視窗也要有反應
     let handle = app.handle().clone();
     instance.on_open(move || desktop::open(&handle));

@@ -10,13 +10,11 @@ use std::thread;
 use std::time::Duration;
 
 use soundfader_app::storage::WindowPlace;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-};
+use windows::Win32::Graphics::Gdi::CreateSolidBrush;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -163,47 +161,17 @@ fn create(place: Option<WindowPlace>) -> Result<HWND> {
         );
         if let Some(place) = place {
             window_frame::restore(hwnd, place)?;
-        }
-        if place.is_none_or(|place| place.maximized) {
-            let RECT {
-                left,
-                top,
-                right,
-                bottom,
-            } = work_area(hwnd);
-            let (mut width, mut height) = (right - left, bottom - top);
-            let (mut x, mut y) = (left, top);
-            if place.is_none() {
-                let dpi = GetDpiForWindow(hwnd) as i32;
-                let size = (SIZE.0 * dpi / 96, SIZE.1 * dpi / 96);
-                x += (width - size.0) / 2;
-                y += (height - size.1) / 2;
-                (width, height) = size;
-            }
-            SetWindowPos(
-                hwnd,
-                None,
-                x,
-                y,
-                width,
-                height,
-                SWP_NOACTIVATE | SWP_NOZORDER,
-            )?;
+        } else {
+            let area = window_frame::work_area(hwnd);
+            let dpi = GetDpiForWindow(hwnd) as i32;
+            let (width, height) = (SIZE.0 * dpi / 96, SIZE.1 * dpi / 96);
+            let x = area.left + (area.right - area.left - width) / 2;
+            let y = area.top + (area.bottom - area.top - height) / 2;
+            let flags = SWP_NOACTIVATE | SWP_NOZORDER;
+            SetWindowPos(hwnd, None, x, y, width, height, flags)?;
         }
         Ok(hwnd)
     }
-}
-
-/// 視窗所在的螢幕扣掉工作列的範圍。
-fn work_area(hwnd: HWND) -> RECT {
-    let mut info = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..MONITORINFO::default()
-    };
-    // SAFETY: info 在呼叫期間有效，長度已填好。
-    let _ =
-        unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
-    info.rcWork
 }
 
 unsafe extern "system" fn handle_message(

@@ -11,6 +11,7 @@ use serde_json::json;
 use sf_api::{Background, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
+use soundfader_app::storage::WindowPlace;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window};
 use tokio::sync::Notify;
@@ -48,30 +49,40 @@ pub struct Desktop {
     is_ready: AtomicBool,
     /// 畫好後要顯示視窗；以系統匣開啟時，使用者叫出後才要
     is_wanted: AtomicBool,
-    /// 上次關閉時是最大化，第一次顯示時要恢復
-    is_maximizing: AtomicBool,
+    /// 上次關閉時是最大化，第一次顯示時要恢復；內容是取消最大化後的位置
+    maximized: Mutex<Option<WindowPlace>>,
     flushed: Arc<Notify>,
 }
 
 impl Desktop {
-    pub fn new(cover: Cover, is_wanted: bool, is_maximized: bool) -> Self {
+    pub fn new(cover: Cover, is_wanted: bool, place: Option<WindowPlace>) -> Self {
         Self {
             events: Mutex::default(),
             cover,
             is_ready: AtomicBool::new(false),
             is_wanted: AtomicBool::new(is_wanted),
-            is_maximizing: AtomicBool::new(is_maximized),
+            maximized: Mutex::new(place.filter(|place| place.maximized)),
             flushed: Arc::default(),
         }
     }
 
     fn show(&self, window: &WebviewWindow) {
+        // 顯示時要等視窗的執行緒，所以不能還拿著鎖
+        let maximized = self
+            .maximized
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let (Some(place), Ok(hwnd)) = (maximized, window.hwnd()) {
+            if let Err(error) = window_frame::show_maximized(hwnd, place) {
+                eprintln!("無法恢復最大化前的位置：{error}");
+            }
+            // 顯示的當下記到的位置還沒補上，要再記一次
+            window.state::<Bridge>().hub.window_moved(place);
+        }
         let _ = window.show();
         let webview: &Webview = window.as_ref();
         let _ = webview.show();
-        if self.is_maximizing.swap(false, Ordering::SeqCst) {
-            let _ = window.maximize();
-        }
         self.cover.finish();
     }
 
@@ -92,6 +103,16 @@ pub fn window_events(desktop: State<'_, Desktop>, channel: Channel<WindowEvent>)
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     *events = Some(channel);
+}
+
+/// 視窗是不是最大化；還沒顯示時是顯示後的狀態，那時網頁的大小不會再變，不能等顯示後才更新。
+#[tauri::command]
+pub fn is_maximized(window: WebviewWindow, desktop: State<'_, Desktop>) -> bool {
+    let maximized = desktop
+        .maximized
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    maximized.is_some() || window.is_maximized().unwrap_or(false)
 }
 
 /// 畫面與背景都畫好了。透明視窗在這之前看不到東西，所以現在才顯示。

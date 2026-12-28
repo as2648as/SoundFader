@@ -12,12 +12,15 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
     DwmSetWindowAttribute,
 };
-use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetForegroundWindow, GetWindowPlacement, IsIconic, PostMessageW, SW_HIDE,
-    SW_SHOWMAXIMIZED, SWP_NOSIZE, SetWindowPlacement, WINDOWPLACEMENT, WINDOWPOS, WM_DISPLAYCHANGE,
+    DefWindowProcW, GetForegroundWindow, GetWindowPlacement, IsIconic, PostMessageW,
+    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMAXIMIZED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DISPLAYCHANGE,
     WM_NCACTIVATE, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
 };
 use windows::core::Result;
@@ -105,10 +108,48 @@ pub fn place(hwnd: HWND) -> Result<WindowPlace> {
 }
 
 /// 回到上次的位置，視窗維持隱藏。上次的螢幕不在時，系統會移到看得到的地方。
+///
+/// 上次是最大化時先調成最大化後的大小，內容才會用那個大小畫好；要用 [`show_maximized`] 顯示。
 pub fn restore(hwnd: HWND, place: WindowPlace) -> Result<()> {
+    set_placement(hwnd, place, SW_HIDE)?;
+    if place.maximized {
+        let RECT {
+            left,
+            top,
+            right,
+            bottom,
+        } = work_area(hwnd);
+        let flags = SWP_NOACTIVATE | SWP_NOZORDER;
+        // SAFETY: 只改變視窗的位置；視窗已經關閉時會失敗。
+        unsafe { SetWindowPos(hwnd, None, left, top, right - left, bottom - top, flags)? };
+    }
+    Ok(())
+}
+
+/// 以最大化顯示，取消最大化時回到 `place`。
+pub fn show_maximized(hwnd: HWND, place: WindowPlace) -> Result<()> {
+    // SAFETY: 只改變視窗的狀態；視窗已經關閉時會失敗，不影響其他事。
+    let _ = unsafe { ShowWindow(hwnd, SW_SHOWMAXIMIZED) };
+    // 隱藏時設定的話，系統會先把視窗改成還原後的大小，內容又要重畫一次
+    set_placement(hwnd, place, SW_SHOWMAXIMIZED)
+}
+
+/// 視窗所在的螢幕扣掉工作列的範圍。
+pub fn work_area(hwnd: HWND) -> RECT {
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY: info 在呼叫期間有效，長度已填好。
+    let _ =
+        unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
+    info.rcWork
+}
+
+fn set_placement(hwnd: HWND, place: WindowPlace, show: SHOW_WINDOW_CMD) -> Result<()> {
     let placement = WINDOWPLACEMENT {
         length: size_of::<WINDOWPLACEMENT>() as u32,
-        showCmd: SW_HIDE.0 as u32,
+        showCmd: show.0 as u32,
         rcNormalPosition: RECT {
             left: place.left,
             top: place.top,
@@ -163,10 +204,10 @@ unsafe extern "system" fn handle_message(
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONULL, MonitorFromWindow};
+    use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindowRect, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER,
-        SetWindowPos, WINDOW_EX_STYLE, WS_POPUP,
+        CreateWindowExW, DestroyWindow, GetWindowRect, IsWindowVisible, SWP_NOMOVE,
+        WINDOW_EX_STYLE, WS_POPUP,
     };
     use windows::core::w;
 
@@ -226,6 +267,27 @@ mod tests {
         assert_eq!(super::place(hwnd).unwrap(), place);
         // SAFETY: 視窗由這個執行緒建立、使用並銷毀。
         unsafe { DestroyWindow(hwnd).unwrap() };
+    }
+
+    #[test]
+    fn 上次是最大化_隱藏時就調成最大化的大小() {
+        let hwnd = hidden_window();
+        let place = WindowPlace {
+            left: 60,
+            top: 50,
+            right: 960,
+            bottom: 750,
+            maximized: true,
+        };
+        restore(hwnd, place).unwrap();
+        let mut rect = RECT::default();
+        // SAFETY: 視窗由這個執行緒建立、使用並銷毀；rect 在呼叫期間有效。
+        unsafe {
+            GetWindowRect(hwnd, &mut rect).unwrap();
+            assert_eq!(rect, work_area(hwnd));
+            assert!(!IsWindowVisible(hwnd).as_bool());
+            DestroyWindow(hwnd).unwrap();
+        }
     }
 
     #[test]
