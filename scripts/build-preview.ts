@@ -3,7 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
-import manifest from '../package.json' with { type: 'json' }
+import { readVersion } from './version.ts'
 
 const root = path.dirname(import.meta.dirname)
 
@@ -21,7 +21,7 @@ export async function buildPreview() {
     root: path.join(root, 'ui'),
     logLevel: 'warn',
     plugins: [svelte({ configFile: false })],
-    define: { __APP_VERSION__: JSON.stringify(manifest.version) },
+    define: { __APP_VERSION__: JSON.stringify(readVersion()) },
     build: {
       write: false,
       target: 'es2023',

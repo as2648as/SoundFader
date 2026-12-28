@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { readVersion } from './version.ts'
 
 const root = path.dirname(import.meta.dirname)
 /** 正式版正在執行時檔案不能覆寫，可以用 `CARGO_TARGET_DIR` 建置到別的地方。 */
@@ -20,7 +21,7 @@ export function buildPlugin(name: string, options: Options = {}): string {
   const { startArguments = [], profile = 'release', folder = path.join(targetDir, 'plugins') } = options
   const source = path.join(root, 'plugins', name)
   const target = path.join(folder, name)
-  const manifest: { run: string[] } = JSON.parse(readFileSync(path.join(source, 'plugin.json'), 'utf8'))
+  const manifest: { version: string; run: string[] } = JSON.parse(readFileSync(path.join(source, 'plugin.json'), 'utf8'))
   const program = manifest.run[0]
   if (!program) throw new Error('plugin.json 的 run 不能是空的')
 
@@ -33,6 +34,7 @@ export function buildPlugin(name: string, options: Options = {}): string {
   rmSync(target, { recursive: true, force: true })
   mkdirSync(target, { recursive: true })
   cpSync(path.join(targetDir, profile, program), path.join(target, program))
+  manifest.version = readVersion()
   manifest.run.push(...startArguments)
   writeFileSync(path.join(target, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   for (const item of ['locales', 'icon.svg']) {
