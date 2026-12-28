@@ -81,3 +81,15 @@ export async function openWithHooks(page: Page, direction: 'vertical' | 'horizon
   await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/test-hooks' }))
   await arranged(page)
 }
+
+/** 開啟面板，並加入、啟用一個只有排法的外部插件。`script` 要設定 `window.externalLayouts`。 */
+export async function openWithExternal(page: Page, script: string, layout: string) {
+  await page.addInitScript({ content: script })
+  await openPanel(page)
+  await page.evaluate(async (id) => {
+    Object.assign(window.fakeCore, { chosenPlugin: 'Demo', chosenAbilities: ['layouts'] })
+    await window.fakeCore.request('plugin.add', {})
+    await window.fakeCore.request('plugin.enable', { id: 'external' })
+    window.panel.updateSettings({ layout: `external/${id}` })
+  }, layout)
+}

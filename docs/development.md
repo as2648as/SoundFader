@@ -65,7 +65,7 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 插件是一個資料夾，可以提供裝置、總覽的排法，或兩種都有，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
-- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種總覽排法](layout-plugins.md)。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
+- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種總覽排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 
 ```sh
 pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/

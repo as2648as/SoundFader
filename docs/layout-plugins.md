@@ -5,7 +5,9 @@
 - 內容索引：
   - 「建立、檢查與加入」：從空的資料夾到在 SoundFader 裡使用。
   - 「排法的欄位」至「結果的規則」：接口與排列計算。
-  - 編輯、保存與測試見[編輯總覽排法](layout-plugins-editing.md)。
+  - 「挑選推桿」「分區」：選填的能力。
+  - 編輯、折疊、自己的動作、保存與測試見[編輯總覽排法](layout-plugins-editing.md)。
+  - 讓使用者自由擺放與縮放，見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。
 
 總覽的每一種排法都由插件提供，內建的也一樣：給它看得到的區域與各群組需要的大小，它傳回每個群組的位置。畫面、拖曳、動畫與存檔都由主程式處理，所以寫排法時只需要做計算，不必看主程式的程式碼。
 
@@ -57,7 +59,7 @@
    pnpm dlx esbuild layouts.ts --bundle --format=esm --outfile=layouts.js
    ```
 
-   - 型別從 SoundFader 原始碼的 `ui/layout-plugins/api.ts` 匯入，只用 `import type`。`plugins/demo/layouts.ts` 是同一種排法的 TypeScript 寫法。
+   - 型別從 SoundFader 原始碼的 `ui/layout-plugins/api.ts` 匯入，只用 `import type`。`plugins/demo/layouts.ts` 的 `stack` 是同一種排法的 TypeScript 寫法，`favorites` 另外用到所有選填的能力。
 
 4. 在 SoundFader 的 repo 檢查，修正列出的問題：
 
@@ -88,8 +90,12 @@
 | `name` | 至少要有英文，其他語言沒寫時改用英文。`label` 也一樣 |
 | `icon` | 34 x 22 的 SVG path，畫成填滿的圖形 |
 | `options` | 選項，由主程式畫在「總覽排法」裡 |
-| `edit` | 編輯版面時支援的動作，見[編輯總覽排法](layout-plugins-editing.md) |
+| `select` | 挑選各群組要顯示的推桿，見「挑選推桿」 |
+| `edit` | 編輯版面與折疊時支援的動作，見[編輯總覽排法](layout-plugins-editing.md) |
+| `actions` | 排法自己的動作，見[編輯總覽排法](layout-plugins-editing.md)的「自己的動作」 |
 | `usesFaderHeight` | 是否顯示「推桿高度」。不適用時固定當成自動高度 |
+
+只有 `api`、`id`、`name`、`icon`、`usesFaderHeight` 與 `arrange` 一定要寫。
 
 選項有三種，值從 `input.options` 取得，已經補上預設值並檢查過：
 
@@ -120,11 +126,13 @@
 |---|---|---|
 | `strips` | 直向推桿並排 | 全部 |
 | `rows` | 橫向推桿，一支一列 | 全部 |
-| `line` | 名稱與總輸出縮成窄的一格，適合放在側欄 | 只有折疊的 |
+| `line` | 名稱與總輸出縮成窄的一格，適合放在側欄 | 折疊後只顯示總輸出的 |
 
-`folded` 是使用者折疊的群組。有沒有折疊由主程式記住，換排法時不變；折疊後用哪一種 `form` 由排法決定。目前折疊時一律只顯示總輸出，用 `strips` 或 `rows` 時也只畫一支，`forms` 的大小已經依此計算。
+`folded` 是使用者折疊的群組。有沒有折疊由主程式記住，換排法時不變；折疊後用哪一種 `form` 由排法決定。沒有挑選推桿時，折疊的群組只顯示總輸出，用 `strips` 或 `rows` 時也只畫一支。
 
-`group.forms[form]` 是用這種方式畫時需要的大小：
+不是每個群組都有 `line`，使用前先確認 `forms.line` 存在。
+
+`group.forms[form]` 是用這種方式畫目前顯示的推桿 (`group.shown`) 時需要的大小：
 
 | 大小 | 寬 | 高 |
 |---|---|---|
@@ -148,8 +156,30 @@
 | `idle` | 程式目前沒有執行 |
 | `missing` | 裝置或來源目前不在 |
 
-- 任何一項改變都會重新排列。位置跟著狀態改變，使用者可能操作到一半推桿就移開，所以只在排法的用途需要時使用。
+- 任何一項改變都會重新排列。使用者正在拖曳推桿、輸入數值，或滑鼠停在推桿上時，主程式會延後到操作結束，這段時間收到的仍是原本的狀態。
 - 沒有音量：音量一直在變，版面不能跟著跳動。推桿的外觀之後可以更換，大小只能依 `forms` 計算。
+
+### 挑選推桿
+
+`select(input)` 決定各群組顯示哪些推桿與順序，例如只顯示執行中的程式，或折疊後除了總輸出再留一支。沒有寫 `select`，或沒有列出的群組，展開時顯示全部，折疊時只顯示總輸出。
+
+```js
+select({ groups }) {
+  const picked = {}
+  for (const { id, folded, faders } of groups) {
+    const running = faders.filter(({ master, idle }) => master || !idle)
+    if (!folded && running.length > 0) picked[id] = running.map((fader) => fader.id)
+  }
+  return picked
+}
+```
+
+- 傳入 `direction`、`options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
+- 傳回群組的 `id` 對應推桿的 `id`，畫面依這個順序顯示。
+- 只能列那個群組的 `faders` 裡有的，不可重複，至少一支。不符合的群組改用預設的，其他群組照用，並提示一次。
+- 執行的順序固定是 `select`、計算 `forms`、`arrange`。`arrange` 與 `change` 的 `group.faders` 仍是全部，`group.shown` 是目前顯示的 `id`。
+- 被藏起來的推桿由主程式在標題顯示數量，獨奏或過載時亮出提示，並列在群組的右鍵選單。編輯版面時，使用者隱藏的推桿不交給排法，展開時接在最後面。
+- 折疊後不只顯示總輸出時，推桿會用一般的樣子畫出名稱，也沒有 `line` 可以用。
 
 ### 執行兩次
 
@@ -158,7 +188,22 @@
 1. `natural.height` 是估計值。主程式依結果的寬度與 `form` 把群組畫出來。
 2. `natural.height` 換成量到的高度，`min.height` 也跟著更新，再執行一次決定位置。
 
-因此寬度與 `form` 不可以依高度決定，否則主程式會沿用第一次的，結果可能重疊。需要依內容多少決定欄數時，改用 `faders.length` (推桿數量) 估計，折疊的群組當成一支。
+因此寬度與 `form` 不可以依高度決定，否則主程式會沿用第一次的，結果可能重疊。需要依內容多少決定欄數時，改用 `shown.length` (顯示的推桿數量) 估計。
+
+`select` 只在兩次之前執行一次。
+
+### 分區
+
+`arrange` 的結果可以加上 `sections`，把群組分成幾區。外框與標題由主程式畫：
+
+```js
+sections: [{ id: 'live', title: { en: 'Live', 'zh-TW': '直播' }, x: 0, y: 0, width: 600, height: 348 }]
+```
+
+- `id` 在同一個結果裡不重複。同一區每次都用相同的 `id`，移動時才會播放動畫。
+- 上方 28px 是標題，群組放在標題下面。左右與下面建議留 `gap`；視窗很窄時左右不留，群組才不會小於 `min`。
+- 每個群組要完全在一個區塊的標題下面，或完全在所有區塊外面。區塊之間不重疊，也不超出區域與 `height`。
+- 按 Tab 移動焦點仍依輸出的順序，不依區塊的順序。
 
 ### 結果的規則
 
@@ -166,6 +211,7 @@
 - 不重疊，不超出左右邊界，也不高過 `height`。
 - 寬高不小於 `min`。區域比 `min.width` 還窄時，寬度可以縮到區域的寬度。
 - 數字都是有限的。
+- 有 `sections` 時，符合「分區」的規則。
 
-結果不符合、拋出錯誤，或計算超過 500 毫秒時，主程式改用自己的備用排法顯示並提示一次。使用者的設定與排法存的內容都不會改變。算太久的排法在重新載入畫面前不再執行。
+結果不符合、拋出錯誤，或 `select`、`arrange` 其中一次超過 500 毫秒時，主程式改用自己的備用排法顯示並提示一次。使用者的設定與排法存的內容都不會改變。算太久的排法在重新載入畫面前不再執行。
 

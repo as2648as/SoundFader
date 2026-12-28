@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
+import demo from '../../plugins/demo/layouts.ts'
 import layouts from '../../plugins/layouts/layouts.ts'
 import { actionsFor, brokenCases, casesFor, selectInputOf } from '../../ui/layout-plugins/conformance.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
@@ -18,7 +19,7 @@ test.beforeAll(async () => {
   script = output[0].code
 })
 
-for (const plugin of [...layouts, createTestCells()]) {
+for (const plugin of [...layouts, ...demo, createTestCells()]) {
   test(`排法 ${plugin.id}_在 Web Worker 執行的結果和直接執行相同`, async ({ page }) => {
     await page.route('**/*', (route) => {
       const { pathname } = new URL(route.request().url())

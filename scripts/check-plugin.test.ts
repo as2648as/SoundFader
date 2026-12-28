@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
 import { checkLayouts, type Finding } from './check-plugin.ts'
@@ -10,12 +12,28 @@ export default [{ api: 1, id: 'a', name: { en: 'A' }, icon: '', usesFaderHeight:
 
 const problemsOf = (findings: Finding[]) => findings.flatMap(({ problems }) => problems)
 
-test('文件的第一個範例_直接存成檔案就通過檢查', async () => {
-  const page = readFileSync(path.join(root, 'docs/layout-plugins.md'), 'utf8')
-  const [, code] = /```js\r?\n([\s\S]*?)```/.exec(page)!
-  const findings = await checkLayouts('com.example.my-layouts', code)
+/** 文件裡的 JavaScript 範例；放在步驟裡的有縮排。 */
+const examplesIn = (file: string) =>
+  [...readFileSync(path.join(root, 'docs', file), 'utf8').matchAll(/^ *```js\r?\n([\s\S]*?)^ *```/gm)].map(([, code]) => code)
+
+test.each(['layout-plugins.md', 'layout-plugins-free.md'])('文件 %s 的第一個範例_直接存成檔案就通過檢查', async (file) => {
+  const findings = await checkLayouts('com.example.my-layouts', examplesIn(file)[0])
   expect(problemsOf(findings)).toEqual([])
   expect(findings.length).toBeGreaterThan(1)
+})
+
+test('文件的測試範例_和自由移動的範例放在一起就能通過', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'soundfader-docs-'))
+  try {
+    const [layouts, , own] = examplesIn('layout-plugins-free.md')
+    writeFileSync(path.join(dir, 'package.json'), '{ "type": "module" }')
+    writeFileSync(path.join(dir, 'layouts.js'), layouts)
+    writeFileSync(path.join(dir, 'layouts.test.mjs'), own)
+    // 沒有通過時會拋出，並附上原因
+    execFileSync(process.execPath, ['--test'], { cwd: dir, encoding: 'utf8' })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test.each([

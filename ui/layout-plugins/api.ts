@@ -1,5 +1,5 @@
 /**
- * 總覽的排列插件接口，第 1 版。說明與範例見 docs/layout-plugins.md。
+ * 總覽的排列插件接口，第 1 版。說明與範例見 docs/layout-plugins.md 與 docs/layout-plugins-free.md。
  *
  * 插件只從這裡匯入型別。傳入與傳回的內容都能轉成 JSON，所以插件也能放在 Web Worker 執行。
  */

@@ -233,6 +233,16 @@ function problems(cases: Case[], check: (input: Input) => string | null): string
 
 const arrange = (plugin: LayoutPlugin, input: Input) => resultProblem(plugin, input, plugin.arrange(input))
 
+function actionProblem(plugin: LayoutPlugin, input: Input, action: Action): string | null {
+  try {
+    const change = runChange(plugin, input, action)
+    if (!isSame(plugin.change!(json(input), action), plugin.change!(input, action))) return '再執行一次的結果不同'
+    return arrange(plugin, frozen(applied(plugin, input, change)))
+  } catch (error) {
+    return String(error)
+  }
+}
+
 /** 編輯與壞掉的內容每種輸入都要跑很多次，挑一部分。 */
 const fewCases = (plugin: LayoutPlugin) => casesFor(plugin).filter((_, index) => index % 7 === 0)
 
@@ -288,10 +298,7 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
       const few = fewCases(plugin)
       return problems([...few, ...few.slice(0, 20).flatMap((one) => brokenCases(plugin, one))], (input) => {
         for (const action of actionsFor(plugin, input)) {
-          const change = runChange(plugin, input, frozen(action))
-          const again = plugin.change!(json(input), action)
-          if (!isSame(again, plugin.change!(input, action))) return `${JSON.stringify(action)} 再執行一次的結果不同`
-          const problem = arrange(plugin, frozen(applied(plugin, input, change)))
+          const problem = actionProblem(plugin, input, frozen(action))
           if (problem) return `${JSON.stringify(action)} ${problem}`
         }
         return null
