@@ -977,6 +977,35 @@ fn row<'a>(info: &'a Json, section: usize, name: &str) -> (&'a Json, &'a Json) {
     (&row["value"], &row["detail"])
 }
 
+/// Windows 插槽和其他插槽查詢與回覆的名稱不同。
+#[test]
+fn 設定頁_每種輸出都顯示附加的延遲() {
+    let mut matrix = Matrix::default();
+    matrix.delays.insert("ASIO32.OUT".into(), 12.5);
+    matrix.delays.insert("WIN1.OUT".into(), 3.25);
+    let mut world = World::new(matrix);
+    world.run(4000);
+    let info = world.notifications("info").pop().unwrap();
+    for (name, delay) in [
+        ("Studio DAC ASIO", 12.5),
+        ("Monitor (Display Audio)", 3.25),
+        ("VAIO1.OUT", 0.0),
+    ] {
+        assert_eq!(row(&info, 1, name).1["args"]["ms"], delay, "{name}");
+    }
+}
+
+/// 這時延遲的查詢會得到錯誤，而且回覆的名稱沒有方向；認不得的話會被當成沒有回應。
+#[test]
+fn 插槽移除_不會被當成離線() {
+    let mut world = World::connected(Matrix::default());
+    world.run(4000);
+    world.messages();
+    world.matrix.slots.remove("ASIO32");
+    world.run(4000);
+    assert_eq!(world.connections(), [""; 0]);
+}
+
 #[test]
 fn 設定頁_列出引擎與各輸出的狀態_離線後不留舊的數字() {
     let mut matrix = Matrix::default();

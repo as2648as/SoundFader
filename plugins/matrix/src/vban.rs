@@ -165,7 +165,18 @@ pub enum Query {
 }
 
 impl Query {
-    /// 等號左邊的文字，回覆會原樣寫回來。
+    /// 送出時等號左邊的文字。
+    fn request(&self) -> String {
+        match self {
+            // 只有 Windows 插槽的名稱包含方向，其他的加上方向會變成錯誤
+            Self::Delay(side) if !side.slot().starts_with("WIN") => {
+                format!("Slot({}).Delay.ms", side.slot())
+            }
+            _ => self.target(),
+        }
+    }
+
+    /// 回覆時等號左邊的文字，和 [`take_statement`] 取出的相同。
     pub fn target(&self) -> String {
         match self {
             Self::Version => "Command.Version".to_owned(),
@@ -233,7 +244,7 @@ impl Packets {
     pub fn queries(&mut self, queries: &[Query]) -> Vec<u8> {
         let text: String = queries
             .iter()
-            .map(|query| format!("{} = ?;", query.target()))
+            .map(|query| format!("{} = ?;", query.request()))
             .collect();
         self.packet(&text)
     }
@@ -298,6 +309,12 @@ pub fn take_statement(buffer: &mut Vec<u8>) -> Option<(String, String)> {
             // 裝置的回覆會加上種類，例如 Slot(WIN1.OUT).Device.WDM
             if let Some(end) = target.find(").Device.") {
                 target.truncate(end + ").Device".len());
+            }
+            // 延遲的回覆成功時會加上方向，錯誤時不會
+            let slot = target.strip_prefix("Slot(");
+            let slot = slot.and_then(|slot| slot.strip_suffix(").Delay.ms"));
+            if let Some(slot) = slot.filter(|slot| !slot.contains('.')) {
+                target = format!("Slot({slot}.OUT).Delay.ms");
             }
             return Some((target, value.trim().to_owned()));
         }

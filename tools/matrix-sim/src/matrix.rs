@@ -279,6 +279,9 @@ impl Matrix {
     }
 
     fn answer(&self, target: &str) -> String {
+        if let Some(delay) = self.answer_delay(target) {
+            return delay;
+        }
         // 只有裝置的回覆會在名稱後面加上種類，等號前也只有一個空格
         let slot = target
             .strip_prefix("Slot(")
@@ -289,6 +292,21 @@ impl Matrix {
             Some(Device::Selected { kind, name }) => format!("{target}.{kind} = \"{name}\";"),
             _ => format!("{target}  = {};", self.query(target)),
         }
+    }
+
+    /// 只有 Windows 插槽的名稱可以加方向，但成功時的回覆都會加上；不適用時和其他錯誤相同。
+    fn answer_delay(&self, target: &str) -> Option<String> {
+        let ("Slot", slot, "Delay.ms") = parse_target(target)? else {
+            return None;
+        };
+        self.slots.get(slot)?;
+        let side = match slot.split_once('.') {
+            None => format!("{slot}.OUT"),
+            Some((_, "OUT")) => slot.to_owned(),
+            Some(_) => return None,
+        };
+        let delay = self.delays.get(&side).unwrap_or(&0.0);
+        Some(format!("Slot({side}).Delay.ms = {delay:.2};"))
     }
 
     fn query(&self, target: &str) -> String {
@@ -357,12 +375,6 @@ impl Matrix {
                         slot.inputs, slot.outputs
                     )
                 }
-            },
-            ("Slot", "Delay.ms") => match inner.strip_suffix(".OUT") {
-                Some(slot) if self.slots.contains_key(slot) || self.slots.contains_key(inner) => {
-                    format!("{:.1}", self.delays.get(inner).unwrap_or(&0.0))
-                }
-                _ => ERROR.to_owned(),
             },
             ("Input" | "Output", "Name") => match self.channel_state(inner) {
                 Channel::Unknown => ERROR.to_owned(),
@@ -527,6 +539,28 @@ mod tests {
         ];
         for (query, reply) in cases {
             assert_eq!(ask(&mut matrix, query), [reply]);
+        }
+    }
+
+    /// 抄自真機。回覆的名稱和查詢的不一定相同。
+    #[test]
+    fn 查詢輸出的延遲_依插槽種類使用不同的名稱() {
+        let mut matrix = Matrix::default();
+        for (query, reply) in [
+            ("ASIO64A", "Slot(ASIO64A.OUT).Delay.ms = 0.00;"),
+            ("ASIO64A.OUT", "Slot(ASIO64A.OUT).Delay.ms  =  Err;"),
+            ("ASIO64A.IN", "Slot(ASIO64A.IN).Delay.ms  =  Err;"),
+            ("ASIO128", "Slot(ASIO128.OUT).Delay.ms = 0.00;"),
+            ("VAIO1", "Slot(VAIO1.OUT).Delay.ms = 0.00;"),
+            ("VAIO1.OUT", "Slot(VAIO1.OUT).Delay.ms  =  Err;"),
+            ("VBAN1", "Slot(VBAN1.OUT).Delay.ms = 0.00;"),
+            ("WIN1", "Slot(WIN1).Delay.ms  =  Err;"),
+            ("WIN1.OUT", "Slot(WIN1.OUT).Delay.ms = 0.00;"),
+            ("WIN2.OUT", "Slot(WIN2.OUT).Delay.ms = 0.00;"),
+            ("WIN1.IN", "Slot(WIN1.IN).Delay.ms  =  Err;"),
+        ] {
+            let query = format!("Slot({query}).Delay.ms = ?;");
+            assert_eq!(ask(&mut matrix, &query), [reply]);
         }
     }
 
