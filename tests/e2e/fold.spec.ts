@@ -65,20 +65,20 @@ async function findProblems(page: Page) {
         }
       }
       const slider = element.querySelector<HTMLElement>('[data-folded] [role=slider]')
-      if (slider && slider.offsetWidth < box.width * 0.3) problems.push(`${where}：推桿太短 ${slider.offsetWidth}`)
+      if (slider?.ariaOrientation === 'horizontal' && slider.offsetWidth < box.width * 0.3) problems.push(`${where}：推桿太短 ${slider.offsetWidth}`)
     })
     return problems
   })
 }
 
 for (const direction of ['vertical', 'horizontal'] as const) {
-  test(`總覽為 ${direction} 時點標題_折疊成橫向的總輸出，再點一次展開`, async ({ panel, page }) => {
+  test(`總覽為 ${direction} 時點標題_折疊成同方向的總輸出，再點一次展開`, async ({ panel, page }) => {
     await page.evaluate((to) => window.panel.updateSettings({ directions: { overview: to } }), direction)
     const before = await channels(page, 'dac')
     expect(before).toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
     await title(page, 'dac').click()
     await expect.poll(() => channels(page, 'dac')).toEqual(['dac'])
-    await expect(panel.slider('dac')).toHaveAttribute('aria-orientation', 'horizontal')
+    await expect(panel.slider('dac')).toHaveAttribute('aria-orientation', direction)
     await expect(arrow(page, 'dac')).toHaveAttribute('aria-expanded', 'false')
     await expect(arrow(page, 'dac')).toHaveText('4')
     expect(await foldedGroups(page)).toEqual(['dac'])
@@ -87,6 +87,14 @@ for (const direction of ['vertical', 'horizontal'] as const) {
     expect(await foldedGroups(page)).toEqual([])
   })
 }
+
+test('全部折疊時切換方向_每個總輸出都跟著改', async ({ page }) => {
+  await fold(page, 'dac', 'win', 'vmic', 'phone')
+  for (const [name, direction] of [['直向', 'vertical'], ['橫向', 'horizontal']]) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(page.locator(`.view [aria-orientation=${direction}]`)).toHaveCount(4)
+  }
+})
 
 test('用鍵盤操作箭頭_切換折疊，焦點留在箭頭', async ({ page }) => {
   await arrow(page, 'win').press('Enter')

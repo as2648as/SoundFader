@@ -17,9 +17,11 @@
     effects: Effects
     events: ChannelEvents
     compact?: boolean
+    /** 折疊的群組只留這一支。 */
+    folded?: boolean
   }
 
-  let { channel, look, effects, events, compact = false }: Props = $props()
+  let { channel, look, effects, events, compact = false, folded = false }: Props = $props()
 
   const board = useMeters()
   const disabled = $derived(!channel.enabled || channel.db === null)
@@ -38,6 +40,7 @@
     'strip',
     {
       compact,
+      folded,
       master: channel.isMaster,
       'icon-only': channel.titleStyle === 'icon',
       idle: channel.idle,
@@ -49,6 +52,7 @@
     },
   ]}
   data-channel={channel.id}
+  data-strip
   aria-label={channel.title}
   style:--channel={channel.color}
   {@attach (element) => board.overload(() => [channel.id], element)}
@@ -129,6 +133,10 @@
       flex-basis: 100px;
       min-width: 68px;
     }
+  }
+
+  .compact.folded {
+    flex-basis: 124px;
   }
 
   .idle {

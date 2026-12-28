@@ -30,7 +30,7 @@ export function fitTitles(view: HTMLElement) {
       ? showIconsOnly({ layout: 'rows', ...measureRow(rows[0]), truncated: cut(view) })
       : showIconsOnly({
           layout: 'strips',
-          strips: [...view.querySelectorAll<HTMLElement>('[data-channel]:not([data-folded] *)')].map((strip) => ({
+          strips: [...view.querySelectorAll<HTMLElement>('[data-strip]')].map((strip) => ({
             width: strip.offsetWidth,
             truncated: cut(strip),
           })),
@@ -97,7 +97,8 @@ export function packCards(view: HTMLElement) {
 export function measureHeight(root: HTMLElement): number {
   const element =
     root.querySelector('[data-row]:not([data-master])') ??
-    root.querySelector('[data-channel]:not([data-folded] *) [role=slider]')
+    root.querySelector('[data-strip]:not([data-folded] *) [role=slider]') ??
+    root.querySelector('[data-strip] [role=slider]')
   return element?.getBoundingClientRect().height ?? 0
 }
 
