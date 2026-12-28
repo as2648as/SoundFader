@@ -102,7 +102,7 @@ export interface Input {
 
 /** 挑選推桿時還不知道大小，才不會大小決定推桿、推桿又決定大小。 */
 export interface SelectInput extends Pick<Input, 'direction' | 'options' | 'shared'> {
-  groups: Omit<Group, 'forms' | 'shown'>[]
+  groups: Omit<Group, 'forms' | 'openForms' | 'shown'>[]
 }
 
 export interface Group {
@@ -115,6 +115,11 @@ export interface Group {
   shown: string[]
   /** 這個群組可以用的呈現方式，大小依顯示的推桿計算。`strips` 與 `rows` 一定有。 */
   forms: Partial<Record<Form, Sizes>>
+  /**
+   * 展開並顯示全部推桿時的大小，用來預留位置；高度是估計值，沒有 `line`。
+   * 折疊的群組才有，展開的看 `forms`。
+   */
+  openForms?: Partial<Record<Form, Sizes>>
   /** 這個插件上次替它存的內容；看不懂時要自行補上合理的結果。 */
   data: Json | null
 }

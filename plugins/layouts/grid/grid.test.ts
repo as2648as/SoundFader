@@ -20,8 +20,6 @@ const sizes = (min: [number, number], natural: [number, number], max: [number, n
  */
 const group = (id: string, { count = 4, folded = false, data = null as unknown } = {}): Group => {
   const shown = folded ? 1 : count
-  const strips = Math.max(142, 34 + 90 * shown)
-  const rows = folded ? 84 : 58 + 46 * count
   return {
     id,
     folded,
@@ -35,11 +33,18 @@ const group = (id: string, { count = 4, folded = false, data = null as unknown }
       missing: false,
     })),
     shown: Array.from({ length: shown }, (_, index) => `${id}-${index}`),
-    forms: {
-      strips: sizes([folded ? 84 : 110, 245], [strips, 339], [strips * 1.45, 560]),
-      rows: sizes([150, 84], [340, rows], [560, folded ? 84 : rows + 28 * count]),
-      ...(folded && { line: sizes([150, 78], [230, 78], [560, 78]) }),
-    },
+    forms: folded ? { ...formsOf(1, 84), line: sizes([150, 78], [230, 78], [560, 78]) } : formsOf(count),
+    ...(folded && { openForms: formsOf(count) }),
+  }
+}
+
+/** 顯示 `count` 支推桿時的大小；`only` 是折疊後只有一列的高度。 */
+const formsOf = (count: number, only?: number): Group['forms'] => {
+  const strips = Math.max(142, 34 + 90 * count)
+  const rows = only ?? 58 + 46 * count
+  return {
+    strips: sizes([only ? 84 : 110, 245], [strips, 339], [strips * 1.45, 560]),
+    rows: sizes([150, 84], [340, rows], [560, only ?? rows + 28 * count]),
   }
 }
 
@@ -251,6 +256,14 @@ test('新的群組_放進第一個放得下的空位，已排好的不動', () =
   const before = cells(input)
   const more = { ...input, groups: [group('new'), ...input.groups, group('tall', { count: 14 })] }
   expect(cells(more)).toEqual({ ...before, new: [4, 0], tall: [0, 6] })
+})
+
+test('新的群組折疊著_空位放得下展開後的大小才放進去', () => {
+  const input = put(start(abcd().slice(0, 3)), { a: [0, 3] })
+  const added = (openForms: Group['forms']) => ({ ...input, groups: [...input.groups, { ...group('new', { folded: true }), openForms }] })
+  // 上面空著 3 列；推桿一樣多，展開後的大小由主程式決定
+  expect(cells(added(formsOf(1))).new).toEqual([0, 0])
+  expect(cells(added(formsOf(2))).new).toEqual([4, 6])
 })
 
 test('隱藏的群組再出現_位置被佔用時放到空位，現在的不動', () => {

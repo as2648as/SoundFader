@@ -1,8 +1,8 @@
 import { flushSync } from 'svelte'
 import type { Box, Direction, Fader, Form, Input, Json, LayoutPlugin, OptionValue, Result, Section } from '../layout-plugins/api.ts'
-import { isInSection, optionsOf, prepare, runArrange, settle, TooSlow, type Picked } from '../layout/arranging.ts'
+import { isInSection, optionsOf, prepare, runArrange, settle, TooSlow, type ContentOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
-import { sizesOf, type Content } from '../layout/group-size.ts'
+import { sizesOf } from '../layout/group-size.ts'
 import { Glide } from './glide.ts'
 import { fitTitles } from './panel-layout.ts'
 
@@ -16,13 +16,12 @@ export interface Wanted {
   direction: Direction
   fixedHeight: boolean
   shared: Json
+  contentOf: ContentOf
   groups: {
     id: string
     hidden: boolean
     folded: boolean
     faders: Fader[]
-    /** 顯示排法挑選的推桿時要畫的內容；沒有挑選時是預設的。 */
-    contentOf: (picked: string[] | undefined) => Content
     data: Json
   }[]
 }
@@ -109,18 +108,12 @@ export class OverviewLayout {
 
   #place(
     plugin: LayoutPlugin,
-    { plugin: chosen, options, direction, fixedHeight, shared: saved, groups }: Wanted,
+    { plugin: chosen, options, direction, fixedHeight, shared: saved, contentOf, groups }: Wanted,
     view: HTMLElement,
     cards: HTMLElement,
     elements: Map<string, HTMLElement>,
   ): Record<string, Box> {
     const area = { width: view.clientWidth, height: view.clientHeight }
-    const contents = new Map<string, Content>()
-    const contentOf = (id: string, picked: string[] | undefined) => {
-      const content = groups.find((group) => group.id === id)!.contentOf(picked)
-      contents.set(id, content)
-      return content
-    }
     const part = (plugin: LayoutPlugin, chosenOptions: Wanted['options'], isHidden: boolean) => ({
       plugin,
       ...prepare(
@@ -154,7 +147,7 @@ export class OverviewLayout {
     }
     for (const name of ['--row-height', '--master-row-height']) view.style.removeProperty(name)
     fitTitles(view)
-    const inputs = parts.map(({ input }) => ({
+    const inputs = parts.map(({ input, contents }) => ({
       ...input,
       groups: input.groups.map((group) => {
         const { form } = wanted[group.id]

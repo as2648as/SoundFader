@@ -62,8 +62,8 @@ const ROW_HEIGHT = 80
 /** 和主程式一樣，先讓排法挑選推桿，再依挑選的填上大小；挑選不正確時用預設的，由另一項檢查列出原因。 */
 export function sized(plugin: LayoutPlugin, input: Unsized): Input {
   const fixed = input.fixedHeight ? { vertical: ROW_HEIGHT * 4, horizontal: ROW_HEIGHT } : { vertical: null, horizontal: null }
-  return prepare(plugin, input, (id, picked) => {
-    const { faders, folded } = input.groups.find((one) => one.id === id)!
+  return prepare(plugin, input, (id, picked, folded) => {
+    const { faders } = input.groups.find((one) => one.id === id)!
     const all = faders.map((fader, index) => ({ id: fader.id, isMaster: fader.master, iconOnly: index % 3 === 2 }))
     const shown = picked ?? all.filter(({ isMaster }) => isMaster || !folded).map((fader) => fader.id)
     return {

@@ -1,5 +1,5 @@
 /** 自由網格的外框大小：依內容決定，使用者拉過時改用拉的，兩者都對齊格線並有上下限。 */
-import type { Form, Group, Input } from '../../../ui/layout-plugins/api.ts'
+import type { Form, Group, Input, Size, Sizes } from '../../../ui/layout-plugins/api.ts'
 import { formFor } from '../shared/flow.ts'
 import { COLUMNS, type Cells } from './cells.ts'
 import type { Arrangement, Drawn, Shape } from './saved.ts'
@@ -24,30 +24,32 @@ interface Length {
   drawn: number | null
 }
 
+/** 一種呈現方式目前的大小，以及可以拉成的大小，第一個是依內容決定的。 */
+interface Fit {
+  width: Length
+  height: Length
+  widths: Length[]
+  heights: Length[]
+}
+
 /** 一個群組目前的呈現方式與大小。 */
-export interface Item {
+export interface Item extends Fit {
   id: string
   group: Group
   saved: Arrangement
   form: Extract<Form, 'strips' | 'rows'>
   shape: Shape
-  width: Length
-  height: Length
-  /** 可以拉成的大小，第一個是依內容決定的。 */
-  widths: Length[]
-  heights: Length[]
   size: Pick<Cells, 'w' | 'h'>
-  /** 展開時的大小；折疊時拿不到，所以是估計的。用來替還沒有位置的群組找位置，折疊與展開才會放在同一個地方。 */
+  /** 展開時的大小。用來替還沒有位置的群組找位置，折疊與展開才會放在同一個地方。 */
   open: Pick<Cells, 'w' | 'h'>
 }
 
 /** 一整排剛好平分成幾組時的寬度，每一列才會填滿。 */
 const SHARES = [1, 2, 3, 4, 6, COLUMNS]
+const AUTO: Drawn = [null, null]
 
-export function itemOf(group: Group, saved: Arrangement, { area, direction }: Input, { gap, column, row }: Scale): Item {
-  const { id, folded, faders } = group
-  const form = saved.form ?? (formFor(direction) as Item['form'])
-  const { min, natural, max } = group.forms[form]!
+/** `kept` 是沒有拉過時改用的格數，`drawn` 是使用者拉的。 */
+function fit(form: Item['form'], { min, natural, max }: Sizes, kept: Drawn, drawn: Drawn, area: Size, { gap, column, row }: Scale): Fit {
   const across = (pixels: number) => Math.min(COLUMNS, cellsFor(pixels, column, gap))
   const down = (pixels: number) => cellsFor(pixels, row, gap)
 
@@ -59,9 +61,6 @@ export function itemOf(group: Group, saved: Arrangement, { area, direction }: In
   const drawnWidths = range(leastWide, Math.max(leastWide, across(max.width))).map((cells) => ({ cells, pixels: wide(cells), drawn: cells }))
   const drawnHeights = range(leastTall, Math.max(leastTall, down(max.height))).map((cells) => ({ cells, pixels: tall(cells), drawn: cells }))
 
-  const opened = saved.drawn[form]
-  // 折疊後不變的那一邊，沿用展開時拉的大小
-  const kept: Drawn = folded ? [form === 'rows' ? (opened?.[0] ?? null) : null, form === 'strips' ? (opened?.[1] ?? null) : null] : [null, null]
   const autoWide = across(natural.width)
   const ownWidth =
     form === 'strips'
@@ -71,18 +70,30 @@ export function itemOf(group: Group, saved: Arrangement, { area, direction }: In
   const ownHeight = lengthOf(drawnHeights, form === 'strips' ? Math.round((natural.height + gap) / row) : down(natural.height))
   const widths = [{ ...(kept[0] === null ? ownWidth : lengthOf(drawnWidths, kept[0])), drawn: null }, ...drawnWidths]
   const heights = [{ ...(kept[1] === null ? ownHeight : lengthOf(drawnHeights, kept[1])), drawn: null }, ...drawnHeights]
+  return {
+    width: drawn[0] === null ? widths[0] : lengthOf(drawnWidths, drawn[0]),
+    height: drawn[1] === null ? heights[0] : lengthOf(drawnHeights, drawn[1]),
+    widths,
+    heights,
+  }
+}
 
-  const shape: Shape = folded ? `${form}-folded` : form
-  const [w, h] = saved.drawn[shape] ?? [null, null]
-  const width = w === null ? widths[0] : lengthOf(drawnWidths, w)
-  const height = h === null ? heights[0] : lengthOf(drawnHeights, h)
-  const size = { w: width.cells, h: height.cells }
-  const open = !folded
-    ? size
-    : form === 'strips'
-      ? { w: opened?.[0] ?? across(Math.max(natural.width, 34 + 90 * faders.length)), h: size.h }
-      : { w: size.w, h: opened?.[1] ?? down(58 + 46 * faders.length) }
-  return { id, group, saved, form, shape, width, height, widths, heights, size, open }
+const cellsOf = ({ width, height }: Fit) => ({ w: width.cells, h: height.cells })
+
+export function itemOf(group: Group, saved: Arrangement, { area, direction }: Input, scale: Scale): Item {
+  const { id, folded, forms, openForms } = group
+  const form = saved.form ?? (formFor(direction) as Item['form'])
+  const opened = saved.drawn[form] ?? AUTO
+  if (!folded) {
+    const now = fit(form, forms[form]!, AUTO, opened, area, scale)
+    return { id, group, saved, form, shape: form, ...now, size: cellsOf(now), open: cellsOf(now) }
+  }
+  const shape: Shape = `${form}-folded`
+  // 折疊後不變的那一邊，沿用展開時拉的大小
+  const kept: Drawn = form === 'rows' ? [opened[0], null] : [null, opened[1]]
+  const now = fit(form, forms[form]!, kept, saved.drawn[shape] ?? AUTO, area, scale)
+  const open = fit(form, openForms![form]!, AUTO, opened, area, scale)
+  return { id, group, saved, form, shape, ...now, size: cellsOf(now), open: cellsOf(open) }
 }
 
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index)

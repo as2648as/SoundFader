@@ -144,6 +144,16 @@
 - 橫向的群組比 `natural` 矮時，在群組裡面捲動；比較高時每一列平均拉高。
 - `max` 只是建議，超過也可以。
 
+折疊的群組另外有 `group.openForms`，格式相同，是展開並顯示全部推桿時需要的大小，用來預留位置。展開的群組沒有這個欄位，因為 `forms` 就是展開時的大小：
+
+```js
+const { natural } = (group.openForms ?? group.forms)[form]
+```
+
+- 高度一直是估計值，因為沒有畫出來。
+- 沒有 `line`。
+- 排法用 `select` 在展開時少顯示幾支推桿的話，實際的大小會比較小。
+
 ### 推桿
 
 `group.faders` 列出這個群組的推桿，依畫面順序，包含總輸出。折疊時仍列出全部，不含使用者隱藏的。每一支有：
@@ -174,7 +184,7 @@ select({ groups }) {
 }
 ```
 
-- 傳入 `direction`、`options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
+- 傳入 `direction`、`options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
 - 傳回群組的 `id` 對應推桿的 `id`，畫面依這個順序顯示。
 - 只能列那個群組的 `faders` 裡有的，不可重複，至少一支。不符合的群組改用預設的，其他群組照用，並提示一次。
 - 執行的順序固定是 `select`、計算 `forms`、`arrange`。`arrange` 與 `change` 的 `group.faders` 仍是全部，`group.shown` 是目前顯示的 `id`。

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { Change, Fader, Input, LayoutPlugin, Result, SelectInput, Sizes } from '../layout-plugins/api.ts'
-import { optionsOf, runArrange, runChange, runSelect, settle } from './arranging.ts'
+import { optionsOf, prepare, runArrange, runChange, runSelect, settle } from './arranging.ts'
 
 const sizes: Sizes = {
   min: { width: 100, height: 80 },
@@ -69,6 +69,23 @@ test.each<[string, unknown, RegExp]>([
   ['不是陣列', {}, /陣列/],
 ])('分區%s_不使用', (_case, sections, reason) => {
   expect(() => runArrange(plugin({ ...apart, sections }), input)).toThrow(reason)
+})
+
+test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折疊的不附', () => {
+  const faders = ['x', 'y', 'm'].map((id) => ({ id, master: id === 'm' }) as Fader)
+  const groups = [true, false].map((folded) => ({ id: folded ? 'shut' : 'open', folded, faders, data: null }))
+  const strip = { isMaster: false, iconOnly: false }
+  const { input: prepared } = prepare(plugin(good), { ...input, groups }, (_id, _picked, folded) => ({
+    strips: folded ? [{ ...strip, isMaster: true }] : [strip, strip, { ...strip, isMaster: true }],
+    masterOnly: folded,
+    fixed: { vertical: null, horizontal: null },
+  }))
+  const [shut, open] = prepared.groups
+  expect(shut.forms.strips!.natural.width).toBe(142)
+  expect(shut.openForms).toEqual(open.forms)
+  // 18 + 90 × 2 + 106
+  expect(open.forms.strips!.natural.width).toBe(304)
+  expect(open).not.toHaveProperty('openForms')
 })
 
 test('挑選推桿_不正確的群組用預設的並列出原因，其他群組照用', () => {

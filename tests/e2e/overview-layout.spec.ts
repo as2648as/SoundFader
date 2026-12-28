@@ -370,6 +370,16 @@ test.describe('主程式提供給排法的動作', () => {
     expect(await page.evaluate(() => window.layoutInput!.groups[0].folded)).toBe(true)
   })
 
+  test('折疊的群組_排法知道展開並顯示全部推桿時的大小', async ({ page }) => {
+    const first = () => page.evaluate(() => window.layoutInput!.groups[0])
+    const { forms, ...open } = await first()
+    expect(open).not.toHaveProperty('openForms')
+    await page.evaluate(() => window.panel.setFolded(['dac'], true))
+    await expect.poll(async () => (await first()).folded).toBe(true)
+    expect((await first()).openForms).toEqual(forms)
+    expect((await first()).forms.strips!.natural.width).toBeLessThan(forms.strips!.natural.width)
+  })
+
   test('方向鍵移動、Shift 加方向鍵調整大小_連續按都算數，焦點留在圓點', async ({ page }) => {
     await grip(page, 'phone').focus()
     for (const key of ['Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowRight', 'ArrowDown', 'Shift+ArrowDown']) await page.keyboard.press(key)

@@ -68,20 +68,25 @@ export function runSelect(plugin: LayoutPlugin, input: SelectInput): { picked: P
 /** 還沒有推桿大小的輸入。 */
 export type Unsized = Omit<Input, 'groups'> & Pick<SelectInput, 'groups'>
 
-/** 先挑選推桿，再依挑選的算出大小，組成 `arrange` 的輸入。`contentOf` 傳回群組要畫的內容。 */
+/** 群組折疊或展開時要畫的內容；沒有挑選推桿時是預設的。 */
+export type ContentOf = (id: string, picked: string[] | undefined, folded: boolean) => Content
+
+/** 先挑選推桿，再依挑選的算出大小，組成 `arrange` 的輸入。`contents` 是目前要畫的內容。 */
 export function prepare(
   plugin: LayoutPlugin,
   { groups, ...rest }: Unsized,
-  contentOf: (id: string, picked: string[] | undefined) => Content,
-): { input: Input; picked: Picked; problems: string[] } {
+  contentOf: ContentOf,
+): { input: Input; picked: Picked; problems: string[]; contents: Map<string, Content> } {
   const { direction, options, shared } = rest
   const { picked, problems } = runSelect(plugin, { direction, options, shared, groups })
+  const contents = new Map(groups.map(({ id, folded }) => [id, contentOf(id, picked[id], folded)]))
   const complete = groups.map((group) => ({
     ...group,
     shown: picked[group.id] ?? defaultShown(group),
-    forms: formsOf(contentOf(group.id, picked[group.id])),
+    forms: formsOf(contents.get(group.id)!),
+    ...(group.folded && { openForms: formsOf(contentOf(group.id, undefined, false)) }),
   }))
-  return { input: { ...rest, groups: complete }, picked, problems }
+  return { input: { ...rest, groups: complete }, picked, problems, contents }
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */

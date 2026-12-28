@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Fader, LayoutPlugin } from '../layout-plugins/api.ts'
-  import { textOf } from '../layout/arranging.ts'
+  import { textOf, type ContentOf } from '../layout/arranging.ts'
   import { formFor } from '../layout/fallback.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -44,12 +44,12 @@
       direction,
       fixedHeight: height !== null,
       shared: panel.layoutShared,
+      contentOf,
       groups: panel.groups.map((group) => ({
         id: group.id,
         hidden: group.hidden,
         folded: group.folded,
         faders: steadyFaders(group),
-        contentOf: (picked) => contentOf(group, picked),
         data: group.layoutData,
       })),
     }),
@@ -65,8 +65,9 @@
     settle: () => layout.update(cards, true),
   })
 
-  function contentOf(group: GroupView, picked: string[] | undefined) {
-    const { shown, masterOnly } = splitFaders(group, picked)
+  const contentOf: ContentOf = (id, picked, folded) => {
+    const { channels } = panel.groups.find((group) => group.id === id)!
+    const { shown, masterOnly } = splitFaders({ folded, channels }, picked)
     return {
       masterOnly,
       strips: shown.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
