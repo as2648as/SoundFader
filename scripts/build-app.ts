@@ -6,14 +6,26 @@ import { buildPlugin, targetDir } from './build-plugin.ts'
 
 const root = path.dirname(import.meta.dirname)
 
-execFileSync(process.execPath, [path.join(root, 'node_modules/@tauri-apps/cli/tauri.js'), 'build'], {
-  cwd: root,
-  stdio: 'inherit',
-})
-execFileSync('cargo', ['build', '--release', '--locked', '--bin', 'soundfader-mcp'], { cwd: root, stdio: 'inherit' })
+export const releaseDir = path.join(targetDir, 'release')
 
-const folder = path.join(targetDir, 'release/plugins')
-// 正式版才連到真的 Matrix；測試時用主程式的 --matrix-port 取代這個參數
-buildPlugin('matrix', { folder, startArguments: ['--real'] })
-buildPlugin('windows', { folder })
-console.log(`完成：${path.join(targetDir, 'release/SoundFader.exe')}`)
+export function tauri(...args: string[]) {
+  execFileSync(process.execPath, [path.join(root, 'node_modules/@tauri-apps/cli/tauri.js'), ...args], {
+    cwd: root,
+    stdio: 'inherit',
+  })
+}
+
+export function buildApp() {
+  tauri('build', '--no-bundle')
+  execFileSync('cargo', ['build', '--release', '--locked', '--bin', 'soundfader-mcp'], { cwd: root, stdio: 'inherit' })
+
+  const folder = path.join(releaseDir, 'plugins')
+  // 正式版才連到真的 Matrix；測試時用主程式的 --matrix-port 取代這個參數
+  buildPlugin('matrix', { folder, startArguments: ['--real'] })
+  buildPlugin('windows', { folder })
+}
+
+if (import.meta.main) {
+  buildApp()
+  console.log(`完成：${path.join(releaseDir, 'SoundFader.exe')}`)
+}

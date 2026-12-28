@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node scripts/dev.ts",
     "build": "node scripts/build-app.ts",
+    "bundle": "node scripts/bundle.ts",
     "dev:ui": "vite",
     "build:ui": "vite build",
     "build:preview": "node scripts/build-preview.ts",
