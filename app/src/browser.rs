@@ -1,11 +1,13 @@
-//! 關閉內嵌瀏覽器自己的選單、快捷鍵與換頁，畫面才像一般的桌面程式。
+//! 關閉內嵌瀏覽器自己的選單、快捷鍵與換頁，畫面才像一般的桌面程式；也負責顯示與隱藏畫面。
 //!
 //! Ctrl+R 重新載入畫面由介面自己處理，見 `ui/Main.svelte`。
 
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Url, WebviewWindow, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Runtime, Url, Webview, WebviewWindow, WebviewWindowBuilder, Wry};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_11, ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Controller,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_11, ICoreWebView2_19,
+    ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Controller,
 };
 use webview2_com::{ContextMenuRequestedEventHandler, take_pwstr};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -55,6 +57,45 @@ fn is_own_page(url: &Url) -> bool {
         Some("localhost") => tauri::is_dev(),
         _ => false,
     }
+}
+
+/// 顯示畫面，並讓 WebView2 恢復正常使用記憶體。
+pub fn show<R: Runtime>(webview: &Webview<R>) -> tauri::Result<()> {
+    target_memory(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL)?;
+    webview.show()
+}
+
+/// 隱藏畫面，音量表才會停止，並請 WebView2 釋放用不到的記憶體。視窗隱藏時 WebView2 不會自己處理。
+pub fn hide<R: Runtime>(webview: &Webview<R>) -> tauri::Result<()> {
+    webview.hide()?;
+    target_memory(webview, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW)
+}
+
+fn target_memory<R: Runtime>(
+    webview: &Webview<R>,
+    level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+) -> tauri::Result<()> {
+    webview.with_webview(move |webview| {
+        // 舊版 WebView2 沒有這個功能，只是多用一些記憶體
+        let _ = set_memory_target(&webview.controller(), level);
+    })
+}
+
+fn set_memory_target(
+    controller: &ICoreWebView2Controller,
+    level: COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL,
+) -> Result<()> {
+    let mut current = COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL::default();
+    // SAFETY: with_webview 保證在建立 WebView2 的執行緒執行；current 在呼叫期間有效。
+    unsafe {
+        let webview: ICoreWebView2_19 = controller.CoreWebView2()?.cast()?;
+        webview.MemoryUsageTargetLevel(&mut current)?;
+        // 拖曳視窗時會連續要求顯示，沒有改變就不必再設定
+        if current != level {
+            webview.SetMemoryUsageTargetLevel(level)?;
+        }
+    }
+    Ok(())
 }
 
 /// 沒有自訂選單的地方按右鍵沒有反應；文字輸入框只留編輯項目。

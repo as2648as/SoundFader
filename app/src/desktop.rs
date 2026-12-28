@@ -21,6 +21,7 @@ use tokio::time::timeout;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
 use crate::bridge::Bridge;
+use crate::browser;
 use crate::cover::Cover;
 use crate::instance::Instance;
 use crate::tray::Tray;
@@ -85,8 +86,7 @@ impl Desktop {
             window.state::<Bridge>().hub.window_moved(place);
         }
         let _ = window.show();
-        let webview: &Webview = window.as_ref();
-        let _ = webview.show();
+        let _ = browser::show(window.as_ref());
         self.cover.finish();
     }
 
@@ -250,11 +250,9 @@ pub fn close_requested(window: &Window) {
     }
 }
 
-/// 網頁也要隱藏，音量表才會停止；WebView2 不會自己處理。
 fn to_tray<R: Runtime>(window: &Window<R>) {
     if let Some(main) = window.app_handle().get_webview_window(window.label()) {
-        let webview: &Webview<R> = main.as_ref();
-        let _ = webview.hide();
+        let _ = browser::hide::<R>(main.as_ref());
     }
     let _ = window.hide();
 }
@@ -268,9 +266,9 @@ pub fn moved_or_resized(window: &Window) {
     let is_shown = window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false);
     let webview: &Webview = main.as_ref();
     let _ = if is_shown {
-        webview.show()
+        browser::show(webview)
     } else {
-        webview.hide()
+        browser::hide(webview)
     };
     if !is_shown {
         return;

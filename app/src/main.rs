@@ -218,7 +218,7 @@ fn open(
     }
     desktop::follow_settings(app.handle(), program.as_deref())?;
     if options.starts_in_tray {
-        window.as_ref().hide()?;
+        browser::hide(window.as_ref())?;
     }
     Ok(())
 }
