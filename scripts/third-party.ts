@@ -1,5 +1,6 @@
 // 把成品用到的 Rust 與 pnpm 套件授權彙整成一個檔案，內容都來自已安裝的套件。
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
@@ -9,6 +10,12 @@ const root = path.dirname(import.meta.dirname)
 /** 放進安裝檔的執行檔。 */
 const PROGRAMS = ['soundfader', 'sf-mcp', 'sf-plugin-matrix', 'sf-plugin-windows']
 const TARGET = 'x86_64-pc-windows-msvc'
+
+/** 和 NuGet 套件 build/native/x64/WebView2LoaderStatic.lib 相同。 */
+const WEBVIEW_LOADER = {
+  version: '1.0.3800.47',
+  sha256: '89c6b872783b8f6c3cedbff618adb42082d455c615453ae10cfc753f1e8f25d8',
+}
 
 export interface Shipped {
   name: string
@@ -58,8 +65,8 @@ export function renderNotices(packages: Shipped[]): string {
   const list = sorted.map(({ name, version, license, url }) => `${name} ${version}\n  ${license}\n  ${url}`)
   const line = '='.repeat(80)
   const texts = [...users].map(([text, names]) => `${line}\n${names.join(', ')}\n${line}\n\n${text}`)
-  return `SoundFader 使用下列套件，沒有修改它們的內容；網址是原始碼的位置，包含以 MPL-2.0 授權的套件。
-SoundFader includes the following unmodified packages. Each link leads to the source code, including packages under MPL-2.0.
+  return `SoundFader 使用下列套件，沒有修改它們的內容；網址是套件的位置，以 MPL-2.0 授權的套件可以從那裡取得原始碼。
+SoundFader includes the following unmodified packages. Each link leads to the package, where the source code of packages under MPL-2.0 is available.
 
 ${list.join('\n\n')}
 
@@ -83,6 +90,27 @@ interface CargoPackage {
   manifest_path: string
 }
 
+/**
+ * webview2-com-sys 附的 WebView2 載入程式會連結進主程式，但套件沒有附 Microsoft 的授權。
+ * 條文抄自同一版 NuGet 套件的 LICENSE.txt；載入程式改變時停止，要重新核對版本與條文。
+ */
+function webviewLoader(folder: string): Shipped {
+  const library = readFileSync(path.join(folder, 'x64/WebView2LoaderStatic.lib'))
+  if (createHash('sha256').update(library).digest('hex') !== WEBVIEW_LOADER.sha256) {
+    throw new Error('WebView2 載入程式的版本改變了，要更新 WEBVIEW_LOADER 與 scripts/licenses/webview2-loader.txt')
+  }
+  const { version } = WEBVIEW_LOADER
+  return {
+    name: 'Microsoft.Web.WebView2 (WebView2Loader)',
+    version,
+    license: 'BSD-3-Clause',
+    url: `https://www.nuget.org/packages/Microsoft.Web.WebView2/${version}`,
+    repository: null,
+    authors: ['Microsoft'],
+    texts: [readFileSync(path.join(import.meta.dirname, 'licenses/webview2-loader.txt'), 'utf8')],
+  }
+}
+
 /** 只算連結進執行檔的套件，不含只在建置時使用的。 */
 function rustPackages(): Shipped[] {
   const cargo = (...args: string[]) =>
@@ -96,17 +124,19 @@ function rustPackages(): Shipped[] {
   const { packages }: { packages: CargoPackage[] } = JSON.parse(
     cargo('metadata', '--format-version', '1', '--locked', '--filter-platform', TARGET),
   )
-  return packages
-    .filter(({ name, version, source }) => source !== null && linked.has(`${name} v${version}`))
-    .map(({ name, version, license, repository, authors, manifest_path }) => ({
-      name,
-      version,
-      license: license ?? '',
-      url: `https://crates.io/crates/${name}/${version}`,
-      repository,
-      authors,
-      texts: licenseFiles(path.dirname(manifest_path)),
-    }))
+  const used = packages.filter(({ name, version, source }) => source !== null && linked.has(`${name} v${version}`))
+  const webview = used.find(({ name }) => name === 'webview2-com-sys')
+  if (!webview) throw new Error('找不到 webview2-com-sys')
+  const shipped = used.map(({ name, version, license, repository, authors, manifest_path }) => ({
+    name,
+    version,
+    license: license ?? '',
+    url: `https://crates.io/crates/${name}/${version}`,
+    repository,
+    authors,
+    texts: licenseFiles(path.dirname(manifest_path)),
+  }))
+  return [...shipped, webviewLoader(path.dirname(webview.manifest_path))]
 }
 
 /** 實際打包進介面的套件。 */
