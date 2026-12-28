@@ -1,3 +1,4 @@
+import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Json, LayoutPlugin } from '../layout-plugins/api.ts'
@@ -7,32 +8,34 @@ import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
-import type {
-  ApiIcon,
-  Changed,
-  Collections,
-  Connection,
-  Db,
-  Fader,
-  Group,
-  Jump,
-  Message,
-  Method,
-  Option,
-  Params,
-  Plugin,
-  Pressed,
-  Say,
-  Settings,
-  SettingsChange,
-  Snapshot,
-  SummaryPlace,
+import {
+  hasDevice,
+  type ApiIcon,
+  type Changed,
+  type Collections,
+  type Connection,
+  type Db,
+  type Fader,
+  type Group,
+  type Jump,
+  type Message,
+  type Method,
+  type Option,
+  type Params,
+  type Plugin,
+  type Pressed,
+  type Say,
+  type Settings,
+  type SettingsChange,
+  type Snapshot,
+  type SummaryPlace,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
 import { Texts } from './texts.svelte.ts'
+import { Trials } from './trials.svelte.ts'
 import type {
   ChannelView,
   GroupView,
@@ -91,6 +94,7 @@ export class Panel {
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
+  #trials: Trials
   #modules: Modules
   #snapshot = $state.raw<Snapshot | null>(null)
   /** 使用者正在調整的音量，核心確認前先顯示這個值。 */
@@ -106,7 +110,8 @@ export class Panel {
     this.#options = options
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
-    this.#modules = new Modules(options.importModule, this.#request)
+    this.#trials = new Trials(this.#request)
+    this.#modules = new Modules(options.importModule, this.#request, this.#trials)
     this.editor = new Editor({
       data: () => this.#data,
       request: this.#request,
@@ -237,13 +242,25 @@ export class Panel {
     return find(this.settings.layout) ?? find(DEFAULT_LAYOUT) ?? FALLBACK_LAYOUT
   }
 
-  /** 選的排法還在載入，目前的只是暫時代替。 */
+  /** 選的排法還在載入，或還不能執行；這時先不要顯示總覽。 */
   get layoutPending(): boolean {
     const { layout } = this
+    if (this.#isExternal(layout) && !this.#trials.isReady(layout)) return true
     const wanted = [this.settings.layout, DEFAULT_LAYOUT]
     const better = wanted.includes(layout.id) ? wanted.slice(0, wanted.indexOf(layout.id)) : wanted
     return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'layouts'))
   }
+
+  #isExternal = ({ id }: LayoutPlugin) => this.#data.plugins[ownerOf(id)]?.builtin === false
+
+  /** 總覽要顯示時呼叫：外部的排法第一次執行前要先準備。 */
+  prepareLayout() {
+    const { layout } = this
+    if (this.#isExternal(layout)) untrack(() => void this.#trials.prepare(ownerOf(layout.id), layout))
+  }
+
+  /** 排法執行過一次，畫面沒有停住。 */
+  layoutRan = (layout: LayoutPlugin) => this.#trials.ran(ownerOf(layout.id), layout)
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
   get layoutShared(): Json {
@@ -436,8 +453,7 @@ export class Panel {
 
   lamps: LampView[] = $derived.by(() =>
     Object.values(this.#snapshot?.plugins ?? {})
-      // 只有排法的插件沒有連線狀態
-      .filter(({ enabled, state }) => enabled && state !== 'disabled' && state !== 'active')
+      .filter((plugin) => plugin.enabled && plugin.state !== 'disabled' && hasDevice(plugin))
       .map((plugin) => this.#lampView(plugin)),
   )
 
@@ -561,6 +577,7 @@ export class Panel {
   /** 結束或重新載入前，把還沒送出的操作送完。 */
   async flush() {
     this.#flushAll()
+    this.#trials.unmarkAll()
     await this.#options.connection.flush()
   }
 

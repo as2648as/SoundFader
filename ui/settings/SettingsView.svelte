@@ -2,7 +2,7 @@
   import type { Component } from 'svelte'
   import LampDot from '../components/LampDot.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
-  import type { Plugin } from '../state/api.ts'
+  import { hasDevice, type Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import type { LampView } from '../state/view.ts'
@@ -42,7 +42,7 @@
   /** 內建的在前；內建的排法還沒有設定可以改。 */
   const plugins = $derived(
     Object.values(panel.snapshot.plugins)
-      .filter(({ builtin, provides }) => !builtin || provides.length === 0 || provides.includes('device'))
+      .filter((plugin) => !plugin.builtin || hasDevice(plugin))
       .sort((a, b) => Number(b.builtin) - Number(a.builtin)),
   )
   const names = $derived([...ABOVE, ...plugins.map(({ id }) => pageOf(id)), ADD, ...BELOW])
@@ -55,10 +55,8 @@
   const title = $derived(plugin ? panel.say(plugin.name) : (page === ADD ? t('addPluginPage') : t(page as Fixed)))
 
   /** 只有排法的插件沒有連線狀態，不顯示燈號。 */
-  const lampOf = ({ id, provides }: Plugin) =>
-    provides.length > 0 && !provides.includes('device')
-      ? undefined
-      : (panel.lamps.find((lamp) => lamp.id === id)?.state ?? 'offline')
+  const lampOf = (plugin: Plugin) =>
+    hasDevice(plugin) ? (panel.lamps.find((lamp) => lamp.id === plugin.id)?.state ?? 'offline') : undefined
 
   /** 窄視窗的分頁排成一列，放不下時把選到的捲到中間。 */
   const center = (tab: HTMLElement) => tab.scrollIntoView({ block: 'nearest', inline: 'center' })

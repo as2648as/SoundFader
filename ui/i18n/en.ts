@@ -228,6 +228,7 @@ export const en: Messages = {
   'layouts.failed': "The layouts from “{plugin}” can't be used",
   'layouts.failed.unreadable': "The file can't be read. Reinstall the plugin, or restart it and try again.",
   'layouts.failed.invalid': "The file isn't valid or doesn't work with this version. Update the plugin and try again.",
+  'layouts.failed.stuck': 'SoundFader stopped responding the last time these were used, so they were not loaded. Your settings are kept. To try again, select Restart.',
   'plugin.incompatible': 'The {plugin} plugin is not compatible',
   'plugin.incompatible.body': 'Update this plugin.',
   'pad.failed': '“{pad}” did not fully complete',

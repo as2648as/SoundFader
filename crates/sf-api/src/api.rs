@@ -152,6 +152,11 @@ pub enum AppAction {
     RemovePlugin(String),
     CheckPlugin(String),
     ChooseImage,
+    /// 記住或清除「畫面正在第一次執行外部插件的程式」
+    Trial {
+        plugin: String,
+        running: bool,
+    },
     /// AI 工具要啟動哪個程式
     AccessSetup,
     PluginTexts {
@@ -948,6 +953,10 @@ impl Api {
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
                 json!({})
+            }
+            Operation::PageTrial { plugin, running } => {
+                self.installed(&plugin)?;
+                return Ok(self.ask_app(caller, AppAction::Trial { plugin, running }));
             }
             Operation::PageModule {
                 plugin,

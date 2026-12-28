@@ -117,6 +117,45 @@ fn 強制結束外部插件_其他插件照常使用_並自動恢復() {
 }
 
 #[test]
+fn 同時有裝置與排法_一邊失敗不影響另一邊_重新啟動只處理壞掉的() {
+    let world = World::new("external-both");
+    download(&world, "sf-test-both.exe");
+    let folder = world.dir.join("下載");
+    let manifest = folder.join("plugin.json");
+    let mut json: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    json["layouts"] = json!("layouts.js");
+    fs::write(&manifest, json.to_string()).unwrap();
+    fs::write(folder.join("layouts.js"), "both").unwrap();
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let fader = add_and_enable(&mut app);
+    let load = |app: &App| app.state["plugins"][DEMO]["layouts"]["load"].clone();
+    let first = load(&app);
+    assert!(app.module(DEMO, &first).is_some());
+
+    // 裝置當掉時，排法仍在原本的網址
+    let killed = Command::new("taskkill")
+        .args(["/F", "/IM", "sf-test-both.exe"])
+        .output();
+    assert!(killed.unwrap().status.success());
+    app.until(|state| state_of(state) == "restarting");
+    assert_eq!(load(&app), first);
+    assert!(app.module(DEMO, &first).is_some());
+    app.until(|state| state["faders"][&fader]["enabled"] == true);
+
+    // 排法不能用時，裝置照常運作；重新啟動也不會中斷它
+    let failed = json!({ "plugin": DEMO, "ability": "layouts", "load": first, "items": null });
+    app.run("page.module", failed);
+    assert_eq!(app.state["plugins"][DEMO]["layouts"]["state"], "failed");
+    assert_eq!(state_of(&app.state), "connected");
+    app.run("plugin.restart", json!({ "id": DEMO }));
+    assert_ne!(load(&app), first);
+    assert_eq!(state_of(&app.state), "connected");
+    assert_eq!(app.state["faders"][&fader]["enabled"], true);
+    app.close();
+}
+
+#[test]
 fn 啟用後檔案改變_不執行並要求重新同意() {
     let world = World::new("external-changed");
     download(&world, "sf-test-changed.exe");

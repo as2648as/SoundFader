@@ -1,7 +1,7 @@
 /** 開啟正式版：連到假的 Matrix，留在系統匣，不使用 Windows 音效插件，所以不會動到電腦的聲音與設定。 */
 import { chromium, type Browser, type Page } from '@playwright/test'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -56,6 +56,21 @@ export class World {
     writeFileSync(path.join(this.data, 'settings.json'), JSON.stringify({ version: 1, settings, plugins }))
   }
 
+  /** 已經加入、還沒同意的外部插件，只有排法。 */
+  addLayouts(id: string, name: string, script: string) {
+    const dir = path.join(this.data, 'plugins', id)
+    mkdirSync(dir, { recursive: true })
+    const manifest = { id, name, version: '1.0.0', protocol: '0.1', layouts: 'layouts.js' }
+    writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(manifest))
+    writeFileSync(path.join(dir, 'layouts.js'), script)
+  }
+
+  /** 等設定資料夾裡的檔案存好。 */
+  async saved(file: string, text: string) {
+    const target = path.join(this.data, file)
+    await until(async () => existsSync(target) && readFileSync(target, 'utf8').includes(text), `${file} 存好`)
+  }
+
   async #startMatrix() {
     execFileSync('cargo', ['build', '--quiet', '--locked', '-p', 'sf-matrix-sim'], { cwd: root, stdio: 'inherit' })
     this.#matrix = spawn(path.join(targetDir, 'debug/sf-matrix-sim.exe'), { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -82,6 +97,8 @@ export class World {
     )
     const page = await until(async () => browser.contexts().flatMap((context) => context.pages())[0], '畫面')
     this.#open = new App(child, browser, page)
+    // 一開始是空白頁，等換到自己的畫面
+    await page.locator('footer').waitFor()
     return this.#open
   }
 
@@ -114,6 +131,14 @@ export class App {
     await this.page.locator('footer').waitFor()
   }
 
+  /** 按視窗的關閉，正常結束。 */
+  async quit() {
+    await this.page.locator('header').getByRole('button', { name: '關閉' }).click()
+    await this.#ended
+    await this.#browser.close().catch(() => {})
+  }
+
+  /** 像在工作管理員結束。 */
   async kill() {
     if (this.#child.exitCode === null) this.#child.kill()
     await this.#ended

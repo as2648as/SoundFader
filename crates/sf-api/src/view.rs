@@ -11,7 +11,7 @@ use sf_protocol::{
 
 use crate::api::PluginInfo;
 use crate::message::Message;
-use crate::module::ModuleView;
+use crate::module::{ModuleState, ModuleView};
 use crate::page::PageView;
 use crate::settings::{AccessLevel, Settings};
 use crate::update::UpdateView;
@@ -60,7 +60,7 @@ pub struct PluginView {
 #[serde(rename_all = "camelCase")]
 pub enum PluginState {
     Disabled,
-    /// 使用中，而且沒有要連線的軟體，例如只有排法的插件
+    /// 使用中，而且沒有要連線的軟體，例如只有排法的插件。這種插件只有停用、使用中與失敗
     Active,
     Starting,
     Connected,
@@ -306,6 +306,10 @@ impl Snapshot {
                 let provides = info.provides.contains(&ability);
                 provides.then(|| view.unwrap_or_default())
             };
+            let layouts = module(Ability::Layouts);
+            let is_failed = layouts
+                .as_ref()
+                .is_some_and(|module| module.state == ModuleState::Failed);
             let view = PluginView {
                 id: id.clone(),
                 name: info.say_name(),
@@ -316,13 +320,14 @@ impl Snapshot {
                 state: match (enabled, info.has_device()) {
                     (false, _) => PluginState::Disabled,
                     (true, true) => core.phase(id).into(),
+                    (true, false) if is_failed => PluginState::Failed,
                     (true, false) => PluginState::Active,
                 },
                 reason: core.reason(id).map(|reason| Say::plugin_text(id, reason)),
                 warning: core
                     .notices(id)
                     .any(|notice| notice.level == sf_protocol::Level::Warning),
-                layouts: module(Ability::Layouts),
+                layouts,
                 page: core
                     .page(id)
                     .map(|(info, form)| {

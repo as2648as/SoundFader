@@ -167,6 +167,8 @@ operations! {
     "update.mode" Window UpdateMode { mode: UpdateMode }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
+    // 畫面第一次執行外部插件的程式前後；開始前要等回覆，記號才已經寫到磁碟
+    "page.trial" Window PageTrial { plugin: String, running: bool }
     // 畫面載入插件檔案的結果；`items` 是 null 時不能使用
     "page.module" Window PageModule {
         plugin: String,

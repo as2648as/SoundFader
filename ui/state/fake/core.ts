@@ -5,6 +5,7 @@ import { isFree } from '../../layout/pads.ts'
 import { allPairs, overlap } from '../../layout/routes.ts'
 import {
   ApiError,
+  type Ability,
   type Action,
   type Changed,
   type Connection,
@@ -44,6 +45,7 @@ import {
   matrixSection,
   matrixSources,
   meetingPad,
+  NO_MODULE,
   NO_PAGE,
   pad as createPad,
   padText,
@@ -107,6 +109,10 @@ export class FakeCore implements Connection {
   #engaged = new Map<string, { from: Plan; to: Plan }>()
   /** 選資料夾視窗的答案：插件名稱、取消，或不能加入的原因。 */
   chosenPlugin: string | null | ErrorCode = null
+  /** 選到的插件有哪些能力。 */
+  chosenAbilities: Ability[] = ['device']
+  /** 正在第一次執行的外部插件。 */
+  readonly trials = new Set<string>()
   /** 選檔視窗的答案：檔名、取消，或打不開。 */
   chosenImage: string | null | Error = null
   /** 使用者改過的插件設定。 */
@@ -265,7 +271,7 @@ export class FakeCore implements Connection {
       return found ? (found.name ?? (found.defaultName as string)) : '—'
     }
     const values = this.#configured[id] ?? {}
-    if (id === 'external') return externalPage(values)
+    if (id === 'external') return this.#state.plugins[id].provides.includes('device') ? externalPage(values) : NO_PAGE
     if (id === 'windows') {
       const device = (option: string) => nameOf(options[`windows/${option}`]?.value)
       return { ...windowsPage(device('default'), device('communications')), summary: this.#windowsSummary }
@@ -665,6 +671,13 @@ export class FakeCore implements Connection {
   get #locale() {
     const { language } = this.#state.settings
     return language === 'system' ? this.#systemLocale : language
+  }
+
+  /** 上次使用這個插件的排法時畫面停住了。 */
+  setStuck(id: string) {
+    this.#scene(() => {
+      this.#state.plugins[id].layouts = { ...NO_MODULE, state: 'failed', problem: 'stuck' }
+    })
   }
 
   #loads = 1
@@ -1158,7 +1171,7 @@ export class FakeCore implements Connection {
     'plugin.disable': ({ id }) => {
       const plugin = this.#state.plugins[id]
       Object.assign(plugin, { enabled: false, state: 'disabled' })
-      if (plugin.layouts) plugin.layouts = { state: 'disabled', load: null, problem: null, items: [] }
+      if (plugin.layouts) plugin.layouts = { ...NO_MODULE }
       return {}
     },
     'plugin.restart': ({ id }) => {
@@ -1171,8 +1184,16 @@ export class FakeCore implements Connection {
       const chosen = this.chosenPlugin
       if (chosen === 'conflict' || chosen === 'invalidParams' || chosen === 'unsupported') throw new ApiError(chosen, '')
       if (chosen === null) return { id: null }
-      const base = plugin('matrix')
-      this.#state.plugins.external = { ...base, id: 'external', name: chosen, builtin: false, enabled: false, state: 'disabled' }
+      this.#state.plugins.external = {
+        ...plugin('matrix'),
+        id: 'external',
+        name: chosen,
+        builtin: false,
+        enabled: false,
+        provides: this.chosenAbilities,
+        state: 'disabled',
+        layouts: this.chosenAbilities.includes('layouts') ? { ...NO_MODULE } : null,
+      }
       return { id: 'external' }
     },
     'plugin.remove': ({ id }) => {
@@ -1208,6 +1229,11 @@ export class FakeCore implements Connection {
     },
     'page.activity': ({ busy }) => {
       this.activity.push(busy)
+      return {}
+    },
+    'page.trial': ({ plugin, running }) => {
+      if (running) this.trials.add(plugin)
+      else this.trials.delete(plugin)
       return {}
     },
     'page.module': ({ plugin, load, items }) => {

@@ -228,6 +228,7 @@ export const ja: Messages = {
   'layouts.failed': '「{plugin}」の配置を使用できません',
   'layouts.failed.unreadable': 'ファイルを読み込めません。プラグインを入れ直すか、再起動してもう一度お試しください。',
   'layouts.failed.invalid': 'ファイルの内容が正しくないか、このバージョンに対応していません。プラグインを更新してからお試しください。',
+  'layouts.failed.stuck': '前回の使用中に SoundFader が応答しなくなったため、読み込んでいません。設定は残っています。もう一度試すには「再起動」を押してください。',
   'plugin.incompatible': '{plugin} プラグインのバージョンに互換性がありません',
   'plugin.incompatible.body': 'このプラグインを更新してください。',
   'pad.failed': '「{pad}」は一部失敗しました',

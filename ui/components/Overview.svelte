@@ -47,7 +47,7 @@
         data: group.layoutData,
       })),
     }),
-    (failed) => onproblem(failed),
+    { problem: (failed) => onproblem(failed), ran: (layout) => panel.layoutRan(layout) },
   )
   const drag = new GroupDrag({
     editor: () => editor,

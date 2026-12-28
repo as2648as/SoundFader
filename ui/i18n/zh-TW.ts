@@ -228,6 +228,7 @@ export const zhTW = {
   'layouts.failed': '無法使用「{plugin}」的排法',
   'layouts.failed.unreadable': '讀不到檔案。請重新安裝這個插件，或重新啟動再試一次。',
   'layouts.failed.invalid': '檔案的內容不正確，或這個版本不相容。更新插件後再試一次。',
+  'layouts.failed.stuck': '上次使用時 SoundFader 沒有再回應，所以先不載入。你的設定都會保留；要再試一次時按「重新啟動」。',
   'plugin.incompatible': '{plugin} 插件的版本不相容',
   'plugin.incompatible.body': '請更新這個插件。',
   'pad.failed': '「{pad}」沒有全部完成',

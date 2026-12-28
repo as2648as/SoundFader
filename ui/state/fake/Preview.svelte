@@ -21,7 +21,7 @@
     languages: navigator.languages,
     nextFrame: (run) => requestAnimationFrame(run),
     now: () => performance.now(),
-    importModule: fakeModules(window.extraLayouts),
+    importModule: fakeModules(window.extraLayouts, window.externalLayouts),
   })
   // 截圖比對需要固定的音量，要在開始接收前設定
   if (window.stillLevels) core.holdLevels(window.stillLevels)

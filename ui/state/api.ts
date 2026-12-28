@@ -29,8 +29,8 @@ export interface Module {
   state: 'disabled' | 'loading' | 'ready' | 'failed'
   /** 目前開放載入的編號，內容改變時一定不同；不能載入時是 null。 */
   load: number | null
-  /** 失敗的原因：讀不到檔案，或內容不能使用。 */
-  problem: 'unreadable' | 'invalid' | null
+  /** 失敗的原因：讀不到檔案、內容不能使用，或上次執行時畫面停住了。 */
+  problem: 'unreadable' | 'invalid' | 'stuck' | null
   items: ModuleItem[]
 }
 
@@ -67,6 +67,9 @@ export interface Plugin {
   /** 啟動時不接受存檔的設定，目前使用預設值；內容是原因。 */
   refused: Say | null
 }
+
+/** 有要連線的軟體，才有連線狀態。讀不出來的插件當成有，才會顯示成無法啟動。 */
+export const hasDevice = ({ provides }: Pick<Plugin, 'provides'>) => provides.length === 0 || provides.includes('device')
 
 /** 沒有標題的列在「狀態」，有標題的放在頁面最後。 */
 export interface InfoSection {
@@ -480,6 +483,8 @@ export interface Methods {
   'update.mode': [params: { mode: UpdateMode }, result: Nothing]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
+  /** 第一次執行外部插件的程式前後；回覆時核心已經記到磁碟。 */
+  'page.trial': [params: { plugin: string; running: boolean }, result: Nothing]
   /** 載入插件檔案的結果；`items` 是 null 時不能使用。 */
   'page.module': [
     params: { plugin: string; ability: Exclude<Ability, 'device'>; load: number; items: ModuleItem[] | null },

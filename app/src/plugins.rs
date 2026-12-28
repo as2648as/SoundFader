@@ -8,7 +8,7 @@ use sf_core::{Phase, PluginEvent};
 use sf_host::{
     End, PackageError, Plugin, PluginEvents, PluginHost, PluginMessage, PluginPackage, RequestError,
 };
-use sf_protocol::{Label, List, Text};
+use sf_protocol::{Label, List, Manifest, Text};
 use tokio::sync::{mpsc, oneshot};
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
@@ -48,7 +48,11 @@ pub struct Installed {
 impl Installed {
     /// 每次啟動時重新讀取，檔案修好後按「重新啟動」就能用。
     pub fn load(&self) -> Result<PluginPackage, PackageError> {
-        let mut package = PluginPackage::load(&self.dir)?;
+        PluginPackage::load(&self.dir).and_then(|package| self.adapt(package))
+    }
+
+    /// 確認是同一個插件，並換上啟動參數。
+    pub fn adapt(&self, mut package: PluginPackage) -> Result<PluginPackage, PackageError> {
         if package.manifest.id != self.info.id {
             return Err(PackageError::Invalid(format!(
                 "id 應該是 {}，不是 {}",
@@ -66,17 +70,17 @@ impl Installed {
 
     /// 名稱、版本與能力；讀不出來時維持原樣。
     fn describe(mut self) -> Self {
-        self.refresh();
+        if let Ok(package) = self.load() {
+            self.refresh(&package.manifest);
+        }
         self
     }
 
-    /// 檔案修好後重新讀取。
-    pub fn refresh(&mut self) {
-        if let Ok(package) = self.load() {
-            self.info.provides = package.manifest.abilities().collect();
-            self.info.name = package.manifest.name;
-            self.info.version = package.manifest.version;
-        }
+    /// 開啟時讀不出來的插件，修好後才知道名稱與能力。
+    pub fn refresh(&mut self, manifest: &Manifest) {
+        self.info.provides = manifest.abilities().collect();
+        self.info.name.clone_from(&manifest.name);
+        self.info.version.clone_from(&manifest.version);
     }
 
     pub fn locales(&self) -> PathBuf {

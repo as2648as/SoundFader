@@ -41,14 +41,16 @@ export class OverviewLayout {
   placed: Placed | null = null
   #wanted: () => Wanted
   #onproblem: (plugin: LayoutPlugin) => void
+  #onran: (plugin: LayoutPlugin) => void
   #glide = new Glide()
   #reported = new Set<string>()
   #slow = new Set<string>()
 
-  /** `onproblem` 在某種排法第一次改用備援時呼叫，每種只有一次。 */
-  constructor(wanted: () => Wanted, onproblem: (plugin: LayoutPlugin) => void) {
+  /** `onproblem` 在某種排法第一次改用備援時呼叫，每種只有一次；`onran` 每次執行後都呼叫。 */
+  constructor(wanted: () => Wanted, on: { problem: (plugin: LayoutPlugin) => void; ran: (plugin: LayoutPlugin) => void }) {
     this.#wanted = wanted
-    this.#onproblem = onproblem
+    this.#onproblem = on.problem
+    this.#onran = on.ran
   }
 
   /** `dragged` 正跟著滑鼠移動，不播放動畫。 */
@@ -76,6 +78,8 @@ export class OverviewLayout {
           this.#reported.add(plugin.id)
           this.#onproblem(plugin)
         }
+      } finally {
+        this.#onran(plugin)
       }
     }
     return this.#place(FALLBACK_LAYOUT, wanted, view, cards, elements)

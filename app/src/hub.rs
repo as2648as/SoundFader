@@ -3,7 +3,7 @@
 //! 所有事情都在同一個 task 依序處理：先執行完一次操作的所有 [`Output`]，才處理下一件事。
 //! 需要等待的工作 (插件的回覆、停止插件) 放在其他 task，完成後再把結果送回來。
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::future::{Future, poll_fn};
 use std::io;
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ use sf_api::{
 };
 use sf_core::{Phase, PluginEvent, RouteSpec};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
-use sf_protocol::{GetIcon, OnReturn};
+use sf_protocol::{Ability, GetIcon, Manifest, OnReturn};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
@@ -175,6 +175,14 @@ impl Hub {
     }
 }
 
+/// 一次讀好的插件，內容已經核對過。
+struct Opened {
+    package: PluginPackage,
+    modules: ModuleContents,
+}
+
+type ModuleContents = BTreeMap<Ability, io::Result<Vec<u8>>>;
+
 struct Slot {
     installed: Installed,
     handle: Option<Plugin>,
@@ -203,6 +211,10 @@ struct Worker {
     recheck: Duration,
     slots: BTreeMap<String, Slot>,
     modules: Modules,
+    /// 畫面正在第一次執行這些外部插件的程式；結束時還在的，下次開啟就當成停住了
+    trials: BTreeSet<String>,
+    /// 上次讓畫面停住的插件，使用者重新啟動前不再提供檔案
+    stuck: BTreeSet<String>,
     /// 內建插件的順序
     order: Vec<String>,
     ports: HashMap<ConnectionId, Box<dyn Port>>,
@@ -278,6 +290,8 @@ impl Worker {
             recheck: config.recheck,
             slots,
             modules: Modules::default(),
+            trials: BTreeSet::new(),
+            stuck: loaded.trials,
             order,
             ports: HashMap::new(),
             keeper,
@@ -509,6 +523,8 @@ impl Worker {
                 let result = match removed {
                     Ok(()) => {
                         self.slots.remove(&id);
+                        self.trials.remove(&id);
+                        self.forgive(&id);
                         let outputs = self.api.uninstall(&id, time);
                         self.run_outputs(outputs).await;
                         Ok(json!({}))
@@ -651,6 +667,7 @@ impl Worker {
         let done = Ok(json!({}));
         let result = match action {
             AppAction::EnablePlugin(id) => {
+                self.forgive(&id);
                 let mut outputs = self.approve(&id);
                 outputs.extend(self.start_plugin(&id, true, true));
                 outputs.extend(self.api.finish(ticket, done, time));
@@ -662,12 +679,16 @@ impl Worker {
                 let is_device_broken = self.api.is_device_broken(&id);
                 let device = is_device_broken || has_failed_module != Some(true);
                 let modules = !is_device_broken || has_failed_module != Some(false);
+                if modules {
+                    self.forgive(&id);
+                }
                 let mut outputs = self.start_plugin(&id, device, modules);
                 outputs.extend(self.api.finish(ticket, done, time));
                 return outputs;
             }
             AppAction::DisablePlugin(ref plugin) | AppAction::RemovePlugin(ref plugin) => {
                 self.modules.withdraw(plugin);
+                self.trials.remove(plugin);
                 self.stopping.push(Stopping {
                     plugin: plugin.clone(),
                     ticket,
@@ -687,6 +708,16 @@ impl Worker {
             AppAction::PluginIcon { plugin, icon } => {
                 self.fetch_icon(ticket, &plugin, icon);
                 return Vec::new();
+            }
+            AppAction::Trial { plugin, running } => {
+                if running {
+                    self.trials.insert(plugin);
+                } else {
+                    self.trials.remove(&plugin);
+                }
+                // 寫入後才回覆，畫面接著停住時也留得下來
+                self.save_session();
+                done
             }
             AppAction::AccessSetup => pipe::setup(self.storage.dir())
                 .map_err(|error| ApiError::new(ErrorCode::Failed, error)),
@@ -773,8 +804,8 @@ impl Worker {
         let Some(slot) = slot else {
             return Vec::new();
         };
-        match external::fingerprint(&slot.installed.dir) {
-            Ok(fingerprint) => self.api.approve(id, fingerprint, self.time()),
+        match external::read(&slot.installed.dir) {
+            Ok(contents) => self.api.approve(id, contents.fingerprint, self.time()),
             Err(error) => {
                 // 讀不到的檔案無法核對，啟動時會視為沒有同意
                 self.log.write("app", &format!("無法讀取 {id}：{error}"));
@@ -783,11 +814,31 @@ impl Worker {
         }
     }
 
-    /// 外部插件的檔案和使用者同意時是否相同。
-    fn is_approved(&self, installed: &Installed) -> bool {
-        installed.info.builtin
-            || external::fingerprint(&installed.dir)
-                .is_ok_and(|now| self.api.approved(&installed.info.id) == Some(&now))
+    /// 讀取插件。外部插件的檔案和使用者同意時不同時是 `None`。
+    fn read(&self, installed: &Installed) -> Option<Result<Opened, PackageError>> {
+        if installed.info.builtin {
+            return Some(installed.load().map(|package| {
+                let read = |(ability, path): (&Ability, &PathBuf)| (*ability, std::fs::read(path));
+                let modules = package.modules.iter().map(read).collect();
+                Opened { package, modules }
+            }));
+        }
+        let mut contents = external::read(&installed.dir).ok()?;
+        if self.api.approved(&installed.info.id) != Some(&contents.fingerprint) {
+            return None;
+        }
+        let package = contents
+            .package
+            .and_then(|package| installed.adapt(package));
+        Some(package.map(|package| {
+            let missing = || io::Error::from(io::ErrorKind::NotFound);
+            let mut read = |ability| contents.modules.remove(&ability).ok_or_else(missing);
+            let abilities = package.modules.keys();
+            let modules = abilities
+                .map(|ability| (*ability, read(*ability)))
+                .collect();
+            Opened { package, modules }
+        }))
     }
 
     /// 啟動或重新啟動；`device` 是獨立執行的程式，`modules` 是在畫面裡執行的檔案。
@@ -804,16 +855,16 @@ impl Worker {
         let Some(slot) = self.slots.get(id) else {
             return Vec::new();
         };
-        if !self.is_approved(&slot.installed) {
+        let Some(opened) = self.read(&slot.installed) else {
             self.log
                 .write("app", &format!("{id} 的檔案和同意時不同，沒有啟動"));
             self.modules.withdraw(id);
             self.keeper.stop(id.to_owned());
             let _ = self.inputs.send(Input::Unapproved(id.to_owned()));
             return Vec::new();
-        }
-        let package = match slot.installed.load() {
-            Ok(package) => package,
+        };
+        let opened = match opened {
+            Ok(opened) => opened,
             Err(error) => {
                 self.log.write("app", &format!("無法啟動 {id}：{error}"));
                 let event = load_failure(&error);
@@ -823,24 +874,23 @@ impl Worker {
                 return Vec::new();
             }
         };
-        let mut outputs = self.refresh_info(id);
+        let mut outputs = self.refresh_info(id, &opened.package.manifest);
         if modules {
-            outputs.extend(self.publish_modules(id, &package));
+            outputs.extend(self.publish_modules(id, opened.modules));
         }
-        if device && package.has_device() {
-            self.keeper.start(package);
+        if device && opened.package.has_device() {
+            self.keeper.start(opened.package);
         }
         outputs
     }
 
-    /// 開啟時讀不出來的插件，修好後才知道名稱與能力。
-    fn refresh_info(&mut self, id: &str) -> Vec<Output> {
+    fn refresh_info(&mut self, id: &str, manifest: &Manifest) -> Vec<Output> {
         let time = self.time();
         let Some(slot) = self.slots.get_mut(id) else {
             return Vec::new();
         };
         let before = slot.installed.info.clone();
-        slot.installed.refresh();
+        slot.installed.refresh(manifest);
         let info = slot.installed.info.clone();
         if info == before {
             return Vec::new();
@@ -848,22 +898,30 @@ impl Worker {
         self.api.install(info, time)
     }
 
-    /// 讀進記憶體後開放給畫面載入。
-    fn publish_modules(&mut self, id: &str, package: &PluginPackage) -> Vec<Output> {
+    /// 開放給畫面載入。
+    fn publish_modules(&mut self, id: &str, modules: ModuleContents) -> Vec<Output> {
         let time = self.time();
         let mut outputs = Vec::new();
-        for (ability, path) in &package.modules {
-            let file = match std::fs::read(path) {
-                Ok(content) => ModuleFile::Ready(self.modules.publish(id, *ability, content)),
+        for (ability, content) in modules {
+            let file = match content {
+                _ if self.stuck.contains(id) => ModuleFile::Failed(ModuleProblem::Stuck),
+                Ok(content) => ModuleFile::Ready(self.modules.publish(id, ability, content)),
                 Err(error) => {
                     self.log
-                        .write("app", &format!("無法讀取 {}：{error}", path.display()));
+                        .write("app", &format!("無法讀取 {id} 的 {ability:?}：{error}"));
                     ModuleFile::Failed(ModuleProblem::Unreadable)
                 }
             };
-            outputs.extend(self.api.set_module(id, *ability, file, time));
+            outputs.extend(self.api.set_module(id, ability, file, time));
         }
         outputs
+    }
+
+    /// 使用者決定再試一次。
+    fn forgive(&mut self, id: &str) {
+        if self.stuck.remove(id) {
+            self.save_session();
+        }
     }
 
     /// 還原的設定都確認後，才停止插件。
@@ -1060,9 +1118,10 @@ impl Worker {
     }
 
     fn save_session(&mut self) {
+        let trials = self.trials.union(&self.stuck).cloned().collect();
         let result = self
             .storage
-            .save_session(&self.session, &self.listed, self.window);
+            .save_session(&self.session, &self.listed, self.window, &trials);
         self.report_save(result);
     }
 

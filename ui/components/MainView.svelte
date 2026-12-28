@@ -93,6 +93,9 @@
   )
 
   let overview = $state<Overview>()
+  $effect(() => {
+    if (!single && panel.layoutPending) panel.prepareLayout()
+  })
 
   /** 讓總覽目前的排法重新開始。 */
   export const resetLayout = () => overview?.reset()

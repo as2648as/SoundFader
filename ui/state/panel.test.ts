@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest'
+import { createTestCells } from '../layout-plugins/test-cells.ts'
 import {
   type Changed,
   type Connection,
@@ -38,6 +39,8 @@ class Recorder implements Connection {
   levels = () =>
     this.sent.filter(([method]) => method === 'fader.set').map(([, params]) => (params as { db: number }).db)
 }
+
+const fakeLayouts = (...ids: string[]) => ids.map((id) => ({ ...createTestCells(), id }))
 
 let connection: Recorder
 let panel: Panel
@@ -474,5 +477,53 @@ test('排法的檔案不能用_回報失敗，重新啟動後再載入一次', a
   await settle()
   expect(layouts()?.state).toBe('ready')
   expect(next.layout.id).toBe('soundfader.layouts/fill')
+  stop()
+})
+
+test('外部排法_留下記號後才載入與執行，順利執行後清除', async () => {
+  const [grid] = fakeLayouts('grid')
+  const recorder = new Recorder()
+  const { core } = recorder
+  const marked: [string, boolean][] = []
+  const next = new Panel({
+    connection: recorder,
+    languages: ['zh-TW'],
+    nextFrame: () => {},
+    now: () => 0,
+    importModule: (plugin, ...rest) => {
+      marked.push([plugin, core.trials.has(plugin)])
+      return fakeModules([], [grid])(plugin, ...rest)
+    },
+  })
+  const stop = next.start()
+  await settle()
+  Object.assign(core, { chosenPlugin: 'Studio', chosenAbilities: ['layouts'] })
+  await next.request('plugin.add', {})
+  await next.request('plugin.enable', { id: 'external' })
+  await settle()
+  expect(marked).toEqual([['soundfader.layouts', false], ['external', true]])
+  expect([...core.trials]).toEqual([])
+
+  next.updateSettings({ view: 'overview', layout: 'external/grid' })
+  expect(next.layout.id).toBe('external/grid')
+  expect(next.layoutPending).toBe(true)
+  next.prepareLayout()
+  await settle()
+  expect(next.layoutPending).toBe(false)
+  expect([...core.trials]).toEqual(['external'])
+  next.layoutRan(next.layout)
+  await settle()
+  expect([...core.trials]).toEqual([])
+  expect(next.layoutPending).toBe(false)
+
+  // 還沒執行就結束程式，不能當成停住
+  await next.request('plugin.disable', { id: 'external' })
+  await next.request('plugin.enable', { id: 'external' })
+  await settle()
+  next.prepareLayout()
+  await settle()
+  expect([...core.trials]).toEqual(['external'])
+  await next.flush()
+  expect([...core.trials]).toEqual([])
   stop()
 })

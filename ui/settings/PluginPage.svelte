@@ -2,7 +2,7 @@
   import Dialog from '../components/base/Dialog.svelte'
   import Field from '../components/base/Field.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
-  import type { Plugin } from '../state/api.ts'
+  import { hasDevice, type Plugin } from '../state/api.ts'
   import { hiddenItems } from '../state/hidden.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import HiddenList from './HiddenList.svelte'
@@ -13,7 +13,6 @@
 
   const STATES = {
     disabled: 'pluginDisabled',
-    active: 'pluginActive',
     starting: 'pluginStarting',
     connected: 'pluginConnected',
     offline: 'pluginOffline',
@@ -21,7 +20,7 @@
     unresponsive: 'plugin.unresponsive',
     failed: 'plugin.failed',
     incompatible: 'plugin.incompatible',
-  } satisfies Record<Plugin['state'], MessageKey>
+  } satisfies Record<Exclude<Plugin['state'], 'active'>, MessageKey>
   /** 不會自己恢復的狀態，要說明怎麼處理。 */
   const BROKEN = {
     unresponsive: 'plugin.unresponsive.body',
@@ -31,7 +30,8 @@
 
   const { say } = $derived(panel)
   const name = $derived(say(plugin.name))
-  const phase = $derived(plugin.enabled ? plugin.state : 'disabled')
+  /** 裝置的狀態；只有排法的插件沒有連線狀態。 */
+  const phase = $derived(!plugin.enabled || plugin.state === 'active' || !hasDevice(plugin) ? 'disabled' : plugin.state)
   const about = $derived(
     [
       // 內建插件的版本和 SoundFader 相同，不必列出
@@ -87,12 +87,18 @@
       }}
     />
   </Field>
-  {#if phase !== 'connected' && phase !== 'active' && phase !== 'disabled'}
+  {#if phase !== 'connected' && phase !== 'disabled'}
     <div class="state" role="status">
       <p>{t(STATES[phase], { plugin: name })}{#if help}<small>{help}</small>{/if}</p>
       {#if phase in BROKEN}
         <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
       {/if}
+    </div>
+  {/if}
+  {#if plugin.layouts?.problem}
+    <div class="state" role="status">
+      <p>{t('layouts.failed', { plugin: name })}<small>{t(`layouts.failed.${plugin.layouts.problem}`)}</small></p>
+      <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
     </div>
   {/if}
   {#if plugin.enabled}
@@ -121,7 +127,9 @@
 
 {#if asking}
   <Dialog title={t('confirmEnableTitle', { name })} onclose={() => (asking = false)}>
-    <p>{t('confirmEnableNote')}</p>
+    {#if hasDevice(plugin)}<p>{t('confirmEnableNote')}</p>{/if}
+    {#if plugin.layouts}<p>{t('confirmEnableLayouts')}</p>{/if}
+    <p>{t('confirmEnableTrust')}</p>
     {#snippet actions()}
       <!-- 預設停在取消，誤按 Enter 才不會啟用 -->
       <!-- svelte-ignore a11y_autofocus -->
@@ -149,6 +157,10 @@
 
   p {
     margin: 0;
+
+    + p {
+      margin-top: 8px;
+    }
   }
 
   .state {

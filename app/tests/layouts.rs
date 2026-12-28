@@ -6,9 +6,12 @@ mod support;
 use std::fs;
 
 use serde_json::{Value as Json, json};
+use sf_api::ErrorCode;
 use support::*;
 
 const ROUTES: usize = 2;
+const STUDIO: &str = "com.example.studio";
+const OTHER: &str = "com.example.other";
 
 fn layouts<'a>(app: &'a App, plugin: &str) -> &'a Json {
     &app.state["plugins"][plugin]["layouts"]
@@ -102,5 +105,230 @@ fn 內建排法的檔案不見_標成失敗_修好後重新啟動就能用() {
     assert_eq!(app.state["plugins"][LAYOUTS]["state"], "active");
     assert_eq!(served(&app, LAYOUTS).as_deref(), Some("export default [1]"));
     assert!(entries(&app.state, "messages").is_empty());
+    app.close();
+}
+
+/// 使用者下載的排法插件，並選它的資料夾加入。
+fn add(world: &World, app: &mut App, id: &str, script: &str) {
+    let folder = world.dir.join("下載").join(id);
+    write_layouts(&folder, id, script);
+    *world.chosen.0.lock().unwrap() = Some(folder);
+    assert_eq!(app.run("plugin.add", json!({}))["id"], id);
+}
+
+/// 畫面載入後回報有一種排法 `grid`。
+fn report_grid(app: &mut App, id: &str) {
+    let load = layouts(app, id)["load"].clone();
+    let items = json!([{ "id": format!("{id}/grid"), "name": { "en": "Grid" } }]);
+    let report = json!({ "plugin": id, "ability": "layouts", "load": load, "items": items });
+    app.run("page.module", report);
+}
+
+fn trial(app: &mut App, id: &str, running: bool) {
+    app.run("page.trial", json!({ "plugin": id, "running": running }));
+}
+
+/// 加入後的檔案在這裡，原本的資料夾不再使用。
+fn installed(world: &World, id: &str) -> std::path::PathBuf {
+    world.dir.join("data/plugins").join(id)
+}
+
+#[test]
+fn 只有排法的外部插件_加入同意使用停用再啟用_設定保留() {
+    let world = World::new("layouts-external");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    add(&world, &mut app, STUDIO, "studio");
+    let view = &app.state["plugins"][STUDIO];
+    assert_eq!(view["provides"], json!(["layouts"]));
+    assert_eq!(view["state"], "disabled");
+    assert_eq!(served(&app, STUDIO), None);
+
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    assert_eq!(app.state["plugins"][STUDIO]["state"], "active");
+    assert_eq!(served(&app, STUDIO).as_deref(), Some("studio"));
+    report_grid(&mut app, STUDIO);
+    let grid = format!("{STUDIO}/grid");
+    let group = app.group("Speakers");
+    let chosen = json!({ "layout": grid, "layoutOptions": { &grid: { "size": 3 } } });
+    app.run("settings.update", chosen);
+    let place = json!({ "layout": grid, "data": { &group: { "x": 4 } }, "shared": [1] });
+    app.run("group.arrange", place);
+    let kept = |app: &App| {
+        json!([
+            app.state["settings"]["layout"],
+            app.state["settings"]["layoutOptions"][&grid],
+            app.state["groups"][&group]["layoutData"][&grid],
+            app.state["layoutShared"][&grid],
+        ])
+    };
+    let expected = json!([grid, { "size": 3 }, { "x": 4 }, [1]]);
+    assert_eq!(kept(&app), expected);
+
+    app.run("plugin.disable", json!({ "id": STUDIO }));
+    assert_eq!(served(&app, STUDIO), None);
+    assert_eq!(layouts(&app, STUDIO)["items"], json!([]));
+    assert_eq!(kept(&app), expected);
+    app.close();
+
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    assert_eq!(app.state["plugins"][STUDIO]["enabled"], false);
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    assert!(served(&app, STUDIO).is_some());
+    assert_eq!(kept(&app), expected);
+    // 移除後檔案不見，設定仍然留著
+    app.run("plugin.remove", json!({ "id": STUDIO }));
+    assert_eq!(app.state["plugins"][STUDIO], Json::Null);
+    assert!(!installed(&world, STUDIO).exists());
+    assert_eq!(kept(&app), expected);
+    app.close();
+    world.assert_no_writes();
+}
+
+#[test]
+fn 啟用後檔案改變_畫面只拿得到同意的內容_重新啟動時要再同意() {
+    let world = World::new("layouts-changed");
+    let mut app = world.open();
+    add(&world, &mut app, STUDIO, "同意的");
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    let old = layouts(&app, STUDIO)["load"].clone();
+    let script = installed(&world, STUDIO).join("layouts.js");
+
+    // 核對之後、載入之前改變
+    fs::write(&script, "換掉的").unwrap();
+    assert_eq!(served(&app, STUDIO).as_deref(), Some("同意的"));
+    app.run("plugin.restart", json!({ "id": STUDIO }));
+    app.until(|state| state["plugins"][STUDIO]["enabled"] == false);
+    assert_eq!(app.module(STUDIO, &old), None);
+    assert_eq!(served(&app, STUDIO), None);
+    let messages = entries(&app.state, "messages");
+    assert!(
+        messages
+            .iter()
+            .any(|message| message["kind"] == "plugin.changed")
+    );
+
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    assert_eq!(served(&app, STUDIO).as_deref(), Some("換掉的"));
+    app.close();
+    // 沒有開啟的期間改變，開啟後也不提供
+    fs::write(&script, "又換掉的").unwrap();
+    let mut app = world.open();
+    app.until(|state| state["plugins"][STUDIO]["enabled"] == false);
+    assert_eq!(served(&app, STUDIO), None);
+    app.close();
+}
+
+#[test]
+fn 排法的檔案指到資料夾外_不能加入_加入後改掉也拿不到() {
+    let world = World::new("layouts-outside");
+    let mut app = world.open();
+    let folder = world.dir.join("下載").join(STUDIO);
+    write_layouts(&folder, STUDIO, "studio");
+    fs::write(folder.join("../secret.js"), "secret").unwrap();
+    let manifest = |dir: &std::path::Path, file: &str| {
+        let path = dir.join("plugin.json");
+        let mut json: Json = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        json["layouts"] = file.into();
+        fs::write(path, json.to_string()).unwrap();
+    };
+    *world.chosen.0.lock().unwrap() = Some(folder.clone());
+    let absolute = world.dir.join("下載/secret.js");
+    for file in ["../secret.js", absolute.to_str().unwrap(), "none.js"] {
+        manifest(&folder, file);
+        let refused = app.call("plugin.add", json!({}));
+        assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidParams);
+    }
+    manifest(&folder, "layouts.js");
+    app.run("plugin.add", json!({}));
+
+    // 使用者同意的當下就已經指到外面
+    let target = installed(&world, STUDIO);
+    fs::write(target.join("../secret.js"), "secret").unwrap();
+    manifest(&target, "../secret.js");
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    assert_eq!(served(&app, STUDIO), None);
+    // 網址也不能走到其他檔案
+    let load = layouts(&app, LAYOUTS)["load"].clone();
+    assert_eq!(app.module(&format!("{LAYOUTS}/../{STUDIO}"), &load), None);
+    app.close();
+}
+
+#[test]
+fn 兩個插件有相同的排法代號_停用其中一個不影響另一個() {
+    let world = World::new("layouts-same-code");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    for id in [STUDIO, OTHER] {
+        add(&world, &mut app, id, id);
+        app.run("plugin.enable", json!({ "id": id }));
+        report_grid(&mut app, id);
+    }
+    assert_eq!(served(&app, STUDIO).as_deref(), Some(STUDIO));
+    assert_eq!(served(&app, OTHER).as_deref(), Some(OTHER));
+    let group = app.group("Speakers");
+    for (id, x) in [(STUDIO, 1), (OTHER, 2)] {
+        let grid = format!("{id}/grid");
+        app.run(
+            "settings.update",
+            json!({ "layoutOptions": { &grid: { "size": x } } }),
+        );
+        app.run(
+            "group.arrange",
+            json!({ "layout": grid, "data": { &group: x } }),
+        );
+    }
+    app.run("plugin.disable", json!({ "id": STUDIO }));
+    assert_eq!(served(&app, STUDIO), None);
+    assert_eq!(served(&app, OTHER).as_deref(), Some(OTHER));
+    assert_eq!(
+        layouts(&app, OTHER)["items"][0]["id"],
+        format!("{OTHER}/grid")
+    );
+    for (id, x) in [(STUDIO, 1), (OTHER, 2)] {
+        let grid = format!("{id}/grid");
+        assert_eq!(app.state["settings"]["layoutOptions"][&grid]["size"], x);
+        assert_eq!(app.state["groups"][&group]["layoutData"][&grid], x);
+    }
+    app.close();
+}
+
+#[test]
+fn 外部排法執行到一半就結束_下次不載入_重新啟動後才再試() {
+    let world = World::new("layouts-stuck");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    for id in [STUDIO, OTHER] {
+        add(&world, &mut app, id, id);
+        app.run("plugin.enable", json!({ "id": id }));
+    }
+    trial(&mut app, OTHER, true);
+    trial(&mut app, OTHER, false);
+    // 畫面停住時主程式仍在執行，所以設定會照常存檔
+    let settings = world.dir.join("data/settings.json");
+    app.until(|_| fs::read_to_string(&settings).is_ok_and(|text| text.contains(STUDIO)));
+    trial(&mut app, STUDIO, true);
+    app.kill();
+
+    for _ in 0..2 {
+        let mut app = world.open();
+        assert_eq!(layouts(&app, STUDIO)["state"], "failed");
+        assert_eq!(layouts(&app, STUDIO)["problem"], "stuck");
+        assert_eq!(app.state["plugins"][STUDIO]["state"], "failed");
+        assert_eq!(served(&app, STUDIO), None);
+        // 其他插件照常使用
+        assert!(served(&app, OTHER).is_some());
+        app.until_ready(ROUTES);
+        // 正常結束也不會自己恢復
+        app.close();
+    }
+    let mut app = world.open();
+    app.run("plugin.restart", json!({ "id": STUDIO }));
+    assert_eq!(served(&app, STUDIO).as_deref(), Some(STUDIO));
+    assert_eq!(app.state["plugins"][STUDIO]["enabled"], true);
+    app.close();
+    let app = world.open();
+    assert!(served(&app, STUDIO).is_some());
     app.close();
 }

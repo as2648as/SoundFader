@@ -1,10 +1,12 @@
 //! 外部插件的檔案：加入時複製一份，啟用後內容改變就要重新同意。
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
 use sf_host::{PackageError, PluginPackage};
+use sf_protocol::Ability;
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
 
 /// 每個插件一個資料夾，資料夾名稱就是識別碼。
@@ -72,16 +74,47 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// 整個資料夾的內容，包含檔名；任何檔案增減或改變都會不同。
-pub fn fingerprint(dir: &Path) -> io::Result<String> {
+/// 一次讀好的插件資料夾。指紋相符時，其他內容也一定和使用者同意時相同，之後檔案再改變也不影響。
+pub struct Contents {
+    /// 整個資料夾的內容，包含檔名；任何檔案增減或改變都會不同
+    pub fingerprint: String,
+    pub package: Result<PluginPackage, PackageError>,
+    /// 在畫面裡執行的檔案
+    pub modules: BTreeMap<Ability, Vec<u8>>,
+}
+
+pub fn read(dir: &Path) -> io::Result<Contents> {
+    let json = fs::read(dir.join("plugin.json"))?;
+    let package = PluginPackage::parse(dir, &json);
+    let mut wanted = Vec::new();
+    for (ability, path) in package.iter().flat_map(|package| &package.modules) {
+        wanted.push((*ability, fs::canonicalize(path)?));
+    }
     let mut files = Vec::new();
     collect(dir, "", &mut files)?;
     files.sort();
+    let mut modules = BTreeMap::new();
     let mut summary = String::new();
     for (name, path) in files {
-        summary += &format!("{name}\0{}\n", sha256(&fs::read(path)?)?);
+        // 已經用來判斷要提供哪些檔案，不能再讀一次
+        let content = if name.eq_ignore_ascii_case("plugin.json") {
+            json.clone()
+        } else {
+            fs::read(&path)?
+        };
+        summary += &format!("{name}\0{}\n", sha256(&content)?);
+        if !wanted.is_empty() {
+            let path = fs::canonicalize(&path)?;
+            for (ability, _) in wanted.iter().filter(|(_, file)| *file == path) {
+                modules.insert(*ability, content.clone());
+            }
+        }
     }
-    sha256(summary.as_bytes())
+    Ok(Contents {
+        fingerprint: sha256(summary.as_bytes())?,
+        package,
+        modules,
+    })
 }
 
 fn collect(dir: &Path, prefix: &str, files: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
@@ -116,6 +149,7 @@ mod tests {
         fs::create_dir_all(dir.join("locales")).unwrap();
         fs::write(dir.join("plugin.json"), "{}").unwrap();
         fs::write(dir.join("locales/en.json"), "a").unwrap();
+        let fingerprint = |dir: &Path| read(dir).map(|contents| contents.fingerprint);
         let first = fingerprint(&dir).unwrap();
         assert_eq!(fingerprint(&dir).unwrap(), first);
 

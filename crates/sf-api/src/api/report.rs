@@ -61,6 +61,7 @@ impl Api {
         let reason = match module.problem? {
             ModuleProblem::Unreadable => "layouts.failed.unreadable",
             ModuleProblem::Invalid => "layouts.failed.invalid",
+            ModuleProblem::Stuck => "layouts.failed.stuck",
         };
         let kind = "layouts.failed";
         let title = Say::key(kind).with("plugin", info.say_name());

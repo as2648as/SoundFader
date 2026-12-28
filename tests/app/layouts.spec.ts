@@ -11,6 +11,36 @@ async function openLayouts(page: Page) {
   return page.getByRole('group', { name: '總覽排法' }).locator('.layouts button')
 }
 
+async function openPlugin(page: Page, name: string) {
+  await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  await page.getByRole('tab', { name }).click()
+}
+
+/** 在設定頁同意並啟用。 */
+async function enable(page: Page, name: string) {
+  await openPlugin(page, name)
+  await page.getByLabel('啟用').click()
+  await page.getByRole('dialog').getByRole('button', { name: '啟用' }).click()
+}
+
+/** 每個群組各佔一列，靠右 7px；`before` 在檔案開頭執行，`during` 在排列時執行。 */
+const stack = ({ before = '', during = '' } = {}) => `${before}
+export default [{
+  api: 1, id: 'fill', name: { en: 'Stack' }, icon: 'M1 1h32v20H1z', usesFaderHeight: false,
+  arrange({ area, gap, groups }) {
+    ${during}
+    let y = 0
+    const boxes = {}
+    for (const { id, forms: { rows } } of groups) {
+      boxes[id] = { x: 7, y, width: area.width - 7, height: rows.natural.height, form: 'rows' }
+      y += rows.natural.height + gap
+    }
+    return { height: y, boxes }
+  },
+}]`
+
+const lefts = (page: Page) => page.locator('.card').evaluateAll((cards) => [...new Set(cards.map((one) => (one as HTMLElement).offsetLeft))])
+
 test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒有被內容安全政策擋下', async () => {
   world = new World('builtin')
   const app = await world.open()
@@ -22,3 +52,67 @@ test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒�
   await expect(app.page.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
   expect(app.errors).toEqual([])
 })
+
+test('外部排法_同意後載入並用來排列，重新開啟後直接使用', async () => {
+  world = new World('external')
+  world.addLayouts('com.example.studio', 'Studio', stack())
+  const app = await world.open()
+  await app.reload()
+  await enable(app.page, 'Studio')
+  await app.page.keyboard.press('Escape')
+  const layouts = await openLayouts(app.page)
+  await expect(layouts).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', 'Stack'])
+  await layouts.last().click()
+  await expect.poll(() => lefts(app.page)).toEqual([7])
+  expect(app.errors).toEqual([])
+  await world.saved('settings.json', 'com.example.studio/fill')
+  await app.quit()
+
+  const again = await world.open()
+  await expect.poll(() => lefts(again.page)).toEqual([7])
+  // 停用後主程式就不再提供檔案
+  const file = await again.page.evaluate(async () => {
+    const loaded = performance.getEntriesByType('resource').map(({ name }) => name)
+    return loaded.find((name) => name.includes('com.example.studio'))!
+  })
+  const status = (url: string) => again.page.evaluate((to) => import(to).then(() => 'ok', () => 'refused'), `${url}?${Math.random()}`)
+  expect(file).toContain('plugin.localhost/com.example.studio/layouts/')
+  expect(await status(file)).toBe('ok')
+  await openPlugin(again.page, 'Studio')
+  await again.page.getByLabel('啟用').click()
+  await expect(again.page.getByLabel('啟用')).not.toBeChecked()
+  expect(await status(file)).toBe('refused')
+})
+
+for (const [when, script] of [
+  ['排列時', stack({ during: 'for (;;);' })],
+  ['載入時', stack({ before: 'for (;;);' })],
+] as const) {
+  test(`外部排法在${when}無窮迴圈_重新開啟後主視窗與設定可以使用`, async () => {
+    world = new World(when === '排列時' ? 'loop-arrange' : 'loop-import')
+    world.addLayouts('com.example.loop', 'Loop', script)
+    const app = await world.open()
+    await app.page.locator('.card').first().waitFor()
+    // 畫面會停住，所以不等這些操作完成
+    void enable(app.page, 'Loop')
+      .then(() => app.page.keyboard.press('Escape'))
+      .then(() => openLayouts(app.page))
+      .then((layouts) => layouts.last().click())
+      .catch(() => {})
+    await world.saved('settings.json', when === '排列時' ? 'com.example.loop/fill' : 'com.example.loop')
+    await world.saved('session.json', 'com.example.loop')
+    await app.kill()
+
+    const again = await world.open()
+    await again.page.locator('.card').first().waitFor()
+    expect(await lefts(again.page)).not.toEqual([7])
+    await openPlugin(again.page, 'Loop')
+    const pane = again.page.getByRole('tabpanel')
+    await expect(pane).toContainText('沒有再回應')
+    await expect(pane.getByRole('button', { name: '重新啟動' })).toBeVisible()
+    await again.page.getByLabel('啟用').click()
+    await expect(again.page.getByLabel('啟用')).not.toBeChecked()
+    await again.page.keyboard.press('Escape')
+    await expect(again.page.locator('.card').first()).toBeVisible()
+  })
+}

@@ -1,7 +1,16 @@
 /** 總覽的排法：選擇、排列、編輯與備援。 */
 import type { Page } from '@playwright/test'
+import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { openWithFakes } from './fake-layouts.ts'
 import { arranged, chooseLayout, expect, test } from './fixtures.ts'
+import { openPanel } from './setup.ts'
+
+declare global {
+  interface Window {
+    /** 外部排法執行時，核心有記號的插件。 */
+    trialsAtRun?: string[]
+  }
+}
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -539,6 +548,102 @@ test.describe('排法不能用', () => {
     expect(await lefts(page)).toEqual(expected)
     await expect(page.getByRole('status').filter({ hasText: '排不出' })).toHaveCount(0)
     expect((await panel.core()).settings.layout).toBe('com.example.removed/grid')
+  })
+})
+
+test.describe('外部插件的排法', () => {
+  /** 開啟時帶著一個外部插件的排法：每個群組各佔一列；記下執行當下有沒有留下記號。 */
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const stack = (id: string, name: string, indent: number): LayoutPlugin => ({
+        api: 1,
+        id,
+        name: { en: name },
+        icon: 'M1 1h32v20H1z',
+        options: [{ key: 'gap', label: { en: 'Gap' }, type: 'number', min: 0, max: 40, step: 10, default: 0 }],
+        edit: { move: 'order' },
+        usesFaderHeight: false,
+        arrange({ area, options, groups }) {
+          window.trialsAtRun = [...(window.trialsAtRun ?? []), ...window.fakeCore.trials].slice(0, 3)
+          let y = 0
+          const boxes: ReturnType<LayoutPlugin['arrange']>['boxes'] = {}
+          for (const { id: group, forms } of groups) {
+            const { natural } = forms.rows!
+            boxes[group] = { x: indent, y, width: area.width - indent, height: natural.height, form: 'rows' }
+            y += natural.height + 10 + (options.gap as number)
+          }
+          return { height: y, boxes }
+        },
+      })
+      window.externalLayouts = [stack('stack', 'Stack', 0), stack('fill', 'Fill too', 20)]
+    })
+    await openPanel(page)
+    await page.evaluate(() => Object.assign(window.fakeCore, { chosenPlugin: 'Studio', chosenAbilities: ['layouts'] }))
+  })
+
+  const lefts = (page: Page) => page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetLeft))
+
+  async function openSettings(page: Page) {
+    await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  }
+
+  test('加入、同意、使用、停用再啟用_換回原本的排法與選項，和內建相同代號的互不影響', async ({ panel, page }) => {
+    await openSettings(page)
+    await page.getByRole('tab', { name: '＋ 加入插件' }).click()
+    await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
+    await page.getByLabel('啟用').click()
+    const dialog = page.getByRole('dialog')
+    // 只有排法，沒有獨立執行的程式
+    await expect(dialog).toContainText('在 SoundFader 的畫面裡執行')
+    await expect(dialog).not.toContainText('獨立執行的程式')
+    await dialog.getByRole('button', { name: '啟用' }).click()
+    await expect(page.locator('footer').getByRole('img')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+
+    await overview(page, 'horizontal')
+    await openPopup(page)
+    const popup = page.getByRole('group', { name: '總覽排法' })
+    await expect(popup.locator('.layouts button')).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', 'Stack', 'Fill too'])
+    await popup.getByRole('button', { name: 'Fill too' }).click()
+    await expect.poll(() => lefts(page)).toEqual([20, 20, 20, 20])
+    await popup.getByRole('button', { name: 'Stack' }).click()
+    await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
+    await popup.getByRole('slider', { name: 'Gap' }).fill('30')
+    expect(await findProblems(page)).toEqual([])
+    // 每一種第一次執行時核心都有記號，之後清除
+    expect(await page.evaluate(() => window.trialsAtRun![0])).toBe('external')
+    expect(await page.evaluate(() => [...window.fakeCore.trials])).toEqual([])
+    const saved = (await panel.core()).settings
+    expect([saved.layout, saved.layoutOptions]).toEqual(['external/stack', { 'external/stack': { gap: 30 } }])
+    const placed = () => page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
+    const before = await placed()
+
+    await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
+    await arranged(page)
+    await expect(popup.locator('.layouts button')).toHaveCount(3)
+    await expect(popup.getByRole('button', { name: '填滿空間' })).toHaveAttribute('aria-pressed', 'true')
+    expect((await panel.core()).settings.layout).toBe('external/stack')
+    await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
+    await expect.poll(placed).toEqual(before)
+    await expect(popup.getByRole('button', { name: 'Stack' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('上次讓畫面停住_總覽與設定都能用，重新啟動後才再載入', async ({ page }) => {
+    await page.evaluate(async () => {
+      await window.fakeCore.request('plugin.add', {})
+      await window.fakeCore.request('plugin.enable', { id: 'external' })
+      window.fakeCore.setStuck('external')
+      window.panel.updateSettings({ view: 'overview', layout: 'external/stack' })
+    })
+    expect(await findProblems(page)).toEqual([])
+    await openSettings(page)
+    await page.getByRole('tab', { name: 'Studio' }).click()
+    const pane = page.getByRole('tabpanel')
+    await expect(pane).toContainText('沒有再回應')
+    await pane.getByRole('button', { name: '重新啟動' }).click()
+    await expect(pane).not.toContainText('沒有再回應')
+    await page.keyboard.press('Escape')
+    await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
   })
 })
 

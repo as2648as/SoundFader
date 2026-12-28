@@ -12,6 +12,8 @@ declare global {
     stillLevels?: StillLevels
     /** 測試用的排法，接在內建的後面；要在頁面開啟前設定。 */
     extraLayouts?: LayoutPlugin[]
+    /** 外部插件提供的排法。 */
+    externalLayouts?: LayoutPlugin[]
     /** 關閉視窗後怎麼離開。 */
     left?: 'tray' | 'quit'
   }

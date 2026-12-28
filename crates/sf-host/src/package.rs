@@ -43,10 +43,15 @@ impl std::error::Error for PackageError {}
 
 impl PluginPackage {
     pub fn load(dir: &Path) -> Result<Self, PackageError> {
+        let json = std::fs::read(dir.join("plugin.json")).map_err(PackageError::Unreadable)?;
+        Self::parse(dir, &json)
+    }
+
+    /// 和 [`Self::load`] 相同，但使用已經讀好的 `plugin.json`。
+    pub fn parse(dir: &Path, json: &[u8]) -> Result<Self, PackageError> {
         // 啟動時會切換到插件資料夾，相對路徑會因此指到別的地方
         let dir = std::path::absolute(dir).map_err(PackageError::Unreadable)?;
-        let json = std::fs::read(dir.join("plugin.json")).map_err(PackageError::Unreadable)?;
-        let manifest = Manifest::parse(&json).map_err(PackageError::Invalid)?;
+        let manifest = Manifest::parse(json).map_err(PackageError::Invalid)?;
         if !is_compatible(&manifest.protocol) {
             return Err(PackageError::Incompatible {
                 protocol: manifest.protocol,

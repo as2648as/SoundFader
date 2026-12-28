@@ -228,6 +228,7 @@ export const zhCN: Messages = {
   'layouts.failed': '无法使用“{plugin}”的排法',
   'layouts.failed.unreadable': '读不到文件。请重新安装这个插件，或重新启动再试一次。',
   'layouts.failed.invalid': '文件的内容不正确，或这个版本不兼容。更新插件后再试一次。',
+  'layouts.failed.stuck': '上次使用时 SoundFader 没有再响应，所以先不加载。你的设置都会保留；要再试一次时按“重新启动”。',
   'plugin.incompatible': '{plugin} 插件的版本不兼容',
   'plugin.incompatible.body': '请更新这个插件。',
   'pad.failed': '“{pad}”没有全部完成',

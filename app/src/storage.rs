@@ -1,6 +1,6 @@
 //! 設定、版面與狀態的存檔：先寫暫存檔再替換，損壞時用最近的備份。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -38,6 +38,8 @@ pub struct Loaded {
     pub is_new: bool,
     pub damaged: Vec<Damaged>,
     pub window: Option<WindowPlace>,
+    /// 上次結束時，畫面還在第一次執行這些外部插件的程式
+    pub trials: BTreeSet<String>,
 }
 
 /// 視窗沒有最大化時的位置與大小，單位是實際像素。
@@ -74,6 +76,7 @@ struct SessionOnDisk {
     /// 舊版的紀錄，裝置停止時也會記成查過。更舊的存檔兩個欄位都沒有，會全部重查一次
     listed: Progress,
     window: Option<WindowPlace>,
+    trials: BTreeSet<String>,
     #[serde(flatten)]
     session: SessionFile,
 }
@@ -98,6 +101,7 @@ impl Storage {
         let session: SessionOnDisk = storage.load(SESSION, false, now, &mut damaged);
         loaded.files.session = session.session;
         loaded.window = session.window;
+        loaded.trials = session.trials;
         // 版面不見或換成較舊的備份後，推桿可能比紀錄少，要重新查
         let is_same_layout = !loaded.files.layout.groups.is_empty()
             && damaged.iter().all(|damaged| damaged.file != "layout.json");
@@ -142,11 +146,13 @@ impl Storage {
         session: &SessionFile,
         listed: &Progress,
         window: Option<WindowPlace>,
+        trials: &BTreeSet<String>,
     ) -> io::Result<()> {
         #[derive(Serialize)]
         struct Combined<'a> {
             queried: &'a Progress,
             window: Option<WindowPlace>,
+            trials: &'a BTreeSet<String>,
             #[serde(flatten)]
             session: &'a SessionFile,
         }
@@ -155,6 +161,7 @@ impl Storage {
             &Combined {
                 queried: listed,
                 window,
+                trials,
                 session,
             },
         )
@@ -324,7 +331,7 @@ mod tests {
             maximized: true,
         };
         storage
-            .save_session(&session, &listed, Some(window))
+            .save_session(&session, &listed, Some(window), &BTreeSet::new())
             .unwrap();
 
         let (_, loaded) = Storage::open(&dir, 2).unwrap();
@@ -402,7 +409,12 @@ mod tests {
 
         // 轉換過就不再轉換
         storage
-            .save_session(&SessionFile::default(), &loaded.listing, None)
+            .save_session(
+                &SessionFile::default(),
+                &loaded.listing,
+                None,
+                &BTreeSet::new(),
+            )
             .unwrap();
         let (_, again) = Storage::open(&dir, 3).unwrap();
         assert!(!again.is_converted);

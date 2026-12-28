@@ -10,6 +10,7 @@ import type {
   FieldGroup,
   Group,
   InfoSection,
+  Module,
   Option,
   Pad,
   Plugin,
@@ -174,6 +175,9 @@ export const plugin = (id: PluginId): Plugin => ({
   warning: false,
   ...NO_PAGE,
 })
+
+/** 停用時的排法。 */
+export const NO_MODULE: Module = { state: 'disabled', load: null, problem: null, items: [] }
 
 /** 插件沒有執行時的設定頁。 */
 export const NO_PAGE = { software: null, summary: null, info: [], settings: [], window: false, refused: null }
