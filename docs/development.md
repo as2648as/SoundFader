@@ -112,7 +112,7 @@ pnpm check
 - 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
 - 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
 - 推送到 main 與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
-- GitHub 的 Windows 是伺服器版，字型不同，所以在那裡略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行。
+- GitHub 的 Windows 是伺服器版，字型不同，所以在那裡 (環境變數 `GITHUB_ACTIONS` 是 `true`) 略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行；介面測試開始時會印出有沒有略過。
 
 ## 安裝檔
 

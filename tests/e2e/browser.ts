@@ -2,6 +2,12 @@ import { existsSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import type { LaunchOptions } from '@playwright/test'
 
+/**
+ * GitHub 的 Windows 是伺服器版，字型和一般電腦不同，和模擬頁的截圖一定對不上，所以只在那裡略過。
+ * 不能用 CI 判斷：有些終端機與 AI 工具在一般電腦也會設定它。
+ */
+export const ON_GITHUB = process.env.GITHUB_ACTIONS === 'true'
+
 /** 文字一律用灰階平滑；彩色平滑會隨圖層改變，同樣的畫面也會截出不同結果。 */
 const args = ['--disable-lcd-text']
 
