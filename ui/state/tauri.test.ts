@@ -40,6 +40,21 @@ test('前一批還沒送達_後面的操作等它完成才一起送出', async (
   expect(tauri.batches.map((batch) => batch.map(({ id }) => id))).toEqual([[1], [2, 3]])
 })
 
+test('結束前_等送出中與排隊的操作都送達', async () => {
+  const connection = new TauriConnection()
+  let isFlushed = false
+  void connection.request('fader.mute', mute('a'))
+  await settle()
+  void connection.request('fader.mute', mute('b'))
+  void connection.flush().then(() => (isFlushed = true))
+  tauri.finish[0]()
+  await settle()
+  expect([tauri.batches.length, isFlushed]).toEqual([2, false])
+  tauri.finish[1]()
+  await settle()
+  expect(isFlushed).toBe(true)
+})
+
 test('回覆的順序和送出不同_各自得到自己的結果', async () => {
   const connection = new TauriConnection()
   const first = connection.request('fader.set', { id: 'f1', db: -3 })

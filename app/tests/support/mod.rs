@@ -245,7 +245,8 @@ impl App {
         None
     }
 
-    pub fn call(&mut self, method: &str, params: Json) -> Result<Json, ApiError> {
+    /// 送出後不等結果。
+    pub fn send(&mut self, method: &str, params: Json) -> u64 {
         self.last_request += 1;
         let id = self.last_request;
         let request = Request {
@@ -254,6 +255,11 @@ impl App {
             params: Some(params),
         };
         self.hub.request(self.window, request);
+        id
+    }
+
+    pub fn call(&mut self, method: &str, params: Json) -> Result<Json, ApiError> {
+        let id = self.send(method, params);
         loop {
             if let Some((reply, result)) = self.next()
                 && reply == id

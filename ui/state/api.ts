@@ -440,6 +440,8 @@ export interface ConnectionHandlers {
 export interface Connection {
   /** 失敗時丟出 ApiError。 */
   request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>>
+  /** 等到已經呼叫的操作都送達核心；不等結果。 */
+  flush(): Promise<void>
   /** 開始接收通知；回傳停止的函式。 */
   listen(handlers: ConnectionHandlers): () => void
 }

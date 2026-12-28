@@ -3,7 +3,8 @@
 use std::error::Error;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -12,6 +13,8 @@ use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window};
+use tokio::sync::Notify;
+use tokio::time::timeout;
 
 use crate::bridge::Bridge;
 use crate::cover::Cover;
@@ -20,6 +23,9 @@ use crate::tray::Tray;
 use crate::window_frame;
 
 pub const MAIN: &str = "main";
+
+/// 結束前最多等多久讓畫面送出剩下的操作；沒有反應時不能卡住。
+const FLUSH_LIMIT: Duration = Duration::from_secs(2);
 
 /// 通知畫面和視窗有關的事。
 #[derive(Clone, Serialize)]
@@ -31,6 +37,8 @@ pub enum WindowEvent {
     Moved { x: i32, y: i32 },
     /// 桌布或螢幕可能改變了
     Wallpaper,
+    /// 程式要結束，把還沒送出的操作送完後呼叫 [`page_flushed`]
+    Quitting,
 }
 
 pub struct Desktop {
@@ -42,6 +50,7 @@ pub struct Desktop {
     is_wanted: AtomicBool,
     /// 上次關閉時是最大化，第一次顯示時要恢復
     is_maximizing: AtomicBool,
+    flushed: Arc<Notify>,
 }
 
 impl Desktop {
@@ -52,6 +61,7 @@ impl Desktop {
             is_ready: AtomicBool::new(false),
             is_wanted: AtomicBool::new(is_wanted),
             is_maximizing: AtomicBool::new(is_maximized),
+            flushed: Arc::default(),
         }
     }
 
@@ -94,6 +104,12 @@ pub fn page_ready(window: WebviewWindow, desktop: State<'_, Desktop>) {
     if desktop.is_wanted.load(Ordering::SeqCst) {
         desktop.show(&window);
     }
+}
+
+/// 畫面的操作都已經送達。
+#[tauri::command]
+pub fn page_flushed(desktop: State<'_, Desktop>) {
+    desktop.flushed.notify_one();
 }
 
 #[derive(Deserialize)]
@@ -247,19 +263,26 @@ pub fn moved_or_resized(window: &Window) {
     }
 }
 
-/// 視窗先消失，再等獨奏還原與存檔完成才結束。
+/// 視窗先消失，再等畫面送完操作、獨奏還原與存檔完成才結束。
 pub fn quit(app: &AppHandle) {
     if !app.state::<Instance>().close() {
         // 還在還原與存檔，第二次關閉不能讓程式提早結束
         return;
     }
-    app.state::<Desktop>().cover.finish();
+    let desktop = app.state::<Desktop>();
+    desktop.cover.finish();
     let window = app.get_webview_window(MAIN);
     if let Some(window) = &window {
         let _ = window.hide();
     }
+    // 核心開始結束後就不接受新的操作，所以要先問畫面。還沒載入時沒有操作
+    let is_asked = desktop.notify(WindowEvent::Quitting);
+    let flushed = desktop.flushed.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        if is_asked && timeout(FLUSH_LIMIT, flushed.notified()).await.is_err() {
+            eprintln!("畫面沒有回報操作已經送完");
+        }
         let hub = app.state::<Bridge>().hub.clone();
         hub.shutdown().await;
         if window.is_none() {

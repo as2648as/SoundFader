@@ -28,6 +28,7 @@ const controls = new WindowState(getCurrentWindow(), {
   wallpaper: () => {
     if (panel.ready && panel.settings.background === 'mica') void scenery.showWallpaper(panel.settings.micaBlur)
   },
+  flush: () => panel.flush(),
 })
 mount(Main, { target: document.getElementById('app')!, props: { panel, scenery, controls } })
 

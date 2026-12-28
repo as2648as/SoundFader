@@ -27,6 +27,8 @@ class Recorder implements Connection {
     return this.core.request(method, params)
   }
 
+  flush = vi.fn(async () => {})
+
   listen(handlers: ConnectionHandlers) {
     this.handlers = handlers
     return this.core.listen(handlers)
@@ -78,6 +80,20 @@ test('放開推桿_先送出最後的值再結束拖曳', () => {
     ['fader.set', { id: 'f1', db: -9 }],
     ['fader.hold', { id: 'f1', held: false }],
   ])
+})
+
+test('調整後馬上結束_不等下一個畫面就送出，並等到送達', async () => {
+  panel.setLevel('f1', -9)
+  let sentBefore: unknown
+  connection.flush.mockImplementation(async () => void (sentBefore = connection.levels()))
+  await panel.flush()
+  expect(sentBefore).toEqual([-9])
+})
+
+test('調整後馬上隱藏視窗_不等下一個畫面就送出', () => {
+  panel.setLevel('f1', -9)
+  panel.setVisible(false)
+  expect(connection.levels()).toEqual([-9])
 })
 
 test('推桿拉到最底_送出負無限大', () => {

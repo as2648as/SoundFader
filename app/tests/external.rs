@@ -238,6 +238,41 @@ fn 更改Matrix的連接埠_改連過去並存檔() {
 }
 
 #[test]
+fn 套用插件的設定後馬上結束_重新開啟後仍是新的設定() {
+    let world = World::new("configure-quit");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let other = sf_matrix_sim::Server::start(sf_matrix_sim::Matrix::default()).unwrap();
+    let change = json!({ "id": MATRIX, "values": { "port": other.port() } });
+    app.send("plugin.configure", change);
+    app.close();
+
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    assert_eq!(setting(&app.state, MATRIX, "port"), f64::from(other.port()));
+    app.close();
+}
+
+#[test]
+fn 調整後移除外部插件並馬上結束_檔案一併刪除且不再列出() {
+    let world = World::new("remove-quit");
+    download(&world, "sf-test-remove-quit.exe");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let fader = add_and_enable(&mut app);
+    // 音量還沒確認前，插件不會停止
+    app.send("fader.set", json!({ "id": fader, "db": -9 }));
+    app.send("plugin.remove", json!({ "id": DEMO }));
+    app.close();
+
+    assert!(!world.dir.join("data/plugins").join(DEMO).exists());
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    assert_eq!(app.state["plugins"][DEMO], Json::Null);
+    app.close();
+}
+
+#[test]
 fn 選到不能用的資料夾_不加入任何東西() {
     let world = World::new("external-invalid");
     download(&world, "sf-test-invalid.exe");

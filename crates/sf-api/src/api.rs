@@ -575,6 +575,11 @@ impl Api {
         self.state.core.is_settled(plugin)
     }
 
+    /// 有還沒回覆的操作，例如等插件接受設定。
+    pub fn is_waiting(&self) -> bool {
+        !(self.tickets.is_empty() && self.asked.is_empty())
+    }
+
     /// 結束程式前解除獨奏與「按住」。主程式要等插件確認或逾時才關閉插件。
     pub fn shutdown(&mut self, time: Time) -> Vec<Output> {
         self.state.core.release_temporary(None);

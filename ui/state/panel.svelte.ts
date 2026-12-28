@@ -168,6 +168,8 @@ export class Panel {
   setVisible(visible: boolean) {
     if (visible === this.#visible) return
     this.#visible = visible
+    // 隱藏後不會有下一個畫面
+    if (!visible) this.#flushAll()
     if (visible) {
       if (this.ready) void this.#subscribeMeters()
     } else if (this.#metersFor !== null) {
@@ -493,6 +495,16 @@ export class Panel {
         this.#settle(id)
       }),
     )
+  }
+
+  #flushAll() {
+    for (const id of this.#sending.keys()) this.#flush(id)
+  }
+
+  /** 結束或重新載入前，把還沒送出的操作送完。 */
+  async flush() {
+    this.#flushAll()
+    await this.#options.connection.flush()
   }
 
   /** 沒有等待中的數值時，改回顯示核心的值。 */

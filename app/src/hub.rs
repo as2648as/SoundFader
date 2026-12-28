@@ -40,7 +40,7 @@ const LEVELS_ON_RETURN: OnReturn = OnReturn::Leave;
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 /// 變更後多久存檔。
 const SAVE_DELAY: Duration = Duration::from_millis(500);
-/// 結束或停用插件前，最多等多久讓還原的設定得到確認。
+/// 結束或停用插件前，最多等多久讓送出的設定與操作得到結果。
 const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
 /// 列完路由後，隔多久再查一次沒有接通的部分，並確認裝置還在。
 ///
@@ -153,7 +153,7 @@ impl Hub {
         let _ = self.inputs.send(Input::Request(connection, request));
     }
 
-    /// 解除獨奏與「按住」、存檔並結束所有插件，完成後才返回。
+    /// 做完先前送出的操作、解除獨奏與「按住」、存檔並結束所有插件，完成後才返回。
     pub async fn shutdown(&self) {
         let (done, finished) = oneshot::channel();
         let _ = self.inputs.send(Input::Shutdown(done));
@@ -344,22 +344,34 @@ impl Worker {
         let outputs = self.api.shutdown(time);
         self.run_outputs(outputs).await;
         let limit = Instant::now() + SETTLE_LIMIT;
-        while Instant::now() < limit && !self.slots.keys().all(|id| self.api.is_settled(id)) {
+        while Instant::now() < limit && !self.is_done() {
             let wake = self.next_wake().map_or(limit, |wake| wake.min(limit));
             tokio::select! {
                 Some(input) = inputs.recv() => match input {
-                    // 只處理還沒回來的回覆，不再接受新的操作
-                    Input::Answer(..) | Input::Disconnect(_) => self.input(input).await,
-                    _ => {}
+                    // 先前的操作要做完，不再接受新的；路由下次開啟時再列
+                    Input::Connect(..)
+                    | Input::Request(..)
+                    | Input::Listed(..)
+                    | Input::ListingDone(..)
+                    | Input::Shutdown(_) => {}
+                    input => self.input(input).await,
                 },
                 Some((plugin, arrived)) = self.arrived.recv() => self.arrive(&plugin, arrived).await,
                 () = sleep_until(wake) => self.wake().await,
             }
+            self.finish_stopping();
         }
         self.save_all();
         // 不再接收插件的訊息，否則插件管理員會等我們
         drop(self.arrived);
         self.keeper.shutdown().await;
+    }
+
+    /// 送出的設定都已經確認，操作也都有結果。
+    fn is_done(&self) -> bool {
+        self.stopping.is_empty()
+            && !self.api.is_waiting()
+            && self.slots.keys().all(|id| self.api.is_settled(id))
     }
 
     async fn input(&mut self, input: Input) {

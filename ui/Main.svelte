@@ -28,7 +28,7 @@
   function onkeydown(event: KeyboardEvent) {
     if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'r') return
     event.preventDefault()
-    if (!event.repeat) location.reload()
+    if (!event.repeat) void panel.flush().finally(() => location.reload())
   }
 </script>
 

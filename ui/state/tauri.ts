@@ -29,6 +29,8 @@ export class TauriConnection implements Connection {
   /** 還沒送出的操作。一次只送一批，核心收到的順序才會和操作的順序相同。 */
   #outbox: { id: number; method: Method; params: unknown }[] = []
   #sending = false
+  /** 目前佇列裡的都送達後完成。 */
+  #sent: Promise<void> = Promise.resolve()
   #connected: Promise<void>
 
   constructor() {
@@ -42,9 +44,11 @@ export class TauriConnection implements Connection {
       const id = ++this.#lastId
       this.#waiting.set(id, { resolve, reject })
       this.#outbox.push({ id, method, params })
-      void this.#send()
+      if (!this.#sending) this.#sent = this.#send()
     })
   }
+
+  flush = (): Promise<void> => this.#sent
 
   listen(handlers: ConnectionHandlers): () => void {
     this.#handlers = handlers
@@ -52,7 +56,6 @@ export class TauriConnection implements Connection {
   }
 
   async #send() {
-    if (this.#sending) return
     this.#sending = true
     while (this.#outbox.length > 0) {
       const requests = this.#outbox

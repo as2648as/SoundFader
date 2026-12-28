@@ -166,6 +166,8 @@ export class FakeCore implements Connection {
     this.#sent = structuredClone(this.#state)
   }
 
+  flush = async () => {}
+
   listen(handlers: ConnectionHandlers): () => void {
     this.#handlers = handlers
     const timer = setInterval(() => {

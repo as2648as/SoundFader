@@ -81,6 +81,7 @@ fn main() -> ExitCode {
             desktop::window_events,
             desktop::leave,
             desktop::page_ready,
+            desktop::page_flushed,
             scenery::wallpaper_screens,
             scenery::wallpaper_frame,
             scenery::image_frame,
