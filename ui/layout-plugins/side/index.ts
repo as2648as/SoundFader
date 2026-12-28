@@ -27,7 +27,8 @@ export const side: LayoutPlugin = {
   usesFaderHeight: true,
   arrange(input) {
     const aside = input.groups.filter(({ folded, forms }) => folded && forms.line)
-    const boxes = aside.length === 0 ? fillWith(input, input.groups, {}) : beside(input, aside)
+    const allFolded = input.groups.every(({ folded }) => folded)
+    const boxes = aside.length === 0 || allFolded ? fillWith(input, input.groups, {}) : beside(input, aside)
     return { height: bottomOf(boxes), boxes }
   },
 }

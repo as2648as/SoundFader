@@ -122,3 +122,7 @@ test('收合側欄視窗太窄_折疊的改放在上面', () => {
     [255, 0, 245],
   ])
 })
+test('收合側欄_全部群組折疊時填滿可用空間', () => {
+  const groups = [group('a', { folded: true }), group('b', { folded: true }), group('c', { folded: true })]
+  expect(places(side, groups)).toEqual(places(fill, groups))
+})
