@@ -1,0 +1,142 @@
+/**
+ * 總覽的排列插件接口，第 1 版。說明與範例見 docs/layout-plugins.md。
+ *
+ * 插件只從這裡匯入型別。傳入與傳回的內容都能轉成 JSON，所以插件也能放在 Web Worker 執行。
+ */
+
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
+
+/** 顯示的文字；沒有寫的語言改用英文。 */
+export interface Text {
+  en: string
+  'zh-TW'?: string
+  'zh-CN'?: string
+  ja?: string
+}
+
+export interface LayoutPlugin {
+  api: 1
+  /** 小寫英數與連字號，存檔用，發布後不可更改。 */
+  id: string
+  name: Text
+  /** 34 x 22 的 SVG path，用填滿的方式畫。 */
+  icon: string
+  /** 主程式依宣告畫出選項。 */
+  options?: Option[]
+  /** 編輯版面時支援的動作；除了 `order` 以外都要寫 `change`。 */
+  edit?: Edit
+  /** 是否適用「推桿高度」設定。 */
+  usesFaderHeight: boolean
+  arrange(input: Input): Result
+  change?(input: Input, action: Action): Change
+}
+
+export interface Edit {
+  /** `order`：主程式調整順序；`free`：放在哪裡由 `change` 決定。 */
+  move?: 'order' | 'free'
+  resize?: boolean
+  /** 各群組可以單獨選直向或橫向。 */
+  direction?: boolean
+  reset?: boolean
+}
+
+export type Option =
+  | { key: string; label: Text; type: 'choice'; choices: { value: string; label: Text }[]; default: string }
+  | { key: string; label: Text; type: 'toggle'; default: boolean }
+  | { key: string; label: Text; type: 'number'; min: number; max: number; step: number; default: number }
+
+export type OptionValue = string | boolean | number
+
+export type Direction = 'vertical' | 'horizontal'
+
+/** 直向推桿、橫向推桿，以及只有一行的總輸出 (只有折疊的群組可以用)。 */
+export type Form = 'strips' | 'rows' | 'line'
+
+export interface Size {
+  width: number
+  height: number
+}
+
+export interface Sizes {
+  /** 再小就放不下或不能操作。 */
+  min: Size
+  /** 剛好放得下內容。第一次呼叫時高度是估計值，第二次是實際量到的。 */
+  natural: Size
+  /** 再大也只是多出空白。 */
+  max: Size
+}
+
+export interface Input {
+  /** 看得到的區域，單位都是 px。 */
+  area: Size
+  /** 群組之間的間距。 */
+  gap: number
+  /** 狀態列選的方向。 */
+  direction: Direction
+  /** 使用者固定了推桿高度，不要把群組拉高。 */
+  fixedHeight: boolean
+  /** 已經補上預設值並檢查過。 */
+  options: Record<string, OptionValue>
+  /** 依輸出的順序，不含隱藏的群組。 */
+  groups: Group[]
+  /** 這個插件上次替整個排法存的內容；看不懂時要自行補上合理的結果。 */
+  shared: Json | null
+}
+
+export interface Group {
+  id: string
+  /** 使用者折疊了這個群組；目前只顯示總輸出。 */
+  folded: boolean
+  /** 依畫面順序，包含總輸出。折疊時仍列出全部，不含使用者隱藏的。 */
+  faders: Fader[]
+  /** 這個群組可以用的呈現方式。`strips` 與 `rows` 一定有。 */
+  forms: Partial<Record<Form, Sizes>>
+  /** 這個插件上次替它存的內容；看不懂時要自行補上合理的結果。 */
+  data: Json | null
+}
+
+/** 一支推桿的狀態。只有開關類的，沒有音量：音量一直在變，版面不能跟著跳動。 */
+export interface Fader {
+  id: string
+  /** 這個群組的總輸出。 */
+  master: boolean
+  muted: boolean
+  soloed: boolean
+  /** 程式目前沒有執行。 */
+  idle: boolean
+  /** 裝置或來源目前不在。 */
+  missing: boolean
+}
+
+export interface Box extends Size {
+  x: number
+  y: number
+  form: Form
+}
+
+export interface Result {
+  /** 整體高度，超過區域就捲動。 */
+  height: number
+  /** 以群組的 `id` 為鍵，每個群組都要有。 */
+  boxes: Record<string, Box>
+  /** 編輯時要畫的格線：把寬度平分成幾欄，以及每列多高；欄與列之間都隔著 `gap`。 */
+  guides?: { columns: number; rowHeight: number }
+}
+
+export type Action =
+  /** 群組左上角想放的位置。 */
+  | { kind: 'move'; id: string; x: number; y: number }
+  | { kind: 'resize'; id: string; width: number; height: number }
+  /** 用鍵盤移動一格；`resize` 是調整大小。 */
+  | { kind: 'step'; id: string; dx: -1 | 0 | 1; dy: -1 | 0 | 1; resize: boolean }
+  | { kind: 'direction'; id: string; direction: Direction }
+  | { kind: 'reset' }
+
+export interface Change {
+  /** 只列有改變的群組，每個最多 2 KB；null 是清掉。 */
+  data?: Record<string, Json | null>
+  /** 整個排法共用的內容，最多 16 KB；沒有改變就不給，null 是清掉。 */
+  shared?: Json | null
+  /** 要換順序時才給，必須是同一批群組。 */
+  order?: string[]
+}

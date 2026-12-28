@@ -1,0 +1,118 @@
+/** 總覽的主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
+import type { Action, Box, Change, Input, Json, LayoutPlugin, Option, OptionValue, Result, Text } from '../layout-plugins/api.ts'
+
+/** 和核心的限制相同。 */
+const MAX_DATA = 2048
+const MAX_SHARED = 16384
+const MAX_DEPTH = 16
+/** 畫面會停住這麼久，就算太慢。 */
+const MAX_MS = 500
+/** 小數計算的誤差。 */
+const TOLERANCE = 0.5
+
+export const textOf = (text: Text, locale: keyof Text): string => text[locale] ?? text.en
+
+/** 存檔的選項補上預設值；不認得或超出範圍的也改用預設值。 */
+export function optionsOf(
+  { options = [] }: LayoutPlugin,
+  saved: Readonly<Record<string, unknown>> = {},
+): Record<string, OptionValue> {
+  return Object.fromEntries(
+    options.map((option) => [option.key, accepts(option, saved[option.key]) ? saved[option.key] : option.default]),
+  ) as Record<string, OptionValue>
+}
+
+function accepts(option: Option, value: unknown): boolean {
+  if (option.type === 'choice') return option.choices.some((choice) => choice.value === value)
+  if (option.type === 'toggle') return typeof value === 'boolean'
+  return Number.isFinite(value) && (value as number) >= option.min && (value as number) <= option.max
+}
+
+/** 結果哪裡不正確；null 是可以使用。 */
+export function problemOf({ area, groups }: Input, { height, boxes }: Result): string | null {
+  if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
+  if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
+  const placed: { id: string; box: Box }[] = []
+  for (const { id, forms } of groups) {
+    const box = Object.hasOwn(boxes, id) ? boxes[id] : undefined
+    if (!box) return `少了 ${id}`
+    const { x, y, form } = box
+    if (![x, y, box.width, box.height].every(Number.isFinite)) return `${id} 的位置或大小不是數字`
+    const sizes = Object.hasOwn(forms, form) ? forms[form] : undefined
+    if (!sizes) return `${id} 不能用 ${form}`
+    const { min } = sizes
+    if (box.width < Math.min(min.width, area.width) - TOLERANCE || box.height < min.height - TOLERANCE) return `${id} 太小`
+    if (x < -TOLERANCE || y < -TOLERANCE || x + box.width > area.width + TOLERANCE) return `${id} 超出區域`
+    if (y + box.height > height + TOLERANCE) return `${id} 超出整體高度`
+    const other = placed.find(
+      ({ box: { x: left, y: top, width, height: tall } }) =>
+        x + TOLERANCE < left + width &&
+        left + TOLERANCE < x + box.width &&
+        y + TOLERANCE < top + tall &&
+        top + TOLERANCE < y + box.height,
+    )
+    if (other) return `${id} 和 ${other.id} 重疊`
+    placed.push({ id, box })
+  }
+  return null
+}
+
+/** 執行排法；結果不正確、拋出錯誤或算太久時會拋出原因。 */
+export function runArrange(plugin: LayoutPlugin, input: Input): Result {
+  const result = timed(() => plugin.arrange(input))
+  const problem = problemOf(input, result)
+  if (problem !== null) throw new Error(problem)
+  return result
+}
+
+/**
+ * 量出高度後的結果沿用第一次的寬度與呈現方式，高度才不會因為寬度又改變。
+ * 合起來不正確時會拋出原因。
+ */
+export function settle(plugin: LayoutPlugin, measured: Input, first: Result): Result {
+  const result = runArrange(plugin, measured)
+  const boxes = Object.fromEntries(
+    Object.entries(result.boxes).map(([id, box]) => {
+      const { width, form } = first.boxes[id]
+      return [id, { ...box, width, form }]
+    }),
+  )
+  const settled = { ...result, boxes }
+  const problem = problemOf(measured, settled)
+  if (problem !== null) throw new Error(problem)
+  return settled
+}
+
+/** 執行編輯動作；傳回的內容不正確時會拋出原因。 */
+export function runChange(plugin: LayoutPlugin, input: Input, action: Action): Change {
+  const { data = {}, shared, order } = timed(() => plugin.change!(input, action))
+  const ids = input.groups.map(({ id }) => id)
+  if (order && (order.length !== ids.length || !ids.every((id) => order.includes(id)))) throw new Error('順序不是同一批群組')
+  for (const [id, value] of Object.entries(data)) {
+    if (!ids.includes(id)) throw new Error(`沒有 ${id}`)
+    checkSaved(id, value, MAX_DATA)
+  }
+  if (shared !== undefined) checkSaved('共用', shared, MAX_SHARED)
+  // 沒寫的欄位與 undefined 在存檔後都會不見，先去掉才和重新開啟後相同
+  return JSON.parse(JSON.stringify({ data, shared, order })) as Change
+}
+
+function checkSaved(name: string, value: Json, limit: number) {
+  if (depthOf(value) > MAX_DEPTH) throw new Error(`${name}的內容太多層`)
+  if (new TextEncoder().encode(JSON.stringify(value)).length > limit) throw new Error(`${name}的內容超過 ${limit / 1024} KB`)
+}
+
+function depthOf(json: Json): number {
+  if (json === null || typeof json !== 'object') return 0
+  return 1 + Math.max(0, ...Object.values(json).map(depthOf))
+}
+
+/** 之後不再執行這個排法，畫面才不會一直停住。 */
+export class TooSlow extends Error {}
+
+function timed<T>(run: () => T): T {
+  const start = performance.now()
+  const result = run()
+  if (performance.now() - start > MAX_MS) throw new TooSlow('算太久')
+  return result
+}

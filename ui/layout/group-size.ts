@@ -1,37 +1,72 @@
-/** 總覽的群組需要多大，依裡面的推桿計算。 */
-import type { GroupBox } from './arrangements.ts'
+/** 總覽的群組用各種呈現方式需要多大。高度先估計，畫面量到後再換成實際的。 */
+import type { Form, Group, Sizes } from '../layout-plugins/api.ts'
 
 export interface StripKind {
   isMaster: boolean
   iconOnly: boolean
 }
 
-/** 直向推桿的寬度：夠用的，以及最寬的 (和 ChannelStrip 的 flex-basis 一致，並加上間距與邊線)。 */
-const STRIP = {
-  natural: { text: 74, icon: 62, master: 84, edges: 18 },
-  max: { text: 98, icon: 90, master: 116, edges: 14 },
+export interface Content {
+  /** 目前顯示的推桿。 */
+  strips: readonly StripKind[]
+  folded: boolean
+  /** 使用者固定的推桿高度；null 是自動。 */
+  fixed: { vertical: number | null; horizontal: number | null }
 }
-/** 再窄，標題與標籤會放不下。 */
-const TITLE_WIDTH = 170
 
-export function groupSize(
-  strips: readonly StripKind[],
-  direction: GroupBox['direction'],
-  folded: boolean,
-): Pick<GroupBox, 'min' | 'natural' | 'max'> {
-  if (direction === 'horizontal') {
-    const rows = strips.length
-    return {
-      min: { width: 150, height: 86 },
-      natural: { width: 260, height: folded ? 86 : 34 + 46 * rows },
-      max: { width: 640, height: folded ? 86 : Math.max(86, 44 + 78 * rows) },
-    }
-  }
-  const total = ({ text, icon, master, edges }: (typeof STRIP)['max']) =>
-    strips.reduce((width, { isMaster, iconOnly }) => width + (isMaster ? master : iconOnly ? icon : text), edges)
+/** 直向推桿的寬度，和 ChannelStrip 的 flex-basis 一致；另外加上間距與外框。 */
+const STRIP = { text: 84, icon: 76, master: 100, gap: 6, edges: 18 }
+/** 直向自動高度時，推桿本身通常的高度與最矮的高度。 */
+const FADER = { usual: 150, least: 56 }
+/** 橫向每一列的高度；總輸出比較高。 */
+const ROW = { usual: 46, master: 10, most: 76, title: 48 }
+
+const WIDTHS: Record<Form, { min: number; natural: number; max: number }> = {
+  strips: { min: 110, natural: 142, max: 1.45 },
+  rows: { min: 150, natural: 340, max: 560 },
+  line: { min: 200, natural: 230, max: 560 },
+}
+const HIGHEST = 560
+
+function widthsOf(form: Form, { strips, folded }: Content) {
+  if (form !== 'strips') return WIDTHS[form]
+  const { min, natural: title, max } = WIDTHS.strips
+  const wanted = strips.reduce(
+    (width, { isMaster, iconOnly }) => width + STRIP.gap + (isMaster ? STRIP.master : iconOnly ? STRIP.icon : STRIP.text),
+    STRIP.edges,
+  )
+  const natural = folded ? title : Math.max(title, wanted)
+  return { min: folded ? 84 : min, natural, max: natural * max }
+}
+
+function estimatedHeight(form: Form, { strips, folded, fixed }: Content): number {
+  if (form === 'line') return 78
+  if (form === 'strips') return 188 + (fixed.vertical ?? FADER.usual)
+  if (folded) return 84
+  const masters = strips.filter(({ isMaster }) => isMaster).length
+  return ROW.title + strips.length * (fixed.horizontal ?? ROW.usual) + masters * ROW.master
+}
+
+/** 直向只有推桿可以縮短，橫向放不下時在群組裡捲動；其他的再矮就會被切掉。 */
+function leastHeight(form: Form, { folded, fixed }: Content, height: number): number {
+  if (form === 'strips' && fixed.vertical === null) return height - (FADER.usual - FADER.least)
+  if (form === 'rows' && !folded) return Math.min(height, ROW.title + ROW.usual)
+  return height
+}
+
+export function sizesOf(form: Form, content: Content, height = estimatedHeight(form, content)): Sizes {
+  const { min, natural, max } = widthsOf(form, content)
+  const highest = { strips: HIGHEST, rows: ROW.title + ROW.most * content.strips.length, line: height }[form]
   return {
-    min: { width: folded ? 84 : 110, height: 230 },
-    natural: { width: folded ? 100 : total(STRIP.natural), height: 326 },
-    max: { width: folded ? TITLE_WIDTH : Math.max(TITLE_WIDTH, total(STRIP.max)), height: 566 },
+    min: { width: min, height: leastHeight(form, content, height) },
+    natural: { width: natural, height },
+    max: { width: max, height: content.folded && form !== 'strips' ? height : Math.max(height, highest) },
   }
 }
+
+/** 折疊後只剩總輸出，才可以縮成一行。 */
+export const formsOf = (content: Content): Group['forms'] => ({
+  strips: sizesOf('strips', content),
+  rows: sizesOf('rows', content),
+  ...(content.folded && { line: sizesOf('line', content) }),
+})

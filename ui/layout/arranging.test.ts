@@ -1,0 +1,96 @@
+import { expect, test } from 'vitest'
+import type { Change, Input, LayoutPlugin, Result, Sizes } from '../layout-plugins/api.ts'
+import { optionsOf, runArrange, runChange, settle } from './arranging.ts'
+
+const sizes: Sizes = {
+  min: { width: 100, height: 80 },
+  natural: { width: 200, height: 100 },
+  max: { width: 400, height: 300 },
+}
+const group = (id: string) => ({ id, folded: false, faders: [], forms: { strips: sizes, rows: sizes }, data: null })
+const input: Input = {
+  area: { width: 500, height: 300 },
+  gap: 10,
+  direction: 'vertical',
+  fixedHeight: false,
+  options: {},
+  groups: [group('a'), group('b')],
+  shared: null,
+}
+const box = (x: number, y = 0, change = {}) => ({ x, y, width: 200, height: 100, form: 'strips' as const, ...change })
+const plugin = (result: unknown, change?: unknown): LayoutPlugin => ({
+  api: 1,
+  id: 'test',
+  name: { en: 'Test' },
+  icon: '',
+  usesFaderHeight: false,
+  arrange: () => result as Result,
+  change: () => change as Change,
+})
+const good = { height: 100, boxes: { a: box(0), b: box(210) } }
+
+test('正確的結果_照著使用', () => {
+  expect(runArrange(plugin(good), input)).toEqual(good)
+})
+
+test.each<[string, object, RegExp]>([
+  ['少了群組', { boxes: { a: box(0) } }, /數量/],
+  ['多了不認得的群組', { boxes: { a: box(0), c: box(210) } }, /少了 b/],
+  ['重疊', { boxes: { a: box(0), b: box(150) } }, /重疊/],
+  ['超出右邊', { boxes: { a: box(0), b: box(310) } }, /超出區域/],
+  ['超出左邊', { boxes: { a: box(-5), b: box(210) } }, /超出區域/],
+  ['比最小的還小', { boxes: { a: box(0, 0, { width: 90 }), b: box(210) } }, /太小/],
+  ['不是數字', { boxes: { a: box(NaN), b: box(210) } }, /不是數字/],
+  ['不能用的呈現方式', { boxes: { a: box(0, 0, { form: 'line' }), b: box(210) } }, /不能用 line/],
+  ['整體高度太小', { height: 90 }, /整體高度/],
+  ['整體高度不是數字', { height: Infinity }, /整體高度/],
+])('排法的結果%s_不使用', (_case, change, reason) => {
+  expect(() => runArrange(plugin({ ...good, ...change }), input)).toThrow(reason)
+})
+
+test('區域比最小的還窄_可以縮到區域的寬度', () => {
+  const narrow = { ...input, area: { width: 60, height: 300 }, groups: [group('a')] }
+  const result = { height: 100, boxes: { a: box(0, 0, { width: 60 }) } }
+  expect(runArrange(plugin(result), narrow)).toEqual(result)
+})
+
+test('量出高度後寬度改變_沿用第一次的寬度，重疊時不使用', () => {
+  const moved = (x: number) => ({ height: 100, boxes: { a: box(0, 0, { width: 150, form: 'rows' }), b: box(x) } })
+  expect(settle(plugin(moved(210)), input, good)).toEqual(good)
+  expect(() => settle(plugin(moved(160)), input, good)).toThrow(/重疊/)
+})
+
+test.each<[string, unknown, RegExp]>([
+  ['順序少了群組', { order: ['a'] }, /同一批/],
+  ['順序重複', { order: ['a', 'a'] }, /同一批/],
+  ['改到別的群組', { data: { c: 1 } }, /沒有 c/],
+  ['內容太大', { data: { a: '字'.repeat(700) } }, /2 KB/],
+  ['共用的內容太大', { shared: '字'.repeat(5500) }, /16 KB/],
+])('編輯的結果%s_不使用', (_case, change, reason) => {
+  expect(() => runChange(plugin(good, change), input, { kind: 'reset' })).toThrow(reason)
+})
+
+test('共用的內容_沒有給、清掉與改變分得出來', () => {
+  const shared = (change: unknown) => runChange(plugin(good, change), input, { kind: 'reset' })
+  expect('shared' in shared({ data: { a: 1 }, shared: undefined })).toBe(false)
+  expect(shared({ shared: null })).toHaveProperty('shared', null)
+  expect(shared({ shared: { zones: 2 } })).toHaveProperty('shared', { zones: 2 })
+})
+
+test('存檔的選項不認得或超出範圍_改用預設值', () => {
+  const label = { en: '' }
+  const choices = [{ value: 'x', label }, { value: 'y', label }]
+  const layout: LayoutPlugin = {
+    ...plugin(good),
+    options: [
+      { key: 'choice', label, type: 'choice', choices, default: 'x' },
+      { key: 'toggle', label, type: 'toggle', default: true },
+      { key: 'number', label, type: 'number', min: 1, max: 5, step: 1, default: 2 },
+    ],
+  }
+  const defaults = { choice: 'x', toggle: true, number: 2 }
+  expect(optionsOf(layout)).toEqual(defaults)
+  expect(optionsOf(layout, { choice: 'z', toggle: 'no', number: 9, other: 1 })).toEqual(defaults)
+  const saved = { choice: 'y', toggle: false, number: 4 }
+  expect(optionsOf(layout, saved)).toEqual(saved)
+})

@@ -62,7 +62,7 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 
 ## 插件
 
-插件是獨立程式，用標準輸入輸出和 SoundFader 交換 JSON。寫法見[插件開發](plugin-development.md)。
+插件是獨立程式，用標準輸入輸出和 SoundFader 交換 JSON。寫法見[插件開發](plugin-development.md)。總覽的排法是另一種，內建在介面裡，寫法見[寫一種總覽排法](layout-plugins.md)。
 
 ```sh
 pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/
@@ -150,8 +150,8 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料 |
+| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 是總覽的排法 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `scripts/` | 建置、檢查與發布的工具 |
 | `.github/` | GitHub Actions 的檢查與發布 |
-| `docs/` | 插件開發說明與協定參考，以及提供給 AI 的說明 |
+| `docs/` | 插件與排法的開發說明、協定參考，以及提供給 AI 的說明 |

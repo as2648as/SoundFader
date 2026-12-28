@@ -1,22 +1,36 @@
 import { expect, test } from 'vitest'
-import { groupSize } from './group-size.ts'
+import { formsOf, sizesOf, type Content } from './group-size.ts'
 
 const text = { isMaster: false, iconOnly: false }
 const icon = { isMaster: false, iconOnly: true }
 const master = { isMaster: true, iconOnly: false }
-
-test('直向_依推桿的數量與種類決定寬度', () => {
-  // 18 + 74 × 2 + 84；14 + 98 × 2 + 116
-  expect(groupSize([text, text, master], 'vertical', false)).toMatchObject({ natural: { width: 250 }, max: { width: 326 } })
-  expect(groupSize([icon, icon, master], 'vertical', false)).toMatchObject({ natural: { width: 226 }, max: { width: 310 } })
+const content = (strips: Content['strips'], change: Partial<Content> = {}): Content => ({
+  strips,
+  folded: false,
+  fixed: { vertical: null, horizontal: null },
+  ...change,
 })
 
-test('直向只剩總輸出_留得下標題的寬度', () => {
-  expect(groupSize([master], 'vertical', false).max.width).toBe(170)
-  expect(groupSize([text, text, text, master], 'vertical', true).max.width).toBe(170)
+test('直向_依推桿的數量與種類決定寬度，只有總輸出時留得下標題', () => {
+  const width = (all: Content) => sizesOf('strips', all).natural.width
+  // 18 + 90 × 2 + 106、18 + 82 × 2 + 106
+  expect(width(content([text, text, master]))).toBe(304)
+  expect(width(content([icon, icon, master]))).toBe(288)
+  expect(width(content([master]))).toBe(142)
+  expect(width(content([master], { folded: true }))).toBe(142)
 })
 
-test('橫向_高度依推桿的數量，折疊後只剩一列', () => {
-  expect(groupSize([text, text, master], 'horizontal', false).natural.height).toBe(172)
-  expect(groupSize([text, text, master], 'horizontal', true).natural.height).toBe(86)
+test('只有折疊的群組_可以縮成一行', () => {
+  expect(Object.keys(formsOf(content([text, master])))).toEqual(['strips', 'rows'])
+  expect(Object.keys(formsOf(content([master], { folded: true })))).toEqual(['strips', 'rows', 'line'])
+})
+
+test('量到高度後_最矮的高度不會切掉內容', () => {
+  const least = (form: 'strips' | 'rows', all: Content) => sizesOf(form, all, 400).min.height
+  // 直向自動高度時推桿可以從 150px 縮到 56px；固定高度時不能縮
+  expect(least('strips', content([master]))).toBe(306)
+  expect(least('strips', content([master], { fixed: { vertical: 212, horizontal: null } }))).toBe(400)
+  // 橫向可以在群組裡捲動，折疊的只有一列
+  expect(least('rows', content([text, master]))).toBe(94)
+  expect(least('rows', content([master], { folded: true }))).toBe(400)
 })
