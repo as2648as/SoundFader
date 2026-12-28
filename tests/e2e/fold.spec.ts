@@ -234,6 +234,19 @@ test('第一個群組折疊時打開推桿高度_以展開的推桿為準', asyn
   await expect(page.getByRole('slider', { name: '推桿高度' })).toHaveValue(String(Math.round(height)))
 })
 
+test('推桿高度視窗開著時用鍵盤切換方向_自動高度改成新方向的實際高度', async ({ page }) => {
+  await page.getByRole('button', { name: '推桿高度' }).click()
+  const slider = page.getByRole('slider', { name: '推桿高度' })
+  for (const [name, target] of [['直向', '[data-strip] [role=slider]'], ['橫向', '[data-row]:not([data-master])']]) {
+    await page.getByRole('button', { name, exact: true }).press('Enter')
+    const measured = page.locator(`.view ${target}`).first()
+    await expect(measured).toBeVisible()
+    await painted(page)
+    const height = await measured.evaluate((element) => element.getBoundingClientRect().height)
+    await expect(slider).toHaveValue(String(Math.round(height)))
+  }
+})
+
 test('沒有應用程式的群組_直向並排，不會一列一組', async ({ page }) => {
   await page.evaluate(async () => {
     window.fakeCore.addManyOutputs()

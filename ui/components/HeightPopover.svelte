@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
   import { HEIGHT_RANGE } from '../layout/overview.ts'
   import type { Direction } from '../state/api.ts'
@@ -7,12 +8,21 @@
     direction: Direction
     /** null 是自動填滿視窗。 */
     height: number | null
-    /** 自動時畫面上實際的高度，作為拉桿的起點。 */
-    measured: number
+    /** 量出畫面上實際的高度；自動時作為拉桿的起點。 */
+    measure: () => number
     onchange: (height: number | null) => void
   }
 
-  let { direction, height, measured, onchange }: Props = $props()
+  let { direction, height, measure, onchange }: Props = $props()
+
+  let measured = $state(untrack(() => measure()))
+
+  // 換方向或改回自動後，等畫面重新排好再量
+  $effect(() => {
+    void [direction, height === null]
+    const frame = requestAnimationFrame(() => (measured = measure()))
+    return () => cancelAnimationFrame(frame)
+  })
 
   const range = $derived(HEIGHT_RANGE[direction])
   const shown = $derived(height ?? Math.min(range[1], Math.max(range[0], Math.round(measured))))

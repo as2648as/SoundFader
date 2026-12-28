@@ -41,7 +41,7 @@
         anchor: { left: number; top: number; width: number; height: number }
         panel: { width: number; height: number }
       }
-    | { kind: 'height'; measured: number }
+    | { kind: 'height' }
     | { kind: 'position' }
     | { kind: 'outputs' }
     | { kind: 'messages' }
@@ -227,7 +227,7 @@
       positionOpen={popup?.kind === 'position'}
       onmode={(view) => panel.updateSettings({ view })}
       ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
-      onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height', measured: measureHeight(root) }))}
+      onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height' }))}
       onedit={() => {
         inSettings = false
         panel.editor.enter()
@@ -263,7 +263,7 @@
       <HeightPopover
         {direction}
         height={settings.heights[direction]}
-        measured={popup.measured}
+        measure={() => measureHeight(root)}
         onchange={(height) => panel.updateSettings({ heights: { [direction]: height } })}
       />
     {:else if popup?.kind === 'position' && settings.view === 'single'}
