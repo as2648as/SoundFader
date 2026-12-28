@@ -1,0 +1,374 @@
+<script lang="ts">
+  import { tick } from 'svelte'
+  import { locale, t } from '../i18n/index.svelte.ts'
+  import type { LayoutPlugin } from '../layout-plugins/api.ts'
+  import { formFor } from '../layout-plugins/shared/flow.ts'
+  import { fadersOf, splitFaders } from '../layout/group-faders.ts'
+  import type { Panel } from '../state/panel.svelte.ts'
+  import type { ChannelEvents, GroupView } from '../state/view.ts'
+  import { GroupDrag } from './edit/group-drag.svelte.ts'
+  import HiddenGroup from './edit/HiddenGroup.svelte'
+  import GroupTitle from './GroupTitle.svelte'
+  import OutputGroup from './OutputGroup.svelte'
+  import { OverviewLayout } from './overview-layout.svelte.ts'
+  import { fadeEdges } from './panel-layout.ts'
+
+  interface Props {
+    panel: Panel
+    events: ChannelEvents
+    onmenu: (groupId: string, x: number, y: number) => void
+    /** 這種排法第一次排不出來，已經改用備援。 */
+    onproblem: (layout: LayoutPlugin) => void
+  }
+
+  let { panel, events, onmenu, onproblem }: Props = $props()
+
+  const { editor } = $derived(panel)
+  const settings = $derived(panel.settings)
+  const plugin = $derived(panel.layout)
+  const direction = $derived(settings.directions.overview)
+  /** 使用者固定的推桿高度，只適用狀態列選的方向；null 是自動。 */
+  const height = $derived(plugin.usesFaderHeight ? settings.heights[direction] : null)
+  const edit = $derived(editor.active ? (plugin.edit ?? {}) : {})
+
+  let cards: HTMLElement
+  const layout = new OverviewLayout(
+    () => ({
+      plugin,
+      options: settings.layoutOptions[plugin.id],
+      direction,
+      fixedHeight: height !== null,
+      shared: panel.layoutShared,
+      groups: panel.groups.map((group) => ({
+        id: group.id,
+        hidden: group.hidden,
+        faders: fadersOf(group),
+        content: contentOf(group),
+        data: group.layoutData,
+      })),
+    }),
+    (failed) => onproblem(failed),
+  )
+  const drag = new GroupDrag({
+    editor: () => editor,
+    placed: () => layout.placed,
+    settle: () => layout.update(cards, true),
+  })
+
+  const contentOf = (group: GroupView) => ({
+    folded: group.folded,
+    strips: splitFaders(group).shown.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' })),
+    fixed: {
+      vertical: direction === 'vertical' ? height : null,
+      horizontal: direction === 'horizontal' ? height : null,
+    },
+  })
+
+  /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗與推桿高度時不播。 */
+  const arrangement = $derived(
+    JSON.stringify([
+      plugin.id,
+      settings.layoutOptions[plugin.id],
+      direction,
+      panel.layoutShared,
+      panel.groups.map(({ id, folded, hidden, layoutData }) => [id, folded, hidden, layoutData]),
+    ]),
+  )
+  /** 其他會影響排列的內容。轉成文字比較，音量改變時就不會重新排列。 */
+  const shape = $derived(
+    JSON.stringify([
+      height,
+      settings.faderStyle,
+      settings.soloButton,
+      editor.active,
+      panel.groups.map((group) => [
+        group.name,
+        group.titleOptions,
+        fadersOf(group),
+        group.channels.map(({ title, titleStyle, missing }) => [title, titleStyle, missing]),
+      ]),
+    ]),
+  )
+
+  function update(animated: boolean) {
+    layout.update(cards, animated, drag.active?.id)
+    drag.follow()
+    fadeEdges(cards.parentElement!)
+  }
+
+  let shown = ''
+  // 畫面更新完才量得到新的大小
+  $effect(() => {
+    void [shape, locale.current]
+    const next = arrangement
+    void tick().then(() => {
+      if (!cards) return
+      update(next !== shown)
+      shown = next
+    })
+  })
+
+  function watchSize(element: HTMLElement) {
+    const view = element.parentElement!
+    let last = `${view.clientWidth} ${view.clientHeight}`
+    const observer = new ResizeObserver(() => {
+      const size = `${view.clientWidth} ${view.clientHeight}`
+      if (size !== last) update(false)
+      last = size
+    })
+    observer.observe(view)
+    return () => observer.disconnect()
+  }
+
+  /** 移動的說明；不能移動時是 null。 */
+  const moveHint = $derived(
+    edit.move === 'order' ? t('moveGroup') : edit.move === 'free' ? t(edit.resize ? 'placeAndResizeGroup' : 'placeGroup') : null,
+  )
+
+  /** 依排法支援的動作，決定標題可以做什麼。 */
+  const titleEdit = ({ id, hidden }: GroupView, isVertical: boolean) =>
+    hidden
+      ? undefined
+      : {
+          move: moveHint === null ? undefined : {
+            hint: moveHint,
+            grab: (event: PointerEvent) => drag.grab(id, 'move', event),
+            onkeydown: (event: KeyboardEvent) => drag.onkeydown(id, event),
+          },
+          direction: edit.direction
+            ? {
+                current: isVertical ? ('vertical' as const) : ('horizontal' as const),
+                turn: () => drag.run({ kind: 'direction', id, direction: isVertical ? 'horizontal' : 'vertical' }),
+              }
+            : undefined,
+        }
+
+  /** 照目前的排法重新開始。 */
+  export const reset = () => drag.run({ kind: 'reset' })
+</script>
+
+<div
+  class={['cards', { auto: height === null, sorting: drag.active }]}
+  data-cards
+  style:--height={height === null ? undefined : `${height}px`}
+  bind:this={cards}
+  {@attach watchSize}
+>
+  {#if editor.active && layout.guides}
+    <div
+      class="guides"
+      data-guides
+      style:--columns={layout.guides.columns}
+      style:--row={`${layout.guides.rowHeight}px`}
+    ></div>
+  {/if}
+  {#each panel.groups as group (group.id)}
+    {const { shown, concealed } = $derived(splitFaders(group))}
+    {const form = $derived(layout.forms[group.id] ?? formFor(direction))}
+    <section
+      class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.id === group.id }]}
+      data-group={group.id}
+      data-form={form}
+      data-folded={group.folded ? '' : undefined}
+      aria-label={group.name}
+    >
+      {#if group.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
+      <GroupTitle
+        {group}
+        {concealed}
+        soloButton={settings.soloButton}
+        onmenu={(x, y) => onmenu(group.id, x, y)}
+        ontoggle={() => panel.setFolded([group.id], !group.folded)}
+        edit={editor.active ? titleEdit(group, form === 'strips') : undefined}
+      />
+      <OutputGroup
+        {group}
+        channels={shown}
+        direction={form === 'strips' ? 'vertical' : 'horizontal'}
+        look={settings}
+        effects={settings.effects}
+        {events}
+        compact
+        folded={group.folded}
+      />
+      {#if edit.resize && !group.hidden}
+        <span
+          class="handle"
+          data-resize
+          title={t('resizeGroup')}
+          role="presentation"
+          onpointerdown={(event) => drag.grab(group.id, 'resize', event)}
+        ></span>
+      {/if}
+    </section>
+  {/each}
+  {#if drag.drop}
+    {const { x, y, width, height } = $derived(drag.drop)}
+    <div
+      class="drop"
+      data-drop
+      style:left="{x}px"
+      style:top="{y}px"
+      style:width="{width}px"
+      style:height="{height}px"
+    ></div>
+  {/if}
+</div>
+
+<style>
+  /* 每張卡片的位置與大小由排法算出，見 overview-layout.svelte.ts */
+  .cards {
+    position: relative;
+  }
+
+  /* 從最上面開始排；比 MainView 讓內容垂直置中的規則優先 */
+  div.cards {
+    margin-block: 0 auto;
+  }
+
+  .card {
+    container: card / inline-size;
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--panel);
+
+    > :global(.group) {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+
+    &.hidden {
+      border-style: dashed;
+
+      > :global(:not(:first-child)) {
+        opacity: 0.45;
+      }
+    }
+
+    /* 外框移動時，內容維持最後的大小，超出的部分先不顯示 */
+    &:global([data-gliding]) {
+      overflow: clip;
+    }
+  }
+
+  .card[data-folded] {
+    padding-bottom: 6px;
+  }
+
+  /* 直向：推桿跟著卡片拉高，通常至少 150px；排法給的高度較矮時才縮短 */
+  .strips {
+    --fader-flex: 1 1 150px;
+    --fader-min: 56px;
+  }
+
+  .cards:not(.auto) .strips {
+    --fader-flex: none;
+    --fader-min: 0;
+    --fader-height: var(--height);
+  }
+
+  /* 橫向：每一列平均分到多出來的高度；排法給的高度較矮時在卡片裡捲動 */
+  .rows {
+    > :global(.group) {
+      display: flex;
+      flex-direction: column;
+    }
+
+    &:global([data-short]) > :global(.group) {
+      overflow: hidden auto;
+    }
+
+    :global([data-row]) {
+      flex: 1 0 auto;
+    }
+  }
+
+  .auto .rows :global([data-row]) {
+    max-height: 76px;
+  }
+
+  .cards:not(.auto) .rows {
+    --row-height: var(--height);
+    --master-row-height: calc(var(--height) + 10px);
+  }
+
+  /* 側欄的一行：比折疊的橫向群組更窄更矮，但仍顯示音量 */
+  .card.line {
+    --folded-columns: minmax(0, 1fr) 34px 30px;
+    --folded-height: 32px;
+    --folded-level: grid;
+    --folded-title-margin: 0;
+
+    padding: 5px 8px;
+  }
+
+  @container card (max-width: 145px) {
+    .card[data-folded] {
+      padding-inline: 4px;
+    }
+  }
+
+  .dragging {
+    z-index: 5;
+    opacity: 0.9;
+    box-shadow: 0 14px 34px rgb(0 0 0 / 0.67);
+    pointer-events: none;
+  }
+
+  .sorting {
+    cursor: grabbing;
+  }
+
+  .guides {
+    position: absolute;
+    inset: 0;
+    /* 欄與列之間都隔著群組的間距，見 overview-layout.svelte.ts 的 GAP */
+    --pitch: calc((100% + 10px) / var(--columns));
+
+    background:
+      linear-gradient(90deg, rgb(150 172 214 / 0.09) calc(100% - 10px), transparent 0) 0 0 /
+      var(--pitch) calc(var(--row) + 10px);
+    mask: linear-gradient(#000 var(--row), transparent 0) 0 0 / 100% calc(var(--row) + 10px);
+    pointer-events: none;
+  }
+
+  .drop {
+    position: absolute;
+    z-index: 4;
+    border: 2px solid var(--live);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--live) 18%, transparent);
+    pointer-events: none;
+  }
+
+  .handle {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 3;
+    width: 22px;
+    height: 22px;
+    opacity: 0.7;
+    cursor: nwse-resize;
+    touch-action: none;
+
+    &:hover {
+      opacity: 1;
+    }
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 5px;
+      bottom: 5px;
+      width: 8px;
+      height: 8px;
+      border: solid var(--text);
+      border-width: 0 2px 2px 0;
+    }
+  }
+</style>

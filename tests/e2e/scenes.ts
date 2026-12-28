@@ -31,6 +31,8 @@ export interface Scene {
   click?: { mockup: string; ours: string; button?: 'right' }
   /** 容許的不同像素數，沒寫時見 mockup.spec.ts。 */
   allowedPixels?: number
+  /** 下方工具列兩邊原本就不同，這個畫面不比對它。 */
+  withoutToolbar?: true
 }
 
 /** 左右不同、沒有過載。 */
@@ -125,13 +127,12 @@ export const SCENES: Scene[] = [
     ours: () => window.panel.updateSettings({ view: 'overview' }),
   },
   {
-    // 每列 4 組時卡片很窄，推桿改成兩行排列
-    name: 'overview-horizontal-four-columns',
-    width: 760,
-    height: 700,
+    name: 'overview-horizontal-pack',
+    width: 1180,
+    height: 800,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { view: 'all', cols: '4' }),
-    ours: () => window.panel.updateSettings({ view: 'overview', columns: 4 }),
+    mockup: () => Object.assign(window.mockup.state, { view: 'all', lay: 'pack' }),
+    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'pack' }),
   },
   {
     name: 'overview-vertical-narrow',
@@ -145,15 +146,15 @@ export const SCENES: Scene[] = [
     ours: () => window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } }),
   },
   {
-    name: 'overview-vertical-two-columns',
+    name: 'overview-vertical-pack',
     width: 760,
     height: 900,
     levels: LEVELS,
     mockup: () => {
-      Object.assign(window.mockup.state, { view: 'all', cols: '2' })
+      Object.assign(window.mockup.state, { view: 'all', lay: 'pack' })
       window.mockup.state.dirs.all = 'v'
     },
-    ours: () => window.panel.updateSettings({ view: 'overview', columns: 2, directions: { overview: 'vertical' } }),
+    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'pack', directions: { overview: 'vertical' } }),
   },
   {
     name: 'overview-vertical-fixed-height',
@@ -166,7 +167,7 @@ export const SCENES: Scene[] = [
     },
     ours: () =>
       window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' }, heights: { vertical: 300 } }),
-    click: { mockup: 'body', ours: '[aria-label="推桿高度"]' },
+    click: { mockup: 'body', ours: '[data-opens=layout]' },
     // 視窗的陰影蓋到畫面切換按鈕，圖示的位置差異比平常多
     allowedPixels: 220,
   },
@@ -231,18 +232,73 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'fold-four-columns',
-    width: 760,
+    name: 'fold-horizontal-side',
+    width: 1180,
+    height: 800,
+    levels: LEVELS,
+    mockup: () => {
+      const { state } = window.mockup
+      Object.assign(state, { view: 'all', lay: 'side' })
+      for (const output of state.outs) output.fold = ['dac', 'vmic'].includes(output.id)
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview', layout: 'side' })
+      window.panel.setFolded(['dac', 'vmic'], true)
+    },
+  },
+  {
+    // 側欄的折疊群組固定是橫向的一行，和旁邊的直向推桿同時出現
+    name: 'fold-vertical-side',
+    width: 1180,
+    height: 800,
+    levels: MANY,
+    // 同時有直向與橫向的音量表，邊緣的平滑差異比平常多
+    allowedPixels: 230,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      const { state } = window.mockup
+      Object.assign(state, { view: 'all', lay: 'side' })
+      state.dirs.all = 'v'
+      for (const output of state.outs) output.fold = !['dac', 'win', 'ws'].includes(output.id)
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.updateSettings({ view: 'overview', layout: 'side', directions: { overview: 'vertical' } })
+      const shown = ['dac', 'win', 'ws']
+      window.panel.setFolded(window.panel.groups.map(({ id }) => id).filter((id) => !shown.includes(id)), true)
+    },
+  },
+  {
+    // 視窗太窄時，側欄改放在上面
+    name: 'fold-side-narrow',
+    width: 540,
     height: 700,
     levels: LEVELS,
     mockup: () => {
       const { state } = window.mockup
-      Object.assign(state, { view: 'all', cols: '4' })
+      Object.assign(state, { view: 'all', lay: 'side' })
       for (const output of state.outs) output.fold = output.id !== 'win'
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', columns: 4 })
+      window.panel.updateSettings({ view: 'overview', layout: 'side' })
       window.panel.setFolded(['dac', 'vmic', 'phone'], true)
+    },
+  },
+  {
+    // 編輯時的按鈕間距和模擬頁差 3px
+    name: 'edit-overview',
+    width: 1180,
+    height: 800,
+    levels: LEVELS,
+    withoutToolbar: true,
+    mockup: () => {
+      const { state } = window.mockup
+      Object.assign(state, { view: 'all', edit: true })
+      state.dirs.all = 'v'
+    },
+    ours: () => {
+      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.panel.editor.enter()
     },
   },
   {

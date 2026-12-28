@@ -1,0 +1,491 @@
+/** 總覽的排法：選擇、排列、編輯與備援。 */
+import type { Page } from '@playwright/test'
+import { openWithFakes } from './fake-layouts.ts'
+import { arranged, chooseLayout, expect, test } from './fixtures.ts'
+
+test.use({ viewport: { width: 1180, height: 800 } })
+
+const card = (page: Page, id: string) => page.locator(`[data-group=${id}]`)
+const grip = (page: Page, id: string) => card(page, id).locator('[data-group-grip]')
+const shownOrder = (page: Page) =>
+  page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).dataset.group!))
+const openPopup = (page: Page) => page.getByRole('button', { name: '總覽排法' }).click()
+
+const overview = (page: Page, direction: 'vertical' | 'horizontal') =>
+  page.evaluate((to) => window.panel.updateSettings({ view: 'overview', directions: { overview: to } }), direction)
+
+/** 記下之後送到核心的操作。 */
+const recordRequests = (page: Page) =>
+  page.evaluateHandle(() => {
+    const sent: { method: string; params: unknown }[] = []
+    const { fakeCore } = window
+    const request = fakeCore.request.bind(fakeCore)
+    fakeCore.request = (method, params) => {
+      sent.push({ method, params: structuredClone(params) })
+      return request(method, params)
+    }
+    return sent
+  })
+
+/** 找出重疊、超出，或內容被切掉的群組。 */
+async function findProblems(page: Page): Promise<string[]> {
+  await arranged(page)
+  return page.evaluate(() => {
+    const view = document.querySelector('.view')!
+    const area = view.getBoundingClientRect()
+    const problems = view.scrollWidth > view.clientWidth + 1 ? ['出現橫向捲軸'] : []
+    const cards = [...view.querySelectorAll<HTMLElement>('.card')].map((element) => ({
+      element,
+      id: element.dataset.group!,
+      box: element.getBoundingClientRect(),
+    }))
+    for (const [index, { element, id, box }] of cards.entries()) {
+      if (box.left < area.left - 1 || box.right > area.left + view.clientWidth + 1) problems.push(`${id} 超出區域`)
+      if (element.scrollHeight > element.clientHeight + 1) problems.push(`${id} 少了 ${element.scrollHeight - element.clientHeight}px`)
+      for (const other of cards.slice(index + 1)) {
+        const [a, b] = [box, other.box]
+        if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) {
+          problems.push(`${id} 和 ${other.id} 重疊`)
+        }
+      }
+    }
+    return problems
+  })
+}
+
+for (const [name, prepare] of [
+  ['4 個輸出', () => {}],
+  ['12 個輸出', () => window.fakeCore.addManyOutputs()],
+  [
+    '沒有應用程式',
+    async () => {
+      window.fakeCore.addManyOutputs()
+      for (const { id, master } of Object.values(window.panel.snapshot.faders)) {
+        if (!master) await window.fakeCore.request('fader.update', { id, hidden: true })
+      }
+    },
+  ],
+] as [string, () => void | Promise<void>][]) {
+  test(`${name}_每種排法、方向、大小與折疊都不重疊、不被切掉`, async ({ page }) => {
+    await page.evaluate(prepare)
+    for (const direction of ['vertical', 'horizontal'] as const) {
+      await overview(page, direction)
+      for (const [width, height] of [[620, 520], [1180, 800]]) {
+        await page.setViewportSize({ width, height })
+        for (const layout of ['pack', 'fill', 'side', 2] as const) {
+          await chooseLayout(page, layout)
+          for (const folded of ['none', 'some', 'all']) {
+            await page.evaluate((which) => {
+              const ids = window.panel.groups.map(({ id }) => id)
+              const wanted = (index: number) => which === 'all' || (which === 'some' && index % 2 === 0)
+              window.panel.setFolded(ids.filter((_, index) => wanted(index)), true)
+              window.panel.setFolded(ids.filter((_, index) => !wanted(index)), false)
+            }, folded)
+            expect(await findProblems(page), `${direction} ${width} ${layout} 折疊 ${folded}`).toEqual([])
+          }
+        }
+      }
+    }
+  })
+}
+
+test.describe('排法面板', () => {
+  test.beforeEach(({ page }) => overview(page, 'vertical'))
+
+  test('選排法與選項_馬上改變並存到設定，各種排法的選項分開記住', async ({ panel, page }) => {
+    await openPopup(page)
+    const popup = page.getByRole('group', { name: '總覽排法' })
+    await expect(popup.getByRole('button', { name: '填滿空間' })).toHaveAttribute('aria-pressed', 'true')
+    await popup.getByRole('button', { name: '靠左貼齊' }).click()
+    await popup.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '1' }).click()
+    await popup.getByRole('group', { name: '對齊' }).getByRole('button', { name: '靠右' }).click()
+    await arranged(page)
+    const lefts = await page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
+    expect(new Set(lefts).size).toBe(4)
+    await popup.getByRole('button', { name: '收合側欄' }).click()
+    await expect(popup.getByRole('group', { name: '對齊' })).toHaveCount(0)
+    await popup.getByRole('button', { name: '右側' }).click()
+    const { layout, layoutOptions } = (await panel.core()).settings
+    expect(layout).toBe('side')
+    expect(layoutOptions).toEqual({ pack: { columns: '1', align: 'right' }, side: { side: 'right' } })
+  })
+
+  for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
+    test(`語言 ${language}_最小的視窗也放得下每種排法的選項`, async ({ page }) => {
+      await page.setViewportSize({ width: 400, height: 520 })
+      await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
+      await page.locator('[data-opens=layout]').click()
+      const popup = page.locator('[data-popup]')
+      for (const index of [0, 1, 2]) {
+        await popup.locator('.layouts button').nth(index).click()
+        await expect(popup).toBeInViewport({ ratio: 1 })
+        const cut = await popup.evaluate((element) =>
+          [element, ...element.querySelectorAll('*')]
+            .filter((one) => one.scrollWidth > one.clientWidth + 1 && one.clientWidth > 0)
+            .map((one) => one.outerHTML.slice(0, 200)),
+        )
+        expect(cut, `第 ${index + 1} 種`).toEqual([])
+      }
+    })
+  }
+})
+
+test.describe('換順序的排法', () => {
+  const ORDER = ['dac', 'win', 'vmic', 'phone']
+
+  test.beforeEach(async ({ panel, page }) => {
+    await overview(page, 'vertical')
+    await panel.startEditing()
+    await arranged(page)
+  })
+
+  /** 按住標題的空白處，移到另一個群組上。 */
+  async function dragOnto(page: Page, from: string, to: string) {
+    const [a, b] = [(await card(page, from).boundingBox())!, (await card(page, to).boundingBox())!]
+    await page.mouse.move(a.x + a.width - 20, a.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width / 2, b.y + 60, { steps: 8 })
+    return { x: b.x + b.width / 2, y: b.y + 60 }
+  }
+
+  test('拖曳標題_其他群組讓位，自己跟著滑鼠；放開後只送出一次，也不會折疊', async ({ panel, page }) => {
+    const sent = await recordRequests(page)
+    const at = await dragOnto(page, 'vmic', 'dac')
+    await arranged(page)
+    expect(await shownOrder(page)).toEqual(['vmic', 'dac', 'win', 'phone'])
+    const box = (await card(page, 'vmic').boundingBox())!
+    expect(at.x).toBeGreaterThan(box.x)
+    expect(at.x).toBeLessThan(box.x + box.width)
+    expect((await panel.core()).groupOrder).toEqual(ORDER)
+    await page.mouse.up()
+    await expect.poll(async () => (await panel.core()).groupOrder).toEqual(['vmic', 'dac', 'win', 'phone'])
+    const changes = (await sent.jsonValue()).filter(({ method }) => method.startsWith('group.'))
+    expect(changes).toEqual([{ method: 'group.arrange', params: { layout: 'fill', order: ['vmic', 'dac', 'win', 'phone'], data: {} } }])
+    expect(await findProblems(page)).toEqual([])
+    await expect(card(page, 'vmic')).not.toHaveAttribute('data-folded')
+  })
+
+  test('拖曳中按 Esc_回到原本的順序且仍在編輯', async ({ panel, page }) => {
+    await dragOnto(page, 'phone', 'dac')
+    await expect.poll(() => shownOrder(page)).toEqual(['phone', 'dac', 'win', 'vmic'])
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect.poll(() => shownOrder(page)).toEqual(ORDER)
+    expect((await panel.core()).groupOrder).toEqual(ORDER)
+    await expect(page.getByRole('button', { name: '完成' })).toBeVisible()
+    expect(await findProblems(page)).toEqual([])
+  })
+
+  test('在圓點按方向鍵_連續移動並保留焦點', async ({ panel, page }) => {
+    await grip(page, 'dac').focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(async () => (await panel.core()).groupOrder).toEqual(['win', 'vmic', 'dac', 'phone'])
+    await expect(grip(page, 'dac')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(async () => (await panel.core()).groupOrder).toEqual(['win', 'dac', 'vmic', 'phone'])
+  })
+
+  test('點標題_仍然折疊；完成編輯後沒有圓點，拖曳也不換順序', async ({ panel, page }) => {
+    await card(page, 'win').getByRole('heading').click()
+    await expect(card(page, 'win')).toHaveAttribute('data-folded')
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(page.locator('[data-group-grip]')).toHaveCount(0)
+    await dragOnto(page, 'vmic', 'dac')
+    await page.mouse.up()
+    expect((await panel.core()).groupOrder).toEqual(ORDER)
+  })
+
+  test('隱藏的群組_排在其他群組下面且不能移動，其他群組的位置不受影響', async ({ page }) => {
+    const top = (id: string) => card(page, id).evaluate((one) => (one as HTMLElement).offsetTop)
+    await page.evaluate(() => window.panel.editor.setHidden('dac', true))
+    expect(await findProblems(page)).toEqual([])
+    expect(await shownOrder(page)).toEqual(['win', 'vmic', 'phone', 'dac'])
+    expect(await top('dac')).toBeGreaterThan(await top('phone'))
+    await expect(grip(page, 'dac')).toHaveCount(0)
+    await expect(card(page, 'dac').getByRole('button', { name: '重新顯示' })).toBeVisible()
+  })
+})
+
+test('換排法時播放動畫_推桿不變形也不超出外框；減少動態時直接到定位', async ({ page }) => {
+  // 視窗夠大，填滿時群組會變高也變寬
+  await page.setViewportSize({ width: 1900, height: 1000 })
+  await overview(page, 'vertical')
+  await arranged(page)
+  /** 換排法後每個畫面都量一次；回傳播放中的外框動畫數量與推桿改變過的大小。 */
+  const watch = (layout: string) =>
+    page.evaluate(async (to) => {
+      const strips = () => new Map([...document.querySelectorAll<HTMLElement>('.view [data-strip]')].map((one) => [one.dataset.channel!, `${one.offsetWidth} ${one.offsetHeight}`]))
+      window.panel.updateSettings({ layout: to })
+      await new Promise((done) => requestAnimationFrame(done))
+      const moving = [...document.querySelectorAll('.card')].filter((one) => one.getAnimations().length > 0).length
+      const first = strips()
+      const changed = new Set<string>()
+      for (let frame = 0; frame < 20; frame++) {
+        await new Promise((done) => requestAnimationFrame(done))
+        for (const [id, size] of strips()) if (first.get(id) !== size) changed.add(id)
+      }
+      return { moving, changed: [...changed] }
+    }, layout)
+  const { moving, changed } = await watch('pack')
+  expect(moving).toBe(4)
+  expect(changed).toEqual([])
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await watch('fill')).toEqual({ moving: 0, changed: [] })
+})
+
+test('音量表更新與調整音量_不重新排列', async ({ panel, page }) => {
+  await page.evaluate(() => window.fakeCore.addManyOutputs())
+  await overview(page, 'vertical')
+  await arranged(page)
+  const touched = await page.evaluateHandle(() => {
+    const seen: string[] = []
+    const observer = new MutationObserver((records) => seen.push(...records.map(({ target }) => (target as Element).className)))
+    for (const one of document.querySelectorAll('.view, .cards, .card')) observer.observe(one, { attributes: true })
+    return seen
+  })
+  await panel.slider('f1').press('ArrowUp')
+  await expect(panel.level('f1')).toHaveValue('-11.0')
+  await page.waitForTimeout(500)
+  // 過載時只有推桿自己變色
+  expect(await touched.jsonValue()).toEqual([])
+})
+
+test.describe('主程式提供給排法的動作', () => {
+  const cell = async (page: Page, id: string) =>
+    page.evaluate(async (group) => (await window.fakeCore.request('state.get', {})).groups[group].layoutData['test-cells'], id)
+  const shared = (page: Page) =>
+    page.evaluate(async () => (await window.fakeCore.request('state.get', {})).layoutShared['test-cells'])
+  /** 群組在內容區的位置與大小。 */
+  const boxOf = (page: Page, id: string) =>
+    card(page, id).evaluate((one: HTMLElement) => ({ x: one.offsetLeft, y: one.offsetTop, width: one.offsetWidth, height: one.offsetHeight }))
+
+  test.beforeEach(async ({ panel, page }) => {
+    await openWithFakes(page)
+    await overview(page, 'horizontal')
+    await page.evaluate(() => window.panel.updateSettings({ layout: 'test-cells' }))
+    await panel.startEditing()
+    await arranged(page)
+  })
+
+  test('自由移動_依滑鼠的距離放到新位置，標出會放在哪裡，放開後只存一次', async ({ page }) => {
+    // 整個群組都在畫面裡，拖曳時才不會捲動
+    await page.setViewportSize({ width: 1180, height: 1500 })
+    await arranged(page)
+    await expect(page.locator('[data-guides]')).toBeVisible()
+    const sent = await recordRequests(page)
+    const before = await boxOf(page, 'win')
+    expect(before).toMatchObject({ x: 0, y: 450 })
+    const from = (await grip(page, 'win').boundingBox())!
+    await page.mouse.move(from.x + 5, from.y + 5)
+    await page.mouse.down()
+    // 每列 40 + 10px；往上 2 列，途中經過其他地方
+    await page.mouse.move(from.x + 300, from.y + 200, { steps: 4 })
+    await page.mouse.move(from.x + 5, from.y + 5 - 96, { steps: 4 })
+    await arranged(page)
+    const drop = await page.locator('[data-drop]').evaluate((one: HTMLElement) => one.offsetTop)
+    expect([await cell(page, 'win'), await shared(page)]).toEqual([undefined, undefined])
+    await page.mouse.up()
+    await expect.poll(() => cell(page, 'win')).toEqual({ x: 0, y: 7, w: 8, h: 8, vertical: false })
+    expect(await shared(page)).toEqual({ latest: 'win' })
+    await arranged(page)
+    // 最後調整的優先，和它重疊的往下移
+    expect((await boxOf(page, 'win')).y).toBe(drop)
+    expect((await boxOf(page, 'dac')).y).toBeGreaterThan(drop)
+    await expect(page.locator('[data-drop]')).toHaveCount(0)
+    expect((await sent.jsonValue()).filter(({ method }) => method === 'group.arrange')).toHaveLength(1)
+    expect(await findProblems(page)).toEqual([])
+  })
+
+  test('拖曳右下角調整大小_按 Esc 恢復，放開後存檔', async ({ page }) => {
+    const { width } = await boxOf(page, 'dac')
+    const drag = async () => {
+      const handle = (await card(page, 'dac').locator('[data-resize]').boundingBox())!
+      await page.mouse.move(handle.x + 10, handle.y + 10)
+      await page.mouse.down()
+      await page.mouse.move(handle.x + 10 - width / 2, handle.y + 10 - 100, { steps: 5 })
+      await arranged(page)
+    }
+    await drag()
+    expect((await boxOf(page, 'dac')).width).toBeLessThan(width * 0.6)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await arranged(page)
+    expect((await boxOf(page, 'dac')).width).toBe(width)
+    expect([await cell(page, 'dac'), await shared(page)]).toEqual([undefined, undefined])
+    await drag()
+    await page.mouse.up()
+    await expect.poll(() => cell(page, 'dac')).toEqual({ x: 0, y: 0, w: 4, h: 6, vertical: false })
+  })
+
+  test('排法給的高度比內容矮_橫向在群組裡捲動，直向縮短推桿，都不會被切掉', async ({ panel, page }) => {
+    const request = (vertical: boolean) =>
+      page.evaluate(
+        (is) => window.fakeCore.request('group.arrange', { layout: 'test-cells', data: { dac: { x: 0, y: 0, w: 8, h: is ? 5 : 3, vertical: is } } }),
+        vertical,
+      )
+    await request(false)
+    await arranged(page)
+    await panel.slider('dac').scrollIntoViewIfNeeded()
+    const cardBox = (await card(page, 'dac').boundingBox())!
+    const slider = (await panel.slider('dac').boundingBox())!
+    expect(cardBox.height).toBe(140)
+    expect(slider.y + slider.height).toBeLessThanOrEqual(cardBox.y + cardBox.height)
+    await request(true)
+    expect(await findProblems(page)).toEqual([])
+    expect((await panel.slider('f1').boundingBox())!.height).toBeLessThan(100)
+  })
+
+  test('推桿的狀態改變_排法收到新的內容；折疊時仍列出全部，不含隱藏的', async ({ page }) => {
+    const faders = () => page.evaluate(() => window.layoutInput!.groups[0].faders)
+    const plain = { muted: false, soloed: false, idle: false, missing: false }
+    const before = await faders()
+    expect(before.map(({ id }) => id)).toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
+    expect(before[4]).toEqual({ ...plain, id: 'dac', master: true })
+    await page.evaluate(async () => {
+      await window.fakeCore.request('fader.mute', { id: 'f1', mute: true })
+      await window.fakeCore.request('fader.solo', { id: 'f2', solo: true })
+    })
+    const changed = [{ ...before[0], muted: true }, { ...before[1], soloed: true }]
+    await expect.poll(faders).toEqual([...changed, ...before.slice(2)])
+    await page.evaluate(async () => {
+      await window.fakeCore.request('fader.update', { id: 'f3', hidden: true })
+      window.panel.setFolded(['dac'], true)
+    })
+    await expect.poll(faders).toEqual([...changed, before[3], before[4]])
+    expect(await page.evaluate(() => window.layoutInput!.groups[0].folded)).toBe(true)
+  })
+
+  test('方向鍵移動、Shift 加方向鍵調整大小_連續按都算數，焦點留在圓點', async ({ page }) => {
+    await grip(page, 'phone').focus()
+    for (const key of ['Shift+ArrowLeft', 'Shift+ArrowLeft', 'ArrowRight', 'ArrowDown', 'Shift+ArrowDown']) await page.keyboard.press(key)
+    await expect.poll(() => cell(page, 'phone')).toEqual({ x: 1, y: 28, w: 6, h: 9, vertical: false })
+    await expect(grip(page, 'phone')).toBeFocused()
+  })
+
+  test('單獨改變一個群組的方向_其他群組不變，再按一次換回來', async ({ page }) => {
+    const turn = card(page, 'vmic').getByRole('button', { name: /^虛擬麥克風：方向 \(/ })
+    await turn.click()
+    await expect(card(page, 'vmic')).toHaveAttribute('data-form', 'strips')
+    await expect(card(page, 'dac')).toHaveAttribute('data-form', 'rows')
+    expect(await cell(page, 'vmic')).toMatchObject({ vertical: true })
+    expect(await findProblems(page)).toEqual([])
+    await turn.click()
+    await expect(card(page, 'vmic')).toHaveAttribute('data-form', 'rows')
+    await expect(card(page, 'vmic')).not.toHaveAttribute('data-folded')
+  })
+
+  test('重新開始_清掉這種排法存的內容；只在編輯時提供', async ({ page }) => {
+    await grip(page, 'dac').press('Shift+ArrowLeft')
+    await expect.poll(() => cell(page, 'dac')).toBeDefined()
+    await openPopup(page)
+    await page.getByRole('button', { name: '重新開始排列' }).click()
+    await expect.poll(() => cell(page, 'dac')).toBeUndefined()
+    expect(await shared(page)).toBeUndefined()
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '完成' }).click()
+    await openPopup(page)
+    await expect(page.getByRole('button', { name: '重新開始排列' })).toHaveCount(0)
+    await expect(page.locator('[data-guides], [data-resize]')).toHaveCount(0)
+  })
+
+  test('開關與數字選項_改變後重新排列；不適用推桿高度時不顯示', async ({ page }) => {
+    await openPopup(page)
+    await expect(page.getByRole('slider', { name: '推桿高度' })).toHaveCount(0)
+    await page.getByRole('checkbox', { name: '反過來' }).check()
+    await page.getByRole('slider', { name: '內縮' }).fill('40')
+    await arranged(page)
+    expect(await boxOf(page, 'phone')).toMatchObject({ x: 40, y: 0 })
+  })
+
+  test('用存檔的內容重新開啟_排列相同；復原成調整前的內容後回到原位', async ({ page }) => {
+    const all = async () => {
+      await arranged(page)
+      return Promise.all(['dac', 'win', 'vmic', 'phone'].map((id) => boxOf(page, id)))
+    }
+    const original = await all()
+    for (const key of ['ArrowUp', 'Shift+ArrowLeft']) await grip(page, 'win').press(key)
+    const changed = await all()
+    expect(changed).not.toEqual(original)
+    const data = { win: await cell(page, 'win') }
+    // 和存檔一樣轉成文字
+    const saved = JSON.stringify({ layout: 'test-cells', data, shared: await shared(page) })
+    await openWithFakes(page)
+    await overview(page, 'horizontal')
+    await page.evaluate((change) => {
+      window.panel.updateSettings({ layout: 'test-cells' })
+      window.panel.editor.enter()
+      return window.fakeCore.request('group.arrange', JSON.parse(change))
+    }, saved)
+    expect(await all()).toEqual(changed)
+    await page.evaluate(() => window.fakeCore.request('group.arrange', { layout: 'test-cells', data: { win: null }, shared: null }))
+    expect(await all()).toEqual(original)
+  })
+
+  test('存檔的內容看不懂_照樣排得出來，也不提示', async ({ page }) => {
+    await page.evaluate(() =>
+      window.fakeCore.request('group.arrange', { layout: 'test-cells', data: { dac: 'x', win: { x: 1 }, vmic: [] }, shared: [7] }),
+    )
+    expect(await findProblems(page)).toEqual([])
+    await expect(page.locator('[data-guides]')).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: '排不出' })).toHaveCount(0)
+  })
+
+  test('換成別種排法再換回來_維持使用者排的位置', async ({ page }) => {
+    await grip(page, 'dac').press('Shift+ArrowLeft')
+    await arranged(page)
+    const before = await boxOf(page, 'dac')
+    for (const layout of ['fill', 'test-cells']) await page.evaluate((to) => window.panel.updateSettings({ layout: to }), layout)
+    await arranged(page)
+    expect(await boxOf(page, 'dac')).toEqual(before)
+  })
+})
+
+test.describe('排法不能用', () => {
+  const choose = (page: Page, id: string) => page.evaluate((to) => window.panel.updateSettings({ layout: to }), id)
+  const lefts = (page: Page) => page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).getBoundingClientRect().toJSON()))
+
+  test.beforeEach(async ({ page }) => {
+    await openWithFakes(page)
+    await overview(page, 'vertical')
+  })
+
+  for (const [id, name] of [['test-throws', 'Throws'], ['test-overlaps', 'Overlaps']]) {
+    test(`${name}_改用靠左貼齊並提示一次，設定維持原樣`, async ({ panel, page }) => {
+      await page.clock.install()
+      await chooseLayout(page, 'pack')
+      await arranged(page)
+      const expected = await lefts(page)
+      await choose(page, id)
+      const notice = page.getByRole('status').filter({ hasText: `「${name}」排不出目前的畫面` })
+      await expect(notice).toBeVisible()
+      await arranged(page)
+      expect(await lefts(page)).toEqual(expected)
+      expect((await panel.core()).settings.layout).toBe(id)
+      await page.clock.runFor(7000)
+      await page.setViewportSize({ width: 1000, height: 800 })
+      await arranged(page)
+      expect(await findProblems(page)).toEqual([])
+      await expect(notice).toHaveCount(0)
+    })
+  }
+
+  test('算太久_之後不再執行', async ({ page }) => {
+    await choose(page, 'test-slow')
+    await expect(page.getByRole('status').filter({ hasText: 'Slow' })).toBeVisible()
+    for (const width of [1000, 900]) await page.setViewportSize({ width, height: 800 })
+    expect(await findProblems(page)).toEqual([])
+    expect(await page.evaluate(() => window.slowRuns)).toBe(1)
+  })
+
+  test('存檔的代號不認得_用填滿空間顯示，不提示也不改設定', async ({ panel, page }) => {
+    await chooseLayout(page, 'fill')
+    await arranged(page)
+    const expected = await lefts(page)
+    await choose(page, 'from-the-future')
+    await arranged(page)
+    expect(await lefts(page)).toEqual(expected)
+    await expect(page.getByRole('status').filter({ hasText: '排不出' })).toHaveCount(0)
+    expect((await panel.core()).settings.layout).toBe('from-the-future')
+  })
+})

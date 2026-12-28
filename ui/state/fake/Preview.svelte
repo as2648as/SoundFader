@@ -6,8 +6,8 @@
   import Field from '../../components/base/Field.svelte'
   import IconPicker from '../../components/base/IconPicker.svelte'
   import Segmented from '../../components/base/Segmented.svelte'
-  import Stepper from '../../components/base/Stepper.svelte'
   import SwitchRow from '../../components/base/SwitchRow.svelte'
+  import { LAYOUT_PLUGINS } from '../../layout-plugins/index.ts'
   import type { Settings, SummaryPlace } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
@@ -21,6 +21,7 @@
     languages: navigator.languages,
     nextFrame: (run) => requestAnimationFrame(run),
     now: () => performance.now(),
+    layouts: [...LAYOUT_PLUGINS, ...(window.extraLayouts ?? [])],
   })
   // 截圖比對需要固定的音量，要在開始接收前設定
   if (window.stillLevels) core.holdLevels(window.stillLevels)
@@ -174,22 +175,6 @@
       checked={settings.soloButton}
       onchange={(soloButton) => panel.updateSettings({ soloButton })}
     />
-    <SwitchRow
-      label="總覽自動決定每列幾組"
-      checked={settings.columns === null}
-      onchange={(automatic) => panel.updateSettings({ columns: automatic ? null : 2 })}
-    />
-    {#if settings.columns !== null}
-      <Field label="總覽每列幾組" group>
-        <Stepper
-          label="總覽每列幾組"
-          value={settings.columns}
-          canDecrease={settings.columns > 1}
-          canIncrease={settings.columns < 4}
-          onstep={(direction) => panel.updateSettings({ columns: settings.columns! + direction })}
-        />
-      </Field>
-    {/if}
     <Field label="輔助色" group>
       <ColorPicker
         label="輔助色"

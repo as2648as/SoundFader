@@ -1,4 +1,5 @@
 /** 控制接口的格式，和 crates/sf-api 相同。介面其他地方只從這裡取得這些型別。 */
+import type { Json, OptionValue } from '../layout-plugins/api.ts'
 
 /** 單位 dB；JSON 沒有負無限大，所以寫成文字。 */
 export type Db = number | '-inf'
@@ -73,6 +74,8 @@ export interface Group {
   hidden: boolean
   /** 總覽只顯示名稱與總推桿。 */
   folded: boolean
+  /** 總覽的各種排法替這個群組存的內容，以排法的代號為鍵。 */
+  layoutData: Record<string, Json>
   listed: boolean
   availability: Availability
   online: boolean
@@ -233,7 +236,10 @@ export interface Settings {
 
   view: ViewMode
   directions: Record<ViewMode, Direction>
-  columns: number | null
+  /** 總覽的排法；代號可能來自別的版本，不一定認得。 */
+  layout: string
+  /** 使用者改過的選項：排法的代號 → 選項 → 值。 */
+  layoutOptions: Record<string, Record<string, OptionValue>>
   heights: Record<Direction, number | null>
   align: 'left' | 'center' | 'right'
   padsOpen: boolean
@@ -271,7 +277,7 @@ export interface Settings {
 
 /** 更新設定時，巢狀物件也只要寫要改的欄位。 */
 export type SettingsChange = {
-  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'summaries' ? Partial<Settings[K]> : Settings[K]
+  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'layoutOptions' | 'summaries' ? Partial<Settings[K]> : Settings[K]
 }
 
 /** 什麼時候更新：按了才更新、下次結束時、閒置時自動重新啟動、不自動檢查。 */
@@ -306,6 +312,8 @@ export interface Collections {
 /** 有變時整份送出的項目。 */
 export interface Wholes {
   groupOrder: string[]
+  /** 總覽的各種排法存的共用內容，以排法的代號為鍵。 */
+  layoutShared: Record<string, Json>
   scenes: { id: string; name: string }[]
   sources: Source[]
   settings: Settings
@@ -399,6 +407,11 @@ export interface Methods {
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
   'group.order': [params: { ids: string[] }, result: Nothing]
+  /** 總覽的一次調整：順序與排法存的內容一起換；`data` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。 */
+  'group.arrange': [
+    params: { layout: string; order?: string[]; data?: Record<string, Json>; shared?: Json },
+    result: Nothing,
+  ]
   'group.update': [params: ById & { name?: string | null; hidden?: boolean; folded?: boolean }, result: Nothing]
   'changes.undo': [params: { undo: string }, result: Nothing]
   'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h' | 'mode'> & Partial<PadSetup>, result: ById]

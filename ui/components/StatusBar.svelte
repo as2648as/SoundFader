@@ -16,12 +16,12 @@
     /** 未讀訊息裡有警告，鈴鐺改用黃色。 */
     unreadWarning: boolean
     messagesOpen: boolean
-    heightOpen: boolean
+    layoutOpen: boolean
     outputPosition: Settings['outputPosition']
     positionOpen: boolean
     onmode: (mode: ViewMode) => void
     ondirection: (direction: Direction) => void
-    onheight: () => void
+    onlayout: () => void
     onposition: () => void
     onedit: () => void
     onsettings: () => void
@@ -38,12 +38,12 @@
     unread,
     unreadWarning,
     messagesOpen,
-    heightOpen,
+    layoutOpen,
     outputPosition,
     positionOpen,
     onmode,
     ondirection,
-    onheight,
+    onlayout,
     onposition,
     onedit,
     onsettings,
@@ -80,15 +80,15 @@
     {#if mode === 'overview'}
       <button
         type="button"
-        class="tool height"
-        data-opens="height"
-        aria-expanded={heightOpen}
-        title={t('faderHeight')}
-        aria-label={t('faderHeight')}
-        onclick={onheight}
+        class="tool layout"
+        data-opens="layout"
+        aria-expanded={layoutOpen}
+        title={t('overviewLayout')}
+        aria-label={t('overviewLayout')}
+        onclick={onlayout}
       >
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M8 1.8v12.4M5.2 4.6 8 1.8l2.8 2.8M5.2 11.4 8 14.2l2.8-2.8" />
+          <path d="M2 2.5h5.5v11H2zM9.5 2.5H14v4.5H9.5zM9.5 9H14v4.5H9.5z" />
         </svg>
       </button>
     {:else}
@@ -326,7 +326,7 @@
   }
 
   @container panel (max-width: 520px) {
-    .editing :is(.height, .bell) {
+    .editing :is(.layout, .bell) {
       display: none;
     }
   }

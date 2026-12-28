@@ -45,7 +45,7 @@ const batches = Array.from({ length: Math.ceil(scenes.length / TABS) }, (_, inde
 
 const browser = await chromium.launch({ ...edge(), headless: true })
 for (const batch of batches) await Promise.all(
-  batch.map(async ({ name, width, height, levels, mockup, click }) => {
+  batch.map(async ({ name, width, height, levels, mockup, click, withoutToolbar }) => {
     const tab = await browser.newPage({ viewport: { width, height }, ...PAGE })
     await tab.clock.setFixedTime(NOW)
     await tab.addInitScript((still) => {
@@ -62,7 +62,8 @@ for (const batch of batches) await Promise.all(
     if (click && click.mockup !== 'body') await tab.click(click.mockup, { button: click.button })
     await tab.mouse.move(0, 0)
     await tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await tab.screenshot({ path: path.join(output, `${name}.png`), ...screenshotOptions })
+    const mask = withoutToolbar ? [tab.locator('.foot')] : []
+    await tab.screenshot({ path: path.join(output, `${name}.png`), mask, ...screenshotOptions })
     await tab.close()
   }),
 )

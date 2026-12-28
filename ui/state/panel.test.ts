@@ -15,12 +15,12 @@ class Recorder implements Connection {
   core = new FakeCore(['zh-TW'])
   sent: [Method, unknown][] = []
   handlers!: ConnectionHandlers
-  /** 設定後，每次 fader.set 都等測試依序放行才執行。 */
+  /** 設定後，每次設定音量與調整排列都等測試依序放行才執行。 */
   waiting: (() => void)[] | null = null
 
   async request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
     this.sent.push([method, params])
-    if (method === 'fader.set' && this.waiting) {
+    if ((method === 'fader.set' || method === 'group.arrange') && this.waiting) {
       const { waiting } = this
       await new Promise<void>((resolve) => waiting.push(resolve))
     }
@@ -381,4 +381,39 @@ test('等待同意的提案內容改變_再次跳出', async () => {
   })
   connection.handlers.changed(change('面板改變了'))
   expect(panel.toast).toMatchObject({ id, body: '面板改變了' })
+})
+
+test('總覽連續調整不同的群組_核心確認前後都看得到兩次的結果', async () => {
+  const { editor } = panel
+  const saved = () => ['dac', 'win'].map((id) => panel.groups.find((group) => group.id === id)!.layoutData)
+  const shown = () => [...saved(), panel.layoutShared]
+  const waiting: (() => void)[] = (connection.waiting = [])
+  editor.arrange('fill', { data: { dac: 1 }, shared: ['a'] }, null)
+  void editor.commitArrangement()
+  editor.arrange('fill', { data: { win: 2 } }, editor.arrangement)
+  void editor.commitArrangement()
+  expect(shown()).toEqual([1, 2, ['a']])
+  for (const confirm of waiting) {
+    confirm()
+    await settle()
+    expect(shown()).toEqual([1, 2, ['a']])
+  }
+  expect(editor.arrangement).toBeNull()
+  expect(shown()).toEqual([1, 2, ['a']])
+})
+
+test('總覽拖曳到一半取消_留下上一次還沒確認的調整', async () => {
+  const { editor } = panel
+  const waiting: (() => void)[] = (connection.waiting = [])
+  editor.arrange('fill', { shared: 1 }, null)
+  void editor.commitArrangement()
+  editor.arrange('fill', { shared: 2 }, editor.arrangement)
+  editor.cancelArrangement()
+  expect(panel.layoutShared).toBe(1)
+  waiting[0]()
+  await settle()
+  editor.arrange('fill', { shared: null }, null)
+  expect(panel.layoutShared).toBeNull()
+  editor.cancelArrangement()
+  expect(panel.layoutShared).toBe(1)
 })

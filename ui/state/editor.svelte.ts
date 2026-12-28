@@ -1,3 +1,4 @@
+import type { Change, Json } from '../layout-plugins/api.ts'
 import { moveItem, rearrange } from '../layout/order.ts'
 import {
   ApiError,
@@ -24,6 +25,16 @@ export type Selection =
   /** 在這一格新增按鈕。 */
   | { kind: 'newPad'; x: number; y: number }
   | { kind: 'deleted'; what: 'fader' | 'pad'; id: string; name: string; undo: string }
+
+/** 總覽還沒存檔的調整。 */
+export interface Arrangement {
+  /** 哪一種排法。 */
+  layout: string
+  order: string[] | undefined
+  data: Record<string, Json>
+  /** 沒有改變時是 undefined；null 是清掉。 */
+  shared: Json | undefined
+}
 
 /** 編輯需要從面板取得的東西。 */
 export interface EditorHost {
@@ -55,6 +66,9 @@ export class Editor {
   #order = $state.raw<{ group: string; ids: string[] } | null>(null)
   /** 拖曳中，或核心還沒確認的輸出順序；只列出同一段的輸出。 */
   #outputs = $state.raw<string[] | null>(null)
+  #arrangement = $state.raw<Arrangement | null>(null)
+  /** 已經送出、還沒確認的那一次。 */
+  #sending: Arrangement | null = null
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -72,6 +86,11 @@ export class Editor {
 
   get outputs() {
     return this.#outputs
+  }
+
+  /** 總覽拖曳中，或已經放開、核心還沒確認的調整。 */
+  get arrangement() {
+    return this.#arrangement
   }
 
   get sources() {
@@ -243,6 +262,37 @@ export class Editor {
     if (index < 0 || !items[index + step]) return
     this.moveOutput(id, items[step < 0 ? index - 1 : index + 2]?.id ?? null, peers)
     return this.commitOutputs()
+  }
+
+  // ---- 總覽的排列 ----
+
+  /**
+   * 先只改畫面，放開後才送出。
+   * `base` 是動作開始時還沒確認的調整；拖曳的每一步都從它算起，不累加。
+   */
+  arrange(layout: string, { order, data, shared }: Change, base: Arrangement | null) {
+    const kept = base?.layout === layout ? base : null
+    this.#arrangement = {
+      layout,
+      order: order ?? kept?.order,
+      data: { ...kept?.data, ...data },
+      shared: shared === undefined ? kept?.shared : shared,
+    }
+  }
+
+  /** 一次動作只送一次，順序與內容才會一起存檔、一起復原。 */
+  async commitArrangement() {
+    const arrangement = this.#arrangement
+    if (!arrangement) return
+    this.#sending = arrangement
+    await this.run(this.host.request('group.arrange', arrangement))
+    if (this.#sending === arrangement) this.#sending = null
+    if (this.#arrangement === arrangement) this.#arrangement = null
+  }
+
+  /** 回到動作開始前；上一次的調整可能還在等核心確認。 */
+  cancelArrangement() {
+    this.#arrangement = this.#sending
   }
 
   /** 復原剛才的刪除，並重新選取它。 */

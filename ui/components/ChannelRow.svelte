@@ -298,9 +298,9 @@
   /* 折疊的群組：推桿盡量長，不受上面各種寬度的排列影響 */
   .compact.folded {
     grid-template-areas: none;
-    grid-template-columns: minmax(0, 1fr) 38px 40px;
+    grid-template-columns: var(--folded-columns, minmax(0, 1fr) 38px 40px);
     gap: 6px;
-    min-height: 40px;
+    min-height: var(--folded-height, 40px);
     padding: 0 2px;
     background: none;
 
@@ -312,10 +312,10 @@
 
   @container card (max-width: 220px) {
     .compact.folded {
-      grid-template-columns: minmax(0, 1fr) 32px;
+      grid-template-columns: var(--folded-columns, minmax(0, 1fr) 32px);
 
       > .level {
-        display: none;
+        display: var(--folded-level, none);
       }
     }
   }

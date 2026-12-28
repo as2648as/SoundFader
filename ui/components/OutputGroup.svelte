@@ -1,28 +1,28 @@
 <script lang="ts">
   import type { Direction } from '../state/api.ts'
-  import type { ChannelEvents, Effects, FaderLook, GroupView } from '../state/view.ts'
+  import type { ChannelEvents, ChannelView, Effects, FaderLook, GroupView } from '../state/view.ts'
   import ChannelRow from './ChannelRow.svelte'
   import ChannelStrip from './ChannelStrip.svelte'
 
   interface Props {
     group: GroupView
+    /** 要顯示的推桿；沒有指定時是全部。 */
+    channels?: ChannelView[]
     look: FaderLook
     effects: Effects
     events: ChannelEvents
     direction: Direction
     /** 單一輸出的尺寸較大，總覽放在卡片內。 */
     compact: boolean
-    /** 只留總推桿。 */
+    /** 總覽折疊的群組。 */
     folded?: boolean
   }
 
-  let { group, look, effects, events, direction, compact, folded = false }: Props = $props()
+  let { group, channels = group.channels, look, effects, events, direction, compact, folded = false }: Props = $props()
 
-  const channels = $derived(
-    folded
-      ? // 看不到的推桿被 AI 改過時，標示在總推桿上
-        group.channels.filter((channel) => channel.isMaster).map((master) => ({ ...master, aiMark: group.aiMark }))
-      : group.channels,
+  // 看不到的推桿被 AI 改過時，標示在總推桿上
+  const marked = $derived(
+    folded ? channels.map((channel) => (channel.isMaster ? { ...channel, aiMark: group.aiMark } : channel)) : channels,
   )
   const twoLines = $derived(channels.some((channel) => channel.titleStyle === 'both'))
 </script>
@@ -32,7 +32,7 @@
   data-rows={direction === 'horizontal' && !folded ? '' : undefined}
   data-two-lines={direction === 'vertical' && twoLines ? '' : undefined}
 >
-  {#each channels as channel (channel.id)}
+  {#each marked as channel (channel.id)}
     {#if direction === 'vertical'}
       <ChannelStrip {channel} {look} {effects} {events} {compact} {folded} />
     {:else}

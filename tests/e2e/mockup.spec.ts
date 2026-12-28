@@ -10,7 +10,7 @@ test.use({ contextOptions: { reducedMotion: PAGE.reducedMotion } })
  */
 const usualPixels = (width: number) => (width <= 440 ? 400 : 200)
 
-for (const { name, width, height, levels, ours, click, allowedPixels = usualPixels(width) } of SCENES) {
+for (const { name, width, height, levels, ours, click, withoutToolbar, allowedPixels = usualPixels(width) } of SCENES) {
   test(`畫面 ${name}_和模擬頁一致`, async ({ page }) => {
     await page.setViewportSize({ width, height })
     await page.clock.setFixedTime(NOW)
@@ -21,6 +21,7 @@ for (const { name, width, height, levels, ours, click, allowedPixels = usualPixe
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await expect(page).toHaveScreenshot(`${name}.png`, {
       ...screenshotOptions,
+      mask: withoutToolbar ? [page.locator('footer')] : [],
       maxDiffPixels: allowedPixels,
       threshold: 0.03,
     })

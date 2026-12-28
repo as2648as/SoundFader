@@ -37,6 +37,27 @@ export class PanelPage {
   }
 }
 
+/** 總覽換一種排法；數字是靠左貼齊每列幾組。 */
+export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 1 | 2 | 3 | 4) =>
+  page.evaluate(
+    (to) =>
+      window.panel.updateSettings({
+        layout: typeof to === 'number' ? 'pack' : to,
+        layoutOptions: { pack: { columns: typeof to === 'number' ? String(to) : 'auto' } },
+      }),
+    choice,
+  )
+
+/** 改變大小、方向或折疊後，下一次繪製才會排好，量位置前要先等；動畫直接跳到最後。 */
+export const arranged = (page: Page) =>
+  page.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame++) await new Promise((done) => requestAnimationFrame(done))
+    for (const animation of document.querySelector('.view')!.getAnimations({ subtree: true })) {
+      if (animation.effect!.getComputedTiming().endTime !== Infinity) animation.finish()
+    }
+    await new Promise((done) => requestAnimationFrame(done))
+  })
+
 /** 每個測試都從同樣的面板開始，並確認過程中沒有任何錯誤，包含被內容安全政策擋下的樣式。 */
 export const test = base.extend<{ panel: PanelPage }>({
   panel: [async ({ page }, use) => {

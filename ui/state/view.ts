@@ -1,5 +1,6 @@
 /** 元件要顯示的內容：由連線層整理好，元件不必認識控制接口的格式。 */
 import type { AiMark } from './ai-marks.ts'
+import type { Json } from '../layout-plugins/api.ts'
 import type { Jump, Settings } from './api.ts'
 
 export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
@@ -52,6 +53,8 @@ export interface GroupView {
   hidden: boolean
   /** 總覽只顯示名稱與總推桿。 */
   folded: boolean
+  /** 目前的排法替它存的內容；拖曳時是還沒存檔的。 */
+  layoutData: Json
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前符合的系統裝置選項，例如預設輸出。 */

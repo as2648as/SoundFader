@@ -1,4 +1,3 @@
-import type { ArrangeInput, Arrangement } from '../layout/arrangements.ts'
 import { extraRowHeight } from '../layout/overview.ts'
 import { showIconsOnly, titleColumnWidth } from '../layout/titles.ts'
 
@@ -8,7 +7,7 @@ const GRIP_WIDTH = 18
 const isCut = (text: Element) => text.scrollWidth > text.clientWidth + 1
 
 /** 量出實際大小，決定橫向名稱欄的寬度，以及空間不足時是否只留圖示。 */
-function fitTitles(view: HTMLElement) {
+export function fitTitles(view: HTMLElement) {
   view.removeAttribute('data-icons-only')
   const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
 
@@ -26,16 +25,11 @@ function fitTitles(view: HTMLElement) {
 
   fitColumn()
   const cut = (parent: Element) => [...parent.querySelectorAll('[data-title-text]')].some(isCut)
+  const strips = [...view.querySelectorAll<HTMLElement>('[data-strip]')]
+  // 總覽的排法可以同時有直向與橫向的群組
   const iconsOnly =
-    rows.length > 0
-      ? showIconsOnly({ layout: 'rows', ...measureRow(rows[0]), truncated: cut(view) })
-      : showIconsOnly({
-          layout: 'strips',
-          strips: [...view.querySelectorAll<HTMLElement>('[data-strip]')].map((strip) => ({
-            width: strip.offsetWidth,
-            truncated: cut(strip),
-          })),
-        })
+    (rows.length > 0 && showIconsOnly({ layout: 'rows', ...measureRow(rows[0]), truncated: rows.some(cut) })) ||
+    showIconsOnly({ layout: 'strips', strips: strips.map((strip) => ({ width: strip.offsetWidth, truncated: cut(strip) })) })
   if (iconsOnly) {
     view.setAttribute('data-icons-only', '')
     fitColumn()
@@ -53,80 +47,16 @@ function measureRow(row: HTMLElement) {
   }
 }
 
-interface RowLine {
-  /** 上緣的位置；同一排的群組相同。 */
-  top: number
-  rows: number
-}
-
-/** 橫向且自動高度時，讓每一列平均分到剩下的空間。`measure` 在列高恢復後才量測。 */
-function stretchRows(view: HTMLElement, measure: () => { height: number; lines: RowLine[] }) {
+/** 單一輸出：決定名稱欄；橫向時每一列平均分到剩下的空間。 */
+export function layOutSingle(view: HTMLElement) {
+  fitTitles(view)
   view.style.removeProperty('--row-height')
   view.style.removeProperty('--master-row-height')
   const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
-  if (rows.length === 0 || view.dataset.height === 'fixed') return
-
-  const { height, lines } = measure()
-  const extra = extraRowHeight(view.clientHeight - height, lines, view.dataset.mode === 'single')
+  const extra = extraRowHeight(view.clientHeight - (view.firstElementChild as HTMLElement).offsetHeight, rows.length)
   const [row, master] = [false, true].map((isMaster) => rows.find((r) => r.hasAttribute('data-master') === isMaster))
   if (row) view.style.setProperty('--row-height', `${row.offsetHeight + extra}px`)
   if (master) view.style.setProperty('--master-row-height', `${master.offsetHeight + extra}px`)
-}
-
-const rowsIn = (element: HTMLElement) => element.querySelectorAll('[data-row]').length
-
-/** 單一輸出：名稱欄與列高。 */
-export function layOutSingle(view: HTMLElement) {
-  fitTitles(view)
-  const content = view.firstElementChild as HTMLElement
-  stretchRows(view, () => ({ height: content.offsetHeight, lines: [{ top: 0, rows: rowsIn(content) }] }))
-}
-
-/**
- * 總覽：先決定寬度，再依寬度量出各群組的高度，最後放到定位。
- * 寬度不受高度影響，所以固定算兩次就會完成，不會反覆重算。
- */
-export function layOutOverview(view: HTMLElement, { arrange }: Arrangement, sizing: Omit<ArrangeInput, 'width' | 'height'>) {
-  const cards = view.querySelector<HTMLElement>('[data-cards]')!
-  const elements = new Map(
-    [...cards.querySelectorAll<HTMLElement>(':scope > [data-group]')].map((card) => [card.dataset.group!, card]),
-  )
-  const isFixed = view.dataset.height === 'fixed'
-  const input = { ...sizing, width: view.clientWidth, height: isFixed ? null : view.clientHeight }
-
-  const { boxes } = arrange(input)
-  for (const [id, card] of elements) {
-    card.style.width = `${boxes[id].width}px`
-    card.style.removeProperty('height')
-  }
-  fitTitles(view)
-  stretchRows(view, () => {
-    const columns = new Set(Object.values(boxes).map(({ x }) => x)).size
-    const tops: number[] = []
-    let height = -input.gap
-    const heights = input.groups.map(({ id }) => elements.get(id)!.offsetHeight)
-    for (let start = 0; start < heights.length; start += columns) {
-      const top = height + input.gap
-      height = top + Math.max(...heights.slice(start, start + columns))
-      tops.push(top)
-    }
-    const lines = input.groups.map(({ id }, index) => ({
-      top: tops[Math.floor(index / columns)],
-      rows: rowsIn(elements.get(id)!),
-    }))
-    return { height, lines }
-  })
-
-  const measured = input.groups.map((group) => ({
-    ...group,
-    natural: { ...group.natural, height: elements.get(group.id)!.offsetHeight },
-  }))
-  const arranged = arrange({ ...input, groups: measured })
-  cards.style.height = `${arranged.height}px`
-  for (const [id, card] of elements) {
-    const { x, y, height } = arranged.boxes[id]
-    Object.assign(card.style, { left: `${x}px`, top: `${y}px`, height: `${height}px` })
-  }
 }
 
 /** 目前畫面上推桿的高度：直向是推桿本身，橫向是整列。 */

@@ -4,16 +4,20 @@
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
   import EditTools from './components/edit/EditTools.svelte'
-  import HeightPopover from './components/HeightPopover.svelte'
+  import LayoutPopover from './components/LayoutPopover.svelte'
   import MainView from './components/MainView.svelte'
   import MessageCenter from './components/MessageCenter.svelte'
   import MessageToast from './components/MessageToast.svelte'
+  import Notice from './components/Notice.svelte'
   import OutputPositionPopover from './components/OutputPositionPopover.svelte'
   import PadMenu from './components/PadMenu.svelte'
   import { flash, highlightScrollbars, measureHeight } from './components/panel-layout.ts'
   import StatusBar from './components/StatusBar.svelte'
   import TitleBar from './components/TitleBar.svelte'
-  import { locale } from './i18n/index.svelte.ts'
+  import { locale, t } from './i18n/index.svelte.ts'
+  import type { LayoutPlugin } from './layout-plugins/api.ts'
+  import { FALLBACK_LAYOUT } from './layout-plugins/index.ts'
+  import { optionsOf, textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
@@ -41,7 +45,7 @@
         anchor: { left: number; top: number; width: number; height: number }
         panel: { width: number; height: number }
       }
-    | { kind: 'height' }
+    | { kind: 'layout' }
     | { kind: 'position' }
     | { kind: 'outputs' }
     | { kind: 'messages' }
@@ -54,6 +58,9 @@
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
+  let mainView = $state<MainView>()
+  /** 排不出來、已經改用備援的排法。 */
+  let failedLayout = $state.raw<LayoutPlugin | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
   let opener: HTMLElement | null = null
 
@@ -118,8 +125,8 @@
     if (!popup) return
     const target = event.target as Element
     if (target.closest('[data-popup], [aria-haspopup], [data-opens]')) return
-    // 調整高度時可以同時操作推桿，看到實際的大小
-    if (popup.kind === 'height' && target.closest('[data-cards]')) return
+    // 選排法時可以同時操作推桿，看到實際的大小
+    if (popup.kind === 'layout' && target.closest('[data-cards]')) return
     close()
   }
 
@@ -194,22 +201,21 @@
       <SettingsView {panel} {scenery} onback={toggleSettings} />
     {:else}
       <MainView
+        bind:this={mainView}
         {panel}
         menuPad={padPopup?.id ?? null}
         outputsOpen={popup?.kind === 'outputs'}
         onoutputs={(show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true))}
         onchannelmenu={openChannelMenu}
         onpadmenu={openPadMenu}
+        onlayoutproblem={(layout) => (failedLayout = layout)}
       />
     {/if}
     {#snippet editTools()}
       <EditTools
-        overview={settings.view === 'overview'}
         vertical={direction === 'vertical'}
         align={settings.align}
-        columns={settings.columns}
         onalign={(align) => panel.updateSettings({ align })}
-        oncolumns={(columns) => panel.updateSettings({ columns })}
         onadd={() => panel.editor.select({ kind: 'newFader' })}
         ondone={() => panel.editor.leave()}
       />
@@ -222,12 +228,12 @@
       unread={panel.unread.count}
       unreadWarning={panel.unread.warning}
       messagesOpen={popup?.kind === 'messages'}
-      heightOpen={popup?.kind === 'height'}
+      layoutOpen={popup?.kind === 'layout'}
       outputPosition={settings.outputPosition}
       positionOpen={popup?.kind === 'position'}
       onmode={(view) => panel.updateSettings({ view })}
       ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
-      onheight={() => (popup?.kind === 'height' ? close() : open({ kind: 'height' }))}
+      onlayout={() => (popup?.kind === 'layout' ? close() : open({ kind: 'layout' }))}
       onedit={() => {
         inSettings = false
         panel.editor.enter()
@@ -259,12 +265,19 @@
           close(true)
         }}
       />
-    {:else if popup?.kind === 'height' && settings.view === 'overview'}
-      <HeightPopover
+    {:else if popup?.kind === 'layout' && settings.view === 'overview'}
+      {const { layout } = $derived(panel)}
+      <LayoutPopover
+        layouts={panel.layouts}
+        {layout}
+        options={optionsOf(layout, settings.layoutOptions[layout.id])}
         {direction}
         height={settings.heights[direction]}
         measure={() => measureHeight(root)}
-        onchange={(height) => panel.updateSettings({ heights: { [direction]: height } })}
+        onlayout={(id) => panel.updateSettings({ layout: id })}
+        onoption={(key, value) => panel.updateSettings({ layoutOptions: { [layout.id]: { [key]: value } } })}
+        onheight={(height) => panel.updateSettings({ heights: { [direction]: height } })}
+        onreset={layout.edit?.reset && panel.editor.active ? () => mainView?.resetLayout() : undefined}
       />
     {:else if popup?.kind === 'position' && settings.view === 'single'}
       <OutputPositionPopover
@@ -279,6 +292,14 @@
         ondismiss={(message) => panel.dismissMessage(message)}
         onjump={jump}
         onclear={() => panel.clearMessages()}
+      />
+    {/if}
+
+    {#if failedLayout}
+      {const name = $derived(textOf(failedLayout.name, locale.current))}
+      <Notice
+        text={t('layoutFailed', { name, fallback: textOf(FALLBACK_LAYOUT.name, locale.current) })}
+        onclose={() => (failedLayout = null)}
       />
     {/if}
 

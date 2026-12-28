@@ -209,7 +209,7 @@ test.describe('畫面切換', () => {
     await page.getByRole('button', { name: '直向', exact: true }).click()
     const height = () => panel.slider('f1').evaluate((slider) => (slider as HTMLElement).offsetHeight)
     const automatic = await height()
-    await page.getByRole('button', { name: '推桿高度' }).click()
+    await page.getByRole('button', { name: '總覽排法' }).click()
     await page.getByRole('slider', { name: '推桿高度' }).fill('320')
     await expect.poll(height).toBe(320)
     await page.getByRole('checkbox', { name: '自動填滿視窗' }).check()

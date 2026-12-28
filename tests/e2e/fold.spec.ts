@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { arranged, chooseLayout, expect, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 
@@ -30,13 +30,9 @@ const chooseFromMenu = async (page: Page, id: string, item: string) => {
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
-/** 改變大小或折疊後，下一次繪製才會重新排列，所以量版面前要先等。 */
-const painted = (page: Page) =>
-  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-
 /** 找出重疊、超出群組或視窗，以及擠不下的內容。 */
 async function findProblems(page: Page) {
-  await painted(page)
+  await arranged(page)
   return page.evaluate(() => {
     const problems: string[] = []
     const view = document.querySelector('.view')!
@@ -124,23 +120,22 @@ test('點標題上的標籤與虛擬音效_維持原本的作用，不會折疊'
 })
 
 test('折疊一個群組_同一欄的下一個群組往上補位', async ({ page }) => {
-  await page.evaluate(() => window.panel.updateSettings({ columns: 2 }))
+  await chooseLayout(page, 2)
   const box = async (id: string) => (await card(page, id).boundingBox())!
   const before = await box('dac')
   await fold(page, 'dac')
-  await painted(page)
+  await arranged(page)
   const [dac, win, vmic] = [await box('dac'), await box('win'), await box('vmic')]
   expect(dac.height).toBeLessThan(before.height / 2)
   expect(win.x).toBeGreaterThan(dac.x + dac.width)
   expect(vmic.x).toBe(dac.x)
-  // 間距以 2px 為單位，最多差 1px
-  expect(Math.abs(vmic.y - (dac.y + dac.height) - 10)).toBeLessThanOrEqual(1)
+  expect(vmic.y - (dac.y + dac.height)).toBe(10)
   expect(vmic.y).toBeLessThan(win.y + win.height)
 })
 
 test('折疊再展開_所有群組回到原本的位置與大小', async ({ page }) => {
   const boxes = async () => {
-    await painted(page)
+    await arranged(page)
     return page.locator('.card').evaluateAll((all) =>
       all.map((element) => {
         const { x, y, width, height } = element.getBoundingClientRect()
@@ -225,23 +220,23 @@ test('編輯折疊群組裡的推桿_先展開；編輯總輸出不用展開', a
   expect(await foldedGroups(page)).toEqual(['win'])
 })
 
-test('第一個群組折疊時打開推桿高度_以展開的推桿為準', async ({ page }) => {
+test('第一個群組折疊時打開排法面板_推桿高度以展開的推桿為準', async ({ page }) => {
   await page.evaluate(() => window.panel.updateSettings({ directions: { overview: 'vertical' } }))
   await fold(page, 'dac')
-  await painted(page)
+  await arranged(page)
   const height = await card(page, 'win').getByRole('slider').first().evaluate((slider) => slider.getBoundingClientRect().height)
-  await page.getByRole('button', { name: '推桿高度' }).click()
+  await page.getByRole('button', { name: '總覽排法' }).click()
   await expect(page.getByRole('slider', { name: '推桿高度' })).toHaveValue(String(Math.round(height)))
 })
 
-test('推桿高度視窗開著時用鍵盤切換方向_自動高度改成新方向的實際高度', async ({ page }) => {
-  await page.getByRole('button', { name: '推桿高度' }).click()
+test('排法面板開著時用鍵盤切換方向_自動高度改成新方向的實際高度', async ({ page }) => {
+  await page.getByRole('button', { name: '總覽排法' }).click()
   const slider = page.getByRole('slider', { name: '推桿高度' })
   for (const [name, target] of [['直向', '[data-strip] [role=slider]'], ['橫向', '[data-row]:not([data-master])']]) {
     await page.getByRole('button', { name, exact: true }).press('Enter')
     const measured = page.locator(`.view ${target}`).first()
     await expect(measured).toBeVisible()
-    await painted(page)
+    await arranged(page)
     const height = await measured.evaluate((element) => element.getBoundingClientRect().height)
     await expect(slider).toHaveValue(String(Math.round(height)))
   }
@@ -256,7 +251,7 @@ test('沒有應用程式的群組_直向並排，不會一列一組', async ({ p
     }
   })
   await expect(page.locator('.view [data-channel]')).toHaveCount(12)
-  for (const [width, perRow] of [[1180, 6], [620, 3]]) {
+  for (const [width, perRow] of [[1180, 7], [620, 3]]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await findProblems(page)).toEqual([])
     const tops = await page.locator('.card').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().top))
@@ -265,7 +260,7 @@ test('沒有應用程式的群組_直向並排，不會一列一組', async ({ p
 })
 
 for (const language of LANGUAGES) {
-  test(`折疊 ${language}_各種寬度與每列組數都不重疊、不超出`, async ({ page }) => {
+  test(`折疊 ${language}_各種寬度與排法都不重疊、不超出`, async ({ page }) => {
     await page.evaluate((to) => {
       window.panel.updateSettings({ language: to })
       window.fakeCore.setWindows(true)
@@ -281,20 +276,20 @@ for (const language of LANGUAGES) {
         window.panel.setFolded(shown, false)
       }, open)
       for (const direction of ['vertical', 'horizontal'] as const) {
-        for (const [width, columns] of [
-          [400, null],
+        for (const [width, layout] of [
+          [400, 'fill'],
+          [400, 'side'],
           [400, 4],
-          [620, null],
+          [620, 'side'],
           [620, 4],
           [1180, 3],
-          [1400, null],
+          [1180, 'side'],
+          [1400, 'pack'],
         ] as const) {
           await page.setViewportSize({ width, height: 520 })
-          await page.evaluate(
-            ([overview, count]) => window.panel.updateSettings({ directions: { overview }, columns: count }),
-            [direction, columns] as const,
-          )
-          expect(await findProblems(page), `${width} 每列 ${columns} ${direction} 展開 ${open}`).toEqual([])
+          await page.evaluate((overview) => window.panel.updateSettings({ directions: { overview } }), direction)
+          await chooseLayout(page, layout)
+          expect(await findProblems(page), `${width} ${layout} ${direction} 展開 ${open}`).toEqual([])
         }
       }
     }

@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import { arrangementFor } from '../layout/arrangements.ts'
-  import { groupSize } from '../layout/group-size.ts'
+  import type { LayoutPlugin } from '../layout-plugins/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, OutputEvents } from '../state/view.ts'
   import EditPanel from './edit/EditPanel.svelte'
@@ -11,11 +10,11 @@
   import { OutputDrag } from './edit/output-drag.svelte.ts'
   import PadEditor from './edit/PadEditor.svelte'
   import GroupOptions from './GroupOptions.svelte'
-  import GroupTitle from './GroupTitle.svelte'
   import OutputGroup from './OutputGroup.svelte'
   import OutputNav from './OutputNav.svelte'
+  import Overview from './Overview.svelte'
   import PadArea from './PadArea.svelte'
-  import { fadeEdges, layOutOverview, layOutSingle } from './panel-layout.ts'
+  import { fadeEdges, layOutSingle } from './panel-layout.ts'
   import { watchPanning } from './panning.ts'
 
   interface Props {
@@ -26,9 +25,10 @@
     onoutputs: (open: boolean) => void
     onchannelmenu: (channelId: string, x: number, y: number) => void
     onpadmenu: (padId: string, anchor: HTMLElement) => void
+    onlayoutproblem: (layout: LayoutPlugin) => void
   }
 
-  let { panel, menuPad, outputsOpen, onoutputs, onchannelmenu, onpadmenu }: Props = $props()
+  let { panel, menuPad, outputsOpen, onoutputs, onchannelmenu, onpadmenu, onlayoutproblem }: Props = $props()
 
   const { editor } = $derived(panel)
   const drag = new FaderDrag(() => editor)
@@ -64,13 +64,13 @@
   })
   const fills = $derived(single && direction === 'vertical')
 
-  /** 內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
+  /** 單一輸出的內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
   function arrange(view: HTMLElement) {
     void [shape, locale.current]
+    if (!single) return
     const update = () => {
       if (!group) return
-      if (single) layOutSingle(view)
-      else layOutOverview(view, arrangementFor(settings.columns), sizing())
+      layOutSingle(view)
       fadeEdges(view)
     }
     const observer = new ResizeObserver(update)
@@ -79,35 +79,23 @@
     return () => observer.disconnect()
   }
 
-  const height = $derived(single ? null : settings.heights[direction])
-
-  /** 排列需要的內容；可用的寬高由畫面量測。 */
-  const sizing = () => ({
-    gap: 10,
-    align: settings.align,
-    columns: settings.columns,
-    groups: panel.groups.map(({ id, folded, channels }) => {
-      const strips = channels.map(({ isMaster, titleStyle }) => ({ isMaster, iconOnly: titleStyle === 'icon' }))
-      return { id, direction, folded, ...groupSize(strips, direction, folded) }
-    }),
-  })
-
   /** 會影響版面的內容，轉成文字比較；音量改變時不需要重新量測。 */
   const shape = $derived(
-    JSON.stringify([
-      settings.view,
-      direction,
-      settings.columns,
-      settings.heights,
-      settings.align,
-      settings.faderStyle,
-      settings.soloButton,
-      editor.active,
-      (single ? [group] : panel.groups).map(
-        (g) => g && [g.name, g.hidden, g.folded, g.titleOptions, g.channels.map((c) => [c.title, c.titleStyle, c.missing])],
-      ),
-    ]),
+    single &&
+      JSON.stringify([
+        direction,
+        settings.align,
+        settings.faderStyle,
+        settings.soloButton,
+        editor.active,
+        group && [group.id, group.name, group.hidden, group.titleOptions, group.channels.map((c) => [c.title, c.titleStyle, c.missing])],
+      ]),
   )
+
+  let overview = $state<Overview>()
+
+  /** 讓總覽目前的排法重新開始。 */
+  export const resetLayout = () => overview?.reset()
 
   function oncontextmenu(event: MouseEvent) {
     const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group]')
@@ -141,9 +129,7 @@
         <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
-          class={['view scroll', direction, { fixed: height !== null }]}
-          data-height={height === null ? 'auto' : 'fixed'}
-          style:--height={height === null ? undefined : `${height}px`}
+          class="view scroll"
           style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
           data-mode={settings.view}
           {oncontextmenu}
@@ -158,33 +144,7 @@
           {:else if single}
             <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
           {:else}
-            <div class="cards" data-cards>
-              {#each panel.groups as shown (shown.id)}
-                <section
-                  class={['card', { hidden: shown.hidden }]}
-                  data-group={shown.id}
-                  data-folded={shown.folded ? '' : undefined}
-                  aria-label={shown.name}
-                >
-                  {#if shown.hidden}<HiddenGroup onshow={() => void editor.setHidden(shown.id, false)} />{/if}
-                  <GroupTitle
-                    group={shown}
-                    soloButton={settings.soloButton}
-                    onmenu={(x, y) => onchannelmenu(shown.id, x, y)}
-                    ontoggle={() => panel.setFolded([shown.id], !shown.folded)}
-                  />
-                  <OutputGroup
-                    group={shown}
-                    {direction}
-                    look={settings}
-                    effects={settings.effects}
-                    {events}
-                    compact
-                    folded={shown.folded}
-                  />
-                </section>
-              {/each}
-            </div>
+            <Overview bind:this={overview} {panel} {events} onmenu={onchannelmenu} onproblem={onlayoutproblem} />
           {/if}
         </div>
       </div>
@@ -292,65 +252,6 @@
 
   .fills .view > :global(*) {
     height: 100%;
-  }
-
-  /* 每張卡片的位置與大小由排列算出，見 layOutOverview */
-  .cards {
-    position: relative;
-  }
-
-  .card {
-    container: card / inline-size;
-    position: absolute;
-    padding: 8px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
-    background: var(--panel);
-
-    &.hidden {
-      border-style: dashed;
-
-      > :global(:not(:first-child)) {
-        opacity: 0.45;
-      }
-    }
-  }
-
-  /* 直向且自動高度：推桿跟著卡片拉高，至少 150px，空間不足才捲動 */
-  .vertical:not(.fixed) {
-    .card {
-      --fader-flex: 1 0 150px;
-      --fader-min: 0;
-
-      display: flex;
-      flex-direction: column;
-
-      > :global([data-two-lines]),
-      > :global(.group) {
-        flex: 1 0 auto;
-      }
-    }
-  }
-
-  .card[data-folded] {
-    padding-bottom: 6px;
-  }
-
-  @container card (max-width: 145px) {
-    .card[data-folded] {
-      padding-inline: 4px;
-    }
-  }
-
-  .vertical.fixed .card {
-    --fader-flex: none;
-    --fader-min: 0;
-    --fader-height: var(--height);
-  }
-
-  .horizontal.fixed .card {
-    --row-height: var(--height);
-    --master-row-height: calc(var(--height) + 10px);
   }
 
   .empty {

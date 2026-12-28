@@ -67,7 +67,7 @@ const MOVE_MS = 900
 const HOT_BOOST = 20
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
-const WHOLES = ['groupOrder', 'scenes', 'sources', 'settings', 'access', 'update'] as const
+const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 
@@ -162,6 +162,7 @@ export class FakeCore implements Connection {
       },
       messages: {},
       groupOrder: groups.map((group) => group.id),
+      layoutShared: {},
       scenes: [],
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
@@ -1004,6 +1005,18 @@ export class FakeCore implements Connection {
       this.#groupOrder = rearrange(this.#groupOrder, ids)
       return {}
     },
+    'group.arrange': ({ layout, order = [], data = {}, shared }) => {
+      const { groups, layoutShared } = this.#state
+      for (const id of Object.keys(data)) if (!(id in groups)) throw new ApiError('notFound', id)
+      this.#groupOrder = rearrange(this.#groupOrder, order)
+      for (const [id, value] of Object.entries(data)) {
+        if (value === null) delete groups[id].layoutData[layout]
+        else groups[id].layoutData[layout] = structuredClone(value)
+      }
+      if (shared === null) delete layoutShared[layout]
+      else if (shared !== undefined) layoutShared[layout] = structuredClone(shared)
+      return {}
+    },
     'group.update': ({ id, name, hidden, folded }) => {
       const group = this.#state.groups[id]
       if (folded !== undefined) group.folded = folded
@@ -1186,12 +1199,15 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { directions, heights, image, summaries, ...rest } = change
+      const { directions, heights, image, layoutOptions, summaries, ...rest } = change
       Object.assign(settings, rest)
       Object.assign(settings.directions, directions)
       Object.assign(settings.heights, heights)
       Object.assign(settings.image, image)
       Object.assign(settings.summaries, summaries)
+      for (const [id, options] of Object.entries(layoutOptions ?? {})) {
+        settings.layoutOptions[id] = { ...settings.layoutOptions[id], ...options }
+      }
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()
       return {}

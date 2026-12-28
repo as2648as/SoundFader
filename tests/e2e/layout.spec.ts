@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { chooseLayout, expect, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 const WIDTHS = [400, 560, 900, 1400]
@@ -113,10 +113,10 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
     for (const id of ['ws', 'ws2', 'ws3']) window.panel.chooseMenuItem(id, `option\nwindows/spatial-${id}\ndolby`)
     window.panel.chooseMenuItem('ws', 'option\nwindows/communications\nws')
   })
-  for (const columns of [null, 1, 2, 3, 4]) {
+  for (const layout of ['fill', 'side', 1, 2, 3, 4] as const) {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 640 })
-      await page.evaluate((count) => window.panel.updateSettings({ columns: count }), columns)
+      await chooseLayout(page, layout)
       const problems = await page.evaluate(() =>
         [...document.querySelectorAll('.group-title')].flatMap((title) => {
           const box = title.getBoundingClientRect()
@@ -134,7 +134,7 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
           })
         }),
       )
-      expect(problems, `${width} 每列 ${columns}`).toEqual([])
+      expect(problems, `${width} ${layout}`).toEqual([])
     }
   }
 })
@@ -142,9 +142,10 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
 test('群組變窄_標籤依序只留圖示，提示保留完整名稱', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ view: 'overview', columns: 1 })
+    window.panel.updateSettings({ view: 'overview' })
     window.panel.chooseMenuItem('ws', 'option\nwindows/spatial-ws\ndolby')
   })
+  await chooseLayout(page, 1)
   const card = page.locator('[data-group=ws]')
   const badge = card.getByRole('img', { name: '目前是Windows 預設輸出' })
   const spatial = card.getByRole('button', { name: '虛擬音效：Dolby Atmos for Headphones' })
@@ -153,7 +154,7 @@ test('群組變窄_標籤依序只留圖示，提示保留完整名稱', async (
   await page.setViewportSize({ width: 440, height: 640 })
   await expect(badge.getByText('預設')).toBeHidden()
   await expect(spatial.getByText('Dolby Atmos')).toBeVisible()
-  await page.evaluate(() => window.panel.updateSettings({ columns: 2 }))
+  await chooseLayout(page, 2)
   await page.setViewportSize({ width: 560, height: 640 })
   await expect(spatial.getByText('Dolby Atmos')).toBeHidden()
   await expect(spatial).toBeVisible()
@@ -202,7 +203,8 @@ test('按鈕文字太長_縮小顯示的字，視窗放大後恢復', async ({ p
 })
 
 test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
-  await page.evaluate(() => window.panel.updateSettings({ view: 'overview', columns: 3 }))
+  await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+  await chooseLayout(page, 3)
   await page.setViewportSize({ width: 940, height: 640 })
   const name = panel.channel('f1').locator('[data-title-text]')
   await expect(name).toBeHidden()
@@ -213,8 +215,9 @@ test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
 test('總覽橫向每列 3 組_預設視窗看得到名稱，更窄時一起只留圖示', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ view: 'overview', columns: 3, title: 'both' })
+    window.panel.updateSettings({ view: 'overview', title: 'both' })
   })
+  await chooseLayout(page, 3)
   /** 名稱的顯示數量，以及被截斷或超出群組的地方。改變大小後要等畫面重新量測。 */
   const measureAt = async (width: number) => {
     await page.setViewportSize({ width, height: 800 })

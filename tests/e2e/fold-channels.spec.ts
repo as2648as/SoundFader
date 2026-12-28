@@ -1,6 +1,6 @@
 /** 折疊群組和多聲道、可用上限、插件摘要同時出現的情況。 */
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { chooseLayout, expect, test } from './fixtures.ts'
 
 const HOT = 'rgb(255, 93, 119)'
 
@@ -136,9 +136,9 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
     await expect(page.locator('[data-group=ws] .group-title small')).toHaveText('192 kHz · 21.3 ms')
     for (const folded of [false, true]) {
       await page.evaluate((on) => window.panel.setFolded(window.panel.groups.map(({ id }) => id), on), folded)
-      for (const [width, columns] of [[400, null], [400, 4], [500, 4], [560, 4], [620, null], [620, 4], [900, 4], [1180, 4], [1180, 3], [1600, 4]] as const) {
+      for (const [width, layout] of [[400, 'fill'], [400, 4], [500, 4], [560, 4], [620, 'side'], [620, 4], [900, 4], [1180, 4], [1180, 'side'], [1600, 'fill']] as const) {
         await page.setViewportSize({ width, height: 522 })
-        await page.evaluate((count) => window.panel.updateSettings({ columns: count }), columns)
+        await chooseLayout(page, layout)
         await painted(page)
         const problems = await page.locator('.group-title').evaluateAll((titles) =>
           titles.flatMap((title) => {
@@ -163,7 +163,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
             return found.map((problem) => `${Math.round(card.width)}：${problem}`)
           }),
         )
-        expect(problems, `${width} 每列 ${columns} 折疊 ${folded}`).toEqual([])
+        expect(problems, `${width} ${layout} 折疊 ${folded}`).toEqual([])
       }
     }
   })

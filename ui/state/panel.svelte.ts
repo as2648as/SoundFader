@@ -1,5 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
+import type { Json, LayoutPlugin } from '../layout-plugins/api.ts'
+import { DEFAULT_LAYOUT, LAYOUT_PLUGINS } from '../layout-plugins/index.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
@@ -65,6 +67,8 @@ export interface PanelOptions {
   /** 安排在下一個畫面更新時執行；拖曳時每個畫面最多送一次。 */
   nextFrame: (run: () => void) => void
   now: () => number
+  /** 總覽可以選的排法。 */
+  layouts?: readonly LayoutPlugin[]
 }
 
 interface Sending {
@@ -78,6 +82,7 @@ interface Sending {
 export class Panel {
   readonly meters = new MeterBoard()
   readonly editor: Editor
+  readonly layouts: readonly LayoutPlugin[]
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
@@ -93,6 +98,7 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.#options = options
+    this.layouts = options.layouts ?? LAYOUT_PLUGINS
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
     this.editor = new Editor({
@@ -208,6 +214,19 @@ export class Panel {
     return this.#data.settings
   }
 
+  /** 總覽目前的排法；存檔的代號不認得時用預設的，設定維持原樣。 */
+  get layout(): LayoutPlugin {
+    return this.layouts.find(({ id }) => id === this.settings.layout) ?? DEFAULT_LAYOUT
+  }
+
+  /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
+  get layoutShared(): Json {
+    const { arrangement } = this.editor
+    const layout = this.layout.id
+    const changed = arrangement?.layout === layout ? arrangement.shared : undefined
+    return (changed === undefined ? this.#data.layoutShared[layout] : changed) ?? null
+  }
+
   get #data(): Snapshot {
     if (!this.#snapshot) throw new Error('還沒收到核心的資料')
     return this.#snapshot
@@ -218,7 +237,7 @@ export class Panel {
 
   get #visibleGroups(): Group[] {
     const { groupOrder, groups } = this.#data
-    const { outputs } = this.editor
+    const outputs = this.editor.outputs ?? this.editor.arrangement?.order
     const order = outputs ? rearrange(groupOrder, outputs) : groupOrder
     return order.map((id) => groups[id]).filter((group) => group && this.#isShown(group))
   }
@@ -274,6 +293,7 @@ export class Panel {
       absent: group.availability === 'absent',
       hidden: group.hidden,
       folded: group.folded,
+      layoutData: this.#layoutData(group),
       channels,
       hasMaster: group.faders.includes(group.id),
       badges: this.#deviceItems(group)
@@ -302,6 +322,13 @@ export class Panel {
       summary: this.#summaryAt(plugins[group.plugin], 'group'),
       aiMark: this.#aiMarks('group', group.id) ?? channels.find((channel) => channel.aiMark)?.aiMark ?? null,
     }
+  }
+
+  #layoutData({ id, layoutData }: Group): Json {
+    const { arrangement } = this.editor
+    const layout = this.layout.id
+    const changed = arrangement?.layout === layout ? arrangement.data : {}
+    return (id in changed ? changed[id] : layoutData[layout]) ?? null
   }
 
   /** 自己的設定優先，其次是整體設定；都沒有時，有插件圖示的顯示圖示加文字。 */
@@ -434,6 +461,7 @@ export class Panel {
         directions: { ...settings.directions, ...change.directions },
         heights: { ...settings.heights, ...change.heights },
         image: { ...settings.image, ...change.image },
+        layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
         summaries: { ...settings.summaries, ...change.summaries } as Settings['summaries'],
       },
     }
@@ -788,6 +816,11 @@ export class Panel {
       return 'done'
     }
   }
+}
+
+function mergeOptions(options: Settings['layoutOptions'], change: Partial<Settings['layoutOptions']> = {}) {
+  const changed = Object.entries(change).map(([id, values]) => [id, { ...options[id], ...values }])
+  return { ...options, ...Object.fromEntries(changed) } as Settings['layoutOptions']
 }
 
 /** 新的訊息，或等待同意的期間內容有變的提案。 */
