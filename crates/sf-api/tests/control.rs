@@ -6,7 +6,7 @@ mod support;
 use serde_json::{Value as Json, json};
 use sf_api::{AppAction, Client, ErrorCode, Files, Output, Request};
 use sf_core::{Phase, PluginEvent};
-use sf_protocol::{Connection, Db, Meter, MeterItem, Text};
+use sf_protocol::{Channel, Connection, Db, Meter, MeterItem, Text};
 use support::*;
 
 /// 介面合併變更的方式，見控制接口約定。
@@ -519,6 +519,50 @@ fn 查詢路由_插件回覆後才回答() {
             { "exists": false, "usedBy": null },
         ])
     );
+}
+
+/// `pairs` 是來源與輸出的聲道。
+fn add_channels(rig: &mut Rig, source: &str, group: &str, pairs: &[(&str, &str)]) -> String {
+    let group = rig.group(group);
+    let pairs: Vec<Json> = pairs
+        .iter()
+        .map(|(from, to)| json!({ "from": from, "to": to }))
+        .collect();
+    let routes = json!([{ "source": format!("{MIXER}/{source}"), "channels": pairs }]);
+    let added = rig.run("fader.add", json!({ "group": group, "routes": routes }));
+    added["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn 推桿用到第三聲道以後_名稱加上聲道且來源停止後不變() {
+    let mut rig = Rig::new();
+    let catalog = &mut rig.software.get_mut(MIXER).unwrap().catalog;
+    catalog.sources[3].channels = ["1", "2", "3", "4"]
+        .map(|id| Channel {
+            id: id.to_owned(),
+            name: id.into(),
+        })
+        .to_vec();
+    rig.start(MIXER);
+    let stereo = [("left", "left"), ("right", "right")];
+    let first = add_channels(&mut rig, "mic", "main", &stereo);
+    let next = add_channels(&mut rig, "chat", "main", &[("3", "left"), ("4", "right")]);
+    let every = [("1", "left"), ("2", "right"), ("3", "left"), ("4", "right")];
+    let every = add_channels(&mut rig, "chat", "phones", &every);
+    let named = |channels: &str| json!([{ "key": "name.channels", "args": { "source": "chat", "channels": channels } }]);
+    let names = |rig: &mut Rig, id: &str| rig.state()["faders"][id]["defaultNames"].clone();
+    assert_eq!(names(&mut rig, &first), json!(["mic"]));
+    assert_eq!(names(&mut rig, &next), named("3+4"));
+    assert_eq!(names(&mut rig, &every), named("1–4"));
+
+    rig.software
+        .get_mut(MIXER)
+        .unwrap()
+        .catalog
+        .sources
+        .truncate(3);
+    rig.event(MIXER, PluginEvent::Changed);
+    assert_eq!(names(&mut rig, &next), named("3+4"));
 }
 
 #[test]

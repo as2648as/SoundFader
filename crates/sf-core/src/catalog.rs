@@ -69,6 +69,7 @@ impl Core {
         self.layout_changed = true;
         self.merge_groups(name, &catalog);
         self.merge_faders(name, &catalog, first);
+        self.number_routes(name, &catalog);
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.catalog = catalog;
         }
@@ -88,6 +89,22 @@ impl Core {
         }
         if routed.is_empty() {
             self.rebind(name, true);
+        }
+    }
+
+    /// 舊的存檔沒有記錄聲道的編號；來源的聲道改變時也要更新。
+    fn number_routes(&mut self, name: &str, catalog: &Catalog) {
+        for fader in self.layout.faders.values_mut() {
+            if let Origin::Routes { routes } = &mut fader.origin
+                && fader.plugin == name
+            {
+                for route in routes {
+                    let mut sources = catalog.sources.iter();
+                    if let Some(source) = sources.find(|source| source.id == route.source) {
+                        route.number_channels(source);
+                    }
+                }
+            }
         }
     }
 

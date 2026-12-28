@@ -245,6 +245,7 @@ export const ja: Messages = {
   'name.fader': '{fader} → {group}',
   'name.master': '{group} のマスター',
   'name.joined': '{a} + {b}',
+  'name.channels': '{source} {channels}',
   'name.untitled': '名称未設定',
   'change.fader.add': 'フェーダー「{fader}」を追加',
   'change.fader.update': 'フェーダー「{fader}」を変更',

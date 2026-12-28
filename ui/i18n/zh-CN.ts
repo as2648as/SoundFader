@@ -245,6 +245,7 @@ export const zhCN: Messages = {
   'name.fader': '{fader} → {group}',
   'name.master': '{group}的总输出',
   'name.joined': '{a} + {b}',
+  'name.channels': '{source} {channels}',
   'name.untitled': '未命名',
   'change.fader.add': '添加推子“{fader}”',
   'change.fader.update': '修改推子“{fader}”',

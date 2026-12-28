@@ -37,6 +37,22 @@ export function defaultPairs(from: readonly string[], to: readonly string[], use
   return null
 }
 
+/**
+ * 推桿名稱後面的聲道，例如 `3+4` 與 `1–8`；只用第 1、2 聲道時是 null。
+ * 核心在 `crates/sf-api/src/view.rs` 的 `channel_suffix` 用同樣的規則。
+ */
+export function channelSuffix(from: readonly string[], pairs: readonly Pair[]): string | null {
+  const numbers = from.flatMap((id, index) => (pairs.some((pair) => pair.from === id) ? [index + 1] : []))
+  if (numbers.every((number) => number <= STEREO)) return null
+  const runs: number[][] = []
+  for (const number of numbers) {
+    const run = runs.at(-1)
+    if (run?.at(-1) === number - 1) run.push(number)
+    else runs.push([number])
+  }
+  return runs.map((run) => (run.length > 2 ? `${run[0]}–${run.at(-1)}` : run.join('+'))).join('+')
+}
+
 /** 原本的接法有沒有任何一條不在新的裡面。 */
 export const dropsRoutes = (before: readonly Route[], after: readonly Route[]) =>
   before.some(({ source, channels }) => {

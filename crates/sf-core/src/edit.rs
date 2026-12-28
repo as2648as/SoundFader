@@ -181,12 +181,15 @@ impl Core {
             {
                 return Err(Error::Conflict(user));
             }
-            routes.push(Route {
+            let mut route = Route {
                 source: source.id.clone(),
                 channels: spec.channels.clone(),
                 name: source.name.clone(),
+                numbers: Vec::new(),
                 fader: None,
-            });
+            };
+            route.number_channels(source);
+            routes.push(route);
         }
         Ok(routes)
     }

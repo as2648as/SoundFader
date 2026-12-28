@@ -43,6 +43,7 @@ import {
   padText,
   plugin,
   pluginTexts,
+  routeName,
   say,
   surround,
   talkPad,
@@ -567,7 +568,7 @@ export class FakeCore implements Connection {
   #routed = (group: string, source: string) =>
     !UNROUTED.some(([toGroup, fromSource]) => toGroup === group && fromSource === source)
 
-  #sourceNames = (routes: Route[]) => routes.map(({ source }) => SOURCES[source as SourceId].name)
+  #sourceNames = (routes: Route[]) => routes.map(routeName)
 
   #meterCount = (routes: Route[]) => Math.max(0, ...routes.map(({ channels }) => channels.length || 2))
 

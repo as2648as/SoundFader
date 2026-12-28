@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { allPairs, defaultPairs, dropsRoutes, togglePair } from './routes.ts'
+import { allPairs, channelSuffix, defaultPairs, dropsRoutes, togglePair } from './routes.ts'
 
 const LEFT_RIGHT = ['L', 'R']
 const pairs = (...list: string[]) => list.map((pair) => ({ from: pair.split('>')[0], to: pair.split('>')[1] }))
@@ -18,6 +18,13 @@ test('多聲道的來源前兩個聲道已有推桿_預設接下一對', () => {
 
 test('來源的聲道都有推桿_沒有可用的接法', () => {
   expect(defaultPairs(['L', 'R'], LEFT_RIGHT, pairs('R>R'))).toBeNull()
+})
+
+test('名稱後面的聲道_第三聲道以後才標示，連續的寫成範圍', () => {
+  const from = ['1', '2', '3', '4', '5', '6']
+  expect(channelSuffix(from, pairs('1>L', '2>R'))).toBeNull()
+  expect(channelSuffix(from, pairs('3>L', '4>R'))).toBe('3+4')
+  expect(channelSuffix(from, pairs('1>1', '2>2', '3>3', '4>4', '6>6'))).toBe('1–4+6')
 })
 
 test('勾選聲道_依來源與輸出的順序排列', () => {

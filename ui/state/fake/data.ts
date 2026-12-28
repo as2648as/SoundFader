@@ -1,7 +1,8 @@
 /** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
-import type { Action, ApiIcon, Fader, Group, Option, Pad, Plugin, Say, Settings, Source } from '../api.ts'
+import { channelSuffix } from '../../layout/routes.ts'
+import type { Action, ApiIcon, Fader, Group, Option, Pad, Plugin, Route, Say, Settings, Source } from '../api.ts'
 
 export type PluginId = 'matrix' | 'windows'
 export type SourceId = 'mic' | 'sys' | 'chat' | 'web' | 'film' | 'game'
@@ -91,6 +92,12 @@ const matrixSource = (id: SourceId): Source => ({
   channels: channelList(SOURCES[id].channels),
   meters: SOURCES[id].channels,
 })
+
+export function routeName({ source, channels }: Route): Say {
+  const { name, channels: count } = SOURCES[source as SourceId]
+  const suffix = channelSuffix(channelList(count).map(({ id }) => id), channels)
+  return suffix ? { key: 'name.channels', args: { source: name, channels: suffix } } : name
+}
 
 export const matrixSources = () => (['mic', 'sys', 'chat', 'web'] as const).map(matrixSource)
 
@@ -294,8 +301,14 @@ export function surround(): Section & { sources: Source[] } {
     const pairs = Array.from({ length: last - first + 1 }, (_, index) => first + index)
     return { source, channels: pairs.map((number) => ({ from: from[number - 1].id, to: `${number}` })) }
   }
-  const row = (id: string, group: string, source: SourceId, first: number, last: number) =>
-    fader(id, group, 'matrix', source, -6, { routes: [direct(source, first, last)], channels: last - first + 1 })
+  const row = (id: string, group: string, source: SourceId, first: number, last: number) => {
+    const route = direct(source, first, last)
+    return fader(id, group, 'matrix', source, -6, {
+      defaultNames: [routeName(route)],
+      routes: [route],
+      channels: route.channels.length,
+    })
+  }
   const { groups, faders } = section(
     'matrix',
     [

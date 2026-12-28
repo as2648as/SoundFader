@@ -245,6 +245,7 @@ export const zhTW = {
   'name.fader': '{fader} → {group}',
   'name.master': '{group}的總輸出',
   'name.joined': '{a} + {b}',
+  'name.channels': '{source} {channels}',
   'name.untitled': '未命名',
   'change.fader.add': '新增推桿「{fader}」',
   'change.fader.update': '修改推桿「{fader}」',

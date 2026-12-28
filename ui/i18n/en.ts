@@ -245,6 +245,7 @@ export const en: Messages = {
   'name.fader': '{fader} → {group}',
   'name.master': '{group} master',
   'name.joined': '{a} + {b}',
+  'name.channels': '{source} {channels}',
   'name.untitled': 'Untitled',
   'change.fader.add': 'Add the fader “{fader}”',
   'change.fader.update': 'Change the fader “{fader}”',
