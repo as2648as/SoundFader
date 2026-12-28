@@ -298,7 +298,7 @@ fn 選到不能用的資料夾_不加入任何東西() {
     // 取消選擇
     *world.chosen.0.lock().unwrap() = None;
     assert_eq!(app.run("plugin.add", json!({}))["id"], Json::Null);
-    assert_eq!(entries(&app.state, "plugins").len(), 2);
+    assert_eq!(entries(&app.state, "plugins").len(), 3);
     assert_eq!(app.state["plugins"][MATRIX]["state"], "connected");
     app.close();
 }

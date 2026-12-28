@@ -10,6 +10,7 @@ mod error;
 mod execute;
 mod message;
 mod meters;
+mod module;
 mod operation;
 mod page;
 mod say;
@@ -25,6 +26,7 @@ pub use api::{
 pub use error::{ApiError, ErrorCode};
 pub use message::{Button, Jump, JumpKind, Message, MessageItem, MessagesFile, Outcome};
 pub use meters::{Column, MeterFormat, MeterTable};
+pub use module::{ModuleFile, ModuleItem, ModuleProblem};
 pub use operation::Level;
 pub use say::{Say, SayArg};
 pub use settings::{AccessLevel, Background, Language, Settings};

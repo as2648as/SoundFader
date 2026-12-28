@@ -16,7 +16,6 @@
   import TitleBar from './components/TitleBar.svelte'
   import { locale, t } from './i18n/index.svelte.ts'
   import type { LayoutPlugin } from './layout-plugins/api.ts'
-  import { FALLBACK_LAYOUT } from './layout-plugins/index.ts'
   import { optionsOf, textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import type { Jump } from './state/api.ts'
@@ -298,7 +297,7 @@
     {#if failedLayout}
       {const name = $derived(textOf(failedLayout.name, locale.current))}
       <Notice
-        text={t('layoutFailed', { name, fallback: textOf(FALLBACK_LAYOUT.name, locale.current) })}
+        text={t('layoutFailed', { name })}
         onclose={() => (failedLayout = null)}
       />
     {/if}

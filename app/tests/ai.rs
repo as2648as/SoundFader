@@ -272,6 +272,46 @@ fn 開會模式_從找出來源到同意套用與復原() {
 }
 
 #[test]
+fn AI列出排法並選擇_使用者同意後才改變() {
+    let world = World::new("ai-layouts");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    app.run("settings.update", json!({ "language": "zh-TW" }));
+    let grid = json!({
+        "id": "soundfader.layouts/grid",
+        "name": { "en": "Grid", "zh-TW": "格子" },
+        "options": [{
+            "key": "size", "label": { "en": "Size" }, "type": "choice", "default": "s",
+            "choices": [{ "value": "s", "label": { "en": "Small" } }],
+        }],
+    });
+    let load = app.state["plugins"][LAYOUTS]["layouts"]["load"].clone();
+    let report =
+        json!({ "plugin": LAYOUTS, "ability": "layouts", "load": load, "items": [grid.clone()] });
+    app.run("page.module", report);
+
+    let mut ai = Ai::start(&world, 20);
+    let state = ai.tool("get_state", json!({ "settings": true }));
+    assert_eq!(
+        state["layouts"],
+        json!([{ "id": grid["id"], "name": "格子", "options": [{
+            "key": "size", "name": "Size", "type": "choice", "default": "s",
+            "choices": [{ "value": "s", "name": "Small" }],
+        }] }])
+    );
+    let params = json!({ "layout": grid["id"], "layoutOptions": { "soundfader.layouts/grid": { "size": "s" } } });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": params }] });
+    let apply = ai.begin_tool("apply_changes", ops);
+    app.until(|state| proposals(state).len() == 1);
+    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/fill");
+    answer(&mut app, "accept");
+    assert_eq!(ai.end_tool(apply)["status"], "applied");
+    app.until(|state| state["settings"]["layout"] == grid["id"]);
+    app.close();
+}
+
+#[test]
 fn 按住說話與壓低音樂的範例_套用後按住才生效() {
     // 加入新範例時，這裡也要實際套用
     let titles: Vec<_> = EXAMPLES

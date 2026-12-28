@@ -1,5 +1,5 @@
 /** 內建排法共用的尺寸與排列計算。 */
-import type { Direction, Form, Group, Result, Size, Sizes } from '../api.ts'
+import type { Direction, Form, Group, Result, Size, Sizes } from '../../../ui/layout-plugins/api.ts'
 
 export type Boxes = Result['boxes']
 

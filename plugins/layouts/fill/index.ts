@@ -1,4 +1,4 @@
-import type { LayoutPlugin } from '../api.ts'
+import type { LayoutPlugin } from '../../../ui/layout-plugins/api.ts'
 import { bottomOf } from '../shared/flow.ts'
 import { stretch } from '../shared/stretch.ts'
 

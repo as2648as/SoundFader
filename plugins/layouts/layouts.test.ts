@@ -1,9 +1,15 @@
-/** 內建排法各自的特色；共同的規則在 conformance.test.ts。 */
-import { expect, test } from 'vitest'
-import type { Group, Input, LayoutPlugin, OptionValue, Sizes } from './api.ts'
+/** 內建的排法：先跑共同的規則，再檢查各自的特色。 */
+import { describe, expect, test } from 'vitest'
+import type { Group, Input, LayoutPlugin, OptionValue, Sizes } from '../../ui/layout-plugins/api.ts'
+import { CHECKS } from '../../ui/layout-plugins/conformance.ts'
+import layouts from './layouts.ts'
 import { fill } from './fill/index.ts'
 import { pack } from './pack/index.ts'
 import { side } from './side/index.ts'
+
+describe.each(layouts.map((layout) => [layout.id, layout] as const))('排法 %s', (_, layout) => {
+  test.each(CHECKS)('$name', ({ run }) => expect(run(layout)).toEqual([]))
+})
 
 const sizes = (min: number, natural: [number, number], max: [number, number]): Sizes => ({
   min: { width: min, height: 50 },

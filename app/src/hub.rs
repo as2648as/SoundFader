@@ -14,8 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value as Json, json};
 use sf_api::{
-    Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, Output,
-    PluginRequest, Request, SessionFile, Settings, Time, UpdateAction, UpdateEvent,
+    Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, ModuleFile,
+    ModuleProblem, Output, PluginRequest, Request, SessionFile, Settings, Time, UpdateAction,
+    UpdateEvent,
 };
 use sf_core::{Phase, PluginEvent, RouteSpec};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
@@ -25,6 +26,7 @@ use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
 
 use crate::listing::{Found, Pair, Progress, connected_routes};
+use crate::modules::Modules;
 use crate::pick::Picker;
 use crate::pipe;
 use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
@@ -104,6 +106,7 @@ enum Input {
 pub struct Hub {
     inputs: mpsc::UnboundedSender<Input>,
     settings: watch::Receiver<Settings>,
+    modules: Modules,
     window: Option<WindowPlace>,
 }
 
@@ -115,6 +118,7 @@ impl Hub {
         let hub = Self {
             inputs: sender,
             settings: worker.settings.subscribe(),
+            modules: worker.modules.clone(),
             window: worker.window,
         };
         tokio::spawn(worker.run(received));
@@ -124,6 +128,11 @@ impl Hub {
     /// 目前的設定，改變時會收到通知。視窗與系統匣依它調整。
     pub fn settings(&self) -> watch::Receiver<Settings> {
         self.settings.clone()
+    }
+
+    /// 目前開放給畫面的插件檔案。
+    pub fn modules(&self) -> &Modules {
+        &self.modules
     }
 
     /// 上次關閉時視窗的位置。
@@ -193,6 +202,7 @@ struct Worker {
     listed: Progress,
     recheck: Duration,
     slots: BTreeMap<String, Slot>,
+    modules: Modules,
     /// 內建插件的順序
     order: Vec<String>,
     ports: HashMap<ConnectionId, Box<dyn Port>>,
@@ -229,14 +239,7 @@ impl Worker {
         let started = Instant::now();
         let time = time_since(started);
         let (storage, mut loaded) = Storage::open(&config.data, time.utc)?;
-        if loaded.is_new {
-            // 還沒選過插件，先啟用所有內建的
-            loaded.files.settings.plugins = config
-                .plugins
-                .iter()
-                .map(|plugin| plugin.info.id.clone())
-                .collect();
-        }
+        plugins::enable_new(&mut loaded.files.settings, loaded.is_new);
         let added = external::list(&config.data).into_iter();
         config
             .plugins
@@ -274,6 +277,7 @@ impl Worker {
             listed: loaded.listing,
             recheck: config.recheck,
             slots,
+            modules: Modules::default(),
             order,
             ports: HashMap::new(),
             keeper,
@@ -319,7 +323,9 @@ impl Worker {
             .map(|plugin| plugin.id.clone())
             .collect();
         for id in enabled {
-            worker.start_plugin(&id);
+            let outputs = worker.start_plugin(&id, true, true);
+            // 還沒有插件連線，不會有要送給插件的要求
+            worker.perform(outputs);
         }
         Ok(worker)
     }
@@ -646,15 +652,22 @@ impl Worker {
         let result = match action {
             AppAction::EnablePlugin(id) => {
                 let mut outputs = self.approve(&id);
-                self.start_plugin(&id);
+                outputs.extend(self.start_plugin(&id, true, true));
                 outputs.extend(self.api.finish(ticket, done, time));
                 return outputs;
             }
             AppAction::RestartPlugin(id) => {
-                self.start_plugin(&id);
-                done
+                // 只有一邊壞掉時，另一邊照常使用
+                let has_failed_module = self.api.has_failed_module(&id);
+                let is_device_broken = self.api.is_device_broken(&id);
+                let device = is_device_broken || has_failed_module != Some(true);
+                let modules = !is_device_broken || has_failed_module != Some(false);
+                let mut outputs = self.start_plugin(&id, device, modules);
+                outputs.extend(self.api.finish(ticket, done, time));
+                return outputs;
             }
             AppAction::DisablePlugin(ref plugin) | AppAction::RemovePlugin(ref plugin) => {
+                self.modules.withdraw(plugin);
                 self.stopping.push(Stopping {
                     plugin: plugin.clone(),
                     ticket,
@@ -777,7 +790,8 @@ impl Worker {
                 .is_ok_and(|now| self.api.approved(&installed.info.id) == Some(&now))
     }
 
-    fn start_plugin(&mut self, id: &str) {
+    /// 啟動或重新啟動；`device` 是獨立執行的程式，`modules` 是在畫面裡執行的檔案。
+    fn start_plugin(&mut self, id: &str, device: bool, modules: bool) -> Vec<Output> {
         // 剛要求停用又啟用時，不能再停止它
         for stopping in self
             .stopping
@@ -788,26 +802,68 @@ impl Worker {
                 .send(Input::Finish(stopping.ticket, Ok(json!({}))));
         }
         let Some(slot) = self.slots.get(id) else {
-            return;
+            return Vec::new();
         };
         if !self.is_approved(&slot.installed) {
             self.log
                 .write("app", &format!("{id} 的檔案和同意時不同，沒有啟動"));
+            self.modules.withdraw(id);
             self.keeper.stop(id.to_owned());
             let _ = self.inputs.send(Input::Unapproved(id.to_owned()));
-            return;
+            return Vec::new();
         }
-        match slot.installed.load() {
-            Ok(package) if package.has_device() => self.keeper.start(package),
-            Ok(_) => {}
+        let package = match slot.installed.load() {
+            Ok(package) => package,
             Err(error) => {
                 self.log.write("app", &format!("無法啟動 {id}：{error}"));
                 let event = load_failure(&error);
                 let _ = self
                     .inputs
                     .send(Input::Answer(id.to_owned(), slot.epoch, Box::new(event)));
+                return Vec::new();
             }
+        };
+        let mut outputs = self.refresh_info(id);
+        if modules {
+            outputs.extend(self.publish_modules(id, &package));
         }
+        if device && package.has_device() {
+            self.keeper.start(package);
+        }
+        outputs
+    }
+
+    /// 開啟時讀不出來的插件，修好後才知道名稱與能力。
+    fn refresh_info(&mut self, id: &str) -> Vec<Output> {
+        let time = self.time();
+        let Some(slot) = self.slots.get_mut(id) else {
+            return Vec::new();
+        };
+        let before = slot.installed.info.clone();
+        slot.installed.refresh();
+        let info = slot.installed.info.clone();
+        if info == before {
+            return Vec::new();
+        }
+        self.api.install(info, time)
+    }
+
+    /// 讀進記憶體後開放給畫面載入。
+    fn publish_modules(&mut self, id: &str, package: &PluginPackage) -> Vec<Output> {
+        let time = self.time();
+        let mut outputs = Vec::new();
+        for (ability, path) in &package.modules {
+            let file = match std::fs::read(path) {
+                Ok(content) => ModuleFile::Ready(self.modules.publish(id, *ability, content)),
+                Err(error) => {
+                    self.log
+                        .write("app", &format!("無法讀取 {}：{error}", path.display()));
+                    ModuleFile::Failed(ModuleProblem::Unreadable)
+                }
+            };
+            outputs.extend(self.api.set_module(id, *ability, file, time));
+        }
+        outputs
     }
 
     /// 還原的設定都確認後，才停止插件。

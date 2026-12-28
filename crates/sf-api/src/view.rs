@@ -11,6 +11,7 @@ use sf_protocol::{
 
 use crate::api::PluginInfo;
 use crate::message::Message;
+use crate::module::ModuleView;
 use crate::page::PageView;
 use crate::settings::{AccessLevel, Settings};
 use crate::update::UpdateView;
@@ -49,6 +50,8 @@ pub struct PluginView {
     pub state: PluginState,
     pub reason: Option<Say>,
     pub warning: bool,
+    /// 提供的排法；沒有這種能力時是 `None`
+    pub layouts: Option<ModuleView>,
     #[serde(flatten)]
     pub page: PageView,
 }
@@ -269,6 +272,7 @@ pub(crate) struct Inputs<'a> {
     pub core: &'a Core,
     pub plugins: &'a BTreeMap<String, PluginInfo>,
     pub enabled: &'a BTreeSet<String>,
+    pub modules: &'a BTreeMap<(String, Ability), ModuleView>,
     pub configured: &'a BTreeMap<String, SettingValues>,
     /// 啟動時不接受設定的插件，以及它說明的原因
     pub refused: &'a BTreeMap<String, Option<Text>>,
@@ -297,6 +301,11 @@ impl Snapshot {
 
         for (id, info) in from.plugins {
             let enabled = shown(id);
+            let module = |ability: Ability| {
+                let view = from.modules.get(&(id.clone(), ability)).cloned();
+                let provides = info.provides.contains(&ability);
+                provides.then(|| view.unwrap_or_default())
+            };
             let view = PluginView {
                 id: id.clone(),
                 name: info.say_name(),
@@ -313,6 +322,7 @@ impl Snapshot {
                 warning: core
                     .notices(id)
                     .any(|notice| notice.level == sf_protocol::Level::Warning),
+                layouts: module(Ability::Layouts),
                 page: core
                     .page(id)
                     .map(|(info, form)| {

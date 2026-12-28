@@ -1,4 +1,4 @@
-import type { Group, Input, LayoutPlugin } from '../api.ts'
+import type { Group, Input, LayoutPlugin } from '../../../ui/layout-plugins/api.ts'
 import { bottomOf, itemsOf, tallest, type Boxes } from '../shared/flow.ts'
 import { stretch } from '../shared/stretch.ts'
 

@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::PluginInfo;
+use sf_api::{ErrorCode, ModuleFile, PluginInfo};
 use sf_protocol::Ability;
 use support::*;
 
@@ -41,4 +41,72 @@ fn 只有排法的插件_啟用後是使用中而不是離線() {
     rig.send(rig.window, "plugin.enable", json!({ "id": STUDIO }));
     assert_eq!(plugin(&mut rig, STUDIO)["state"], "active");
     assert_eq!(rig.state()["messages"], json!({}));
+}
+
+/// 主程式準備好檔案，編號是 `load`。
+fn publish(rig: &mut Rig, id: &str, load: u64) {
+    let file = ModuleFile::Ready(load);
+    let outputs = rig.api.set_module(id, Ability::Layouts, file, rig.time);
+    rig.perform(outputs);
+}
+
+fn report(id: &str, load: u64, items: Json) -> Json {
+    json!({ "plugin": id, "ability": "layouts", "load": load, "items": items })
+}
+
+/// 裝置正常，也提供排法的插件。
+fn with_layouts(rig: &mut Rig) {
+    rig.start(MIXER);
+    let both = PluginInfo {
+        provides: vec![Ability::Device, Ability::Layouts],
+        builtin: true,
+        ..PluginInfo {
+            id: MIXER.to_owned(),
+            ..studio()
+        }
+    };
+    install(rig, both);
+    publish(rig, MIXER, 1);
+}
+
+#[test]
+fn 畫面載入後回報_列出排法與選項_舊的回報不算() {
+    let mut rig = Rig::new();
+    with_layouts(&mut rig);
+    assert_eq!(plugin(&mut rig, MIXER)["layouts"]["state"], "loading");
+    let grid = json!({ "id": format!("{MIXER}/grid"), "name": { "en": "Grid" } });
+    rig.run("page.module", report(MIXER, 1, json!([grid])));
+    let layouts = plugin(&mut rig, MIXER)["layouts"].clone();
+    assert_eq!(layouts["state"], "ready");
+    assert_eq!(layouts["items"], json!([grid]));
+
+    publish(&mut rig, MIXER, 2);
+    rig.run("page.module", report(MIXER, 1, Json::Null));
+    assert_eq!(plugin(&mut rig, MIXER)["layouts"]["state"], "loading");
+    // 不能冒用別的插件的識別碼
+    let window = rig.window;
+    let other = json!([{ "id": "test.other/grid", "name": {} }]);
+    let error = rig.call(window, "page.module", report(MIXER, 2, other));
+    assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams);
+    let ai = rig.ai();
+    let denied = rig.call(ai, "page.module", report(MIXER, 2, json!([])));
+    assert_eq!(denied.unwrap_err().code, ErrorCode::LocalOnly);
+}
+
+#[test]
+fn 排法不能用_裝置照常連線_訊息可以重新啟動_停用後移除訊息() {
+    let mut rig = Rig::new();
+    with_layouts(&mut rig);
+    rig.run("page.module", report(MIXER, 1, Json::Null));
+    let view = plugin(&mut rig, MIXER);
+    assert_eq!(view["layouts"]["state"], "failed");
+    assert_eq!(view["state"], "connected");
+    let messages = rig.messages("layouts.failed");
+    assert_eq!(messages[0]["buttons"][0]["id"], "restart");
+
+    // 裝置離線時，排法不受影響
+    publish(&mut rig, MIXER, 2);
+    assert!(rig.messages("layouts.failed").is_empty());
+    rig.status(MIXER, sf_protocol::Connection::Offline);
+    assert_eq!(plugin(&mut rig, MIXER)["layouts"]["state"], "loading");
 }

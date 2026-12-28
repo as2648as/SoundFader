@@ -12,6 +12,6 @@ export default defineConfig({
   build: { outDir: '../dist', emptyOutDir: true, target: 'es2023' },
   test: {
     root: import.meta.dirname,
-    include: ['ui/**/*.test.ts', 'scripts/**/*.test.ts'],
+    include: ['ui/**/*.test.ts', 'plugins/**/*.test.ts', 'scripts/**/*.test.ts'],
   },
 })

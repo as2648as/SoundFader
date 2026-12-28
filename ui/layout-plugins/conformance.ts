@@ -1,5 +1,5 @@
-/** 每種排法都要通過的檢查；測試與 Web Worker 用同一組輸入。 */
-import { problemOf } from '../layout/arranging.ts'
+/** 每種排法都要通過的檢查；測試、檢查指令與 Web Worker 用同一組輸入。 */
+import { problemOf, runChange } from '../layout/arranging.ts'
 import { fadersOf, splitFaders } from '../layout/group-faders.ts'
 import { formsOf, sizesOf } from '../layout/group-size.ts'
 import type { Action, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result } from './api.ts'
@@ -160,3 +160,94 @@ function orderProblem({ direction, groups }: Input, { boxes }: Result): string |
 export function resultProblem(plugin: LayoutPlugin, input: Input, result: Result): string | null {
   return problemOf(input, result) ?? (plugin.edit?.move === 'free' ? null : orderProblem(input, result))
 }
+
+/** 傳入凍結的內容，改到就會拋出錯誤。 */
+function frozen<T>(value: T): T {
+  if (value !== null && typeof value === 'object') {
+    Object.values(value).forEach(frozen)
+    Object.freeze(value)
+  }
+  return value
+}
+
+const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+/** 內容相同；欄位的順序不影響。 */
+const isSame = (a: unknown, b: unknown): boolean => {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  const keys = Object.keys(a)
+  return (
+    Array.isArray(a) === Array.isArray(b) &&
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && isSame(a[key as never], b[key as never]))
+  )
+}
+
+/** 有問題的情境與原因；一次列出全部，才看得出規律。 */
+function problems(cases: Case[], check: (input: Input) => string | null): string[] {
+  return cases.flatMap(({ name, input }) => {
+    try {
+      const problem = check(frozen(input))
+      return problem === null ? [] : [`${name}：${problem}`]
+    } catch (error) {
+      return [`${name}：${String(error)}`]
+    }
+  })
+}
+
+const arrange = (plugin: LayoutPlugin, input: Input) => resultProblem(plugin, input, plugin.arrange(input))
+
+/** 編輯與壞掉的內容每種輸入都要跑很多次，挑一部分。 */
+const fewCases = (plugin: LayoutPlugin) => casesFor(plugin).filter((_, index) => index % 7 === 0)
+
+/** 沒有回傳任何問題就是通過。 */
+export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[] = [
+  {
+    name: '各種大小、方向、折疊與選項_不重疊、不超出、保留順序，也不修改輸入',
+    run: (plugin) => problems(casesFor(plugin), (input) => arrange(plugin, input)),
+  },
+  {
+    name: '量到的高度和估計不同_寬度與呈現方式不變，結果仍然正確',
+    run: (plugin) => {
+      const shape = (input: Input) => {
+        const { boxes } = plugin.arrange(input)
+        return input.groups.map((one) => `${boxes[one.id].width} ${boxes[one.id].form}`).join()
+      }
+      return problems(casesFor(plugin), (input) => {
+        const actual = frozen(measured(input))
+        return shape(input) === shape(actual) ? arrange(plugin, actual) : '寬度或呈現方式改變了'
+      })
+    },
+  },
+  {
+    name: '重複執行與經過 JSON_結果相同',
+    run: (plugin) =>
+      problems(casesFor(plugin), (input) => {
+        const result = plugin.arrange(input)
+        if (!isSame(plugin.arrange(json(input)), result)) return '再執行一次的結果不同'
+        return isSame(json(result), result) ? null : '結果不能轉成 JSON'
+      }),
+  },
+  {
+    name: '存的內容壞掉_仍然排得出來',
+    run: (plugin) => problems(fewCases(plugin).flatMap(brokenCases), (input) => arrange(plugin, input)),
+  },
+  {
+    name: '每一種編輯動作_結果可以存檔，套用後仍然正確',
+    run: (plugin) => {
+      if (!plugin.change) return []
+      const few = fewCases(plugin)
+      return problems([...few, ...few.slice(0, 20).flatMap(brokenCases)], (input) => {
+        for (const action of actionsFor(plugin, input)) {
+          const change = runChange(plugin, input, frozen(action))
+          const again = plugin.change!(json(input), action)
+          if (!isSame(again, plugin.change!(input, action))) return `${JSON.stringify(action)} 再執行一次的結果不同`
+          const problem = arrange(plugin, frozen(applied(input, change)))
+          if (problem) return `${JSON.stringify(action)} ${problem}`
+        }
+        return null
+      })
+    },
+  },
+]

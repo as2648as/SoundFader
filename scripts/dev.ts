@@ -8,8 +8,9 @@ import { buildPlugin, targetDir } from './build-plugin.ts'
 const root = path.dirname(import.meta.dirname)
 
 const folder = path.join(targetDir, 'debug/plugins')
-buildPlugin('matrix', { folder, profile: 'debug' })
-buildPlugin('windows', { folder, profile: 'debug' })
+await buildPlugin('matrix', { folder, profile: 'debug' })
+await buildPlugin('windows', { folder, profile: 'debug' })
+await buildPlugin('layouts', { folder })
 execFileSync('cargo', ['build', '--locked', '-p', 'sf-matrix-sim', '-p', 'sf-mcp'], { cwd: root, stdio: 'inherit' })
 
 const matrix = spawn(path.join(targetDir, 'debug/sf-matrix-sim.exe'), { stdio: ['inherit', 'pipe', 'inherit'] })

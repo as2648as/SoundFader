@@ -1,9 +1,9 @@
 /** 在 Web Worker 執行排法：只靠訊息傳資料，沒有畫面，也連不上網路。 */
+import layouts from '../../plugins/layouts/layouts.ts'
 import type { Action, Input } from '../../ui/layout-plugins/api.ts'
-import { LAYOUT_PLUGINS } from '../../ui/layout-plugins/index.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
 
-const PLUGINS = [...LAYOUT_PLUGINS, createTestCells()]
+const PLUGINS = [...layouts, createTestCells()]
 
 export interface Job {
   plugin: string

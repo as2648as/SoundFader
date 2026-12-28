@@ -84,7 +84,7 @@ test('變更來源時選全部聲道_套用後同一支推桿調整全部聲道'
 test('推桿超過上限的行程變淡_0 dB 的高度和其他推桿相同', async ({ panel, page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ view: 'overview', layout: 'pack', directions: { overview: 'vertical' } })
+    window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/pack', directions: { overview: 'vertical' } })
   })
   await page.setViewportSize({ width: 1600, height: 700 })
   /** 上緣與下緣在行程中的位置，0 是最上面。 */

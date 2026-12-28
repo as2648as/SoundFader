@@ -6,6 +6,7 @@
 //! - [`plugins`]：內建插件，以及和插件管理員之間的訊息轉換。
 //! - [`listing`]：來源或群組第一次出現時，找出已經接通的路由。
 //! - [`storage`]：設定、版面與狀態的存檔。
+//! - [`modules`]：插件在畫面裡執行的檔案。
 //! - [`options`]：啟動參數。
 //! - [`update`]：更新用到的網路與安裝檔。
 //! - [`autostart`]：開機啟動。
@@ -17,6 +18,7 @@ pub mod backdrop;
 pub mod external;
 pub mod hub;
 pub mod listing;
+pub mod modules;
 pub mod options;
 pub mod pick;
 pub mod pipe;

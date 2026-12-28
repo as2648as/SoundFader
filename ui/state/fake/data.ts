@@ -20,7 +20,9 @@ import type {
   Source,
 } from '../api.ts'
 
-export type PluginId = 'matrix' | 'windows'
+/** 內建的排法插件；識別碼和正式的相同，才能用同樣的預設值。 */
+export const LAYOUTS = 'soundfader.layouts'
+export type PluginId = 'matrix' | 'windows' | typeof LAYOUTS
 export type SourceId = 'mic' | 'sys' | 'chat' | 'web' | 'film' | 'game'
 
 /** 依序是繁中、簡中、日文、英文，模擬插件自己提供的翻譯。 */
@@ -78,6 +80,7 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     portUsed: ['這個連接埠不能使用', '这个端口不能使用', 'このポートは使えません', 'This port cannot be used'],
     noReply: ['Matrix 沒有回應', 'Matrix 没有响应', 'Matrix の応答なし', 'No reply from Matrix'],
   },
+  [LAYOUTS]: { name: ['基本排法', '基本排法', '基本の配置', 'Basic layouts'] },
   windows: {
     speakers: ['喇叭', '扬声器', 'スピーカー', 'Speakers'],
     headphones: ['耳機', '耳机', 'ヘッドホン', 'Headphones'],
@@ -160,12 +163,13 @@ export const UNROUTED: readonly [group: string, source: SourceId][] = [
 
 export const plugin = (id: PluginId): Plugin => ({
   id,
-  name: id === 'matrix' ? 'Matrix' : 'Windows',
+  name: { matrix: 'Matrix', windows: 'Windows', [LAYOUTS]: say(LAYOUTS, 'name') }[id],
   version: '0.1.0',
   builtin: true,
   enabled: true,
-  provides: ['device'],
-  state: 'connected',
+  ...(id === LAYOUTS
+    ? { provides: ['layouts'], state: 'active', layouts: { state: 'loading', load: 1, problem: null, items: [] } }
+    : { provides: ['device'], state: 'connected', layouts: null }),
   reason: null,
   warning: false,
   ...NO_PAGE,
@@ -276,7 +280,7 @@ export const windowsPage = (device: string, communications: string) => ({
   ],
 })
 
-const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0 }
+const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0, [LAYOUTS]: 0 }
 
 export const fader = (
   id: string,
@@ -660,7 +664,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiMark: 'flash',
   view: 'single',
   directions: { single: 'vertical', overview: 'horizontal' },
-  layout: 'fill',
+  layout: `${LAYOUTS}/fill`,
   layoutOptions: {},
   heights: { vertical: null, horizontal: null },
   align: 'center',

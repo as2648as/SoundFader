@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { LayoutPlugin } from '../layout-plugins/api.ts'
-  import { formFor } from '../layout-plugins/shared/flow.ts'
+  import { formFor } from '../layout/fallback.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'

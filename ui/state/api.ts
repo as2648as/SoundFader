@@ -1,5 +1,5 @@
 /** 控制接口的格式，和 crates/sf-api 相同。介面其他地方只從這裡取得這些型別。 */
-import type { Json, OptionValue } from '../layout-plugins/api.ts'
+import type { Json, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
 
 /** 單位 dB；JSON 沒有負無限大，所以寫成文字。 */
 export type Db = number | '-inf'
@@ -14,6 +14,25 @@ export type ApiIcon = { builtin: string } | { plugin: string; id: string }
 
 /** 插件的能力：控制軟體或裝置、總覽的排法。 */
 export type Ability = 'device' | 'layouts'
+
+/** 插件提供的一種排法。 */
+export interface ModuleItem {
+  /** 「插件識別碼/代號」。 */
+  id: string
+  name: Text
+  options?: LayoutOption[]
+}
+
+/** 插件在畫面裡執行的檔案。 */
+export interface Module {
+  /** `loading` 是等畫面載入並回報。 */
+  state: 'disabled' | 'loading' | 'ready' | 'failed'
+  /** 目前開放載入的編號，內容改變時一定不同；不能載入時是 null。 */
+  load: number | null
+  /** 失敗的原因：讀不到檔案，或內容不能使用。 */
+  problem: 'unreadable' | 'invalid' | null
+  items: ModuleItem[]
+}
 
 export interface Plugin {
   id: string
@@ -36,6 +55,8 @@ export interface Plugin {
     | 'incompatible'
   reason: Say | null
   warning: boolean
+  /** 提供的排法；沒有這種能力時是 null。 */
+  layouts: Module | null
   /** 正在控制的軟體名稱與版本。以下在插件沒有執行時都是空的 */
   software: Say | null
   summary: { name: Say; value: Say } | null
@@ -81,7 +102,7 @@ export interface Group {
   hidden: boolean
   /** 總覽只顯示名稱與總推桿。 */
   folded: boolean
-  /** 總覽的各種排法替這個群組存的內容，以排法的代號為鍵。 */
+  /** 總覽的各種排法替這個群組存的內容，以排法的識別碼為鍵。 */
   layoutData: Record<string, Json>
   listed: boolean
   availability: Availability
@@ -243,9 +264,9 @@ export interface Settings {
 
   view: ViewMode
   directions: Record<ViewMode, Direction>
-  /** 總覽的排法；代號可能來自別的版本，不一定認得。 */
+  /** 總覽的排法，寫成「插件識別碼/排法代號」；插件可能停用或移除了，不一定找得到。 */
   layout: string
-  /** 使用者改過的選項：排法的代號 → 選項 → 值。 */
+  /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
   heights: Record<Direction, number | null>
   align: 'left' | 'center' | 'right'
@@ -319,7 +340,7 @@ export interface Collections {
 /** 有變時整份送出的項目。 */
 export interface Wholes {
   groupOrder: string[]
-  /** 總覽的各種排法存的共用內容，以排法的代號為鍵。 */
+  /** 總覽的各種排法存的共用內容，以排法的識別碼為鍵。 */
   layoutShared: Record<string, Json>
   scenes: { id: string; name: string }[]
   sources: Source[]
@@ -459,6 +480,11 @@ export interface Methods {
   'update.mode': [params: { mode: UpdateMode }, result: Nothing]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
+  /** 載入插件檔案的結果；`items` 是 null 時不能使用。 */
+  'page.module': [
+    params: { plugin: string; ability: Exclude<Ability, 'device'>; load: number; items: ModuleItem[] | null },
+    result: Nothing,
+  ]
 }
 
 export type Method = keyof Methods

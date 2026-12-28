@@ -1,4 +1,4 @@
-import type { Input, LayoutPlugin, Text } from '../api.ts'
+import type { Input, LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
 import {
   bottomOf,
   columnsIn,

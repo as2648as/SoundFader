@@ -42,8 +42,8 @@ export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 1 | 
   page.evaluate(
     (to) =>
       window.panel.updateSettings({
-        layout: typeof to === 'number' ? 'pack' : to,
-        layoutOptions: { pack: { columns: typeof to === 'number' ? String(to) : 'auto' } },
+        layout: `soundfader.layouts/${typeof to === 'number' ? 'pack' : to}`,
+        layoutOptions: { 'soundfader.layouts/pack': { columns: typeof to === 'number' ? String(to) : 'auto' } },
       }),
     choice,
   )

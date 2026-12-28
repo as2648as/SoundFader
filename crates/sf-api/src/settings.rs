@@ -46,8 +46,8 @@ choices! {
 }
 
 /// 舊存檔只有「每列幾組」：自動用這個，指定組數的改用下面那個
-const DEFAULT_LAYOUT: &str = "fill";
-const COLUMNS_LAYOUT: &str = "pack";
+const DEFAULT_LAYOUT: &str = "soundfader.layouts/fill";
+const COLUMNS_LAYOUT: &str = "soundfader.layouts/pack";
 
 /// 排法的選項寫成 JSON 的長度，全部加起來
 const MAX_OPTIONS: usize = 8192;
@@ -67,7 +67,7 @@ pub struct Settings {
 
     pub view: ViewMode,
     pub directions: Directions,
-    /// 總覽的排法，以及使用者改過的選項 (排法的代號 → 選項 → 值)。
+    /// 總覽的排法，以及使用者改過的選項 (排法的識別碼 → 選項 → 值)。
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
     pub layout: String,
     pub layout_options: BTreeMap<String, BTreeMap<String, Json>>,
@@ -227,7 +227,7 @@ impl Settings {
         settings.check()?;
         // 存檔裡不認得的內容不能擋住其他設定，所以只檢查有改變的
         if (&settings.layout, &settings.layout_options) != (&self.layout, &self.layout_options) {
-            settings.check_layout()?;
+            settings.check_layout(self)?;
         }
         Ok(settings)
     }
@@ -244,9 +244,12 @@ impl Settings {
         }
     }
 
-    fn check_layout(&self) -> Result<(), ApiError> {
-        if !is_layout_id(&self.layout) || !self.layout_options.keys().all(|id| is_layout_id(id)) {
-            return Err(ApiError::invalid("排法的代號只能用小寫英數與連字號"));
+    fn check_layout(&self, before: &Self) -> Result<(), ApiError> {
+        let options = self.layout_options.keys();
+        let added = options.filter(|id| !before.layout_options.contains_key(*id));
+        let chosen = (self.layout != before.layout).then_some(&self.layout);
+        if !added.chain(chosen).all(|id| is_layout_id(id)) {
+            return Err(ApiError::invalid("排法要寫成 插件識別碼/排法代號"));
         }
         let mut values = self.layout_options.values().flat_map(BTreeMap::values);
         if !values.all(|value| value.is_string() || value.is_boolean() || value.is_number()) {

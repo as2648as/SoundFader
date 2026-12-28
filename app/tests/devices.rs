@@ -319,9 +319,9 @@ fn 裝置移除後接回與再次開啟_群組維持折疊與排列的內容() {
     };
     assert_eq!(kept(&app), json!([false, {}]));
     app.run("group.update", json!({ "id": screen, "folded": true }));
-    let place = json!({ "layout": "demo", "data": { &screen: { "x": 4 } } });
+    let place = json!({ "layout": "test.layouts/demo", "data": { &screen: { "x": 4 } } });
     app.run("group.arrange", place);
-    let expected = json!([true, { "demo": { "x": 4 } }]);
+    let expected = json!([true, { "test.layouts/demo": { "x": 4 } }]);
 
     unplug(&world, SCREEN_SLOT);
     app.until(|state| state["groups"][&screen]["availability"] == "absent");

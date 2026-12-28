@@ -25,7 +25,8 @@ use sf_api::Language;
 use sf_host::{PluginLog, Timing};
 use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
-use soundfader_app::{pipe, plugins};
+use soundfader_app::{modules, pipe, plugins};
+use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
@@ -90,6 +91,9 @@ fn main() -> ExitCode {
             scenery::wallpaper_frame,
             scenery::image_frame,
         ])
+        .register_uri_scheme_protocol(modules::SCHEME, |context, request| {
+            plugin_file(context.app_handle(), &request)
+        })
         .setup(move |app| {
             // 交給 Tauri 處理的話，程式會直接中斷而沒有說明
             open(app, options, instance, &opening, &running)
@@ -109,6 +113,28 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => fail(&error),
     }
+}
+
+/// 提供插件在畫面裡執行的檔案。
+fn plugin_file(app: &AppHandle, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let bridge = app.try_state::<Bridge>();
+    let content = bridge.and_then(|bridge| bridge.hub.modules().get(request.uri().path()));
+    let Some(content) = content else {
+        let mut response = Response::new(Vec::new());
+        *response.status_mut() = StatusCode::NOT_FOUND;
+        return response;
+    };
+    let mut response = Response::new(content.to_vec());
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+        // 和畫面的來源不同，沒有這一行就不能當成模組載入
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+        (header::CACHE_CONTROL, "no-store"),
+    ] {
+        headers.insert(name, header::HeaderValue::from_static(value));
+    }
+    response
 }
 
 /// 說明原因後結束。插件可能已經開始執行，要先正常停止。

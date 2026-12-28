@@ -478,32 +478,42 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
     desk.connect(MIXER);
     let main = desk.group(MIXER, "main");
     let core = &mut desk.core;
-    core.arrange_groups("a", &[], data(&[(&main, json!({ "x": 1 }))]), None)
+    core.arrange_groups("test.a/x", &[], data(&[(&main, json!({ "x": 1 }))]), None)
         .unwrap();
-    core.arrange_groups("b", &[], data(&[(&main, json!([true, "二"]))]), None)
+    core.arrange_groups("test.b/x", &[], data(&[(&main, json!([true, "二"]))]), None)
         .unwrap();
     let kept = |core: &sf_core::Core| core.layout().groups[&main].layout_data.clone();
     assert_eq!(
         kept(core),
-        data(&[("a", json!({ "x": 1 })), ("b", json!([true, "二"]))])
+        data(&[
+            ("test.a/x", json!({ "x": 1 })),
+            ("test.b/x", json!([true, "二"]))
+        ])
     );
-    core.arrange_groups("a", &[], data(&[(&main, json!(null))]), None)
+    core.arrange_groups("test.a/x", &[], data(&[(&main, json!(null))]), None)
         .unwrap();
-    assert_eq!(kept(core), data(&[("b", json!([true, "二"]))]));
+    assert_eq!(kept(core), data(&[("test.b/x", json!([true, "二"]))]));
 
     let shared = |core: &sf_core::Core| core.layout().layout_shared.clone();
-    for (layout, value) in [("a", json!([1])), ("b", json!({ "zones": 2 }))] {
+    for (layout, value) in [
+        ("test.a/x", json!([1])),
+        ("test.b/x", json!({ "zones": 2 })),
+    ] {
         core.arrange_groups(layout, &[], data(&[]), Some(value))
             .unwrap();
     }
-    core.arrange_groups("a", &[], data(&[]), None).unwrap();
+    core.arrange_groups("test.a/x", &[], data(&[]), None)
+        .unwrap();
     assert_eq!(
         shared(core),
-        data(&[("a", json!([1])), ("b", json!({ "zones": 2 }))])
+        data(&[
+            ("test.a/x", json!([1])),
+            ("test.b/x", json!({ "zones": 2 }))
+        ])
     );
-    core.arrange_groups("a", &[], data(&[]), Some(json!(null)))
+    core.arrange_groups("test.a/x", &[], data(&[]), Some(json!(null)))
         .unwrap();
-    assert_eq!(shared(core), data(&[("b", json!({ "zones": 2 }))]));
+    assert_eq!(shared(core), data(&[("test.b/x", json!({ "zones": 2 }))]));
 }
 
 #[test]
@@ -518,20 +528,20 @@ fn 排列有一項不正確_順序與內容都不變() {
     let deep = (0..17).fold(json!(1), |inner, _| json!([inner]));
     let fine = json!({ "x": 1 });
     for (layout, order, data) in [
-        ("Grid", order.clone(), data(&[(main, fine.clone())])),
+        ("test.a/Grid", order.clone(), data(&[(main, fine.clone())])),
         (
-            "grid",
+            "test.a/grid",
             order.clone(),
             data(&[(main, json!("x".repeat(2047)))]),
         ),
-        ("grid", order.clone(), data(&[(main, deep)])),
+        ("test.a/grid", order.clone(), data(&[(main, deep)])),
         (
-            "grid",
+            "test.a/grid",
             order.clone(),
             data(&[(main, fine.clone()), ("g99", fine.clone())]),
         ),
         (
-            "grid",
+            "test.a/grid",
             vec![main.clone(), main.clone()],
             data(&[(main, fine.clone())]),
         ),
@@ -545,9 +555,13 @@ fn 排列有一項不正確_順序與內容都不變() {
     }
     let good = || data(&[(main, json!("x".repeat(2046)))]);
     let large = Some(json!("x".repeat(16383)));
-    assert!(core.arrange_groups("grid", &order, good(), large).is_err());
+    assert!(
+        core.arrange_groups("test.a/grid", &order, good(), large)
+            .is_err()
+    );
     assert_eq!(*core.layout(), before);
     let shared = Some(json!("x".repeat(16382)));
-    core.arrange_groups("grid", &order, good(), shared).unwrap();
+    core.arrange_groups("test.a/grid", &order, good(), shared)
+        .unwrap();
     assert_eq!(core.layout().group_order, order);
 }

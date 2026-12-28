@@ -39,9 +39,11 @@
   /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */
   const pageOf = (plugin: string) => `plugin:${plugin}`
 
-  /** 內建的在前。 */
+  /** 內建的在前；內建的排法還沒有設定可以改。 */
   const plugins = $derived(
-    Object.values(panel.snapshot.plugins).sort((a, b) => Number(b.builtin) - Number(a.builtin)),
+    Object.values(panel.snapshot.plugins)
+      .filter(({ builtin, provides }) => !builtin || provides.length === 0 || provides.includes('device'))
+      .sort((a, b) => Number(b.builtin) - Number(a.builtin)),
   )
   const names = $derived([...ABOVE, ...plugins.map(({ id }) => pageOf(id)), ADD, ...BELOW])
 

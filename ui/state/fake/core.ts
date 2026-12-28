@@ -35,6 +35,7 @@ import {
   DEVICE_NAMES,
   TWELVE_OUTPUTS,
   appIcon,
+  LAYOUTS,
   defaultPads,
   externalPage,
   extraSections,
@@ -145,7 +146,7 @@ export class FakeCore implements Connection {
     const byId = <T extends { id: string }>(items: T[]) => Object.fromEntries(items.map((item) => [item.id, item]))
     this.#state = {
       rev: 1,
-      plugins: byId([plugin('matrix')]),
+      plugins: byId([plugin('matrix'), plugin(LAYOUTS)]),
       groups: byId(groups),
       faders: byId(faders),
       pads: byId(defaultPads(this.#systemLocale)),
@@ -666,6 +667,13 @@ export class FakeCore implements Connection {
     return language === 'system' ? this.#systemLocale : language
   }
 
+  #loads = 1
+
+  /** 開放畫面重新載入插件的排法。 */
+  #publish({ layouts }: Plugin) {
+    if (layouts) Object.assign(layouts, { state: 'loading', load: ++this.#loads, problem: null, items: [] })
+  }
+
   // ---- 情境：由預覽頁與測試觸發 ----
 
   /** 執行後送出變更。 */
@@ -1142,15 +1150,21 @@ export class FakeCore implements Connection {
       return this.#undoable(() => (this.#state.scenes = scenes))
     },
     'plugin.enable': ({ id }) => {
-      Object.assign(this.#state.plugins[id], { enabled: true, state: 'connected' })
+      const plugin = this.#state.plugins[id]
+      Object.assign(plugin, { enabled: true, state: plugin.provides.includes('device') ? 'connected' : 'active' })
+      this.#publish(plugin)
       return {}
     },
     'plugin.disable': ({ id }) => {
-      Object.assign(this.#state.plugins[id], { enabled: false, state: 'disabled' })
+      const plugin = this.#state.plugins[id]
+      Object.assign(plugin, { enabled: false, state: 'disabled' })
+      if (plugin.layouts) plugin.layouts = { state: 'disabled', load: null, problem: null, items: [] }
       return {}
     },
     'plugin.restart': ({ id }) => {
-      this.#state.plugins[id].state = 'connected'
+      const plugin = this.#state.plugins[id]
+      if (plugin.layouts?.state === 'failed') this.#publish(plugin)
+      else plugin.state = 'connected'
       return {}
     },
     'plugin.add': () => {
@@ -1194,6 +1208,13 @@ export class FakeCore implements Connection {
     },
     'page.activity': ({ busy }) => {
       this.activity.push(busy)
+      return {}
+    },
+    'page.module': ({ plugin, load, items }) => {
+      const { layouts } = this.#state.plugins[plugin]
+      if (layouts?.load !== load) return {}
+      if (items) Object.assign(layouts, { state: 'ready', items })
+      else Object.assign(layouts, { state: 'failed', load: null, problem: 'invalid' })
       return {}
     },
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),

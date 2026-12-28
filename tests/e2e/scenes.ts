@@ -132,7 +132,7 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { view: 'all', lay: 'pack' }),
-    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'pack' }),
+    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/pack' }),
   },
   {
     name: 'overview-vertical-narrow',
@@ -154,7 +154,7 @@ export const SCENES: Scene[] = [
       Object.assign(window.mockup.state, { view: 'all', lay: 'pack' })
       window.mockup.state.dirs.all = 'v'
     },
-    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'pack', directions: { overview: 'vertical' } }),
+    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/pack', directions: { overview: 'vertical' } }),
   },
   {
     name: 'overview-vertical-fixed-height',
@@ -242,7 +242,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = ['dac', 'vmic'].includes(output.id)
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', layout: 'side' })
+      window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/side' })
       window.panel.setFolded(['dac', 'vmic'], true)
     },
   },
@@ -263,7 +263,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.fakeCore.addManyOutputs()
-      window.panel.updateSettings({ view: 'overview', layout: 'side', directions: { overview: 'vertical' } })
+      window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/side', directions: { overview: 'vertical' } })
       const shown = ['dac', 'win', 'ws']
       window.panel.setFolded(window.panel.groups.map(({ id }) => id).filter((id) => !shown.includes(id)), true)
     },
@@ -280,7 +280,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = output.id !== 'win'
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', layout: 'side' })
+      window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/side' })
       window.panel.setFolded(['dac', 'vmic', 'phone'], true)
     },
   },

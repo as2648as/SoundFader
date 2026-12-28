@@ -23,7 +23,7 @@ const names = fileNames(version)
 const portable = path.join(targetDir, 'portable')
 const files = path.join(portable, 'SoundFader')
 
-buildApp()
+await buildApp()
 
 rmSync(portable, { recursive: true, force: true })
 rmSync(bundleDir, { recursive: true, force: true })

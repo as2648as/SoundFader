@@ -7,11 +7,11 @@
   import IconPicker from '../../components/base/IconPicker.svelte'
   import Segmented from '../../components/base/Segmented.svelte'
   import SwitchRow from '../../components/base/SwitchRow.svelte'
-  import { LAYOUT_PLUGINS } from '../../layout-plugins/index.ts'
   import type { Settings, SummaryPlace } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
+  import { fakeModules } from './modules.ts'
   import { FakeScenery } from './scenery.ts'
 
   const bare = new URLSearchParams(location.search).has('bare')
@@ -21,7 +21,7 @@
     languages: navigator.languages,
     nextFrame: (run) => requestAnimationFrame(run),
     now: () => performance.now(),
-    layouts: [...LAYOUT_PLUGINS, ...(window.extraLayouts ?? [])],
+    importModule: fakeModules(window.extraLayouts),
   })
   // 截圖比對需要固定的音量，要在開始接收前設定
   if (window.stillLevels) core.holdLevels(window.stillLevels)

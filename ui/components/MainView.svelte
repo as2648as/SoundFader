@@ -143,7 +143,7 @@
             </div>
           {:else if single}
             <OutputGroup {group} {direction} look={settings} effects={settings.effects} {events} compact={false} />
-          {:else}
+          {:else if !panel.layoutPending}
             <Overview bind:this={overview} {panel} {events} onmenu={onchannelmenu} onproblem={onlayoutproblem} />
           {/if}
         </div>

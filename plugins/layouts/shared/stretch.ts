@@ -1,5 +1,5 @@
 /** 依內容排好後，放大填滿看得到的區域，但有上限。 */
-import type { Direction, Group, Size } from '../api.ts'
+import type { Direction, Group, Size } from '../../../ui/layout-plugins/api.ts'
 import {
   columnsIn,
   columnsOf,

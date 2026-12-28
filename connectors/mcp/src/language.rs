@@ -1,8 +1,17 @@
 //! 跟隨系統時使用的語言，和 SoundFader 視窗選的相同，名稱才對得起來。
 
+use serde_json::Value as Json;
 use windows::Win32::Globalization::GetUserDefaultLocaleName;
 
-pub fn system() -> &'static str {
+/// 視窗目前使用的語言。
+pub fn of(state: &Json) -> &str {
+    match state["settings"]["language"].as_str() {
+        None | Some("system") => system(),
+        Some(language) => language,
+    }
+}
+
+fn system() -> &'static str {
     let mut name = [0_u16; 85];
     // SAFETY: 緩衝區在呼叫期間有效，長度由切片提供。
     let length = unsafe { GetUserDefaultLocaleName(&mut name) };

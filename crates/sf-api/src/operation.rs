@@ -5,9 +5,10 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
 use sf_core::{Id, Key, NewFader, Pad, PadPlace, RouteRequest};
-use sf_protocol::{Db, SettingValues};
+use sf_protocol::{Ability, Db, SettingValues};
 
 use crate::meters::MeterFormat;
+use crate::module::ModuleItem;
 use crate::settings::AccessLevel;
 use crate::update::UpdateMode;
 use crate::{ApiError, ErrorCode};
@@ -166,6 +167,13 @@ operations! {
     "update.mode" Window UpdateMode { mode: UpdateMode }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
+    // 畫面載入插件檔案的結果；`items` 是 null 時不能使用
+    "page.module" Window PageModule {
+        plugin: String,
+        ability: Ability,
+        load: u64,
+        items: Option<Vec<ModuleItem>>,
+    }
 }
 
 fn written<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>

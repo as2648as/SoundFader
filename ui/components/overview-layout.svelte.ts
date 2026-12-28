@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte'
 import type { Box, Direction, Fader, Form, Group, Input, Json, LayoutPlugin, OptionValue, Result } from '../layout-plugins/api.ts'
-import { FALLBACK_LAYOUT } from '../layout-plugins/index.ts'
 import { optionsOf, runArrange, settle, TooSlow } from '../layout/arranging.ts'
+import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { formsOf, sizesOf, type Content } from '../layout/group-size.ts'
 import { Glide } from './glide.ts'
 import { fitTitles } from './panel-layout.ts'

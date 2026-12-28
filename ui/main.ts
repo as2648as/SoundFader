@@ -6,6 +6,7 @@ import Main from './Main.svelte'
 import { Panel } from './state/panel.svelte.ts'
 import { Scenery } from './state/scenery.svelte.ts'
 import { tauriScenery } from './state/tauri-scenery.ts'
+import { importModule } from './state/tauri-modules.ts'
 import { TauriConnection } from './state/tauri.ts'
 import { WindowState } from './state/window.svelte.ts'
 
@@ -14,6 +15,7 @@ const panel = new Panel({
   languages: navigator.languages,
   nextFrame: (run) => requestAnimationFrame(run),
   now: () => performance.now(),
+  importModule,
 })
 const scenery = new Scenery(tauriScenery)
 
@@ -35,9 +37,12 @@ mount(Main, { target: document.getElementById('app')!, props: { panel, scenery, 
 /** 背景算得太慢時先顯示面板，背景之後再補上。 */
 const BACKDROP_LIMIT = 3000
 
+/** 總覽要等排法載入，否則會先閃過備用的排法。 */
+const isWaiting = () => !panel.ready || (panel.settings.view === 'overview' && panel.layoutPending)
+
 /** 視窗要等面板與背景都畫好才顯示，才不會先閃過空白。 */
 async function reportReady() {
-  while (!panel.ready) await new Promise((resolve) => setTimeout(resolve, 10))
+  while (isWaiting()) await new Promise((resolve) => setTimeout(resolve, 10))
   const { background, micaBlur, image } = panel.settings
   let drawn: Promise<void> | null = null
   if (background === 'mica') drawn = scenery.showWallpaper(micaBlur)

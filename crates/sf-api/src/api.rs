@@ -13,6 +13,7 @@ use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
 use crate::message::{Messages, MessagesFile};
 use crate::meters::{MeterFormat, MeterTable, Meters};
+use crate::module::{ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
 use crate::settings::{AccessLevel, Image, Settings};
 use crate::undo::UndoRecord;
@@ -193,6 +194,9 @@ pub struct SettingsFile {
     pub version: u32,
     pub settings: Settings,
     pub plugins: BTreeSet<String>,
+    /// 存檔時有哪些內建插件；之後的版本新增的要自動啟用一次。0.1.0 沒有這個欄位
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub known: Option<BTreeSet<String>>,
     /// 使用者同意啟用外部插件時，檔案的指紋；改變後要重新同意
     pub approved: BTreeMap<String, String>,
     /// 使用者改過的插件設定
@@ -260,6 +264,8 @@ pub struct Api {
     state: State,
     plugins: BTreeMap<String, PluginInfo>,
     enabled: BTreeSet<String>,
+    /// 啟用中的插件在畫面裡執行的檔案
+    modules: BTreeMap<(String, Ability), ModuleView>,
     approved: BTreeMap<String, String>,
     configured: BTreeMap<String, SettingValues>,
     refused: BTreeMap<String, Option<Text>>,
@@ -335,6 +341,7 @@ impl Api {
                 .map(|plugin| (plugin.id.clone(), plugin))
                 .collect(),
             enabled,
+            modules: BTreeMap::new(),
             approved: files.settings.approved,
             configured: files.settings.configured,
             refused: BTreeMap::new(),
@@ -369,11 +376,17 @@ impl Api {
             version: FILE_VERSION,
             settings: self.state.settings.clone(),
             plugins: self.enabled.clone(),
+            known: Some(self.builtin_ids().cloned().collect()),
             approved: self.approved.clone(),
             configured: self.configured.clone(),
             access: self.access.clone(),
             updates: self.updates.file.clone(),
         }
+    }
+
+    fn builtin_ids(&self) -> impl Iterator<Item = &String> {
+        let builtin = self.plugins.iter().filter(|(_, plugin)| plugin.builtin);
+        builtin.map(|(id, _)| id)
     }
 
     pub fn messages_file(&self) -> MessagesFile {
@@ -393,7 +406,58 @@ impl Api {
         self.flush(time)
     }
 
+    /// 插件在畫面裡執行的檔案準備好了，或不能使用。
+    pub fn set_module(
+        &mut self,
+        plugin: &str,
+        ability: Ability,
+        file: ModuleFile,
+        time: Time,
+    ) -> Vec<Output> {
+        let key = (plugin.to_owned(), ability);
+        self.modules.insert(key, ModuleView::new(file));
+        self.flush(time)
+    }
+
+    /// 停用後不再提供檔案。
+    fn forget_modules(&mut self, plugin: &str) {
+        self.modules.retain(|(owner, _), _| owner != plugin);
+    }
+
+    fn report_module(
+        &mut self,
+        plugin: String,
+        ability: Ability,
+        load: u64,
+        items: Option<Vec<ModuleItem>>,
+    ) -> Result<(), ApiError> {
+        let key = (plugin, ability);
+        let module = self.modules.get_mut(&key);
+        // 停用或重新提供後才送達的結果不算
+        match module.filter(|module| module.load == Some(load)) {
+            Some(module) => module.report(&key.0, items),
+            None => Ok(()),
+        }
+    }
+
+    /// 在畫面裡執行的檔案有沒有壞掉的；沒有這種檔案時是 `None`。
+    pub fn has_failed_module(&self, plugin: &str) -> Option<bool> {
+        let own = self.modules.iter().filter(|((id, _), _)| id == plugin);
+        own.map(|(_, module)| module.state == ModuleState::Failed)
+            .reduce(|a, b| a || b)
+    }
+
+    /// 裝置的程式不會自己恢復，要重新啟動。
+    pub fn is_device_broken(&self, plugin: &str) -> bool {
+        let phase = self.state.core.phase(plugin);
+        matches!(
+            phase,
+            Phase::Unresponsive | Phase::Failed | Phase::Incompatible
+        )
+    }
+
     pub fn uninstall(&mut self, plugin: &str, time: Time) -> Vec<Output> {
+        self.forget_modules(plugin);
         self.plugins.remove(plugin);
         self.settings_changed |= self.enabled.remove(plugin);
         self.settings_changed |= self.approved.remove(plugin).is_some();
@@ -417,6 +481,7 @@ impl Api {
 
     /// 檔案和同意時不同：停用並告訴使用者，要重新啟用才會執行。
     pub fn withdraw_approval(&mut self, plugin: &str, time: Time) -> Vec<Output> {
+        self.forget_modules(plugin);
         self.settings_changed |= self.enabled.remove(plugin);
         self.settings_changed |= self.approved.remove(plugin).is_some();
         let stopped = PluginEvent::Stopped(Phase::Disabled);
@@ -840,6 +905,7 @@ impl Api {
                 self.state.core.release_temporary(Some(&id));
                 self.flush_effects(time);
                 self.settings_changed |= self.enabled.remove(&id);
+                self.forget_modules(&id);
                 return Ok(self.ask_app(caller, AppAction::DisablePlugin(id)));
             }
             Operation::PluginRestart { id } => {
@@ -856,6 +922,7 @@ impl Api {
                 self.state.core.release_temporary(Some(&id));
                 self.flush_effects(time);
                 self.settings_changed |= self.enabled.remove(&id);
+                self.forget_modules(&id);
                 return Ok(self.ask_app(caller, AppAction::RemovePlugin(id)));
             }
             Operation::PluginConfigure { id, values } => {
@@ -880,6 +947,15 @@ impl Api {
             }
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
+                json!({})
+            }
+            Operation::PageModule {
+                plugin,
+                ability,
+                load,
+                items,
+            } => {
+                self.report_module(plugin, ability, load, items)?;
                 json!({})
             }
             Operation::AccessSet { client, level } => {
@@ -1077,6 +1153,7 @@ impl Api {
             core: &self.state.core,
             plugins: &self.plugins,
             enabled: &self.enabled,
+            modules: &self.modules,
             configured: &self.configured,
             refused: &self.refused,
             messages: self.messages.entries(),

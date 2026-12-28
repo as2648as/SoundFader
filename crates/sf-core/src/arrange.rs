@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::Value as Json;
+use sf_protocol::is_valid_id;
 
 use crate::Error;
 use crate::core::Core;
@@ -15,14 +16,15 @@ const MAX_SHARED: usize = 16384;
 const MAX_DEPTH: usize = 16;
 /// 一個群組最多替幾種排法存內容；共用的內容也最多這麼多種。
 const MAX_LAYOUTS: usize = 32;
-const MAX_ID: usize = 32;
+const MAX_CODE: usize = 32;
 
-/// 排法的代號只能用小寫英數與連字號。是不是真的有這種排法由畫面判斷。
+/// 排法的識別碼是「插件識別碼/排法代號」，代號只能用小寫英數與連字號。
+/// 是不是真的有這種排法由畫面判斷。
 pub fn is_layout_id(id: &str) -> bool {
-    (1..=MAX_ID).contains(&id.len())
-        && id
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    let is_plain = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+    id.split_once('/').is_some_and(|(plugin, code)| {
+        is_valid_id(plugin) && (1..=MAX_CODE).contains(&code.len()) && code.bytes().all(is_plain)
+    })
 }
 
 fn depth(json: &Json) -> usize {
@@ -70,7 +72,7 @@ impl Core {
         shared: Option<Json>,
     ) -> Result<(), Error> {
         if !is_layout_id(layout) {
-            return Err(Error::Invalid("排法的代號只能用小寫英數與連字號"));
+            return Err(Error::Invalid("排法要寫成 插件識別碼/排法代號"));
         }
         check_order(&self.layout.group_order, order)?;
         for (id, value) in &data {

@@ -299,24 +299,27 @@ fn open_with_settings(settings: Json) -> Rig {
 fn 舊設定的每列幾組_轉成靠左貼齊並保留組數_自動的改成填滿空間() {
     let mut rig = open_with_settings(json!({ "view": "overview", "columns": 3, "align": "right" }));
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], "pack");
+    assert_eq!(settings["layout"], "soundfader.layouts/pack");
     assert_eq!(
         settings["layoutOptions"],
-        json!({ "pack": { "columns": "3" } })
+        json!({ "soundfader.layouts/pack": { "columns": "3" } })
     );
     assert_eq!(settings["align"], "right");
     // 之後改用別種，重新開啟時不能又轉換一次
-    rig.run("settings.update", json!({ "layout": "side" }));
+    rig.run(
+        "settings.update",
+        json!({ "layout": "soundfader.layouts/side" }),
+    );
     let mut rig = rig.reopen();
-    assert_eq!(rig.state()["settings"]["layout"], "side");
+    assert_eq!(rig.state()["settings"]["layout"], "soundfader.layouts/side");
     assert_eq!(
         rig.state()["settings"]["layoutOptions"],
-        json!({ "pack": { "columns": "3" } })
+        json!({ "soundfader.layouts/pack": { "columns": "3" } })
     );
 
     let mut rig = open_with_settings(json!({ "view": "overview", "columns": null }));
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], "fill");
+    assert_eq!(settings["layout"], "soundfader.layouts/fill");
     assert_eq!(settings["layoutOptions"], json!({}));
 }
 
@@ -328,33 +331,35 @@ fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維�
     rig.run(
         "settings.update",
         change(
-            "pack",
-            json!({ "pack": { "columns": "2", "align": "left" } }),
+            "soundfader.layouts/pack",
+            json!({ "soundfader.layouts/pack": { "columns": "2", "align": "left" } }),
         ),
     );
     rig.run(
         "settings.update",
         change(
-            "side",
-            json!({ "pack": { "align": "right" }, "side": { "side": "right" } }),
+            "soundfader.layouts/side",
+            json!({ "soundfader.layouts/pack": { "align": "right" }, "soundfader.layouts/side": { "side": "right" } }),
         ),
     );
     let mut rig = rig.reopen();
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], "side");
+    assert_eq!(settings["layout"], "soundfader.layouts/side");
     assert_eq!(
         settings["layoutOptions"],
-        json!({ "pack": { "columns": "2", "align": "right" }, "side": { "side": "right" } })
+        json!({ "soundfader.layouts/pack": { "columns": "2", "align": "right" }, "soundfader.layouts/side": { "side": "right" } })
     );
 
     let window = rig.window;
     for patch in [
-        json!({ "layout": "Pack!" }),
+        json!({ "layout": "soundfader.layouts/Pack!" }),
         json!({ "layout": "" }),
-        json!({ "layoutOptions": { "pack": 3 } }),
-        json!({ "layoutOptions": { "pack": { "columns": [1] } } }),
-        json!({ "layoutOptions": { "pack": { "columns": null } } }),
-        json!({ "layoutOptions": { "pack": { "columns": "x".repeat(9000) } } }),
+        json!({ "layout": "fill" }),
+        json!({ "layout": "layouts/fill" }),
+        json!({ "layoutOptions": { "soundfader.layouts/pack": 3 } }),
+        json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": [1] } } }),
+        json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": null } } }),
+        json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": "x".repeat(9000) } } }),
     ] {
         let error = rig.call(window, "settings.update", patch).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidParams);
@@ -399,21 +404,24 @@ fn 舊的版面檔沒有排法的內容_其他內容不變_之後存的重新開
     let data = json!({ "x": 3, "sizes": { "vertical": [2, 7] } });
     rig.run(
         "group.arrange",
-        json!({ "layout": "demo", "data": { &main: data }, "shared": ["區域"] }),
+        json!({ "layout": "test.layouts/demo", "data": { &main: data }, "shared": ["區域"] }),
     );
     // 只換群組的內容時，共用的內容不變
     rig.run(
         "group.arrange",
-        json!({ "layout": "demo", "data": { &main: data } }),
+        json!({ "layout": "test.layouts/demo", "data": { &main: data } }),
     );
     let mut rig = rig.reopen();
     rig.start(MIXER);
     assert_eq!(
         rig.state()["groups"][&main]["layoutData"],
-        json!({ "demo": data })
+        json!({ "test.layouts/demo": data })
     );
-    assert_eq!(rig.state()["layoutShared"], json!({ "demo": ["區域"] }));
-    let clear = json!({ "layout": "demo", "shared": null });
+    assert_eq!(
+        rig.state()["layoutShared"],
+        json!({ "test.layouts/demo": ["區域"] })
+    );
+    let clear = json!({ "layout": "test.layouts/demo", "shared": null });
     rig.run("group.arrange", clear);
     assert_eq!(rig.state()["layoutShared"], json!({}));
 }

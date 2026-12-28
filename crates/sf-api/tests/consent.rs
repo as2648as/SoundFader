@@ -285,7 +285,7 @@ fn 推桿換成AI新建的路由_AI復原先前的靜音也不會讓它出聲() 
 }
 
 fn arrange(group: &str, data: Json) -> Json {
-    json!({ "layout": "demo", "data": { group: data } })
+    json!({ "layout": "test.layouts/demo", "data": { group: data } })
 }
 
 #[test]
@@ -308,8 +308,8 @@ fn AI修改排列_同意後順序與內容一起生效_復原後回到原本() {
     let pending = rig.call(ai, "group.arrange", change).unwrap();
     let shown = |rig: &mut Rig| {
         let state = rig.state();
-        let data = state["groups"][&main]["layoutData"]["demo"].clone();
-        let shared = state["layoutShared"]["demo"]["zones"].clone();
+        let data = state["groups"][&main]["layoutData"]["test.layouts/demo"].clone();
+        let shared = state["layoutShared"]["test.layouts/demo"]["zones"].clone();
         (data, state["groupOrder"].clone(), shared)
     };
     assert_eq!(
@@ -345,7 +345,7 @@ fn AI修改排列後使用者又調整過_復原時維持使用者的內容() {
     rig.run("group.arrange", arrange(&main, json!({ "x": 7, "y": 5 })));
     press(&mut rig, applied["id"].as_str().unwrap(), "undo").unwrap();
     assert_eq!(
-        rig.state()["groups"][&main]["layoutData"]["demo"],
+        rig.state()["groups"][&main]["layoutData"]["test.layouts/demo"],
         json!({ "x": 7, "y": 5 })
     );
 }
@@ -354,7 +354,7 @@ fn AI修改排列後使用者又調整過_復原時維持使用者的內容() {
 fn AI第一次選排法的選項_逐項說明() {
     let mut rig = Rig::new();
     let ai = rig.ai();
-    let patch = json!({ "layout": "pack", "layoutOptions": { "pack": { "columns": "3" } } });
+    let patch = json!({ "layout": "test.layouts/pack", "layoutOptions": { "test.layouts/pack": { "columns": "3" } } });
     let ops = json!({ "ops": [{ "method": "settings.update", "params": patch }] });
     let items = rig.call(ai, "changes.preview", ops).unwrap()["items"].clone();
     let body = items[0]["body"].as_array().unwrap().iter();
@@ -362,8 +362,8 @@ fn AI第一次選排法的選項_逐項說明() {
     assert_eq!(
         lines,
         [
-            json!({ "name": "layout", "value": "pack" }),
-            json!({ "name": "layoutOptions.pack.columns", "value": "3" }),
+            json!({ "name": "layout", "value": "test.layouts/pack" }),
+            json!({ "name": "layoutOptions.test.layouts/pack.columns", "value": "3" }),
         ]
     );
 }

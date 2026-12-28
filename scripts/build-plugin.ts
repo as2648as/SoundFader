@@ -4,11 +4,18 @@
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { build, type Rolldown } from 'vite'
 import { readVersion } from './version.ts'
 
 const root = path.dirname(import.meta.dirname)
 /** 正式版正在執行時檔案不能覆寫，可以用 `CARGO_TARGET_DIR` 建置到別的地方。 */
 export const targetDir = path.resolve(root, process.env.CARGO_TARGET_DIR ?? 'target')
+
+interface Manifest {
+  version: string
+  run?: string[]
+  layouts?: string
+}
 
 interface Options {
   startArguments?: string[]
@@ -17,25 +24,41 @@ interface Options {
   folder?: string
 }
 
-export function buildPlugin(name: string, options: Options = {}): string {
+/** 在畫面裡執行的檔案：把同名的 TypeScript 與它用到的程式打包成一個檔案。 */
+async function buildModule(source: string, file: string): Promise<string> {
+  const entry = path.join(source, file.replace(/\.js$/, '.ts'))
+  const [{ output }] = (await build({
+    configFile: false,
+    logLevel: 'warn',
+    build: { write: false, target: 'es2023', lib: { entry, formats: ['es'] } },
+  })) as Rolldown.RolldownOutput[]
+  if (output.length !== 1) throw new Error(`${file} 應該只有一個檔案，實際有 ${output.length} 個`)
+  return output[0].code
+}
+
+export async function buildPlugin(name: string, options: Options = {}): Promise<string> {
   const { startArguments = [], profile = 'release', folder = path.join(targetDir, 'plugins') } = options
   const source = path.join(root, 'plugins', name)
   const target = path.join(folder, name)
-  const manifest: { version: string; run: string[] } = JSON.parse(readFileSync(path.join(source, 'plugin.json'), 'utf8'))
-  const program = manifest.run[0]
-  if (!program) throw new Error('plugin.json 的 run 不能是空的')
-
+  const manifest: Manifest = JSON.parse(readFileSync(path.join(source, 'plugin.json'), 'utf8'))
+  const { run, layouts } = manifest
   const optimize = profile === 'release' ? ['--release'] : []
-  execFileSync('cargo', ['build', ...optimize, '--locked', '--bin', path.parse(program).name], {
-    cwd: root,
-    stdio: 'inherit',
-  })
+  if (run) {
+    execFileSync('cargo', ['build', ...optimize, '--locked', '--bin', path.parse(run[0]).name], {
+      cwd: root,
+      stdio: 'inherit',
+    })
+  }
+  const module = layouts && (await buildModule(source, layouts))
 
   rmSync(target, { recursive: true, force: true })
   mkdirSync(target, { recursive: true })
-  cpSync(path.join(targetDir, profile, program), path.join(target, program))
+  if (run) {
+    cpSync(path.join(targetDir, profile, run[0]), path.join(target, run[0]))
+    run.push(...startArguments)
+  }
+  if (module) writeFileSync(path.join(target, layouts), module)
   manifest.version = readVersion()
-  manifest.run.push(...startArguments)
   writeFileSync(path.join(target, 'plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
   for (const item of ['locales', 'icon.svg']) {
     if (existsSync(path.join(source, item))) {
@@ -48,5 +71,5 @@ export function buildPlugin(name: string, options: Options = {}): string {
 if (import.meta.main) {
   const [name, ...startArguments] = process.argv.slice(2)
   if (!name) throw new Error('請指定 plugins/ 裡的資料夾名稱，例如 demo')
-  console.log(`插件資料夾：${buildPlugin(name, { startArguments })}`)
+  console.log(`插件資料夾：${await buildPlugin(name, { startArguments })}`)
 }

@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value as Json, json};
 
+use crate::language;
+
 /// 名稱太長時截斷；正常的名稱不會這麼長。
 const MAX_NAME: usize = 100;
 
@@ -221,8 +223,38 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
     );
     if with_settings {
         summary["settings"] = state["settings"].clone();
+        summary["layouts"] = layouts(state);
     }
     summary
+}
+
+/// 總覽可以選的排法，以及各自的選項。
+fn layouts(state: &Json) -> Json {
+    let language = language::of(state);
+    let list = |json: &Json| json.as_array().cloned().unwrap_or_default();
+    // 插件自己提供的名稱，沒有這種語言時用英文
+    let text = |name: &Json| {
+        let name = name[language].as_str().or(name["en"].as_str());
+        name.map(clean).unwrap_or_default()
+    };
+    let option = |option: Json| {
+        let mut entry = json!({ "key": option["key"], "name": text(&option["label"]) });
+        for name in ["type", "min", "max", "step", "default"] {
+            set(&mut entry, name, &option[name], &Json::Null);
+        }
+        let choices = list(&option["choices"]).into_iter();
+        let choices = choices
+            .map(|choice| json!({ "value": choice["value"], "name": text(&choice["label"]) }));
+        set(&mut entry, "choices", &choices.collect(), &json!([]));
+        entry
+    };
+    let items = entries(state, "plugins").flat_map(|plugin| list(&plugin["layouts"]["items"]));
+    items
+        .map(|item| {
+            let options: Vec<_> = list(&item["options"]).into_iter().map(option).collect();
+            json!({ "id": item["id"], "name": text(&item["name"]), "options": options })
+        })
+        .collect()
 }
 
 /// 量測後有聲音的來源與推桿，由大聲到小聲。

@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
 use sf_core::{Core, Event, Failed, Failure, Key, Phase};
-use sf_protocol::{Scope, Text};
+use sf_protocol::{Ability, Scope, Text};
 
 use super::{Api, PluginInfo, Time};
 use crate::Say;
 use crate::changes::{command_name, item_name, option_name, pad_name, strip_name};
 use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
+use crate::module::ModuleProblem;
 
 impl Api {
     /// 目前還成立的狀況，解除時訊息會自動移除。
@@ -17,6 +18,10 @@ impl Api {
         let mut conditions: BTreeMap<_, _> = self.updates.message().into_iter().collect();
         for (id, info) in &self.plugins {
             if !self.enabled.contains(id) {
+                continue;
+            }
+            conditions.extend(self.module_condition(id, info));
+            if !info.has_device() {
                 continue;
             }
             let core = &self.state.core;
@@ -48,6 +53,22 @@ impl Api {
             }
         }
         conditions
+    }
+
+    /// 排法不能使用；同一個插件的裝置照常運作。
+    fn module_condition(&self, id: &str, info: &PluginInfo) -> Option<(String, Message)> {
+        let module = self.modules.get(&(id.to_owned(), Ability::Layouts))?;
+        let reason = match module.problem? {
+            ModuleProblem::Unreadable => "layouts.failed.unreadable",
+            ModuleProblem::Invalid => "layouts.failed.invalid",
+        };
+        let kind = "layouts.failed";
+        let title = Say::key(kind).with("plugin", info.say_name());
+        let mut message = Message::new(kind, title).button("restart", true);
+        message.level = MessageLevel::Warning;
+        message.target = Some(Jump::new(JumpKind::Plugin, id));
+        message.body = Some(Say::key(reason));
+        Some((format!("{kind}:{id}"), message))
     }
 
     pub(super) fn notice(&self, plugin: &str, notice: &sf_protocol::Notice) -> Message {

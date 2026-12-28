@@ -1,0 +1,122 @@
+/** 開啟正式版：連到假的 Matrix，留在系統匣，不使用 Windows 音效插件，所以不會動到電腦的聲音與設定。 */
+import { chromium, type Browser, type Page } from '@playwright/test'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import path from 'node:path'
+import { createInterface } from 'node:readline'
+import { targetDir } from '../../scripts/build-plugin.ts'
+
+const root = path.join(import.meta.dirname, '../..')
+const release = path.join(targetDir, 'release')
+const program = path.join(release, 'SoundFader.exe')
+
+async function until<T>(check: () => Promise<T | null | undefined>, what: string): Promise<T> {
+  const end = Date.now() + 20_000
+  while (Date.now() < end) {
+    const found = await check()
+    if (found) return found
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  throw new Error(`等不到${what}`)
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as { port: number }
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+/** 一份設定與一組插件；可以重複開啟。 */
+export class World {
+  readonly data: string
+  readonly #plugins: string
+  #matrix: ChildProcess | null = null
+  #port = 0
+  #open: App | null = null
+
+  constructor(test: string) {
+    if (!existsSync(program)) throw new Error('找不到正式版，請先執行 pnpm build')
+    const dir = path.join(targetDir, 'app-tests', test)
+    rmSync(dir, { recursive: true, force: true })
+    this.data = path.join(dir, 'data')
+    this.#plugins = path.join(dir, 'plugins')
+    mkdirSync(path.join(this.data, 'plugins'), { recursive: true })
+    for (const name of ['matrix', 'layouts']) {
+      cpSync(path.join(release, 'plugins', name), path.join(this.#plugins, name), { recursive: true })
+    }
+    // 0.1.0 的設定檔，直接開在總覽
+    const settings = { language: 'zh-TW', view: 'overview', columns: 2, closeToTray: false }
+    const plugins = ['soundfader.matrix']
+    writeFileSync(path.join(this.data, 'settings.json'), JSON.stringify({ version: 1, settings, plugins }))
+  }
+
+  async #startMatrix() {
+    execFileSync('cargo', ['build', '--quiet', '--locked', '-p', 'sf-matrix-sim'], { cwd: root, stdio: 'inherit' })
+    this.#matrix = spawn(path.join(targetDir, 'debug/sf-matrix-sim.exe'), { stdio: ['pipe', 'pipe', 'inherit'] })
+    const lines = createInterface({ input: this.#matrix.stdout! })
+    this.#port = await new Promise((resolve) => {
+      lines.on('line', (line) => {
+        const port = /:(\d+)$/.exec(line)?.[1]
+        if (port) resolve(Number(port))
+      })
+    })
+  }
+
+  async open(): Promise<App> {
+    if (!this.#matrix) await this.#startMatrix()
+    const debug = await freePort()
+    const child = spawn(
+      program,
+      ['--tray', '--data', this.data, '--plugins', this.#plugins, '--matrix-port', String(this.#port)],
+      { stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debug}` } },
+    )
+    const browser = await until(
+      () => chromium.connectOverCDP(`http://127.0.0.1:${debug}`).catch(() => null),
+      'WebView2',
+    )
+    const page = await until(async () => browser.contexts().flatMap((context) => context.pages())[0], '畫面')
+    this.#open = new App(child, browser, page)
+    return this.#open
+  }
+
+  async close() {
+    await this.#open?.kill()
+    this.#matrix?.kill()
+  }
+}
+
+export class App {
+  readonly page: Page
+  /** 載入畫面以後的錯誤，包含被內容安全政策擋下的檔案。 */
+  readonly errors: string[] = []
+  readonly #child: ChildProcess
+  readonly #browser: Browser
+  readonly #ended: Promise<unknown>
+
+  constructor(child: ChildProcess, browser: Browser, page: Page) {
+    this.#child = child
+    this.#browser = browser
+    this.page = page
+    this.#ended = new Promise((resolve) => child.on('exit', resolve))
+    page.on('pageerror', (error) => this.errors.push(error.message))
+    page.on('console', (message) => message.type() === 'error' && this.errors.push(message.text()))
+  }
+
+  /** 重新載入，才能從頭記錄錯誤。 */
+  async reload() {
+    await this.page.reload()
+    await this.page.locator('footer').waitFor()
+  }
+
+  async kill() {
+    if (this.#child.exitCode === null) this.#child.kill()
+    await this.#ended
+    await this.#browser.close().catch(() => {})
+  }
+}

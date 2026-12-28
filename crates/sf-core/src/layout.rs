@@ -26,7 +26,7 @@ pub struct Layout {
     pub hidden: BTreeMap<Key, bool>,
     /// 每個選項隱藏的項目；插件回報不能用，或使用者選的
     pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
-    /// 總覽的各種排法存的共用內容，以排法的代號為鍵；不認得的也原樣保留
+    /// 總覽的各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_shared: BTreeMap<String, Json>,
 }
@@ -71,7 +71,7 @@ pub struct GroupLayout {
     /// 總覽只顯示名稱與總推桿；舊的存檔沒有
     #[serde(default)]
     pub folded: bool,
-    /// 總覽的各種排法替這個群組存的內容，以排法的代號為鍵；不認得的也原樣保留
+    /// 總覽的各種排法替這個群組存的內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_data: BTreeMap<String, Json>,
     /// 包含總推桿 (群組自己的識別碼)，以及曾經在這裡的推桿，它們回來時才能回到原位

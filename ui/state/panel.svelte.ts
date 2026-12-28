@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Json, LayoutPlugin } from '../layout-plugins/api.ts'
-import { DEFAULT_LAYOUT, LAYOUT_PLUGINS } from '../layout-plugins/index.ts'
+import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
@@ -31,6 +31,7 @@ import type {
 import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
+import { Modules, type ImportModule } from './modules.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import type {
   ChannelView,
@@ -67,9 +68,14 @@ export interface PanelOptions {
   /** 安排在下一個畫面更新時執行；拖曳時每個畫面最多送一次。 */
   nextFrame: (run: () => void) => void
   now: () => number
-  /** 總覽可以選的排法。 */
-  layouts?: readonly LayoutPlugin[]
+  /** 取得插件在畫面裡執行的檔案。 */
+  importModule: ImportModule
 }
+
+/** 選的排法不能用時改用這個；和核心的預設值相同。 */
+const DEFAULT_LAYOUT = 'soundfader.layouts/fill'
+
+const ownerOf = (layout: string) => layout.split('/')[0]
 
 interface Sending {
   /** 還沒送出的最新數值。 */
@@ -82,10 +88,10 @@ interface Sending {
 export class Panel {
   readonly meters = new MeterBoard()
   readonly editor: Editor
-  readonly layouts: readonly LayoutPlugin[]
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
+  #modules: Modules
   #snapshot = $state.raw<Snapshot | null>(null)
   /** 使用者正在調整的音量，核心確認前先顯示這個值。 */
   #levels = new SvelteMap<string, number>()
@@ -98,9 +104,9 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.#options = options
-    this.layouts = options.layouts ?? LAYOUT_PLUGINS
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
+    this.#modules = new Modules(options.importModule, this.#request)
     this.editor = new Editor({
       data: () => this.#data,
       request: this.#request,
@@ -156,6 +162,7 @@ export class Panel {
 
   #replace(snapshot: Snapshot) {
     this.#snapshot = snapshot
+    this.#modules.sync(Object.values(snapshot.plugins), ownerOf(snapshot.settings.layout))
     const { language } = snapshot.settings
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
@@ -217,9 +224,25 @@ export class Panel {
     return this.#data.settings
   }
 
-  /** 總覽目前的排法；存檔的代號不認得時用預設的，設定維持原樣。 */
+  /** 總覽可以選的排法，依插件的順序。 */
+  layouts: LayoutPlugin[] = $derived.by(() => {
+    const plugins = Object.values(this.#snapshot?.plugins ?? {})
+    plugins.sort((a, b) => Number(b.builtin) - Number(a.builtin))
+    return plugins.flatMap(({ id }) => this.#modules.items(id, 'layouts'))
+  })
+
+  /** 總覽目前的排法；選的排法找不到時用預設的，都沒有時用備用的。設定維持原樣。 */
   get layout(): LayoutPlugin {
-    return this.layouts.find(({ id }) => id === this.settings.layout) ?? DEFAULT_LAYOUT
+    const find = (wanted: string) => this.layouts.find(({ id }) => id === wanted)
+    return find(this.settings.layout) ?? find(DEFAULT_LAYOUT) ?? FALLBACK_LAYOUT
+  }
+
+  /** 選的排法還在載入，目前的只是暫時代替。 */
+  get layoutPending(): boolean {
+    const { layout } = this
+    const wanted = [this.settings.layout, DEFAULT_LAYOUT]
+    const better = wanted.includes(layout.id) ? wanted.slice(0, wanted.indexOf(layout.id)) : wanted
+    return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'layouts'))
   }
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */

@@ -1,103 +1,21 @@
-/** 自動檢查每一種已登記的排法，新增時不必改這裡；另外加上用到每一種動作的測試用排法。 */
+/** 主程式自己的備用排法，以及用到每一種動作的測試用排法；內建的在 plugins/layouts/layouts.test.ts。 */
 import { describe, expect, test } from 'vitest'
-import { runChange } from '../layout/arranging.ts'
-import type { Input, LayoutPlugin } from './api.ts'
-import { actionsFor, applied, brokenCases, casesFor, measured, resultProblem, type Case } from './conformance.ts'
-import { LAYOUT_PLUGINS } from './index.ts'
+import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
+import type { LayoutPlugin } from './api.ts'
+import { CHECKS } from './conformance.ts'
 import { createTestCells } from './test-cells.ts'
 
-/** 傳入凍結的內容，改到就會拋出錯誤。 */
-function frozen<T>(value: T): T {
-  if (value !== null && typeof value === 'object') {
-    Object.values(value).forEach(frozen)
-    Object.freeze(value)
-  }
-  return value
-}
-
-const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
-
-/** 有問題的情境與原因；一次列出全部，才看得出規律。 */
-function problems(cases: Case[], check: (input: Input) => string | null): string[] {
-  return cases.flatMap(({ name, input }) => {
-    try {
-      const problem = check(frozen(input))
-      return problem === null ? [] : [`${name}：${problem}`]
-    } catch (error) {
-      return [`${name}：${String(error)}`]
-    }
-  })
-}
-
-const arrange = (plugin: LayoutPlugin, input: Input) => {
-  const result = plugin.arrange(input)
-  return resultProblem(plugin, input, result)
-}
-
-test('排法的代號_沒有重複', () => {
-  const ids = LAYOUT_PLUGINS.map(({ id }) => id)
-  expect(new Set(ids).size).toBe(ids.length)
+describe.each([FALLBACK_LAYOUT, createTestCells()].map((plugin) => [plugin.id, plugin] as const))('排法 %s', (_, plugin) => {
+  test.each(CHECKS)('$name', ({ run }) => expect(run(plugin)).toEqual([]))
 })
 
-describe.each([...LAYOUT_PLUGINS, createTestCells()].map((plugin) => [plugin.id, plugin] as const))('排法 %s', (id, plugin) => {
-  const cases = casesFor(plugin)
-  /** 編輯與壞掉的內容每種輸入都要跑很多次，挑一部分。 */
-  const few = cases.filter((_, index) => index % 7 === 0)
-
-  test('宣告的內容_可以存檔與顯示', () => {
-    expect(plugin.api).toBe(1)
-    expect(id).toMatch(/^[a-z0-9-]{1,32}$/)
-    expect(plugin.name.en).not.toBe('')
-    const keys = (plugin.options ?? []).map(({ key }) => key)
-    expect(new Set(keys).size).toBe(keys.length)
-    for (const option of plugin.options ?? []) {
-      if (option.type === 'choice') expect(option.choices.map(({ value }) => value)).toContain(option.default)
-    }
-    const { move, resize, direction, reset } = plugin.edit ?? {}
-    if (move === 'free' || resize || direction || reset) expect(plugin.change).toBeDefined()
-  })
-
-  test('各種大小、方向、折疊與選項_不重疊、不超出、保留順序，也不修改輸入', () => {
-    expect(problems(cases, (input) => arrange(plugin, input))).toEqual([])
-  })
-
-  test('量到的高度和估計不同_寬度與呈現方式不變，結果仍然正確', () => {
-    const shape = (input: Input) => {
-      const { boxes } = plugin.arrange(input)
-      return input.groups.map((one) => `${boxes[one.id].width} ${boxes[one.id].form}`)
-    }
-    const check = (input: Input) => {
-      const actual = frozen(measured(input))
-      const same = shape(input).join() === shape(actual).join()
-      return same ? arrange(plugin, actual) : '寬度或呈現方式改變了'
-    }
-    expect(problems(cases, check)).toEqual([])
-  })
-
-  test('重複執行與經過 JSON_結果相同', () => {
-    const check = (input: Input) => {
-      const result = plugin.arrange(input)
-      expect(plugin.arrange(json(input))).toEqual(result)
-      expect(json(result)).toEqual(result)
-      return null
-    }
-    expect(problems(cases, check)).toEqual([])
-  })
-
-  test('存的內容壞掉_仍然排得出來', () => {
-    expect(problems(few.flatMap(brokenCases), (input) => arrange(plugin, input))).toEqual([])
-  })
-
-  test.runIf(plugin.change)('每一種編輯動作_結果可以存檔，套用後仍然正確', () => {
-    const check = (input: Input) => {
-      for (const action of actionsFor(plugin, input)) {
-        const change = runChange(plugin, input, frozen(action))
-        expect(plugin.change!(json(input), action), JSON.stringify(action)).toEqual(plugin.change!(input, action))
-        const problem = arrange(plugin, frozen(applied(input, change)))
-        if (problem) return `${JSON.stringify(action)} ${problem}`
-      }
-      return null
-    }
-    expect(problems([...few, ...few.slice(0, 20).flatMap(brokenCases)], check)).toEqual([])
-  })
+/** 檢查指令給寫插件的人用，壞掉的排法一定要列得出來。 */
+test.each<[string, Partial<LayoutPlugin>, string]>([
+  ['重疊', { arrange: ({ groups }) => ({ height: 900, boxes: Object.fromEntries(groups.map(({ id }) => [id, { x: 0, y: 0, width: 90, height: 900, form: 'rows' }])) }) }, '重疊'],
+  ['修改輸入', { arrange: (input) => { input.groups.reverse(); return FALLBACK_LAYOUT.arrange(input) } }, 'TypeError'],
+  ['每次結果不同', { arrange: (input) => ({ ...FALLBACK_LAYOUT.arrange(input), guides: { columns: Math.random(), rowHeight: 1 } }) }, '結果不同'],
+  ['看不懂存的內容', { arrange: (input) => { if (input.shared !== null) throw new Error('壞掉'); return FALLBACK_LAYOUT.arrange(input) } }, '壞掉'],
+])('%s_檢查列出原因', (_, change, reason) => {
+  const plugin = { ...FALLBACK_LAYOUT, ...change }
+  expect(CHECKS.flatMap(({ run }) => run(plugin)).join('\n')).toContain(reason)
 })

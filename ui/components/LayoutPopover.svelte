@@ -46,6 +46,7 @@
 
 <div class="popup scroll" data-popup role="group" aria-label={t('overviewLayout')}>
   <div class="header">{t('overviewLayout')}</div>
+  {#if layouts.length === 0}<small>{t('noLayouts')}</small>{/if}
   <div class="layouts" style:--columns={layouts.length === 4 ? 2 : 3}>
     {#each layouts as { id, name, icon } (id)}
       <button type="button" aria-pressed={id === layout.id} onclick={() => onlayout(id)}>
@@ -140,6 +141,10 @@
     display: flex;
     justify-content: space-between;
     margin-bottom: 6px;
+  }
+
+  small {
+    color: var(--dim);
   }
 
   .layouts {

@@ -1,9 +1,9 @@
-/** 每種排法在 Web Worker 裡的結果要和直接執行相同，之後才能開放外部的排法。新增排法時不必改這裡。 */
+/** 每種排法在 Web Worker 裡的結果要和直接執行相同，證明它只做計算。新增排法時不必改這裡。 */
 import { expect, test } from '@playwright/test'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
+import layouts from '../../plugins/layouts/layouts.ts'
 import { actionsFor, brokenCases, casesFor } from '../../ui/layout-plugins/conformance.ts'
-import { LAYOUT_PLUGINS } from '../../ui/layout-plugins/index.ts'
 import { createTestCells } from '../../ui/layout-plugins/test-cells.ts'
 import type { Job } from './layout-worker.ts'
 
@@ -18,7 +18,7 @@ test.beforeAll(async () => {
   script = output[0].code
 })
 
-for (const plugin of [...LAYOUT_PLUGINS, createTestCells()]) {
+for (const plugin of [...layouts, createTestCells()]) {
   test(`排法 ${plugin.id}_在 Web Worker 執行的結果和直接執行相同`, async ({ page }) => {
     await page.route('**/*', (route) => {
       const { pathname } = new URL(route.request().url())

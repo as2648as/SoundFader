@@ -8,6 +8,7 @@ import {
   type Result,
 } from './api.ts'
 import { FakeCore } from './fake/core.ts'
+import { fakeModules } from './fake/modules.ts'
 import { Panel } from './panel.svelte.ts'
 
 /** 介於面板與假核心之間：記下送出的操作，並可以延後回覆。 */
@@ -55,7 +56,7 @@ beforeEach(async () => {
   vi.useFakeTimers()
   connection = new Recorder()
   frames = []
-  panel = new Panel({ connection, languages: ['zh-TW'], nextFrame: (run) => frames.push(run), now: () => 0 })
+  panel = new Panel({ connection, languages: ['zh-TW'], nextFrame: (run) => frames.push(run), now: () => 0, importModule: fakeModules() })
   const stop = panel.start()
   await settle()
   return () => {
@@ -135,7 +136,7 @@ test('變更通知跳號_重新取得完整狀態', async () => {
 
 test('變更比快照先送達_重新取得完整狀態', async () => {
   const late = new Recorder()
-  const next = new Panel({ connection: late, languages: ['zh-TW'], nextFrame: () => {}, now: () => 0 })
+  const next = new Panel({ connection: late, languages: ['zh-TW'], nextFrame: () => {}, now: () => 0, importModule: fakeModules() })
   const stop = next.start()
   // 核心送出快照後馬上又有變更；快照比較大，畫面可能先收到變更
   late.core.changeElsewhere('f1', -40)
@@ -401,9 +402,9 @@ test('總覽連續調整不同的群組_核心確認前後都看得到兩次的�
   const saved = () => ['dac', 'win'].map((id) => panel.groups.find((group) => group.id === id)!.layoutData)
   const shown = () => [...saved(), panel.layoutShared]
   const waiting: (() => void)[] = (connection.waiting = [])
-  editor.arrange('fill', { data: { dac: 1 }, shared: ['a'] }, null)
+  editor.arrange('soundfader.layouts/fill', { data: { dac: 1 }, shared: ['a'] }, null)
   void editor.commitArrangement()
-  editor.arrange('fill', { data: { win: 2 } }, editor.arrangement)
+  editor.arrange('soundfader.layouts/fill', { data: { win: 2 } }, editor.arrangement)
   void editor.commitArrangement()
   expect(shown()).toEqual([1, 2, ['a']])
   for (const confirm of waiting) {
@@ -418,15 +419,60 @@ test('總覽連續調整不同的群組_核心確認前後都看得到兩次的�
 test('總覽拖曳到一半取消_留下上一次還沒確認的調整', async () => {
   const { editor } = panel
   const waiting: (() => void)[] = (connection.waiting = [])
-  editor.arrange('fill', { shared: 1 }, null)
+  editor.arrange('soundfader.layouts/fill', { shared: 1 }, null)
   void editor.commitArrangement()
-  editor.arrange('fill', { shared: 2 }, editor.arrangement)
+  editor.arrange('soundfader.layouts/fill', { shared: 2 }, editor.arrangement)
   editor.cancelArrangement()
   expect(panel.layoutShared).toBe(1)
   waiting[0]()
   await settle()
-  editor.arrange('fill', { shared: null }, null)
+  editor.arrange('soundfader.layouts/fill', { shared: null }, null)
   expect(panel.layoutShared).toBeNull()
   editor.cancelArrangement()
   expect(panel.layoutShared).toBe(1)
+})
+
+test('排法還沒載入_先標示等待，太久改用備用的，載入後換上', async () => {
+  let loaded = (_: unknown) => {}
+  const slow = new Recorder()
+  const next = new Panel({
+    connection: slow,
+    languages: ['zh-TW'],
+    nextFrame: () => {},
+    now: () => 0,
+    importModule: () => new Promise((resolve) => (loaded = resolve)),
+  })
+  const stop = next.start()
+  await settle()
+  expect(next.layoutPending).toBe(true)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(next.layoutPending).toBe(false)
+  expect(next.layout.id).toBe('soundfader.app/fallback')
+  loaded(await fakeModules()('soundfader.layouts', 'layouts', 1))
+  await settle()
+  expect(next.layout.id).toBe('soundfader.layouts/fill')
+  expect(next.snapshot.plugins['soundfader.layouts'].layouts?.items.map(({ id }) => id)).toContain('soundfader.layouts/pack')
+  stop()
+})
+
+test('排法的檔案不能用_回報失敗，重新啟動後再載入一次', async () => {
+  let attempts = 0
+  const broken = new Recorder()
+  const next = new Panel({
+    connection: broken,
+    languages: ['zh-TW'],
+    nextFrame: () => {},
+    now: () => 0,
+    importModule: async (...file) => (++attempts === 1 ? { default: 'x' } : fakeModules()(...file)),
+  })
+  const stop = next.start()
+  await settle()
+  const layouts = () => next.snapshot.plugins['soundfader.layouts'].layouts
+  expect(layouts()?.state).toBe('failed')
+  expect(next.layout.id).toBe('soundfader.app/fallback')
+  await next.request('plugin.restart', { id: 'soundfader.layouts' })
+  await settle()
+  expect(layouts()?.state).toBe('ready')
+  expect(next.layout.id).toBe('soundfader.layouts/fill')
+  stop()
 })

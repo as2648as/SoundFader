@@ -1,0 +1,8 @@
+{
+  "id": "soundfader.layouts",
+  "name": { "key": "name" },
+  "version": "0.1.0",
+  "protocol": "0.1",
+  "layouts": "layouts.js",
+  "locale": "en"
+}
