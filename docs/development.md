@@ -1,0 +1,157 @@
+# 開發說明
+
+## 需要的工具
+
+- Windows 11，內建 WebView2
+- [Rust](https://rustup.rs/) 1.101 以上，`cargo` 要在 PATH 內
+- Visual Studio Build Tools 2022 的「使用 C++ 的桌面開發」
+- Node.js 24.2 以上與 pnpm 12
+
+## 開發
+
+```sh
+pnpm install
+pnpm dev      # 開啟開發版視窗，修改介面會立即更新
+pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
+```
+
+`pnpm dev` 會連到假的 Matrix，設定存在 `target/dev-data/`，並可在終端機輸入假 Matrix 的指令，例如 `offline`。Windows 音效是真的，操作它的推桿會改變電腦的音量。
+
+正式版正在執行時檔案不能覆寫，先設定 `CARGO_TARGET_DIR` 再執行 `pnpm build`，會放到那個資料夾的 `release/`。
+
+## 執行
+
+正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。按 Ctrl+R 可以重新載入畫面，核心與插件不受影響。
+
+| 參數 | 用途 |
+|---|---|
+| `--matrix-port <連接埠>` | 連到假的 Matrix，不連真的 |
+| `--data <資料夾>` | 設定與 WebView2 的資料存到別的地方 |
+| `--plugins <資料夾>` | 使用別的內建插件，預設是執行檔旁邊的 `plugins` |
+| `--tray` | 開啟後留在系統匣，不顯示視窗；開機啟動時使用 |
+
+加上 `--data` 時，「開機時自動啟動」只存成設定，不寫入登錄檔，也不會自動檢查更新。
+
+用正式版測試時，前兩個參數都要加：
+
+```sh
+cargo run -p sf-matrix-sim    # 印出連接埠
+target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
+```
+
+開啟、閒置與關閉都不會寫入音量或靜音，`app/tests/safety.rs` 與 `app/tests/devices.rs` 用假的 Matrix 與假的 Windows 音效確認，後者包含裝置在使用中停止與恢復。
+
+來源與輸出第一次出現時，會列出已經接通的路由；之後才在 Matrix 接通的不會自動加入。裝置停止時不算查過，恢復後會補列。查過的組合存在 `session.json` 的 `queried`。
+
+## 介面
+
+介面可以用假資料操作，不需要開啟 SoundFader：
+
+```sh
+pnpm dev:ui           # 開啟 http://localhost:1420/preview.html，修改後立即更新
+pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.html，可直接用瀏覽器開啟
+```
+
+介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。`tests/e2e/mockup/` 的基準圖由介面模擬頁產生。模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo；改版後要重新產生：
+
+```sh
+node tests/e2e/capture-mockup.ts <模擬頁的路徑>
+```
+
+README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-readme.ts` 更新 `docs/images/`。
+
+## 插件
+
+插件是獨立程式，用標準輸入輸出和 SoundFader 交換 JSON。寫法見[插件開發](plugin-development.md)。
+
+```sh
+pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/
+cargo run -p sf-plugin-check -- target/plugins/demo    # 檢查插件是否符合協定
+pnpm schema               # 修改協定後，更新 docs/plugin-protocol.schema.json
+```
+
+要在 SoundFader 試用範例插件，到「設定 → 加入插件」選擇 `target/plugins/demo/`。
+
+### Matrix
+
+插件沒有預設的連線對象，避免開發時動到使用中的 Matrix。平常連到假的 Matrix：
+
+```sh
+cargo run -p sf-matrix-sim                # 印出連接埠，並可輸入指令模擬 Matrix 離線、裝置停止、限制增益等狀況
+pnpm build:plugin matrix --port <連接埠>
+pnpm build:plugin matrix --real           # 連到真的 Matrix，會控制使用中的聲音
+```
+
+### Windows 音效
+
+```sh
+cargo run -p sf-plugin-windows --example read_only -- 10    # 唯讀列出裝置與程式，並顯示 10 秒內的變更
+```
+
+不要用檢查工具檢查 `target/plugins/windows`：它會把目前的音量、預設裝置等設定寫回電腦。自動測試已用假的 Windows 音效檢查過。
+
+## AI 連接
+
+```sh
+cargo build -p sf-mcp    # 產生 target/debug/soundfader-mcp.exe；pnpm build 會一起產生正式版
+```
+
+- 連到測試用的 SoundFader 時，`args` 加上相同的 `--data <資料夾>`。
+- 權限由主程式強制，連線程式不能放寬。
+- `docs/ai-*.md` 會放進程式提供給 AI。範例由 `app/tests/ai.rs` 實際套用，新增範例時要一起加入。
+- 連線紀錄在設定資料夾的 `logs/connections.<日期>.log`。
+
+## 檢查
+
+```sh
+pnpm check
+```
+
+依序檢查 Rust 格式、clippy、Rust 測試、Svelte 與 TypeScript 型別、Vitest、介面操作與截圖比對、套件授權，以及核心與介面沒有出現 Matrix 專用名稱。
+
+- 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
+- 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
+- 推送到 main 與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
+- GitHub 的 Windows 是伺服器版，字型不同，所以在那裡略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行。
+
+## 安裝檔
+
+```sh
+pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免安裝版與 SHA256SUMS
+```
+
+- 第一次會下載 NSIS，放在 `target/.tauri/`。
+- 安裝與移除時的額外步驟在 `app/installer/hooks.nsh`：結束安裝資料夾內的插件與 `soundfader-mcp.exe`、清掉舊版的檔案、保留或移除開機啟動。
+- `THIRD-PARTY-NOTICES.txt` 由 `scripts/third-party.ts` 從已安裝的套件產生。WebView2 載入程式的授權另外放在 `scripts/licenses/`，載入程式的版本改變時會停止並要求更新。
+- 有設定環境變數 `TAURI_SIGNING_PRIVATE_KEY` 時，一併簽章並產生 `latest.json`。測試用的金鑰可以用 `pnpm tauri signer generate` 產生，不能用來發布。
+
+## 發布
+
+1. 修改 `Cargo.toml` 的 `[workspace.package] version`。版本只寫在這裡；執行 `cargo check` 更新 `Cargo.lock`。
+2. 在 `CHANGELOG.md` 加上這個版本的一節。它會成為發布頁的說明，以及 SoundFader 裡「有新版」的內容。
+3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立草稿。
+4. 檢查草稿後按發布，使用者才收得到更新。要重做時先刪除草稿再重新執行。
+
+簽章的私鑰放在 GitHub 名為 `release` 的 environment，secret 名稱是 `TAURI_SIGNING_PRIVATE_KEY`，沒有密碼；這個 environment 要限制只有 `v*` 標籤可以使用。公鑰在 `app/tauri.conf.json`。私鑰遺失後，已安裝的版本就收不到更新，只能請使用者重新安裝。
+
+## 資料夾
+
+| 路徑 | 內容 |
+|---|---|
+| `crates/sf-core/` | 規則與狀態，不碰檔案、網路與視窗 |
+| `crates/sf-api/` | 控制接口，畫面、AI、遠端共用 |
+| `crates/sf-protocol/` | 插件訊息格式，不依賴核心 |
+| `crates/sf-host/` | 插件管理員 |
+| `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
+| `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
+| `plugins/demo/` | 範例插件，也是測試用的假軟體 |
+| `plugins/matrix/` | 內建的 Matrix 插件 |
+| `plugins/windows/` | 內建的 Windows 音效插件 |
+| `tools/matrix-sim/` | 假的 Matrix |
+| `tools/plugin-check/` | 插件檢查工具 |
+| `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
+| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料 |
+| `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
+| `scripts/` | 建置、檢查與發布的工具 |
+| `.github/` | GitHub Actions 的檢查與發布 |
+| `docs/` | 插件開發說明與協定參考，以及提供給 AI 的說明 |
