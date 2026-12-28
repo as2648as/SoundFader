@@ -58,7 +58,8 @@ export interface ActionItem {
 }
 
 export type Option =
-  | { key: string; label: Text; type: 'choice'; choices: { value: string; label: Text }[]; default: string }
+  /** `note` 是選中時顯示在下方的一句說明。 */
+  | { key: string; label: Text; type: 'choice'; choices: { value: string; label: Text; note?: Text }[]; default: string }
   | { key: string; label: Text; type: 'toggle'; default: boolean }
   | { key: string; label: Text; type: 'number'; min: number; max: number; step: number; default: number }
 

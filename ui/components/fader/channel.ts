@@ -1,0 +1,62 @@
+/** 把推桿的狀態整理成樣式插件看到的內容。 */
+import { t } from '../../i18n/index.svelte.ts'
+import { formatDb, positionOf, TICKS } from '../../layout/fader.ts'
+import type { ChannelView, Icon } from '../../state/view.ts'
+import type { Channel, Place, Shape } from '../../style-plugins/api.ts'
+import { DEFAULT_ICON, ICONS, type IconName } from '../base/icons.ts'
+
+const ZERO = positionOf(0)
+const TICK_POSITIONS = TICKS.map(positionOf)
+
+export interface Situation {
+  horizontal: boolean
+  place: Place
+  twoLines: boolean
+  /** 使用者要顯示獨奏按鈕。 */
+  soloButton: boolean
+  overload: boolean
+  hovered: boolean
+  dragging: boolean
+}
+
+const iconOf = (icon: Icon): Channel['icon'] =>
+  icon.kind === 'image' ? { image: icon.url } : { path: ICONS[icon.name in ICONS ? (icon.name as IconName) : DEFAULT_ICON] }
+
+export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situation): Channel => {
+  const { db, missing, isMaster } = view
+  return {
+    ...situation,
+    title: view.title,
+    icon: iconOf(view.icon),
+    titleStyle: view.titleStyle,
+    color: view.color,
+    master: isMaster,
+    position: positionOf(db ?? -Infinity),
+    zero: ZERO,
+    reach: positionOf(view.maxDb),
+    ticks: TICK_POSITIONS,
+    level: missing === 'unbound' ? t('unbound') : db === null ? '—' : formatDb(db),
+    lanes: view.lanes,
+    hasMute: view.muted !== null,
+    hasSolo: soloButton && !isMaster,
+    muted: view.muted === true,
+    soloed: view.soloed,
+    silent: view.silent,
+    disabled: !view.enabled || db === null,
+    idle: view.idle,
+    absent: missing !== null || view.hidden,
+  }
+}
+
+/** 內容相同就不必更新畫面。陣列與圖示每次都是新的物件，所以轉成文字比較。 */
+export function isSameChannel(a: Channel, b: Channel): boolean {
+  return (Object.keys(a) as (keyof Channel)[]).every((name) => {
+    const [x, y] = [a[name], b[name]]
+    return x === y || (typeof x === 'object' && JSON.stringify(x) === JSON.stringify(y))
+  })
+}
+
+export const shapeOf = (
+  { isMaster, titleStyle }: Pick<ChannelView, 'isMaster' | 'titleStyle'>,
+  situation: Pick<Shape, 'horizontal' | 'place' | 'fixed'>,
+): Shape => ({ ...situation, master: isMaster, iconOnly: titleStyle === 'icon' })

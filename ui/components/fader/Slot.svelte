@@ -1,0 +1,276 @@
+<!--
+  一支推桿的位置。外觀由樣式插件畫在 .body 裡；這裡負責操作、大小、編輯版面的標示，以及檢查樣式能不能用。
+-->
+<script lang="ts">
+  import { untrack } from 'svelte'
+  import type { ChannelEvents, ChannelView } from '../../state/view.ts'
+  import type { Channel, Mounted, Option, Place, ReadyStyle } from '../../style-plugins/api.ts'
+  import AiMark from '../AiMark.svelte'
+  import { useMeters } from '../context.ts'
+  import Grip from '../edit/Grip.svelte'
+  import { channelOf, isSameChannel, shapeOf } from './channel.ts'
+  import { StyleControls } from './controls.ts'
+  import { problemOf } from './inspect.ts'
+  import { createMeter } from './meter.ts'
+
+  interface Props {
+    channel: ChannelView
+    style: ReadyStyle
+    options: Record<Option['key'], string | boolean | number>
+    look: { soloButton: boolean; step: number; fineStep: number }
+    events: ChannelEvents
+    horizontal: boolean
+    place: Place
+    /** 使用者固定的推桿高度。 */
+    fixed?: number | null
+    /** 同一組有推桿同時顯示圖示與名稱。 */
+    twoLines?: boolean
+    /** 樣式不能使用。 */
+    onfail: (style: ReadyStyle, reason: unknown) => void
+    /** 樣式放到畫面上並檢查過，畫面沒有停住。 */
+    onshown: (style: ReadyStyle) => void
+  }
+
+  let {
+    channel,
+    style,
+    options,
+    look,
+    events,
+    horizontal,
+    place,
+    fixed = null,
+    twoLines = false,
+    onfail,
+    onshown,
+  }: Props = $props()
+
+  const board = useMeters()
+  const id = $derived(channel.id)
+  let overload = $state(false)
+  let hovered = $state(false)
+  let dragging = $state(false)
+
+  const shown: Channel = $derived(
+    channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, overload, hovered, dragging }),
+  )
+  const size = $derived(style.size(shapeOf(channel, { horizontal, place, fixed })))
+  /** 高度固定的樣式不拉高。 */
+  const isRigid = $derived(size.min[1] === size.natural[1])
+
+  let body: HTMLElement
+
+  const controls = new StyleControls(() => ({ channel, horizontal, step: look.step, fineStep: look.fineStep, events }), {
+    hovered: (on) => (hovered = on),
+    dragging: (on) => (dragging = on),
+  })
+
+  // 換樣式或換成另一支推桿時才重新建立，其他改變只更新內容
+  let mounted: Mounted | null = null
+  let last: { channel: Channel; options: Props['options'] } | null = null
+  $effect(() => {
+    const [current, target] = [style, id]
+    const fail = (reason: unknown) => onfail(current, reason)
+    // 樣式的程式會讀取推桿的狀態，不能因此變成這裡的依賴
+    untrack(() => {
+      const meter = createMeter({ board, id: target, isHorizontal: () => horizontal, onerror: fail })
+      last = { channel: shown, options }
+      try {
+        mounted = current.mount(body, { ...last, controls: controls.attachments, meter }, fail)
+      } catch (error) {
+        fail(error)
+      }
+    })
+    return () => {
+      try {
+        mounted?.unmount()
+      } catch (error) {
+        console.warn(`樣式 ${current.id} 移除時發生錯誤`, error)
+      }
+      mounted = null
+      body.replaceChildren()
+    }
+  })
+  $effect(() => {
+    const next = { channel: shown, options }
+    const same = last && isSameChannel(last.channel, next.channel) && last.options === options
+    untrack(() => {
+      if (!same) {
+        last = next
+        try {
+          mounted?.update(next)
+        } catch (error) {
+          onfail(style, error)
+        }
+      }
+    })
+  })
+  // 無障礙資訊還會用到樣式看不到的內容，例如音量上限與語言
+  $effect(() => controls.update())
+
+  $effect(() => board.watchOverload(() => [id], (on) => (overload = on)))
+
+  // 排好之後才量得到大小
+  $effect(() => {
+    void [horizontal, place]
+    const current = style
+    const frame = requestAnimationFrame(() => {
+      const width = body.offsetWidth
+      // 看不到時沒有大小，例如收起來的預覽
+      if (width === 0) return
+      const { hasMute, hasSolo } = shown
+      const problem = problemOf(controls.placed, { horizontal, place, hasMute, hasSolo, width })
+      if (problem === null) onshown(current)
+      else onfail(current, problem)
+    })
+    return () => cancelAnimationFrame(frame)
+  })
+
+  const isRow = $derived(horizontal && (place === 'single' || place === 'group'))
+</script>
+
+<section
+  class={[
+    'slot',
+    {
+      horizontal,
+      rigid: isRigid,
+      idle: channel.idle,
+      pending: channel.pending,
+      hidden: channel.hidden,
+      editing: events.edit,
+      selected: events.edit?.selected === id,
+      moving: events.edit?.dragging === id,
+    },
+  ]}
+  data-channel={id}
+  data-strip={horizontal ? undefined : ''}
+  data-row={isRow ? '' : undefined}
+  data-overload={overload ? '' : undefined}
+  data-icon={channel.icon.kind === 'image' ? channel.icon.url : channel.icon.name}
+  data-default-icon={channel.iconIsDefault ? '' : undefined}
+  aria-label={channel.title}
+  style:--channel={channel.color}
+  style:--natural-width="{size.natural[0]}px"
+  style:--min-width="{size.min[0]}px"
+  style:--natural-height="{size.natural[1]}px"
+>
+  {#if channel.aiMark}<AiMark mark={channel.aiMark} />{/if}
+  {#if events.edit && (isRow || !horizontal)}<Grip {channel} edit={events.edit} {horizontal} />{/if}
+  <div class="body" bind:this={body}></div>
+</section>
+
+<style>
+  .slot {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex: 0 1 var(--natural-width);
+    min-width: var(--min-width);
+
+    &.rigid {
+      align-self: flex-end;
+    }
+  }
+
+  /* 每一列平均分到多出來的高度，最高 76px */
+  .horizontal {
+    flex: 1 0 auto;
+    min-width: 0;
+    min-height: var(--row-height, var(--natural-height));
+
+    &.rigid {
+      align-self: auto;
+    }
+  }
+
+  .body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+
+    > :global(*) {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 0;
+    }
+  }
+
+  .idle {
+    opacity: 0.6;
+  }
+
+  .pending {
+    animation: blink 0.5s infinite alternate;
+  }
+
+  @keyframes blink {
+    to {
+      opacity: 0.25;
+    }
+  }
+
+  /* 輸入數值的框；字型、顏色與對齊沿用樣式的元素 */
+  .body :global([data-level-input]) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    max-width: var(--level-width, none);
+    min-height: 26px;
+    margin-inline: auto;
+    padding: 0 2px;
+    border-color: transparent;
+    background: none;
+    line-height: 1.5;
+    text-align: inherit;
+    cursor: text;
+    field-sizing: content;
+
+    &:hover {
+      border-color: var(--line);
+    }
+
+    &:focus {
+      border-color: var(--live);
+      outline: 0;
+      background: var(--groove);
+    }
+  }
+
+  /* 以下是編輯版面時的標示 */
+  .editing :global([data-title]) {
+    cursor: pointer;
+    text-decoration: underline dotted #8a97ad;
+    text-underline-offset: 4px;
+  }
+
+  /* 只有圖示時沒有文字可以畫底線 */
+  .editing :global([data-title]:not(:has([data-title-text]))),
+  :global([data-icons-only]) .editing :global([data-title]) {
+    border-bottom: 1px dotted #8a97ad;
+  }
+
+  .selected > .body > :global(*) {
+    border-color: var(--channel);
+    outline: 1px solid var(--channel);
+    outline-offset: -1px;
+  }
+
+  .moving {
+    opacity: 0.55;
+
+    > .body > :global(*) {
+      outline: 2px dashed var(--live);
+      outline-offset: -2px;
+    }
+  }
+
+  .slot.hidden {
+    opacity: 0.5;
+
+    &:is(:hover, :focus-within, .selected) {
+      opacity: 0.85;
+    }
+  }
+</style>

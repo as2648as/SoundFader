@@ -25,7 +25,6 @@ export interface MeterTarget {
   channel?: number
   /** `fader` 和推桿共用同一把尺；`linear` 是獨立的線性刻度。 */
   scale: 'fader' | 'linear'
-  horizontal: boolean
 }
 
 type Painter = (now: number) => void
@@ -122,8 +121,52 @@ export class MeterBoard {
     return () => this.#painters.delete(paint)
   }
 
+  #level = ({ id, channel, scale }: MeterTarget, part: 'shown' | 'peak') =>
+    scaled(this.#levels.get(key(id, channel))?.[part] ?? SILENCE, scale)
+
+  /** 音量表的遮罩，蓋住沒有聲音的部分。方向可能中途改變，所以每次都要看。 */
+  cover(target: MeterTarget, isHorizontal: () => boolean, cover: HTMLElement): () => void {
+    let shown = -1
+    let axis = ''
+    return this.#register(() => {
+      const level = this.#level(target, 'shown')
+      const next = isHorizontal() ? 'X' : 'Y'
+      const isSame = Math.abs(level - shown) <= VISIBLE_CHANGE && (level === shown || (level !== 0 && level !== 1))
+      if (isSame && next === axis) return
+      if (next !== axis) cover.style.transformOrigin = next === 'X' ? 'right' : 'top'
+      shown = level
+      axis = next
+      cover.style.transform = `scale${axis}(${1 - level})`
+    })
+  }
+
+  /** 峰值線，移到最高點。 */
+  peak(target: MeterTarget, isHorizontal: () => boolean, peak: HTMLElement): () => void {
+    let shown = -1
+    let axis = ''
+    return this.#register(() => {
+      const level = this.#level(target, 'peak')
+      const next = isHorizontal() ? 'X' : 'Y'
+      if (level === shown && next === axis) return
+      shown = level
+      axis = next
+      const empty = (1 - level) * 100
+      peak.style.transform = `translate${axis}(${axis === 'X' ? -empty : empty}%)`
+    })
+  }
+
+  /** 每次更新都呼叫，`level` 是 0 到 1。 */
+  watch(target: MeterTarget, change: (level: number) => void): () => void {
+    return this.#register(() => change(this.#level(target, 'shown')))
+  }
+
+  /** 持續變化的效果。CSS 無限動畫會讓 CPU 從約 1% 升到 4%，所以和音量表一起更新。 */
+  animate(change: (time: number) => void): () => void {
+    return this.#register(change)
+  }
+
   /** 音量表：遮罩蓋住沒有聲音的部分，峰值線移到最高點。 */
-  meter(target: MeterTarget, cover: HTMLElement, peak: HTMLElement | null): () => void {
+  meter(target: MeterTarget & { horizontal: boolean }, cover: HTMLElement, peak: HTMLElement | null): () => void {
     const id = key(target.id, target.channel)
     let shown = -1
     let shownPeak = -1
@@ -157,15 +200,20 @@ export class MeterBoard {
     }
   }
 
-  /** 任一個過載時，在元素加上 data-overload。 */
-  overload(ids: () => readonly string[], element: HTMLElement): () => void {
+  /** 任一個過載的狀態改變時呼叫。 */
+  watchOverload(ids: () => readonly string[], change: (overloaded: boolean) => void): () => void {
     let shown = false
-    const stop = this.#register(() => {
+    return this.#register(() => {
       const overloaded = ids().some((id) => this.isOverloaded(id))
       if (overloaded === shown) return
       shown = overloaded
-      element.toggleAttribute('data-overload', overloaded)
+      change(overloaded)
     })
+  }
+
+  /** 任一個過載時，在元素加上 data-overload。 */
+  overload(ids: () => readonly string[], element: HTMLElement): () => void {
+    const stop = this.watchOverload(ids, (overloaded) => element.toggleAttribute('data-overload', overloaded))
     return () => {
       stop()
       element.toggleAttribute('data-overload', false)

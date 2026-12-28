@@ -9,13 +9,17 @@ const root = path.dirname(import.meta.dirname)
 
 export const PREVIEW_FILE = path.join(root, 'target/preview/soundfader-preview.html')
 
-/**
- * 樣式規則和 app/tauri.conf.json 相同：寫在 HTML 裡的 style 屬性不會生效。
- * 程式與樣式內嵌在檔案裡，所以改用 nonce 放行。
- */
-const POLICY = "default-src 'none'; script-src 'nonce-preview'; style-src 'nonce-preview'; img-src data:"
+/** 檢查樣式插件用的頁面。 */
+export const STYLE_CHECK_FILE = path.join(root, 'target/preview/style-check.html')
 
-export async function buildPreview() {
+/**
+ * 樣式規則和 app/tauri.conf.json 相同：寫在 HTML 裡的 style 屬性與執行時加入的 <style> 不會生效。
+ * 程式與樣式內嵌在檔案裡，所以改用 nonce 放行；要檢查的插件由頁面自己建立網址載入。
+ */
+const POLICY = "default-src 'none'; script-src 'nonce-preview' blob:; style-src 'nonce-preview'; img-src data:"
+
+/** 把一個頁面和它用到的程式、樣式放進同一個檔案。 */
+async function buildPage(source: string, title: string, target: string) {
   const result = (await build({
     configFile: false,
     root: path.join(root, 'ui'),
@@ -26,7 +30,7 @@ export async function buildPreview() {
       write: false,
       target: 'es2023',
       modulePreload: false,
-      rolldownOptions: { input: path.join(root, 'ui/preview.html') },
+      rolldownOptions: { input: path.join(root, 'ui', source) },
     },
   })) as Rolldown.RolldownOutput
 
@@ -36,7 +40,7 @@ export async function buildPreview() {
     if (file.type === 'chunk') scripts.push(file.code)
     else if (file.fileName.endsWith('.css')) styles.push(String(file.source))
   }
-  if (scripts.length !== 1) throw new Error(`預覽應該只有一個程式檔，實際有 ${scripts.length} 個`)
+  if (scripts.length !== 1) throw new Error(`${title}應該只有一個程式檔，實際有 ${scripts.length} 個`)
 
   const html = `<!doctype html>
 <html lang="zh-Hant">
@@ -45,7 +49,7 @@ export async function buildPreview() {
     <meta http-equiv="Content-Security-Policy" content="${POLICY}" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
-    <title>SoundFader 介面預覽</title>
+    <title>${title}</title>
     <style nonce="preview">${styles.join('\n')}</style>
   </head>
   <body>
@@ -54,9 +58,12 @@ export async function buildPreview() {
   </body>
 </html>
 `
-  mkdirSync(path.dirname(PREVIEW_FILE), { recursive: true })
-  writeFileSync(PREVIEW_FILE, html)
-  return PREVIEW_FILE
+  mkdirSync(path.dirname(target), { recursive: true })
+  writeFileSync(target, html)
+  return target
 }
+
+export const buildPreview = () => buildPage('preview.html', 'SoundFader 介面預覽', PREVIEW_FILE)
+export const buildStyleCheck = () => buildPage('style-check.html', 'SoundFader 樣式檢查', STYLE_CHECK_FILE)
 
 if (import.meta.main) console.log(await buildPreview())

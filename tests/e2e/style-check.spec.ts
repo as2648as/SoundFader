@@ -1,0 +1,48 @@
+/** 樣式的合格測試：沒有問題的都要通過，壞掉的一定要說出原因，寫插件的人才知道要改哪裡。 */
+import { expect, test } from '@playwright/test'
+import { checkStyles, type Finding } from '../../scripts/check-styles.ts'
+import { plainStyle, styleModule } from './fake-styles.ts'
+
+const ID = 'com.example.styles'
+const problemsOf = (findings: Finding[]) => findings.flatMap(({ name, problems }) => problems.map((problem) => `${name}：${problem}`))
+
+test.describe.configure({ timeout: 120_000 })
+
+test('主程式的備用樣式_全部通過', async ({ page }) => {
+  const findings = await checkStyles(page, ID, null)
+  expect(problemsOf(findings)).toEqual([])
+  expect(findings.length).toBeGreaterThan(8)
+})
+
+test('不使用 Svelte 的樣式_全部通過', async ({ page }) => {
+  expect(problemsOf(await checkStyles(page, ID, styleModule(plainStyle())))).toEqual([])
+})
+
+for (const [name, code, reason] of [
+  ['沒有放上靜音', styleModule(plainStyle({ before: 'parts.mute.remove(); delete parts.mute; parts.mute = document.createElement("button"); const kept = controls.mute; controls.mute = undefined; stops.push(() => (controls.mute = kept)); delete controls.mute;' })), '沒有放上靜音'],
+  ['名稱看不見', styleModule(plainStyle({ update: 'parts.title.style.visibility = "hidden"' })), '看不見名稱'],
+  ['按鈕太小', styleModule(plainStyle({ update: 'parts.mute.style.width = "12px"' })), '靜音 (controls.mute)只有 12 x'],
+  ['操作區被蓋住', styleModule(plainStyle({ after: 'const lid = document.createElement("b"); Object.assign(lid.style, { position: "absolute", inset: "0" }); root.style.position = "relative"; root.append(lid)' })), '被別的元素蓋住'],
+  ['超出位置', styleModule(plainStyle({ update: 'parts.title.style.minWidth = "500px"' })), '名稱超出'],
+  ['放上時拋出錯誤', styleModule(plainStyle({ before: 'throw new Error("壞掉")' })), '壞掉'],
+  ['更新音量時拋出錯誤', styleModule(plainStyle({ after: 'stops.push(meter.watch(() => { throw new Error("畫不出來") })(root))' })), '畫不出來'],
+  ['看不出過載', styleModule(plainStyle({ before: 'cover.remove()', update: 'root.style.color = ""' })), '過載和平常看起來一樣'],
+  ['看不出靜音', styleModule(plainStyle({ update: 'parts.mute.style.background = ""' })), '靜音和平常看起來一樣'],
+  ['使用無限動畫', styleModule(plainStyle({ after: 'root.animate([{ opacity: 1 }, { opacity: 0.9 }], { duration: 500, iterations: Infinity })' })), '無限動畫'],
+  ['更新音量時改變高度', styleModule(plainStyle({ after: 'stops.push(meter.watch((level) => (parts.level.style.paddingTop = level * 9 + "px"))(root))' })), '次版面'],
+  ['關閉動畫後仍然閃動', styleModule(plainStyle({ after: 'let n = 0; stops.push(meter.watch(() => (root.style.opacity = n++ % 2 ? "1" : "0.9"))(root))' })), '仍持續變化'],
+  ['用 style 元素加入樣式', styleModule(plainStyle({ after: 'const css = document.createElement("style"); css.textContent = ".x{color:red}"; root.append(css)' })), '內容安全政策'],
+  ['移除後留下樣式表', styleModule(plainStyle({ after: 'document.adoptedStyleSheets.push(new CSSStyleSheet())' })), '樣式表還在'],
+  ['沒有匯出陣列', 'export const styles = []', 'export default'],
+  ['沒有建置就使用元件', "export default [{ api: 1, id: 'a', name: { en: 'A' }, size: () => ({ min: [50, 200], natural: [50, 200] }), component() {} }]", 'pnpm build:styles'],
+  ['大小不是數字', styleModule(plainStyle({ size: '{ min: [50, NaN], natural: [50, 200] }' })), 'size'],
+  ['沒有打包成一個檔案', "import './a.js'\nexport default []", './a.js'],
+] as const) {
+  test(`${name}_說明原因`, async ({ page }) => {
+    expect(problemsOf(await checkStyles(page, ID, code)).join('\n')).toContain(reason)
+  })
+}
+
+test('載入時不會結束_停下並說明原因', async ({ page }) => {
+  expect(problemsOf(await checkStyles(page, ID, 'for (;;);', 1000)).join('\n')).toContain('無窮迴圈')
+})

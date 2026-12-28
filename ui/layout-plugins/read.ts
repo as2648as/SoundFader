@@ -1,44 +1,8 @@
 /** 讀取插件的排法檔案：先檢查宣告的內容，主程式之後就不必再判斷。 */
-import type { ActionItem, Edit, LayoutPlugin, Option, Text } from './api.ts'
+import type { ActionItem, Edit, LayoutPlugin } from './api.ts'
+import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject } from './declared.ts'
 
 const MAX_LAYOUTS = 32
-const CODE = /^[a-z0-9-]{1,32}$/
-const CODE_RULE = '只能用小寫英數與連字號，最多 32 個字'
-
-function fail(reason: string): never {
-  throw new Error(reason)
-}
-
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
-function checkText(where: string, text: unknown): asserts text is Text {
-  if (!isObject(text) || !Object.values(text).every((value) => typeof value === 'string')) fail(`${where}要寫成 { en: '…' }`)
-  if (!text.en) fail(`${where}至少要有英文 (en)`)
-}
-
-function checkOption(where: string, option: unknown): asserts option is Option {
-  if (!isObject(option) || typeof option.key !== 'string' || option.key === '') fail(`${where}的選項沒有 key`)
-  const name = `${where}的選項 ${option.key}`
-  checkText(`${name} 的 label `, option.label)
-  if (option.type === 'toggle') {
-    if (typeof option.default !== 'boolean') fail(`${name} 的 default 要是 true 或 false`)
-  } else if (option.type === 'number') {
-    const { min, max, step, default: value } = option
-    const numbers = [min, max, step, value] as number[]
-    if (!numbers.every(Number.isFinite)) fail(`${name} 要有 min、max、step 與 default`)
-    const [low, high, by, usual] = numbers
-    if (low >= high || by <= 0 || usual < low || usual > high) fail(`${name} 的 default 不在 min 到 max 之間，或 step 不大於 0`)
-  } else if (option.type === 'choice') {
-    const choices: unknown = option.choices
-    if (!Array.isArray(choices) || choices.length === 0) fail(`${name} 沒有 choices`)
-    for (const choice of choices as Record<string, unknown>[]) {
-      if (!isObject(choice) || typeof choice.value !== 'string') fail(`${name} 的 choices 要寫成 { value, label }`)
-      checkText(`${name} 的 ${choice.value} `, choice.label)
-    }
-    if (!choices.some(({ value }) => value === option.default)) fail(`${name} 的 default 不在 choices 裡`)
-  } else fail(`${name} 的 type 要是 choice、toggle 或 number`)
-}
 
 function checkAction(where: string, action: unknown): asserts action is ActionItem {
   if (!isObject(action) || typeof action.key !== 'string' || !CODE.test(action.key)) fail(`${where}的 actions 的 key ${CODE_RULE}`)
@@ -56,9 +20,7 @@ function readLayout(plugin: string, value: unknown): LayoutPlugin {
   checkText(`${where}的 name `, name)
   if (typeof icon !== 'string') fail(`${where}的 icon 要是 SVG path`)
   if (typeof usesFaderHeight !== 'boolean') fail(`${where}的 usesFaderHeight 要是 true 或 false`)
-  if (!Array.isArray(options)) fail(`${where}的 options 要是陣列`)
-  for (const option of options as unknown[]) checkOption(where, option)
-  if (new Set((options as Option[]).map(({ key }) => key)).size !== options.length) fail(`${where}的選項 key 重複`)
+  checkOptions(where, options)
   if (typeof arrange !== 'function') fail(`${where}沒有 arrange`)
   if (select !== undefined && typeof select !== 'function') fail(`${where}的 select 要是函式`)
   if (!isObject(edit)) fail(`${where}的 edit 要是物件`)

@@ -1,0 +1,141 @@
+/**
+ * 推桿樣式的插件接口，第 1 版。說明與範例見 docs/style-plugins.md。
+ *
+ * 樣式是一個 Svelte 元件，加上一份說明。元件只畫外觀：狀態從 `channel` 讀，操作由主程式透過 `controls` 放到元件的元素上。
+ */
+import type { Component } from 'svelte'
+import type { Attachment } from 'svelte/attachments'
+import type { Option, OptionValue, Text } from '../layout-plugins/api.ts'
+
+export type { Option, OptionValue, Text }
+
+export interface FaderStyle {
+  api: 1
+  /** 小寫英數與連字號，存檔用，發布後不可更改。 */
+  id: string
+  name: Text
+  /** 主程式依宣告畫出選項；格式和排法相同。 */
+  options?: Option[]
+  /** 需要多大。只能依傳入的內容計算，排列群組時會執行很多次。 */
+  size(shape: Shape): SizeRange
+  component: Component<FaderStyleProps>
+}
+
+/**
+ * 推桿放在哪裡：單一輸出 (空間最大)、總覽的群組，或折疊後只剩總輸出的群組。
+ * `line` 是側欄裡更矮的一行，只有橫向。
+ */
+export type Place = 'single' | 'group' | 'folded' | 'line'
+
+export interface Shape {
+  master: boolean
+  horizontal: boolean
+  place: Place
+  /** 標題只顯示圖示，不顯示名稱。 */
+  iconOnly: boolean
+  /** 使用者固定的「推桿高度」；直向是操作區的高度，橫向是整列的高度。null 是自動。 */
+  fixed: number | null
+}
+
+export interface SizeRange {
+  /** [寬, 高]，單位 px。再小就放不下或不能操作。 */
+  min: [width: number, height: number]
+  /** 所有內容都完整顯示。高度和 `min` 相同時，主程式不會把它拉高。 */
+  natural: [width: number, height: number]
+}
+
+export interface FaderStyleProps {
+  /** 只能讀取；改變時元件會自動更新。 */
+  channel: Channel
+  controls: Controls
+  meter: Meter
+  /** 目前的選項，已經補上預設值並檢查過。 */
+  options: Record<string, OptionValue>
+}
+
+/** 一支推桿目前的狀態。 */
+export interface Channel {
+  title: string
+  icon: { path: string } | { image: string }
+  titleStyle: 'text' | 'icon' | 'both'
+  /** 同一組有推桿同時顯示圖示與名稱，標題都要留兩行高才會對齊。只有直向會用到。 */
+  twoLines: boolean
+  color: string
+  /** 群組的總輸出。 */
+  master: boolean
+  horizontal: boolean
+  /** `folded` 與 `line` 橫向時，名稱已經在群組標題，不必再畫。 */
+  place: Place
+
+  /** 推桿的位置，0 (最底) 到 1 (最頂)，已套用推桿的曲線。 */
+  position: number
+  /** 0 dB 的位置。 */
+  zero: number
+  /** 推桿最高到哪裡；1 是整段都能用。 */
+  reach: number
+  /** 刻度的位置，不含 0 dB。 */
+  ticks: number[]
+  /** 已格式化的 dB；沒有綁定來源時是說明文字。 */
+  level: string
+  /** 各聲道分開畫時，要畫哪些聲道。 */
+  lanes: number[]
+
+  hasMute: boolean
+  /** 總輸出沒有獨奏，使用者也可以在設定關掉。 */
+  hasSolo: boolean
+  muted: boolean
+  soloed: boolean
+  /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */
+  silent: boolean
+  overload: boolean
+  /** 目前不能操作。 */
+  disabled: boolean
+  /** 程式目前沒有執行。 */
+  idle: boolean
+  /** 裝置或來源不在，或是編輯版面時列出的隱藏推桿；內建樣式把外框畫成虛線。 */
+  absent: boolean
+  /** 滑鼠在操作區上。 */
+  hovered: boolean
+  dragging: boolean
+}
+
+/**
+ * 用 `{@attach controls.fader}` 放到自己的元素上，就有完整的操作與無障礙資訊。
+ *
+ * - `title`：開啟選單，編輯版面時改成選取。
+ * - `level`：輸入數值。元素裡只放 `channel.level` 的文字，主程式會換成輸入框，沿用元素的字型、顏色與對齊。
+ * - `fader`：拖曳、滾輪、鍵盤與雙擊。拖曳的行程是元素扣掉 padding 的長度；
+ *   需要不同的長度時，在元素的 CSS 寫 `--drag-length: 160px`。
+ * - `mute`、`solo`：建議用 `<button>`。
+ */
+export type Controls = Record<'title' | 'level' | 'fader' | 'mute' | 'solo', Attachment<HTMLElement>>
+
+/** 音量的更新每秒最多 30 次，直接改元素，不經過 Svelte。 */
+export interface Meter {
+  /** 蓋住沒有聲音的部分。元素要蓋滿整條音量表，主程式依方向縮放它。 */
+  cover: Attachment<HTMLElement>
+  /** 移到最高點的峰值線。元素要和音量表一樣長，線畫在上緣 (橫向是右緣)。 */
+  peak: Attachment<HTMLElement>
+  /** 自己決定音量改變時要做什麼；`level` 是 0 到 1。只能改不影響版面的樣式，例如 transform 與 opacity。 */
+  watch: <E extends Element>(change: (level: number, element: E) => void) => Attachment<E>
+  /**
+   * 持續變化的效果，例如靜音鈕的明暗；`time` 是毫秒。不可用 CSS 的無限動畫，會多用好幾倍的 CPU。
+   * 效果停止，或系統關閉動畫時收到 null，要恢復原狀。
+   */
+  animate: <E extends Element>(change: (time: number | null, element: E) => void) => Attachment<E>
+  /**
+   * 單一聲道的音量，或換一把尺。`fader` (預設) 和推桿的位置相同，`linear` 是 -60 到 0 dB 平均分配。
+   */
+  of: (part: { lane?: number; scale?: 'fader' | 'linear' }) => Meter
+}
+
+/** 建置後的樣式：元件連同它自己的 Svelte 包成 `mount`，所以不受主程式的 Svelte 版本影響。 */
+export interface ReadyStyle extends Omit<FaderStyle, 'component'> {
+  mount(target: HTMLElement, props: FaderStyleProps, onerror: (error: unknown) => void): Mounted
+}
+
+export interface Mounted {
+  /** 返回時畫面已經更新。 */
+  update(props: Pick<FaderStyleProps, 'channel' | 'options'>): void
+  unmount(): void
+}
