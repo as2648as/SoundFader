@@ -1,9 +1,11 @@
-import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { changesOf, checkTag, isSignedBy, updateManifest } from './release.ts'
+import { changesOf, checkTag, fileNames, finishBundle, isSignedBy, releaseNotes, updateManifest } from './release.ts'
 import { renderNotices, type Shipped } from './third-party.ts'
-import { parseVersion } from './version.ts'
+import { parseVersion, readVersion } from './version.ts'
 
 test('版本_取自 workspace，不是套件的版本', () => {
   const toml = '[dependencies]\nversion = "9.9.9"\n\n[workspace.package]\nversion = "0.2.0"\nedition = "2024"\n\n[profile.release]\n'
@@ -17,17 +19,59 @@ test('標籤和版本不同_不能發布', () => {
 })
 
 test('更新內容_只取這個版本的一節', () => {
-  const changelog = '# 更新內容\r\n\r\n說明\r\n\r\n## 0.2.0\r\n\r\n- 新的\r\n- 修正\r\n\r\n## 0.1.0\r\n\r\n- 舊的\r\n'
-  expect(changesOf(changelog, '0.2.0')).toBe('- 新的\n- 修正')
+  const changelog = '# 更新內容\r\n\r\n說明\r\n\r\n## 0.2.0\r\n\r\n### 新功能\r\n\r\n- 新的\r\n\r\n## 0.1.0\r\n\r\n- 舊的\r\n'
+  expect(changesOf(changelog, '0.2.0')).toBe('### 新功能\n\n- 新的')
   expect(changesOf(changelog, '0.2')).toBeNull()
   expect(changesOf('## 0.3.0\n\n## 0.2.0\n\n- 舊的\n', '0.3.0')).toBeNull()
 })
 
-test('更新資訊_下載網址指向這個標籤的安裝檔', () => {
-  const manifest = updateManifest('0.2.0', '- 新的', 'c2ln', new Date('2026-12-28T00:00:00Z'))
+test('發布說明_先列下載表格，分類用二級標題', () => {
+  expect(releaseNotes('0.2.0', '### 新功能\n\n- 新的\n\n### 修正\n\n- 修好 ### 符號')).toBe(`## 下載
+
+| 系統 | 安裝版 | 可攜版 |
+|---|---|---|
+| Windows 11 (x64) | [SoundFader_0.2.0_x64-setup.exe](https://github.com/as2648as/SoundFader/releases/download/v0.2.0/SoundFader_0.2.0_x64-setup.exe) | [SoundFader_0.2.0_x64-portable.zip](https://github.com/as2648as/SoundFader/releases/download/v0.2.0/SoundFader_0.2.0_x64-portable.zip) |
+
+## 新功能
+
+- 新的
+
+## 修正
+
+- 修好 ### 符號
+`)
+})
+
+test('要上傳的檔案_簽章只在更新資訊裡，不另外附上', () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'soundfader-release-'))
+  try {
+    const keyFile = path.join(folder, 'key')
+    const tauri = path.join(import.meta.dirname, '../node_modules/@tauri-apps/cli/tauri.js')
+    execFileSync(process.execPath, [tauri, 'signer', 'generate', '--ci', '-w', keyFile], { stdio: 'ignore' })
+    const [key, publicKey] = [readFileSync(keyFile, 'utf8'), readFileSync(`${keyFile}.pub`, 'utf8')]
+    for (const name of [keyFile, `${keyFile}.pub`]) rmSync(name)
+    const version = readVersion()
+    const { setup, portable } = fileNames(version)
+    writeFileSync(path.join(folder, setup), '安裝檔')
+    writeFileSync(path.join(folder, portable), '免安裝版')
+
+    finishBundle({ key, folder })
+
+    expect(readdirSync(folder).sort()).toEqual(['SHA256SUMS', portable, setup, 'latest.json', 'release-notes.md'].sort())
+    const sums = readFileSync(path.join(folder, 'SHA256SUMS'), 'utf8')
+    expect(sums.trim().split('\n').map((line) => line.split('  ')[1])).toEqual([setup, portable, 'latest.json'])
+    const { signature } = JSON.parse(readFileSync(path.join(folder, 'latest.json'), 'utf8')).platforms['windows-x86_64']
+    expect(isSignedBy(publicKey, signature, Buffer.from('安裝檔'), version)).toBe(true)
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('更新資訊_內容是純文字，下載網址指向這個標籤的安裝檔', () => {
+  const manifest = updateManifest('0.2.0', '### 新功能\n\n- 新的\n\n### 修正\n\n- 修好的', 'c2ln', new Date('2026-12-28T00:00:00Z'))
   expect(manifest).toEqual({
     version: '0.2.0',
-    notes: '- 新的',
+    notes: '新功能\n- 新的\n\n修正\n- 修好的',
     pub_date: '2026-12-28T00:00:00.000Z',
     platforms: {
       'windows-x86_64': {

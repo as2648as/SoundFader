@@ -123,13 +123,13 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 - 第一次會下載 NSIS，放在 `target/.tauri/`。
 - 安裝與移除時的額外步驟在 `app/installer/hooks.nsh`：結束安裝資料夾內的插件與 `soundfader-mcp.exe`、清掉舊版的檔案、保留或移除開機啟動。
 - `THIRD-PARTY-NOTICES.txt` 由 `scripts/third-party.ts` 從已安裝的套件產生。WebView2 載入程式的授權另外放在 `scripts/licenses/`，載入程式的版本改變時會停止並要求更新。
-- 有設定環境變數 `TAURI_SIGNING_PRIVATE_KEY` 時，一併簽章並產生 `latest.json`。測試用的金鑰可以用 `pnpm tauri signer generate` 產生，不能用來發布。
+- 有設定環境變數 `TAURI_SIGNING_PRIVATE_KEY` 時，一併簽章並產生 `latest.json`；簽章只寫在 `latest.json` 裡，不另外留下 `.sig`。測試用的金鑰可以用 `pnpm tauri signer generate` 產生，不能用來發布。
 
 ## 發布
 
 1. 修改 `Cargo.toml` 的 `[workspace.package] version`。版本只寫在這裡；執行 `cargo check` 更新 `Cargo.lock`。
-2. 在 `CHANGELOG.md` 加上這個版本的一節。它會成為發布頁的說明，以及 SoundFader 裡「有新版」的內容。
-3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立草稿。
+2. 在 `CHANGELOG.md` 加上這個版本的一節，用「### 新功能」「### 修正」分類。它會接在發布頁的下載表格後面，也會以純文字顯示在 SoundFader 裡「有新版」的內容。
+3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
 4. 檢查草稿後按發布，使用者才收得到更新。要重做時先刪除草稿再重新執行。
 
 簽章的私鑰放在 GitHub 名為 `release` 的 environment，secret 名稱是 `TAURI_SIGNING_PRIVATE_KEY`，沒有密碼；這個 environment 要限制只有 `v*` 標籤可以使用。公鑰在 `app/tauri.conf.json`。私鑰遺失後，已安裝的版本就收不到更新，只能請使用者重新安裝。
