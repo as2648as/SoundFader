@@ -1,4 +1,5 @@
 <script lang="ts">
+  import NumberField from '../components/base/NumberField.svelte'
   import SelectField from '../components/base/SelectField.svelte'
   import SwitchRow from '../components/base/SwitchRow.svelte'
   import { systemLocale, t } from '../i18n/index.svelte.ts'
@@ -37,6 +38,23 @@
   label={t('alwaysOnTop')}
   checked={settings.alwaysOnTop}
   onchange={(alwaysOnTop) => panel.updateSettings({ alwaysOnTop })}
+/>
+<h3>{t('faders')}</h3>
+<NumberField
+  label={t('step')}
+  min={0.1}
+  max={6}
+  value={settings.step}
+  unit="dB"
+  onchange={(step) => panel.updateSettings({ step })}
+/>
+<NumberField
+  label={t('fineStep')}
+  min={0.1}
+  max={6}
+  value={settings.fineStep}
+  unit="dB"
+  onchange={(fineStep) => panel.updateSettings({ fineStep })}
 />
 <h3>{t('messages')}</h3>
 <SelectField

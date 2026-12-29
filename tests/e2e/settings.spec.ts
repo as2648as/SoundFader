@@ -66,7 +66,7 @@ for (const [typed, stored] of [
   ['0', 0.1],
 ] as const) {
   test(`調整幅度輸入 ${typed}_存成 ${stored}`, async ({ page, panel }) => {
-    await openSettings(page, '操作')
+    await openSettings(page, '一般')
     await page.getByLabel('滾輪、方向鍵').fill(typed)
     await page.keyboard.press('Enter')
     await expect.poll(async () => (await settingsOf(page)).step).toBe(stored)
@@ -77,7 +77,7 @@ for (const [typed, stored] of [
 }
 
 test('調整幅度清空_還原成目前的值', async ({ page }) => {
-  await openSettings(page, '操作')
+  await openSettings(page, '一般')
   const step = page.getByLabel('滾輪、方向鍵')
   await step.fill('')
   await step.press('Enter')
@@ -443,7 +443,7 @@ test.describe('插件', () => {
 })
 
 const PAGES = [
-  ...['general', 'appearance', 'operation', 'aiPage', 'about', 'addPlugin'],
+  ...['general', 'appearance', 'aiPage', 'about', 'addPlugin'],
   ...['matrix', 'windows', 'soundfader.layouts', 'external'].map((plugin) => `plugin:${plugin}`),
 ]
 

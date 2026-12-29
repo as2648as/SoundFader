@@ -60,6 +60,7 @@ export const zhCN: Messages = {
   editFailedOffline: '对应的软件离线，连接后才能修改。',
   editFailedConflict: '已经有其他项目使用了，请选别的。',
   showAgain: '重新显示',
+  openFaderSettings: '点一下打开设置',
   locked: '已锁定在这一格，其他推子也不能移动它',
   moveFader: '拖动或用方向键调整顺序',
   moveOutput: '拖动或按 Alt + 方向键调整输出顺序',

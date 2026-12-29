@@ -115,7 +115,7 @@ for (const [width, height] of SIZES) {
       await page.evaluate(() => window.fakeCore.setWindows(true))
       await page.getByRole('button', { name: '設定', exact: true }).click()
       const pages = await page.locator('[data-page]').evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.page!))
-      expect(pages.length).toBeGreaterThan(9)
+      expect(pages).toHaveLength(9)
       for (const name of pages) {
         await page.locator(`[data-page="${name}"]`).click()
         expect(await findUnreachable(page, `[data-page="${name}"]`), name).toEqual([])

@@ -716,38 +716,6 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'settings-operation',
-    width: 900,
-    height: 700,
-    levels: LEVELS,
-    mockup: () => {
-      window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' })
-    },
-    ours: async () => {
-      window.fakeCore.setWindows(true)
-      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
-      await Promise.resolve()
-      document.querySelector<HTMLElement>('[data-page=operation]')!.click()
-    },
-  },
-  {
-    name: 'settings-operation-narrow',
-    width: 400,
-    height: 640,
-    levels: LEVELS,
-    mockup: () => {
-      window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'opst' })
-    },
-    ours: async () => {
-      window.fakeCore.setWindows(true)
-      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
-      await Promise.resolve()
-      document.querySelector<HTMLElement>('[data-page=operation]')!.click()
-    },
-  },
-  {
     // 兩邊隱藏的程式不同，所以都改成沒有隱藏
     name: 'settings-plugin',
     width: 900,

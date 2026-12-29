@@ -105,7 +105,7 @@ export class StyleControls {
     return () => {
       const { channel, events } = this.#state()
       const note = channel.missing === 'removed' ? t('removed') : channel.idle ? t('notPlaying') : ''
-      set(element, 'title', note ? `${channel.title} · ${note}` : channel.title)
+      set(element, 'title', [channel.title, note, events.edit && t('openFaderSettings')].filter(Boolean).join(' · '))
       set(element, 'aria-label', note ? `${channel.title}, ${note}` : channel.title)
       set(element, 'aria-haspopup', events.edit ? null : 'menu')
     }

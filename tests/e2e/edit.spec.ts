@@ -61,6 +61,17 @@ test.describe('編輯模式', () => {
     await expect(panel.channel('f1')).toBeVisible()
   })
 
+  test('滑鼠停在名稱與按鈕上_說明可以做什麼，離開編輯後只剩名稱', async ({ panel, page }) => {
+    const title = panel.channel('f2').locator('[data-title]')
+    await expect(title).toHaveAttribute('title', 'System')
+    await panel.startEditing()
+    await expect(title).toHaveAttribute('title', 'System · 點一下開啟設定')
+    await expect(panel.pad('micall')).toHaveAttribute('title', /^麥克風全部靜音\n拖曳按鈕可移到任一格，拖曳右下角可調整大小/)
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(title).toHaveAttribute('title', 'System')
+    await expect(panel.pad('micall')).toHaveAttribute('title', '麥克風全部靜音')
+  })
+
   test('再點一次已經選取的推桿_關閉側欄', async ({ panel }) => {
     await panel.startEditing()
     await panel.editChannel('f2')

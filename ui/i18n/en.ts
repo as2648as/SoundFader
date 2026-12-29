@@ -60,6 +60,7 @@ export const en: Messages = {
   editFailedOffline: 'That app is offline. Try again once it connects.',
   editFailedConflict: 'Something else already uses it. Pick another one.',
   showAgain: 'Show again',
+  openFaderSettings: 'Click to open its settings',
   locked: 'Locked to this slot. Other faders cannot move it',
   moveFader: 'Drag or use arrow keys to reorder',
   moveOutput: 'Drag or press Alt + arrow keys to reorder outputs',

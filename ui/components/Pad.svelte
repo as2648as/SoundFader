@@ -98,7 +98,7 @@
     { mutes: pad.mutes, armed: pad.armed, multi: pad.mode === 'multi', broken: edit && pad.broken },
     edit && ['editing', { selected: edit.selected, dragging: edit.dragging, limited: edit.limited }],
   ]}
-  title={pad.text}
+  title={edit ? `${pad.text}\n${t('padMoveHint')}` : pad.text}
   aria-pressed={pressed}
   aria-haspopup={pad.opensMenu && !edit ? 'menu' : undefined}
   aria-expanded={pad.opensMenu && !edit ? menuOpen : undefined}

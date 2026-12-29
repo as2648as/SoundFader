@@ -60,6 +60,7 @@ export const ja: Messages = {
   editFailedOffline: '対象のソフトがオフラインです。接続後に変更できます。',
   editFailedConflict: 'ほかの項目で使用中です。別のものを選んでください。',
   showAgain: '再表示',
+  openFaderSettings: 'クリックして設定を開く',
   locked: 'この位置に固定中。ほかのフェーダーでも動きません',
   moveFader: 'ドラッグまたは矢印キーで並べ替え',
   moveOutput: 'ドラッグまたは Alt + 矢印キーで出力を並べ替え',
