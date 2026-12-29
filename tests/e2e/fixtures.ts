@@ -44,7 +44,7 @@ export const painted = (page: Page) =>
   page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
 /** 總覽換一種排法；數字是靠左貼齊每列幾組。 */
-export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'grid' | 1 | 2 | 3 | 4) =>
+export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'rail' | 'grid' | 1 | 2 | 3 | 4) =>
   page.evaluate(
     (to) =>
       window.panel.updateSettings({

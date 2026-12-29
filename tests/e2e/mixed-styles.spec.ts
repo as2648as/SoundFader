@@ -50,7 +50,7 @@ for (const direction of ['vertical', 'horizontal'] as const) {
     await page.evaluate((to) => window.panel.updateSettings({ directions: { single: to, overview: to } }), direction)
     for (const view of ['single', 'overview'] as const) {
       await page.evaluate((to) => window.panel.updateSettings({ view: to }), view)
-      for (const layout of view === 'single' ? (['fill'] as const) : (['fill', 'pack', 'side', 'grid'] as const)) {
+      for (const layout of view === 'single' ? (['fill'] as const) : (['fill', 'pack', 'side', 'rail', 'grid'] as const)) {
         await chooseLayout(page, layout)
         for (const [width, height] of [[400, 428], [620, 560], [1180, 800]]) {
           await page.setViewportSize({ width, height })

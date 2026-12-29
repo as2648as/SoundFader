@@ -15,7 +15,7 @@ test('建置內建排法_打包成一個模組，四種語言都有名稱', asyn
   const file = path.join(folder, manifest.layouts)
   expect(readFileSync(file, 'utf8')).not.toMatch(/\b(?:from\s*|import\s*\(?\s*)["']/)
   const layouts = readLayouts(manifest.id, await import(/* @vite-ignore */ pathToFileURL(file).href))
-  expect(layouts.map(({ id }) => id)).toEqual(['soundfader.layouts/pack', 'soundfader.layouts/fill', 'soundfader.layouts/side', 'soundfader.layouts/grid'])
+  expect(layouts.map(({ id }) => id)).toEqual(['pack', 'fill', 'side', 'rail', 'grid'].map((id) => `soundfader.layouts/${id}`))
   for (const locale of ['en', 'zh-TW', 'zh-CN', 'ja'] as const) {
     const text = path.join(folder, 'locales', `${locale}.json`)
     expect(existsSync(text) && JSON.parse(readFileSync(text, 'utf8')).name, locale).toBeTruthy()

@@ -316,7 +316,7 @@ test.describe('插件', () => {
     await openSettings(page, '基本排法')
     const pane = page.getByRole('tabpanel')
     await expect(pane).toContainText('內建 · 排法')
-    await expect(pane.locator('.layouts button')).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', '自由網格'])
+    await expect(pane.locator('.layouts button')).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格'])
     await expect(pane.getByRole('button', { name: '填滿空間' })).toHaveAttribute('aria-pressed', 'true')
     await pane.getByRole('button', { name: '靠左貼齊' }).click()
     await expect(pane.getByRole('button', { name: '靠左貼齊' })).toHaveAttribute('aria-pressed', 'true')

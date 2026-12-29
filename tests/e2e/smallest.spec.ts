@@ -67,7 +67,7 @@ for (const [width, height] of SIZES) {
       test(`按鈕 ${rows} 列_每種畫面的狀態列都完整，推桿與按鈕都捲得到且不重疊`, async ({ page }) => {
         await setPadRows(page, rows)
         for (const direction of DIRECTIONS) {
-          for (const layout of [null, 'fill', 'pack', 'side', 'grid'] as const) {
+          for (const layout of [null, 'fill', 'pack', 'side', 'rail', 'grid'] as const) {
             await page.evaluate(
               ([view, to]) => window.panel.updateSettings({ view, directions: { [view]: to } }),
               [layout ? 'overview' : 'single', direction] as const,

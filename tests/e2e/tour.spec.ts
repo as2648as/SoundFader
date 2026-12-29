@@ -118,7 +118,7 @@ test('外部的樣式_第一步圈住推桿本身的位置', async ({ page }) =>
   expect(await problems(page)).toEqual([])
 })
 
-for (const layout of ['fill', 'pack', 'side', 'grid'] as const) {
+for (const layout of ['fill', 'pack', 'side', 'rail', 'grid'] as const) {
   for (const direction of ['vertical', 'horizontal'] as const) {
     test(`總覽 ${layout} ${direction}_回到第一步時圈住總覽裡的推桿`, async ({ page, panel }) => {
       await page.evaluate(() => {

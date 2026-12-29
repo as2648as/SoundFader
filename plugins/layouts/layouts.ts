@@ -3,6 +3,7 @@ import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { fill } from './fill/index.ts'
 import { grid } from './grid/index.ts'
 import { pack } from './pack/index.ts'
+import { rail } from './rail/index.ts'
 import { side } from './side/index.ts'
 
-export default [pack, fill, side, grid] satisfies LayoutPlugin[]
+export default [pack, fill, side, rail, grid] satisfies LayoutPlugin[]
