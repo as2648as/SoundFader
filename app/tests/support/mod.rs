@@ -27,6 +27,7 @@ pub const WINDOWS: &str = "soundfader.windows";
 pub const LAYOUTS: &str = "soundfader.layouts";
 pub const STYLES: &str = "soundfader.styles";
 pub const SPEAKERS: &str = "{0.0.0.00000000}.{speakers}";
+pub const HEADPHONES: &str = "{0.0.0.00000000}.{headphones}";
 
 /// 建置成範例的測試用程式，見 `app/Cargo.toml`。
 pub fn example(name: &str) -> PathBuf {

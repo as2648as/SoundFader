@@ -66,6 +66,7 @@ impl Core {
     }
 
     pub(crate) fn merge(&mut self, name: &str, catalog: Catalog) {
+        self.remember_toggled(name);
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
@@ -461,6 +462,16 @@ impl Core {
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
+        let copied = if watch {
+            std::mem::take(&mut plugin.copied_mutes)
+        } else {
+            BTreeSet::new()
+        };
+        let known: BTreeSet<String> = if copied.is_empty() {
+            BTreeSet::new()
+        } else {
+            plugin.items.keys().cloned().collect()
+        };
         let mut old = std::mem::take(&mut plugin.items);
         let mut items = BTreeMap::new();
         let mut keep = |id: &str, kind: Kind, strip: Option<&Id>| {
@@ -526,6 +537,10 @@ impl Core {
             if item.kind == Kind::Free && item.base.is_none() {
                 item.base = self.saved_values.remove(&Key::new(name, id));
             }
+        }
+        if !copied.is_empty() {
+            let added = items.iter().filter(|(id, _)| !known.contains(*id));
+            self.undo_copied_mutes(name, &copied, added);
         }
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.items = items;

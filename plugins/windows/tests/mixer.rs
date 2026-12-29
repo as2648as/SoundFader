@@ -20,8 +20,8 @@ use sf_protocol::{Catalog, Choice, Db, Fader, OnReturn, Scope, SetItem, Value, W
 
 use fake::{FakeAudio, FakeSession, FakeWindows, HEADPHONES, SONIC, SPEAKERS};
 
-const BROWSER_VOLUME: &str = "app:browser.exe:volume";
-const BROWSER_MUTE: &str = "app:browser.exe:mute";
+const BROWSER_VOLUME: &str = "app:browser.exe@{0.0.0.00000000}.{speakers}:volume";
+const BROWSER_MUTE: &str = "app:browser.exe@{0.0.0.00000000}.{speakers}:mute";
 const BROWSER_OUTPUT: &str = "app:browser.exe:output";
 const CHAT_OUTPUT: &str = "app:chat.exe:output";
 
@@ -582,18 +582,22 @@ fn 靜音中的程式全部關閉後重新開啟_以Windows的值為準() {
 #[test]
 fn 移動靜音中的程式_在新裝置維持靜音() {
     let mut world = World::new(FakeWindows::default());
+    let moved = format!("app:browser.exe@{HEADPHONES}:mute");
     world.watch(&[BROWSER_MUTE], &[]);
     world.set(BROWSER_MUTE, Value::Switch(true));
     world.messages();
     world.choose(BROWSER_OUTPUT, HEADPHONES);
     world.run(50);
     assert_eq!(world.places()[0], place("app:browser.exe", HEADPHONES));
+    assert_eq!(world.fader("app:browser.exe").unwrap().mutes, [&*moved]);
     assert!(world.windows().session(10, HEADPHONES).status.muted);
     let values = world.reported();
     assert!(
         values.iter().all(|item| item["id"] != BROWSER_MUTE),
         "{values:?}"
     );
+    world.watch(&[&moved], &[]);
+    assert_eq!(world.reported(), [json!({"id":moved,"value":true})]);
 }
 
 #[test]

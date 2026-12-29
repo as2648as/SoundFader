@@ -8,7 +8,7 @@ use sf_protocol::{OnReturn, Resolve, Run, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
 use crate::catalog::{Lacking, Resolving};
-use crate::layout::{Id, Layout, Level};
+use crate::layout::{FaderLayout, Id, Layout, Level, Origin};
 use crate::level::same_value;
 use crate::pad::{Change, Prop, PropKind, Shift};
 use crate::plugin::{InFlight, Item, Kind, Outgoing, Pending, Plugin};
@@ -432,6 +432,109 @@ impl Core {
         written.add(item.actual.as_ref());
         written.add(item.pending.as_ref().map(|pending| &pending.value));
         written.add(Some(value));
+    }
+
+    /// 推桿可能換用別的項目，例如程式移到另一個裝置。「切換」按鈕的效果屬於推桿，不能留在原本的項目。
+    ///
+    /// 合併清單前先記下原本的值；仍在推桿上的，之後重算時會清掉。獨奏與「按住」平常就有紀錄。
+    pub(crate) fn remember_toggled(&mut self, name: &str) {
+        let mut toggled = Vec::new();
+        let pads = self.engaged.iter().filter(|engaged| !engaged.temporary);
+        for change in pads.flat_map(|engaged| &engaged.changes) {
+            let Prop { kind, id: strip } = &change.prop;
+            let fader = self.layout.faders.get(strip);
+            let Some(Origin::Listed { fader }) = fader
+                .filter(|fader| fader.plugin == name && !change.detached)
+                .map(|fader| &fader.origin)
+            else {
+                continue;
+            };
+            let (kind, ids) = match kind {
+                PropKind::Volume => (Kind::Volume, &fader.volumes),
+                PropKind::Mute => (Kind::Mute, &fader.mutes),
+                PropKind::Value => continue,
+            };
+            for id in ids {
+                let item = Item::new(kind, Some(strip.clone()));
+                if let Some(value) = self.target(name, id, &item, false) {
+                    toggled.push((id.clone(), item, value));
+                }
+            }
+        }
+        for (id, item, value) in toggled {
+            let own = self.without_pads(|core| core.target(name, &id, &item, false));
+            if let Some(own) = own.filter(|own| !same_value(own, &value)) {
+                let written = self
+                    .restore
+                    .entry(Key::new(name, &id))
+                    .or_insert_with(|| Written::new(own.clone()));
+                written.original = own;
+                written.add(Some(&value));
+            }
+        }
+    }
+
+    /// 插件會讓新增的聲音照抄同一個程式的靜音，但不知道哪些是按鈕或獨奏暫時造成的。
+    ///
+    /// 收到「清單變了」時就要記下：等清單送到時可能已經解除，看不出來了。
+    pub(crate) fn note_copied_mutes(&mut self, name: &str) {
+        let Some(mut plugin) = self.plugins.remove(name) else {
+            return;
+        };
+        // 每個程式的靜音：是不是全部靜音，以及是不是全部由使用者靜音
+        let mut mutes: BTreeMap<Key, (bool, bool)> = BTreeMap::new();
+        self.without_pads(|core| {
+            for (id, item) in &plugin.items {
+                let (Kind::Mute, Some(Value::Switch(on))) = (item.kind, &item.actual) else {
+                    continue;
+                };
+                let fader = item
+                    .strip
+                    .as_ref()
+                    .and_then(|it| core.layout.faders.get(it));
+                if let Some(identity) = fader.and_then(FaderLayout::identity) {
+                    let own = core.target(name, id, item, false) == Some(Value::Switch(true));
+                    let (all_on, all_own) = mutes.entry(identity).or_insert((true, true));
+                    *all_on &= on;
+                    *all_own &= own;
+                }
+            }
+        });
+        let copied = mutes.into_iter().filter(|(_, (on, own))| *on && !own);
+        plugin.copied_mutes.extend(copied.map(|(id, _)| id));
+        self.plugins.insert(name.to_owned(), plugin);
+    }
+
+    /// 新出現的項目若是照抄來的靜音，第一次讀到時還原。推桿自己就設定成靜音的不算。
+    pub(crate) fn undo_copied_mutes<'a>(
+        &mut self,
+        name: &str,
+        copied: &BTreeSet<Key>,
+        added: impl Iterator<Item = (&'a String, &'a Item)>,
+    ) {
+        for (id, item) in added.filter(|(_, item)| item.kind == Kind::Mute) {
+            let fader = item.strip.as_ref();
+            let Some(fader) = fader.and_then(|it| self.layout.faders.get(it)) else {
+                continue;
+            };
+            let is_copied = fader.identity().is_some_and(|it| copied.contains(&it));
+            if is_copied && fader.level.mute != Some(true) {
+                self.restore
+                    .entry(Key::new(name, id))
+                    .or_insert_with(|| Written {
+                        wrote: vec![Value::Switch(true)],
+                        original: Value::Switch(false),
+                    });
+            }
+        }
+    }
+
+    /// 當作沒有任何按鈕開啟。
+    pub(crate) fn without_pads<T>(&mut self, work: impl FnOnce(&Self) -> T) -> T {
+        let engaged = mem::take(&mut self.engaged);
+        let result = work(self);
+        self.engaged = engaged;
+        result
     }
 
     fn session(&self) -> Session {

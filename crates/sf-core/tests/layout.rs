@@ -6,8 +6,8 @@ mod support;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
-use sf_core::{Effect, Error, Event, FaderPatch, Key, Mode, RouteRequest, RouteSpec};
-use sf_protocol::{Availability, Choice, Db, Direction, Scope, SystemDevice, Value};
+use sf_core::{Effect, Error, Event, FaderPatch, Key, Mode, PluginEvent, RouteRequest, RouteSpec};
+use sf_protocol::{Availability, Choice, Db, Direction, Fader, Scope, SystemDevice, Value};
 use support::*;
 
 fn hide(desk: &mut Desk, id: &str, hidden: bool) {
@@ -333,6 +333,166 @@ fn 推桿換到別的群組_保留設定並解除獨奏() {
     assert_eq!(desk.shown(&browser), Some(-8.0));
     assert!(!desk.core.strip(&browser).solo);
     assert_eq!(*desk.value(APPS, "game.mute"), on(false));
+}
+
+/// 程式在某個裝置上的推桿；音量與靜音的項目固定屬於那個裝置。
+fn game_on(device: &str, id: &str) -> Fader {
+    Fader {
+        volumes: vec![format!("game@{device}.volume")],
+        mutes: vec![format!("game@{device}.mute")],
+        identity: Some("game".to_owned()),
+        ..app(id, device)
+    }
+}
+
+/// 遊戲在喇叭上，和瀏覽器同一組。
+fn game_on_speakers() -> Desk {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders[1] = game_on("speakers", "game");
+    for device in ["speakers", "headset"] {
+        let values = [("volume", db(-5.0)), ("mute", on(false))];
+        for (kind, value) in values {
+            software
+                .values
+                .insert(format!("game@{device}.{kind}"), value);
+        }
+    }
+    desk.connect(APPS);
+    desk
+}
+
+/// 遊戲改在耳機播放，喇叭上的還留著。`is_new` 是剛在耳機新增的聲音，插件照抄喇叭的靜音。
+fn move_to_headset(desk: &mut Desk, is_new: bool) {
+    let software = desk.software.get_mut(APPS).unwrap();
+    if is_new {
+        let muted = software.values["game@speakers.mute"].clone();
+        software
+            .values
+            .insert("game@headset.mute".to_owned(), muted);
+    }
+    software.catalog.faders[1] = game_on("headset", "game");
+    let left = game_on("speakers", "game@speakers");
+    software.catalog.faders.push(left);
+    desk.relist(APPS);
+}
+
+fn game_mutes(desk: &Desk) -> [bool; 2] {
+    ["speakers", "headset"].map(|device| {
+        let id = format!("game@{device}.mute");
+        *desk.value(APPS, &id) == on(true)
+    })
+}
+
+#[test]
+fn 獨奏中程式移到別的裝置_兩個裝置都不留下獨奏的靜音() {
+    let mut desk = game_on_speakers();
+    desk.solo(&desk.listed("browser"), true);
+    assert_eq!(game_mutes(&desk), [true, false]);
+    move_to_headset(&mut desk, true);
+    desk.solo(&desk.listed("browser"), false);
+    assert_eq!(game_mutes(&desk), [false, false]);
+    assert!(!desk.muted(&desk.listed("game")));
+    assert!(!desk.muted(&desk.listed("game@speakers")));
+}
+
+/// 插件照抄靜音之後、核心收到清單之前，獨奏可能剛好解除。
+#[test]
+fn 照抄獨奏的靜音後獨奏剛好解除_新的位置仍會解除靜音() {
+    let mut desk = game_on_speakers();
+    let browser = desk.listed("browser");
+    desk.solo(&browser, true);
+    desk.pause(APPS);
+    move_to_headset(&mut desk, true);
+    desk.solo(&browser, false);
+    // 送出的順序是要清單、解除靜音；讀回先到
+    desk.change(APPS, "game@speakers.mute", on(false));
+    desk.resume(APPS);
+    assert_eq!(game_mutes(&desk), [false, false]);
+}
+
+#[test]
+fn 獨奏中程式在別的裝置新增聲音_新的推桿解除照抄的靜音() {
+    let mut desk = game_on_speakers();
+    desk.solo(&desk.listed("browser"), true);
+    let software = desk.software.get_mut(APPS).unwrap();
+    let new = game_on("headset", "game@headset");
+    software.catalog.faders.push(new);
+    software
+        .values
+        .insert("game@headset.mute".to_owned(), on(true));
+    desk.relist(APPS);
+    // 喇叭上的仍在獨奏，耳機那一組沒有獨奏
+    assert_eq!(game_mutes(&desk), [true, false]);
+    assert!(!desk.muted(&desk.listed("game@headset")));
+}
+
+#[test]
+fn 切換按鈕開啟時程式移到別的裝置_按鈕只影響現在的位置() {
+    let mut desk = game_on_speakers();
+    let game = desk.listed("game");
+    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&game])]);
+    desk.press(&pad);
+    move_to_headset(&mut desk, true);
+    assert_eq!(game_mutes(&desk), [false, true]);
+    desk.press(&pad);
+    assert_eq!(game_mutes(&desk), [false, false]);
+}
+
+#[test]
+fn 切換按鈕開啟時關閉SoundFader並換裝置_重開後原本的位置恢復() {
+    let mut desk = game_on_speakers();
+    let game = desk.listed("game");
+    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&game])]);
+    desk.press(&pad);
+    let mut desk = desk.reopen();
+    move_to_headset(&mut desk, false);
+    desk.connect(APPS);
+    assert_eq!(game_mutes(&desk), [false, false]);
+}
+
+#[test]
+fn 切換按鈕靜音的程式關閉後重新開啟_維持靜音且按鈕關閉後恢復() {
+    let mut desk = game_on_speakers();
+    let game = desk.listed("game");
+    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&game])]);
+    desk.press(&pad);
+    let closed = desk.software.get_mut(APPS).unwrap().catalog.faders.pop();
+    desk.relist(APPS);
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders.extend(closed);
+    desk.relist(APPS);
+    assert_eq!(game_mutes(&desk), [true, false]);
+    desk.press(&pad);
+    assert_eq!(game_mutes(&desk), [false, false]);
+}
+
+#[test]
+fn 使用者自己靜音的程式移到別的裝置_兩個裝置都維持靜音() {
+    let mut desk = game_on_speakers();
+    desk.mute(&desk.listed("game"), true);
+    desk.solo(&desk.listed("browser"), true);
+    move_to_headset(&mut desk, true);
+    assert_eq!(game_mutes(&desk), [true, true]);
+    assert!(desk.muted(&desk.listed("game")));
+}
+
+#[test]
+fn 獨奏中插件當掉而且程式換到別的裝置_只還原獨奏的靜音() {
+    let mut desk = game_on_speakers();
+    desk.solo(&desk.listed("browser"), true);
+    desk.event(APPS, PluginEvent::Restarting);
+    // 耳機上的是使用者自己靜音的
+    let software = desk.software.get_mut(APPS).unwrap();
+    software
+        .values
+        .insert("game@headset.mute".to_owned(), on(true));
+    software.catalog.faders[1] = game_on("headset", "game");
+    let left = game_on("speakers", "game@speakers");
+    software.catalog.faders.push(left);
+    desk.connect(APPS);
+    assert_eq!(game_mutes(&desk), [false, true]);
+    assert!(desk.muted(&desk.listed("game")));
 }
 
 #[test]

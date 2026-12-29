@@ -1,6 +1,6 @@
 //! 插件的即時狀態，不存檔。
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sf_protocol::{
     Catalog, Form, Info, Label, Notice, SetResult, State, Status, Text, Value, Watch, Withdraw,
@@ -81,6 +81,8 @@ pub(crate) struct Plugin {
     /// 這次連線已經收過清單；之後才出現的推桿要套用記住的設定
     pub listed: bool,
     pub items: BTreeMap<String, Item>,
+    /// 插件可能剛照抄了靜音的程式；它們的靜音不全是使用者設定的
+    pub copied_mutes: BTreeSet<Key>,
     pub notices: BTreeMap<String, Notice>,
     pub queue: VecDeque<Outgoing>,
     /// 同一時間只等一個回覆；等待期間只保留最新的值，不會排長隊

@@ -328,6 +328,46 @@ fn 插件內部發生錯誤_不用操作就重新啟動並恢復() {
     world.assert_no_writes();
 }
 
+/// 換預設輸出時，跟著預設的程式會在新裝置重新建立連線，Windows 保留舊裝置上的靜音。
+#[test]
+fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音() {
+    let world = World::new("solo-default");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let browser = app.fader("browser", "Speakers");
+    let chat = app.fader("chat", "Speakers");
+    app.run(
+        "fader.update",
+        json!({ "id": chat, "name": "通話", "color": "#123456" }),
+    );
+    // 假的 Windows 依序替連線編號：喇叭上的瀏覽器是 1、聊天是 2，耳機上的是 3 與 4
+    let muted = |session: &str| {
+        let prefix = format!("session-mute\t{session}\t");
+        let writes = world.windows_writes();
+        let mut own = writes.iter().filter_map(|line| line.strip_prefix(&prefix));
+        own.next_back() == Some("true")
+    };
+    app.run("fader.solo", json!({ "id": browser, "solo": true }));
+    app.until(|_| muted("2"));
+    app.run(
+        "option.set",
+        json!({ "id": format!("{WINDOWS}/defaultDevice"), "item": HEADPHONES }),
+    );
+    world.windows_event(&["start", HEADPHONES, "10", "browser.exe"]);
+    world.windows_event(&["start", HEADPHONES, "20", "chat.exe"]);
+    let headphones = app.group("Headphones");
+    app.until(|state| {
+        let moved = &state["faders"][&chat];
+        moved["group"] == *headphones && moved["enabled"] == true && moved["mute"] == false
+    });
+    app.until(|_| !muted("2") && !muted("4"));
+    // 換裝置後仍是同一支，名稱與顏色都在
+    assert_eq!(app.state["faders"][&chat]["name"], "通話");
+    assert_eq!(app.state["faders"][&chat]["color"], "#123456");
+    app.close();
+    assert!(!muted("2") && !muted("4"));
+}
+
 #[test]
 fn 沒有開啟Matrix_程式照常開啟且Windows音效可以使用() {
     let matrix = Matrix {

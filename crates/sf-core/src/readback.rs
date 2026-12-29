@@ -91,6 +91,7 @@ impl Core {
             PluginEvent::Running | PluginEvent::Answered { .. } => {}
             PluginEvent::Changed => {
                 if plugin.connected() {
+                    self.note_copied_mutes(name);
                     self.effects.push(Effect::List {
                         plugin: name.to_owned(),
                     });
@@ -203,6 +204,7 @@ impl Core {
         plugin.in_flight = None;
         plugin.listed = false;
         plugin.watch = None;
+        plugin.copied_mutes.clear();
         plugin.items.retain(|_, item| {
             item.forget();
             item.kind == Kind::Free || item.strip.is_some()
@@ -463,7 +465,11 @@ impl Core {
                 };
                 if let Some(written) = restore {
                     let original = written.original.clone();
-                    let known = matches(&original);
+                    // 推桿自己本來就是這個值時，照它目前該有的樣子送出，仍開啟的按鈕才不會失效
+                    let known = matches(&original)
+                        || self
+                            .without_pads(|core| core.target(name, &id, item, false))
+                            .is_some_and(|own| same_value(&own, &original));
                     // 確認還原前先留著，中途又結束時才能再試一次
                     self.restore.insert(Key::new(name, &id), written);
                     if known {

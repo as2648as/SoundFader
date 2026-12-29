@@ -1523,6 +1523,7 @@ impl<A: Audio> Mixer<A> {
     /// 程式在每個裝置各有一支推桿，因為音量是分開的。
     ///
     /// 主要的那支只用程式當代號，移到別的裝置後仍是同一支，SoundFader 才能保留它的設定。
+    /// 音量與靜音的代號一律帶裝置，固定代表同一個位置，否則還原時會改到別的裝置。
     fn add_program(&self, view: &mut View, program: &Program) {
         let places: Vec<Place> = self
             .devices
@@ -1546,13 +1547,14 @@ impl<A: Audio> Mixer<A> {
             return;
         };
         for place in &places {
+            let own = format!("{}@{}", program_id(&program.id), place.device);
+            let volume = format!("{own}:volume");
+            let mute = format!("{own}:mute");
             let id = if place == primary {
                 program_id(&program.id)
             } else {
-                format!("{}@{}", program_id(&program.id), place.device)
+                own
             };
-            let volume = format!("{id}:volume");
-            let mute = format!("{id}:mute");
             view.items
                 .insert(volume.clone(), Target::ProgramVolume(place.clone()));
             view.items
