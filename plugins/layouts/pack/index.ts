@@ -1,13 +1,10 @@
 import type { Input, LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
 import {
   bottomOf,
-  columnsIn,
-  columnsOf,
   formFor,
   itemsOf,
   linesOf,
   naturalHeight,
-  shortestLimit,
   shortestColumnsOf,
   sum,
   tallest,
@@ -112,14 +109,12 @@ function tracksFor(items: readonly Item[], columns: number, width: number): numb
   return tracks
 }
 
-/** 橫向：自動時由上往下放滿看得到的高度才換欄；指定組數時放到最短的一欄。 */
+/** 橫向：自動時由上往下排成一欄；指定組數時放到最短的一欄。 */
 function packColumns(items: Item[], columns: number | null, input: Input): Boxes {
   const { area, gap } = input
-  const most = columns ?? columnsIn(area, gap)
+  const count = columns ?? 1
   const widest = Math.min(...items.map(({ natural, max }) => (columns === null ? natural : max).width))
-  const width = Math.floor(Math.min(widest, (area.width - gap * (most - 1)) / most))
-  const limit = Math.max(area.height, shortestLimit(items, most, gap, naturalHeight))
-  const count = columns === null ? columnsOf(items, limit, gap, naturalHeight).length : columns
+  const width = Math.floor(Math.min(widest, (area.width - gap * (count - 1)) / count))
   const placed = shortestColumnsOf(items, count, gap, naturalHeight)
   const left = indent(input, placed.length * (width + gap) - gap)
   const boxes: Boxes = {}

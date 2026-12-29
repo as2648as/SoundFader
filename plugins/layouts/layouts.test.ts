@@ -68,13 +68,31 @@ test('靠左貼齊直向_維持內容的大小並換行，對齊時整列一起�
   expect(starts('right')).toEqual([190, 500, 400])
 })
 
-test('靠左貼齊橫向_放滿看得到的高度才換欄', () => {
-  const area = { width: 700, height: 420 }
-  expect(places(pack, tall(200, 200, 150), { direction: 'horizontal', area })).toEqual([
+test('靠左貼齊橫向_依順序由上往下排成一欄，視窗再寬或超過看得到的高度也不換欄', () => {
+  const area = { width: 1600, height: 420 }
+  const change = { direction: 'horizontal' as const, area }
+  expect(places(pack, tall(200, 150), change)).toEqual([
     [0, 0, 340, 200],
-    [350, 0, 340, 200],
     [0, 210, 340, 150],
   ])
+  // 收合的和展開的混在一起
+  const groups = [group('a'), group('b', { height: 80, folded: true }), group('c', { height: 150 }), group('d', { height: 80, folded: true })]
+  expect(places(pack, groups, change)).toEqual([
+    [0, 0, 340, 200],
+    [0, 210, 340, 80],
+    [0, 300, 340, 150],
+    [0, 460, 340, 80],
+  ])
+  expect(arrange(pack, groups, change).height).toBe(540)
+})
+
+test('靠左貼齊橫向_整欄依對齊移動，視窗較窄時縮到放得下', () => {
+  const at = (align: OptionValue, width: number) =>
+    places(pack, tall(200, 150), { direction: 'horizontal', area: { width, height: 420 }, options: { align } }).map(([x, , wide]) => [x, wide])
+  expect(at('left', 700)).toEqual([[0, 340], [0, 340]])
+  expect(at('center', 700)).toEqual([[180, 340], [180, 340]])
+  expect(at('right', 700)).toEqual([[360, 340], [360, 340]])
+  for (const align of ['left', 'center', 'right']) expect(at(align, 300)).toEqual([[0, 300], [0, 300]])
 })
 
 test('靠左貼齊每列兩組_同一欄對齊，放不下時寬的先縮，再窄就減少組數', () => {
@@ -97,13 +115,38 @@ test('靠左貼齊橫向每列兩組_平分寬度，後面的補到最短的一�
   ])
 })
 
+test('靠左貼齊橫向指定組數_一組時放大到上限，三組與四組時平分寬度', () => {
+  const at = (columns: string) => places(pack, tall(200, 100, 150, 120, 80), { direction: 'horizontal', options: { columns } })
+  expect(at('1')).toEqual([
+    [0, 0, 560, 200],
+    [0, 210, 560, 100],
+    [0, 320, 560, 150],
+    [0, 480, 560, 120],
+    [0, 610, 560, 80],
+  ])
+  expect(at('3')).toEqual([
+    [0, 0, 226, 200],
+    [236, 0, 226, 100],
+    [472, 0, 226, 150],
+    [236, 110, 226, 120],
+    [472, 160, 226, 80],
+  ])
+  expect(at('4')).toEqual([
+    [0, 0, 167, 200],
+    [177, 0, 167, 100],
+    [354, 0, 167, 150],
+    [531, 0, 167, 120],
+    [177, 110, 167, 80],
+  ])
+})
+
 test('橫向三種主畫面_依最短欄放置，等高時先放左邊', () => {
   const groups = tall(200, 200, 200)
   const area = { width: 700, height: 420 }
   const positions = (plugin: LayoutPlugin, options: Record<string, OptionValue> = {}) =>
     places(plugin, groups, { direction: 'horizontal', area, options }).map(([x, y]) => [x, y])
 
-  expect(positions(pack)).toEqual([[0, 0], [350, 0], [0, 210]])
+  expect(positions(pack)).toEqual([[0, 0], [0, 210], [0, 420]])
   expect(positions(pack, { columns: '2' })).toEqual([[0, 0], [355, 0], [0, 210]])
   expect(positions(fill)).toEqual([[0, 0], [355, 0], [0, 214]])
   expect(positions(side)).toEqual(positions(fill))
