@@ -5,7 +5,6 @@
   import { hasDevice, type Plugin } from '../state/api.ts'
   import { hiddenItems } from '../state/hidden.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import { optionsOf } from '../layout/arranging.ts'
   import { abilitiesOf } from './abilities.ts'
   import EnableDialog from './EnableDialog.svelte'
   import HiddenList from './HiddenList.svelte'
@@ -122,12 +121,14 @@
     {/if}
     <PluginOptions {panel} {plugin} />
     {#if layouts.length > 0}
-      <h3>{t('overviewLayout')}</h3>
+      <h3>{t('ability.layouts')}</h3>
       <LayoutChoices
         {layouts}
         {layout}
-        options={optionsOf(layout, panel.settings.layoutOptions[layout.id])}
+        options={panel.layoutOptions}
+        pinned={panel.settings.pinnedLayouts}
         onlayout={panel.chooseLayout}
+        onpin={panel.togglePinned}
         onoption={panel.setLayoutOption}
       />
     {/if}

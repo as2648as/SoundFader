@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { Action, Change, Input } from '../../ui/layout-plugins/api.ts'
 import { openWithHooks } from './fake-layouts.ts'
-import { arranged, card, expect, findProblems, recordRequests, test } from './fixtures.ts'
+import { arranged, card, expect, findProblems, openLayouts, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -91,7 +91,7 @@ test('跳到折疊群組裡的推桿_由排法展開；排法不展開時主程�
   await expect(panel.channel(inPhone)).toBeVisible()
 })
 
-test('群組的動作在右鍵選單_整體的在總覽排法，不用進入編輯，執行後存檔', async ({ panel, page }) => {
+test('群組的動作在右鍵選單_整體的在排法面板，不用進入編輯，執行後存檔', async ({ panel, page }) => {
   await title(page, 'win').click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: '全部收起來' })).toHaveCount(0)
   await page.getByRole('menuitem', { name: '標記這組' }).click()
@@ -99,14 +99,13 @@ test('群組的動作在右鍵選單_整體的在總覽排法，不用進入編�
   const { groups } = await panel.core()
   expect([groups.win.layoutData, groups.dac.layoutData]).toEqual([{ 'soundfader.layouts/test-hooks': 'marked' }, {}])
 
-  await page.getByRole('button', { name: '總覽排法' }).click()
-  const popup = page.getByRole('group', { name: '總覽排法' })
+  const popup = await openLayouts(page)
   await expect(popup.getByRole('button', { name: '標記這組' })).toHaveCount(0)
   await popup.getByRole('button', { name: '全部收起來' }).click()
   await expect.poll(() => folded(page)).toEqual(['dac', 'win', 'vmic', 'phone'])
   expect((await panel.core()).layoutShared).toEqual({ 'soundfader.layouts/test-hooks': { calm: true } })
   // 換成別種排法就沒有這些動作
-  await popup.getByRole('button', { name: '填滿空間' }).click()
+  await popup.getByRole('button', { name: '填滿空間', exact: true }).click()
   await expect(popup.getByRole('button', { name: '全部收起來' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await title(page, 'win').click()

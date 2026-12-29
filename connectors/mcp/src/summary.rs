@@ -231,7 +231,7 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
     summary
 }
 
-/// 插件提供、可以在設定選用的總覽排法或推桿樣式，以及各自的選項。
+/// 插件提供、可以在設定選用的排法或推桿樣式，以及各自的選項。
 fn choices(state: &Json, ability: &str) -> Json {
     let language = language::of(state);
     let list = |json: &Json| json.as_array().cloned().unwrap_or_default();
@@ -242,8 +242,12 @@ fn choices(state: &Json, ability: &str) -> Json {
     };
     let option = |option: Json| {
         let mut entry = json!({ "key": option["key"], "name": text(&option["label"]) });
-        for name in ["type", "min", "max", "step", "default"] {
+        for name in ["type", "min", "max", "step", "default", "when"] {
             set(&mut entry, name, &option[name], &Json::Null);
+        }
+        // 可以填 "auto"，內容是它的說明
+        if option["auto"].is_object() {
+            entry["auto"] = text(&option["auto"]).into();
         }
         let choices = list(&option["choices"]).into_iter();
         let choices = choices

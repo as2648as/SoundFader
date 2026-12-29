@@ -63,7 +63,7 @@ const chooseWhileShrinking = (page: Page, style: string) =>
   }, style)
 
 test('換樣式時視窗正在縮窄_暫時放不下但排好後沒有問題，繼續使用且不提示', async ({ page, panel }) => {
-  await page.evaluate(() => window.panel.updateSettings({ directions: { single: 'horizontal' } }))
+  await page.evaluate(() => window.useView('single', 'horizontal'))
   const widths = await chooseWhileShrinking(page, 'soundfader.styles/knob')
   // 確認真的遇到比樣式要求 (240px) 還窄的時候
   expect(widths[0]).toBeLessThan(200)
@@ -108,13 +108,13 @@ test('外部樣式_第一次放到畫面前留下記號，出現後清除', asyn
 for (const view of ['single', 'overview'] as const) {
   test(`${view} 記號比較慢才留好_先空著，出現後重新決定名稱欄的寬度`, async ({ page, panel }) => {
     await page.evaluate((to) => {
-      const { fakeCore, panel } = window
+      const { fakeCore } = window
       const request = fakeCore.request.bind(fakeCore)
       fakeCore.request = async (method, params) => {
         if (method === 'page.trial') await new Promise((done) => setTimeout(done, 200))
         return request(method, params)
       }
-      panel.updateSettings({ view: to, directions: { [to]: 'horizontal' } })
+      window.useView(to, 'horizontal')
     }, view)
     await use(page, await buildNeon(), 'neon')
     const column = () => page.locator('.view').evaluate((element) => element.style.getPropertyValue('--title-column'))

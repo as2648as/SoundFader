@@ -1,4 +1,5 @@
 import type { Box, Change, Input, LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
+import { direction, directionOf, faderAlign, look } from '../../../ui/layout-plugins/kit/options.ts'
 import { formFor } from '../shared/flow.ts'
 import { COLUMNS, firstFit, isSame, move, overlaps, remember, settle, step, type Piece, type Placed } from './cells.ts'
 import { complete, MOST_ROWS, NOTHING, readGroup, readShared, writeGroup, writeShared, type Arrangement } from './saved.ts'
@@ -29,9 +30,10 @@ interface Board {
 
 function layOut(input: Input): Board {
   const scale = scaleOf(input)
-  const reset = readShared(input).reset[input.direction]
+  const direction = directionOf(input.options)
+  const reset = readShared(input).reset[direction]
   const items = input.groups.map((group) => {
-    const saved = readGroup(group, input.direction)
+    const saved = readGroup(group, direction)
     return itemOf(group, saved.turn < reset ? NOTHING : saved, input, scale)
   })
 
@@ -70,8 +72,9 @@ export const grid: LayoutPlugin = {
   id: 'grid',
   name: { en: 'Free grid', 'zh-TW': '自由網格', 'zh-CN': '自由网格', ja: '自由グリッド' },
   icon: 'M1 1h12v8H1zM16 1h17v8H16zM1 12h20v9H1zM24 12h9v9h-9z',
+  options: [direction('horizontal'), faderAlign()],
   edit: { move: 'free', resize: true, direction: true, reset: true },
-  usesFaderHeight: false,
+  look,
 
   arrange(input) {
     const { scale, items, shown, isNarrow } = layOut(input)
@@ -85,7 +88,8 @@ export const grid: LayoutPlugin = {
   },
 
   change(input, action) {
-    const { direction, groups } = input
+    const { groups, options } = input
+    const direction = directionOf(options)
     const { turn, reset } = readShared(input)
     const now = Math.max(turn, ...groups.map((group) => readGroup(group, direction).turn)) + 1
     if (action.kind === 'reset') {

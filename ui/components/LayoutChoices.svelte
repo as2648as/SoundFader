@@ -1,9 +1,9 @@
-<!-- 選排法與改它的選項；工具列的「總覽排法」與設定的插件頁共用 -->
+<!-- 選排法與改它的選項；工具列的排法面板與設定的插件頁共用 -->
 <script lang="ts">
-  import { locale } from '../i18n/index.svelte.ts'
-  import type { Layout, OptionValue, Text } from '../layout-plugins/api.ts'
+  import { locale, t } from '../i18n/index.svelte.ts'
+  import type { Layout, OptionValue } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
-  import Segmented from './base/Segmented.svelte'
+  import LayoutOptions from './LayoutOptions.svelte'
 
   interface Props {
     layouts: readonly Layout[]
@@ -11,70 +11,44 @@
     layout: Layout
     /** 目前的排法的選項，已經補上預設值。 */
     options: Record<string, OptionValue>
+    /** 釘選在工具列的排法。 */
+    pinned: readonly string[]
+    faderHeight?: number
     onlayout: (id: string) => void
+    onpin: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
   }
 
-  let { layouts, layout, options, onlayout, onoption }: Props = $props()
-
-  /** 選項超過這個數量時，並排的按鈕放不下。 */
-  const MOST_BUTTONS = 5
-
-  const say = (text: Text) => textOf(text, locale.current)
-  const shown = $derived(layouts.some(({ id }) => id === layout.id) ? (layout.options ?? []) : [])
+  let { layouts, layout, options, pinned, faderHeight, onlayout, onpin, onoption }: Props = $props()
 </script>
 
 <div class="choices">
   <div class="layouts" style:--columns={layouts.length === 4 ? 2 : 3}>
     {#each layouts as { id, name, icon } (id)}
-      <button type="button" aria-pressed={id === layout.id} onclick={() => onlayout(id)}>
-        <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden="true"><path d={icon} /></svg>
-        {say(name)}
-      </button>
+      {const label = $derived(textOf(name, locale.current))}
+      <div>
+        <button type="button" class="layout" aria-pressed={id === layout.id} onclick={() => onlayout(id)}>
+          <svg width="34" height="22" viewBox="0 0 34 22" aria-hidden="true"><path d={icon} /></svg>
+          {label}
+        </button>
+        <button
+          type="button"
+          class="pin"
+          aria-pressed={pinned.includes(id)}
+          title={t('pinLayout')}
+          aria-label={t('pinLayoutNamed', { name: label })}
+          onclick={() => onpin(id)}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M6 1l1.5 3.2 3.5.4-2.6 2.4.7 3.5L6 8.8 2.9 10.5l.7-3.5L1 4.6l3.5-.4z" />
+          </svg>
+        </button>
+      </div>
     {/each}
   </div>
-
-  {#each shown as option (`${layout.id} ${option.key}`)}
-    {const label = $derived(say(option.label))}
-    {const value = $derived(options[option.key])}
-    {#if option.type === 'toggle'}
-      <label class="check">
-        <input
-          type="checkbox"
-          checked={value === true}
-          onchange={(event) => onoption(option.key, event.currentTarget.checked)}
-        />
-        {label}
-      </label>
-    {:else if option.type === 'number'}
-      <div>
-        <div class="header"><span>{label}</span><span>{value}</span></div>
-        <input
-          type="range"
-          min={option.min}
-          max={option.max}
-          step={option.step}
-          value={Number(value)}
-          aria-label={label}
-          oninput={(event) => onoption(option.key, event.currentTarget.valueAsNumber)}
-        />
-      </div>
-    {:else}
-      {const choices = $derived(option.choices.map((choice) => ({ value: choice.value, label: say(choice.label) })))}
-      <div class="choice">
-        <span>{label}</span>
-        {#if choices.length <= MOST_BUTTONS}
-          <Segmented {label} options={choices} value={String(value)} onchange={(to) => onoption(option.key, to)} />
-        {:else}
-          <select aria-label={label} value={String(value)} onchange={(event) => onoption(option.key, event.currentTarget.value)}>
-            {#each choices as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
-          </select>
-        {/if}
-      </div>
-      {const note = $derived(option.choices.find((choice) => choice.value === value)?.note)}
-      {#if note}<small>{say(note)}</small>{/if}
-    {/if}
-  {/each}
+  {#if layouts.some(({ id }) => id === layout.id)}
+    <LayoutOptions {layout} {options} {faderHeight} {onoption} />
+  {/if}
 </div>
 
 <style>
@@ -89,19 +63,25 @@
     gap: 6px;
     margin-bottom: 2px;
 
-    button {
+    > div {
+      position: relative;
       display: grid;
-      justify-items: center;
-      gap: 5px;
-      padding: 8px 2px 6px;
-      font-size: 12px;
-      line-height: 1.3;
-      overflow-wrap: anywhere;
+    }
+  }
 
-      &[aria-pressed='true'] {
-        border-color: var(--live);
-        background: color-mix(in srgb, var(--live) 14%, transparent);
-      }
+  .layout {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 5px;
+    padding: 8px 2px 6px;
+    font-size: 12px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+
+    &[aria-pressed='true'] {
+      border-color: var(--live);
+      background: color-mix(in srgb, var(--live) 14%, transparent);
     }
 
     svg {
@@ -109,42 +89,36 @@
     }
   }
 
-  .choice {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px 12px;
-  }
-
-  .header {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 6px;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    cursor: pointer;
-  }
-
-  input[type='range'] {
-    display: block;
-    width: 100%;
-    min-height: 24px;
-    margin-inline: 2px -2px;
+  .pin {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    min-height: 0;
     padding: 0;
     border: 0;
     background: none;
-    accent-color: var(--live);
-  }
+    color: var(--dim);
 
-  input[type='checkbox'] {
-    width: 16px;
-    height: 16px;
-    min-height: 0;
-    accent-color: var(--live);
+    svg {
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.3;
+    }
+
+    &:is(:hover, :focus-visible) {
+      color: var(--text);
+    }
+
+    &[aria-pressed='true'] {
+      color: var(--live);
+
+      svg {
+        fill: currentColor;
+      }
+    }
   }
 </style>

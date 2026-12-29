@@ -152,7 +152,7 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     fold: act((id, folded) => hasGroup(id) && panel.setFolded([id], folded)),
     reorder: act(reorder),
 
-    setOption: act((key, value) => panel.setMainOption(key, value)),
+    setOption: act((key, value) => panel.setLayoutOption(key, value)),
     save: act((data) => panel.saveShared(layout, data ?? null)),
 
     openMenu: act((id, x, y) => (hasGroup(id) || channelOf(id)) && popups.openChannelMenu(id, x, y)),

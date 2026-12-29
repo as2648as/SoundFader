@@ -79,7 +79,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => (window.mockup.state.dirs.focus = 'h'),
-    ours: () => window.panel.updateSettings({ directions: { single: 'horizontal' } }),
+    ours: () => window.useView('single', 'horizontal'),
   },
   {
     name: 'overview-horizontal',
@@ -87,7 +87,7 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => (window.mockup.state.view = 'all'),
-    ours: () => window.panel.updateSettings({ view: 'overview' }),
+    ours: () => window.useView('overview'),
   },
   {
     name: 'overview-vertical',
@@ -98,7 +98,7 @@ export const SCENES: Scene[] = [
       window.mockup.state.view = 'all'
       window.mockup.state.dirs.all = 'v'
     },
-    ours: () => window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } }),
+    ours: () => window.useView('overview', 'vertical'),
   },
   { name: 'single-vertical-smallest', width: 400, height: 520, levels: LEVELS, mockup: nothing, ours: nothing },
   {
@@ -107,7 +107,7 @@ export const SCENES: Scene[] = [
     height: 520,
     levels: LEVELS,
     mockup: () => (window.mockup.state.dirs.focus = 'h'),
-    ours: () => window.panel.updateSettings({ directions: { single: 'horizontal' } }),
+    ours: () => window.useView('single', 'horizontal'),
   },
   {
     name: 'overview-horizontal-narrow',
@@ -115,7 +115,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => (window.mockup.state.view = 'all'),
-    ours: () => window.panel.updateSettings({ view: 'overview' }),
+    ours: () => window.useView('overview'),
   },
   {
     // 三欄卡片放不下夠長的推桿，整個畫面改成只留圖示
@@ -124,7 +124,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => (window.mockup.state.view = 'all'),
-    ours: () => window.panel.updateSettings({ view: 'overview' }),
+    ours: () => window.useView('overview'),
   },
   {
     name: 'overview-horizontal-pack',
@@ -132,7 +132,7 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { view: 'all', lay: 'pack' }),
-    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/pack' }),
+    ours: () => window.useLayout('pack'),
   },
   {
     name: 'overview-vertical-narrow',
@@ -143,7 +143,7 @@ export const SCENES: Scene[] = [
       window.mockup.state.view = 'all'
       window.mockup.state.dirs.all = 'v'
     },
-    ours: () => window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } }),
+    ours: () => window.useView('overview', 'vertical'),
   },
   {
     name: 'overview-vertical-pack',
@@ -154,7 +154,7 @@ export const SCENES: Scene[] = [
       Object.assign(window.mockup.state, { view: 'all', lay: 'pack' })
       window.mockup.state.dirs.all = 'v'
     },
-    ours: () => window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/pack', directions: { overview: 'vertical' } }),
+    ours: () => window.useLayout('pack', { direction: 'vertical' }),
   },
   {
     name: 'overview-vertical-fixed-height',
@@ -166,7 +166,7 @@ export const SCENES: Scene[] = [
       window.mockup.state.dirs.all = 'v'
     },
     ours: () =>
-      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' }, heights: { vertical: 300 } }),
+      window.useLayout('fill', { direction: 'vertical', verticalHeight: 300 }),
   },
   {
     name: 'overview-horizontal-fixed-height',
@@ -174,7 +174,7 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { view: 'all', hr: 80 }),
-    ours: () => window.panel.updateSettings({ view: 'overview', heights: { horizontal: 80 } }),
+    ours: () => window.useLayout('fill', { horizontalHeight: 80 }),
   },
   {
     name: 'fold-horizontal',
@@ -189,7 +189,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.fakeCore.setWindows(true)
-      window.panel.updateSettings({ view: 'overview' })
+      window.useView('overview')
       window.panel.setFolded(['dac', 'phone'], true)
     },
   },
@@ -207,7 +207,7 @@ export const SCENES: Scene[] = [
       state.fad[1].solo = true
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.useView('overview', 'vertical')
       window.panel.setFolded(['dac', 'win', 'phone'], true)
       window.panel.setSolo('f2', true)
     },
@@ -224,7 +224,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = true
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.useView('overview', 'vertical')
       window.panel.setFolded(['dac', 'win', 'vmic', 'phone'], true)
     },
   },
@@ -239,7 +239,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = ['dac', 'vmic'].includes(output.id)
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/side' })
+      window.useLayout('side')
       window.panel.setFolded(['dac', 'vmic'], true)
     },
   },
@@ -260,7 +260,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.fakeCore.addManyOutputs()
-      window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/side', directions: { overview: 'vertical' } })
+      window.useLayout('side', { direction: 'vertical' })
       const shown = ['dac', 'win', 'ws']
       window.panel.setFolded(window.panel.groups.map(({ id }) => id).filter((id) => !shown.includes(id)), true)
     },
@@ -277,7 +277,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = output.id !== 'win'
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/side' })
+      window.useLayout('side')
       window.panel.setFolded(['dac', 'vmic', 'phone'], true)
     },
   },
@@ -294,7 +294,7 @@ export const SCENES: Scene[] = [
       state.dirs.all = 'v'
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.useView('overview', 'vertical')
       window.panel.editor.enter()
     },
   },
@@ -309,7 +309,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = output.id !== 'win'
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview' })
+      window.useView('overview')
       window.panel.setFolded(['dac', 'vmic', 'phone'], true)
     },
   },
@@ -324,7 +324,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.fold = output.id !== 'dac'
     },
     ours: () => {
-      window.panel.updateSettings({ view: 'overview' })
+      window.useView('overview')
       window.panel.setFolded(['win', 'vmic', 'phone'], true)
     },
     click: { mockup: '.card:has([data-list=dac]) h3', ours: '[data-group=dac] h3', button: 'right' },
@@ -348,7 +348,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.useStyle('beside', { channels: 'split' })
-      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+      window.useView('single', 'horizontal')
     },
   },
   {
@@ -370,7 +370,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.useStyle('meter')
-      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+      window.useView('single', 'horizontal')
     },
   },
   {
@@ -384,7 +384,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.useStyle('beside')
-      window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } })
+      window.useView('overview', 'vertical')
     },
   },
   {
@@ -409,7 +409,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.useStyle('inside', { cap: 'arrows' })
-      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+      window.useView('single', 'horizontal')
     },
   },
   {
@@ -434,7 +434,10 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { tm: 'icon', tmU: true, view: 'all' }),
-    ours: () => window.panel.updateSettings({ title: 'icon', view: 'overview' }),
+    ours: () => {
+      window.panel.updateSettings({ title: 'icon' })
+      window.useView('overview')
+    },
   },
   {
     name: 'muted-solo-overload',
@@ -463,7 +466,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.useStyle('inside', { effects: 'subtle' })
-      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+      window.useView('single', 'horizontal')
     },
   },
   {
@@ -602,7 +605,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.fakeCore.setWindows(true)
-      window.panel.updateSettings({ view: 'overview' })
+      window.useView('overview')
     },
   },
   {
@@ -619,7 +622,10 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { hz: 'group', view: 'all' }),
-    ours: () => window.panel.updateSettings({ summaries: { matrix: 'group' }, view: 'overview' }),
+    ours: () => {
+      window.panel.updateSettings({ summaries: { matrix: 'group' } })
+      window.useView('overview')
+    },
   },
   {
     name: 'language-zh-cn',
@@ -784,7 +790,10 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { acc: '#a78bfa', sal: 'right' }),
-    ours: () => window.panel.updateSettings({ accent: '#a78bfa', align: 'right' }),
+    ours: () => {
+      window.panel.updateSettings({ accent: '#a78bfa' })
+      window.useLayout('single', { faderAlign: 'right' })
+    },
   },
   { name: 'outputs-list', width: 1180, height: 800, levels: MANY, ...many },
   {
@@ -799,7 +808,7 @@ export const SCENES: Scene[] = [
     ours: () => {
       window.fakeCore.addManyOutputs()
       window.panel.selectGroup('dac')
-      window.panel.updateSettings({ outputPosition: 'right', outputListWidth: 64 })
+      window.useLayout('single', { outputs: 'right', listWidth: 64 })
     },
   },
   { name: 'outputs-picker', width: 620, height: 520, levels: MANY, ...many },
@@ -849,7 +858,7 @@ export const SCENES: Scene[] = [
     ours: () => {
       window.fakeCore.addManyOutputs()
       window.panel.selectGroup('dac')
-      window.panel.updateSettings({ outputPosition: 'top' })
+      window.useLayout('single', { outputs: 'top' })
     },
   },
   {
@@ -863,7 +872,10 @@ export const SCENES: Scene[] = [
       Object.assign(state, { pos: 'top', tm: 'both', tmU: true })
       for (const output of state.outs) output.tm = 'both'
     },
-    ours: () => window.panel.updateSettings({ outputPosition: 'top', title: 'both' }),
+    ours: () => {
+      window.panel.updateSettings({ title: 'both' })
+      window.useLayout('single', { outputs: 'top' })
+    },
   },
   {
     name: 'outputs-position',
@@ -872,7 +884,7 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: nothing,
     ours: nothing,
-    click: { mockup: '[data-np]', ours: '[data-opens=position]' },
+    click: { mockup: '[data-np]', ours: '[data-opens=layout]' },
   },
   // 使用教學的每一步；數字是按幾次「下一步」
   {
@@ -900,7 +912,7 @@ export const SCENES: Scene[] = [
       window.mockup.render()
     },
     ours: async () => {
-      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+      window.useView('single', 'horizontal')
       window.fakeCore.startTour()
       await window.tourStep(0)
     },

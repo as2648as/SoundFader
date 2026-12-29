@@ -13,7 +13,7 @@ test.describe('總覽可以捲動時', () => {
   test.use({ viewport: { width: 900, height: 520 } })
 
   test.beforeEach(async ({ page }) => {
-    await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+    await page.evaluate(() => window.useView('overview'))
     await expect(page.getByRole('heading', { name: 'Topping DAC' })).toBeVisible()
     await stopTime(page)
   })

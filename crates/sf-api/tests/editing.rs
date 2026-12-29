@@ -107,15 +107,7 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
         ),
         (
             "settings.update",
-            json!({ "directions": { "overview": "vertical" } }),
-        ),
-        (
-            "settings.update",
-            json!({ "heights": { "horizontal": 60 }, "align": "left" }),
-        ),
-        (
-            "settings.update",
-            json!({ "outputPosition": "top", "outputListWidth": 240 }),
+            json!({ "layoutOptions": { "soundfader.layouts/single": { "outputs": "top", "listWidth": 240 } } }),
         ),
     ];
     let mut history = Vec::new();
@@ -170,12 +162,11 @@ fn 沒有實際改變_不留紀錄() {
         "fader.order",
         json!({ "group": group, "ids": [music] }),
     );
-    act(&mut rig, "settings.update", json!({ "align": "center" }));
     // 不屬於版面的設定
     act(
         &mut rig,
         "settings.update",
-        json!({ "step": 2, "view": "overview" }),
+        json!({ "step": 2, "pinnedLayouts": [] }),
     );
     act(&mut rig, "fader.set", json!({ "id": music, "db": -20 }));
     assert_eq!(steps(&mut rig), 0);

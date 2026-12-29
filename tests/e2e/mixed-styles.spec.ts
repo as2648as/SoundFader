@@ -47,9 +47,12 @@ const problems = (page: Page) =>
 for (const direction of ['vertical', 'horizontal'] as const) {
   test(`${direction} 混用三種樣式_各種畫面都不重疊，每一支都能操作`, async ({ page, panel }) => {
     await assign(page, { f1: KNOB, f3: 'soundfader.styles/meter', f6: KNOB, win: KNOB, f9: KNOB })
-    await page.evaluate((to) => window.panel.updateSettings({ directions: { single: to, overview: to } }), direction)
+    await page.evaluate((to) => {
+      window.useView('overview', to)
+      window.useView('single', to)
+    }, direction)
     for (const view of ['single', 'overview'] as const) {
-      await page.evaluate((to) => window.panel.updateSettings({ view: to }), view)
+      await page.evaluate((to) => window.useView(to), view)
       for (const layout of view === 'single' ? (['fill'] as const) : (['fill', 'pack', 'side', 'rail', 'grid'] as const)) {
         await chooseLayout(page, layout)
         for (const [width, height] of [[400, 428], [620, 560], [1180, 800]]) {

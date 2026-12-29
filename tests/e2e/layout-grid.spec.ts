@@ -1,6 +1,6 @@
 /** 內建的「自由網格」：滑鼠、鍵盤、折疊與存檔。只看計算的部分在 plugins/layouts/grid/grid.test.ts。 */
 import type { Page } from '@playwright/test'
-import { arranged, card, chooseLayout, drag, expect, findProblems, grip, overview, places, recordRequests, saves, test } from './fixtures.ts'
+import { arranged, card, chooseLayout, drag, expect, findProblems, grip, openLayouts, overview, places, recordRequests, saves, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
 // 高到不會捲動，拖曳的距離才等於滑鼠的距離
@@ -152,7 +152,7 @@ test('直向與橫向各記一份，視窗變窄再放寬後恢復，重新開�
   expect(await places(page)).toEqual(horizontal)
   expect(await stored(page)).toEqual(kept)
 
-  await page.getByRole('button', { name: '總覽排法' }).click()
+  await openLayouts(page)
   await page.getByRole('button', { name: '重新開始排列' }).click()
   await page.keyboard.press('Escape')
   expect(await places(page)).toEqual(first)

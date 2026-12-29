@@ -58,7 +58,7 @@ async function operate(panel: PanelPage, horizontal: boolean) {
 
 for (const direction of ['vertical', 'horizontal'] as const) {
   test(`${direction} 每種樣式_拖曳、滾輪、鍵盤、雙擊、輸入數值、靜音與獨奏的結果都相同`, async ({ page, panel }) => {
-    await page.evaluate((to) => window.panel.updateSettings({ directions: { single: to } }), direction)
+    await page.evaluate((to) => window.useView('single', to), direction)
     const styles = await page.evaluate(() => window.panel.styles.map(({ id }) => id))
     expect(styles.length).toBeGreaterThan(3)
     const results: [string, Awaited<ReturnType<typeof operate>>][] = []

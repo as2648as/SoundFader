@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Change, Fader, Input, LayoutPlugin, Result, SelectInput, Sizes } from '../layout-plugins/api.ts'
 import { barSize } from '../style-plugins/kit/bar-size.ts'
-import { optionsOf, prepare, runArrange, runChange, runSelect, settle } from './arranging.ts'
+import { optionsOf, prepare, runArrange, runChange, runLook, runSelect, settle, shownOptions } from './arranging.ts'
 import type { StripSize } from './group-size.ts'
 
 const sizes: Sizes = {
@@ -13,11 +13,10 @@ const group = (id: string) => ({ id, folded: false, faders: [], shown: [], forms
 const input: Input = {
   area: { width: 500, height: 300 },
   gap: 10,
-  direction: 'vertical',
-  fixedHeight: false,
   options: {},
   groups: [group('a'), group('b')],
   shared: null,
+  pads: null,
 }
 const box = (x: number, y = 0, change = {}) => ({ x, y, width: 200, height: 100, form: 'strips' as const, ...change })
 const plugin = (result: unknown, change?: unknown): LayoutPlugin => ({
@@ -25,7 +24,6 @@ const plugin = (result: unknown, change?: unknown): LayoutPlugin => ({
   id: 'test',
   name: { en: 'Test' },
   icon: '',
-  usesFaderHeight: false,
   arrange: () => result as Result,
   change: () => change as Change,
 })
@@ -120,7 +118,7 @@ test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折�
 test('挑選推桿_不正確的群組用預設的並列出原因，其他群組照用', () => {
   const faders = ['x', 'y'].map((id) => ({ id }) as Fader)
   const groups = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, folded: false, faders, data: null }))
-  const input: SelectInput = { direction: 'vertical', options: {}, shared: null, groups }
+  const input: SelectInput = { options: {}, shared: null, groups }
   const run = (select: () => unknown) => runSelect({ ...plugin(good), select: select as LayoutPlugin['select'] }, input)
   const { picked, problems } = run(() => ({ a: ['y', 'x'], b: [], c: ['x', 'x'], d: ['z'], e: 'x', f: ['x'] }))
   expect(picked).toEqual({ a: ['y', 'x'] })
@@ -179,11 +177,57 @@ test('存檔的選項不認得或超出範圍_改用預設值', () => {
       { key: 'choice', label, type: 'choice', choices, default: 'x' },
       { key: 'toggle', label, type: 'toggle', default: true },
       { key: 'number', label, type: 'number', min: 1, max: 5, step: 1, default: 2 },
+      { key: 'height', label, type: 'number', min: 1, max: 5, step: 1, default: 3, auto: label },
     ],
   }
-  const defaults = { choice: 'x', toggle: true, number: 2 }
+  const defaults = { choice: 'x', toggle: true, number: 2, height: 3 }
   expect(optionsOf(layout)).toEqual(defaults)
-  expect(optionsOf(layout, { choice: 'z', toggle: 'no', number: 9, other: 1 })).toEqual(defaults)
-  const saved = { choice: 'y', toggle: false, number: 4 }
+  // 只有宣告了 auto 的數字可以是自動
+  expect(optionsOf(layout, { choice: 'z', toggle: 'no', number: 'auto', height: 9, other: 1 })).toEqual(defaults)
+  const saved = { choice: 'y', toggle: false, number: 4, height: 'auto' }
   expect(optionsOf(layout, saved)).toEqual(saved)
+})
+
+const padded = { height: 270, boxes: { a: box(0), b: box(210) } }
+const needed = { ...input, pads: { width: 300, height: 120 } }
+const pads = (change = {}) => ({ x: 0, y: 110, width: 500, height: 120, ...change })
+
+test('按鈕區_放得下而且沒有重疊，可以使用；沒有按鈕時不檢查', () => {
+  const result = { ...padded, pads: pads() }
+  expect(runArrange(plugin(result), needed)).toEqual(result)
+  const anywhere = { ...padded, pads: pads({ y: 0, height: 0 }) }
+  expect(runArrange(plugin(anywhere), input)).toEqual(anywhere)
+})
+
+test.each<[string, unknown, RegExp]>([
+  ['不是數字', pads({ y: NaN }), /不是數字/],
+  ['太窄', pads({ width: 299 }), /pads 太小/],
+  ['太矮', pads({ height: 119 }), /pads 太小/],
+  ['超出右邊', pads({ x: 1 }), /pads 超出區域/],
+  ['超出整體高度', pads({ y: 160 }), /pads 超出整體高度/],
+  ['和群組重疊', pads({ y: 90 }), /重疊/],
+])('按鈕區%s_不使用', (_case, wrong, reason) => {
+  expect(() => runArrange(plugin({ ...padded, pads: wrong }), needed)).toThrow(reason)
+})
+
+test('推桿怎麼畫_沒寫的用預設；不正確或拋出錯誤時全部用預設並說明原因', () => {
+  const usual = { form: 'rows', align: 'center', faderHeight: null }
+  const run = (look?: () => unknown) => runLook({ ...plugin(good), ...(look && { look: look as LayoutPlugin['look'] }) }, {})
+  expect(run()).toEqual({ look: usual, problem: null })
+  expect(run(() => ({ form: 'strips', faderHeight: 200 }))).toEqual({ look: { form: 'strips', align: 'center', faderHeight: 200 }, problem: null })
+  for (const wrong of [null, { form: 'line' }, { align: 'top' }, { form: 'strips', faderHeight: 0 }, { faderHeight: NaN }]) {
+    const { look, problem } = run(() => wrong)
+    expect([look, typeof problem]).toEqual([usual, 'string'])
+  }
+  expect(run(() => { throw new Error('壞掉') }).problem).toContain('壞掉')
+})
+
+test('只在某個選項是某個值時才有用的選項_其他時候不列出', () => {
+  const label = { en: '' }
+  const options: LayoutPlugin['options'] = [
+    { key: 'on', label, type: 'toggle', default: false },
+    { key: 'size', label, type: 'number', min: 1, max: 5, step: 1, default: 2, when: { on: true } },
+  ]
+  const keys = (on: boolean) => shownOptions({ options }, { on, size: 2 }).map(({ key }) => key)
+  expect([keys(false), keys(true)]).toEqual([['on'], ['on', 'size']])
 })

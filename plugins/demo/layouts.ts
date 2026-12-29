@@ -1,5 +1,6 @@
 /** 範例排法，和裝置放在同一個插件裡；說明見 docs/layout-plugins.md。 */
 import type { Change, Group, LayoutPlugin, Section } from '../../ui/layout-plugins/api.ts'
+import { direction, faderHeight, look } from '../../ui/layout-plugins/kit/options.ts'
 
 /** 每個群組各佔一列。 */
 const stack: LayoutPlugin = {
@@ -8,6 +9,8 @@ const stack: LayoutPlugin = {
   name: { en: 'Stack', 'zh-TW': '一列一組', 'zh-CN': '一行一组', ja: '縦に並べる' },
   icon: 'M1 1h32v6H1zM1 9h32v6H1zM1 17h32v4H1z',
   options: [
+    direction('horizontal'),
+    ...faderHeight(),
     {
       key: 'wide',
       label: { en: 'Full width', 'zh-TW': '填滿寬度', 'zh-CN': '填满宽度', ja: '幅いっぱい' },
@@ -16,9 +19,9 @@ const stack: LayoutPlugin = {
     },
   ],
   edit: { move: 'order' },
-  usesFaderHeight: true,
-  arrange({ area, gap, direction, options, groups }) {
-    const form = direction === 'vertical' ? 'strips' : 'rows'
+  look,
+  arrange({ area, gap, options, groups }) {
+    const form = options.direction === 'vertical' ? 'strips' : 'rows'
     const boxes: ReturnType<LayoutPlugin['arrange']>['boxes'] = {}
     let y = 0
     for (const { id, forms } of groups) {
@@ -49,6 +52,8 @@ const favorites: LayoutPlugin = {
   name: { en: 'Favorites first', 'zh-TW': '常用在上', 'zh-CN': '常用在上', ja: 'お気に入りを上に' },
   icon: 'M1 1h32v9H1zM1 13h15v8H1zM18 13h15v8H18z',
   options: [
+    direction('horizontal'),
+    ...faderHeight(),
     {
       key: 'idle',
       label: {
@@ -70,7 +75,7 @@ const favorites: LayoutPlugin = {
     },
     { key: 'clear', label: { en: 'Clear favorites', 'zh-TW': '清空常用', 'zh-CN': '清空常用', ja: 'お気に入りをすべて解除' }, scope: 'overview' },
   ],
-  usesFaderHeight: true,
+  look,
 
   /** 展開時不列沒有執行的程式；折疊後除了總輸出，也留下正在獨奏的。 */
   select({ groups, options }) {
@@ -83,8 +88,8 @@ const favorites: LayoutPlugin = {
     return picked
   },
 
-  arrange({ area, gap, direction, groups }) {
-    const form = direction === 'vertical' ? 'strips' : 'rows'
+  arrange({ area, gap, options, groups }) {
+    const form = options.direction === 'vertical' ? 'strips' : 'rows'
     const boxes: ReturnType<LayoutPlugin['arrange']>['boxes'] = {}
     const sections: Section[] = []
     let y = 0

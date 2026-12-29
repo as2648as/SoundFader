@@ -43,7 +43,15 @@ export class PanelPage {
 export const painted = (page: Page) =>
   page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
-/** 總覽換一種排法；數字是靠左貼齊每列幾組。 */
+/** 排法面板。 */
+export const layoutsPopup = (page: Page) => page.getByRole('group', { name: '排法', exact: true })
+
+export async function openLayouts(page: Page) {
+  await page.getByRole('button', { name: '排法與選項' }).click()
+  return layoutsPopup(page)
+}
+
+/** 換一種群組並列的排法；數字是靠左貼齊每列幾組。 */
 export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'rail' | 'grid' | 1 | 2 | 3 | 4) =>
   page.evaluate(
     (to) =>
@@ -93,7 +101,7 @@ export async function drag(page: Page, target: Locator, dx: number, dy: number) 
 
 /** 打開總覽並選方向。 */
 export const overview = (page: Page, direction: 'vertical' | 'horizontal') =>
-  page.evaluate((to) => window.panel.updateSettings({ view: 'overview', directions: { overview: to } }), direction)
+  page.evaluate((to) => window.useView('overview', to), direction)
 
 /** 記下之後送到核心的操作。 */
 export const recordRequests = (page: Page) =>

@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte'
-import type { Box, Direction, Fader, Form, Input, Json, LayoutPlugin, OptionValue, Result, Section } from '../layout-plugins/api.ts'
-import { isInSection, optionsOf, prepare, runArrange, settle, TooSlow, type ContentOf, type Picked } from '../layout/arranging.ts'
-import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
+import type { Box, Fader, Form, Input, Json, LayoutPlugin, Look, OptionValue, Result, Section, Size } from '../layout-plugins/api.ts'
+import { isInSection, prepare, runArrange, settle, TooSlow, type ContentOf, type Picked } from '../layout/arranging.ts'
+import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import { sizesOf } from '../layout/group-size.ts'
 import { Glide } from './glide.ts'
 import { fitTitles } from './panel-layout.ts'
@@ -11,10 +11,10 @@ const GAP = 10
 /** 要排列的內容，由畫面整理。 */
 export interface Wanted {
   plugin: LayoutPlugin
-  /** 存檔的選項。 */
-  options: Record<string, OptionValue> | undefined
-  direction: Direction
-  fixedHeight: boolean
+  /** 已經補上預設值。 */
+  options: Record<string, OptionValue>
+  /** 隱藏的群組與備用的排法用哪一種呈現方式。 */
+  form: Look['form']
   shared: Json
   contentOf: ContentOf
   groups: {
@@ -24,6 +24,8 @@ export interface Wanted {
     faders: Fader[]
     data: Json
   }[]
+  /** 排法要自己放按鈕區時，它需要的大小；每次量測都不同。沒有按鈕時是 null。 */
+  padsSize: () => Size | null
 }
 
 interface Events {
@@ -47,7 +49,7 @@ const cardsIn = (cards: HTMLElement) =>
   new Map([...cards.querySelectorAll<HTMLElement>(':scope > [data-group]')].map((card) => [card.dataset.group!, card]))
 
 /**
- * 總覽的排列流程：先挑選推桿，再決定寬度與呈現方式，依此畫出來並量出高度，最後放到定位。
+ * 只算位置的排法的排列流程：先挑選推桿，再決定寬度與呈現方式，依此畫出來並量出高度，最後放到定位。
  * 寬度不受高度影響，所以固定算兩次就會完成，不會反覆重算。
  */
 export class OverviewLayout {
@@ -60,6 +62,8 @@ export class OverviewLayout {
   sections = $state.raw<(Section & { groups: string[] })[]>([])
   /** 畫在空著的地方的說明。 */
   note = $state.raw<Result['note']>()
+  /** 排法放按鈕區的位置。 */
+  pads = $state.raw<Result['pads']>()
   placed: Placed | null = null
   #wanted: () => Wanted
   #on: Events
@@ -112,32 +116,32 @@ export class OverviewLayout {
 
   #place(
     plugin: LayoutPlugin,
-    { plugin: chosen, options, direction, fixedHeight, shared: saved, contentOf, groups }: Wanted,
+    { plugin: chosen, options, form, shared: saved, contentOf, groups, padsSize }: Wanted,
     view: HTMLElement,
     cards: HTMLElement,
     elements: Map<string, HTMLElement>,
   ): Record<string, Box> {
     const area = { width: view.clientWidth, height: view.clientHeight }
-    const part = (plugin: LayoutPlugin, chosenOptions: Wanted['options'], isHidden: boolean) => ({
+    const pads = chosen.pads === 'own' ? padsSize() : null
+    const part = (plugin: LayoutPlugin, options: Wanted['options'], isHidden: boolean) => ({
       plugin,
       ...prepare(
         plugin,
         {
           area,
           gap: GAP,
-          direction,
-          fixedHeight,
-          options: optionsOf(plugin, chosenOptions),
+          options,
           groups: groups
             .filter(({ hidden }) => hidden === isHidden)
             .map(({ id, folded, faders, data }) => ({ id, folded, faders, data: plugin === chosen ? data : null })),
           shared: plugin === chosen && !isHidden ? saved : null,
+          pads: plugin === chosen && !isHidden ? pads : null,
         },
         contentOf,
       ),
     })
     // 編輯時列出的隱藏群組不交給排法，固定接在最後面
-    const parts = [part(plugin, plugin === chosen ? options : undefined, false), part(FALLBACK_LAYOUT, undefined, true)]
+    const parts = [part(plugin, plugin === chosen ? options : fallbackOptions(form), false), part(FALLBACK_LAYOUT, fallbackOptions(form), true)]
     const [{ picked, problems }] = parts
     if (problems.length > 0) this.#report(plugin, problems)
     const firsts = parts.map(({ plugin, input }) => runArrange(plugin, input))
@@ -169,7 +173,10 @@ export class OverviewLayout {
       Object.assign(card.style, { left: `${x}px`, top: `${y}px`, height: `${height}px` })
       card.toggleAttribute('data-short', height < forms[form]!.natural.height)
     }
-    cards.style.height = `${hidden.height > 0 ? top + hidden.height : shown.height}px`
+    const bottom = hidden.height > 0 ? top + hidden.height : shown.height
+    // 改用備用的排法時，按鈕區放在最下面
+    this.pads = plugin === chosen ? shown.pads : (pads ?? undefined) && { ...pads!, x: 0, y: bottom > 0 ? bottom + GAP : 0, width: area.width }
+    cards.style.height = `${Math.max(bottom, this.pads ? this.pads.y + this.pads.height : 0)}px`
     this.guides = shown.guides
     this.locked = shown.locked
     this.sections = (shown.sections ?? []).map((section) => ({

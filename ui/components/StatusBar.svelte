@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
-  import type { Direction, Settings, ViewMode } from '../state/api.ts'
   import type { LampView } from '../state/view.ts'
-  import Segmented from './base/Segmented.svelte'
+  import { fitTools } from './fit-tools.ts'
   import StatusLamp from './StatusLamp.svelte'
 
   interface Props {
@@ -12,19 +11,12 @@
     inSettings: boolean
     /** 第一次開啟時還沒有可以切換的畫面。 */
     lampsOnly?: boolean
-    mode: ViewMode
-    direction: Direction
     unread: number
     /** 未讀訊息裡有警告，鈴鐺改用黃色。 */
     unreadWarning: boolean
     messagesOpen: boolean
-    layoutOpen: boolean
-    outputPosition: Settings['outputPosition']
-    positionOpen: boolean
-    onmode: (mode: ViewMode) => void
-    ondirection: (direction: Direction) => void
-    onlayout: () => void
-    onposition: () => void
+    /** 目前的排法的按鈕與切換排法。 */
+    layoutTools: Snippet
     onedit: () => void
     onsettings: () => void
     onmessages: () => void
@@ -36,99 +28,24 @@
     lamps,
     inSettings,
     lampsOnly = false,
-    mode,
-    direction,
     unread,
     unreadWarning,
     messagesOpen,
-    layoutOpen,
-    outputPosition,
-    positionOpen,
-    onmode,
-    ondirection,
-    onlayout,
-    onposition,
+    layoutTools,
     onedit,
     onsettings,
     onmessages,
     editTools,
   }: Props = $props()
-
-  const PATHS = {
-    single: 'M2.5 3.5h11v9h-11z',
-    overview: 'M2.5 2.5h4.5v4.5h-4.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5h-4.5zM9 9h4.5v4.5H9z',
-    vertical: 'M4 2v12M8 2v12M12 2v12M2.5 10h3M6.5 5h3M10.5 8h3',
-    horizontal: 'M2 4h12M2 8h12M2 12h12M10 2.5v3M5 6.5v3M8 10.5v3',
-  }
-  /** 視窗外框加上輸出所在的那一側；自動時畫左側。 */
-  const LEFT = 'M2 3h12v10H2zM6 3v10M3.5 5.5h1M3.5 8h1'
-  const POSITIONS = {
-    auto: LEFT,
-    left: LEFT,
-    top: 'M2 3h12v10H2zM2 6h12',
-    right: 'M2 3h12v10H2zM10 3v10M11.5 5.5h1M11.5 8h1',
-  }
 </script>
 
-{#snippet picture(name: ViewMode | Direction)}
-  <svg class="picture" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={PATHS[name]} /></svg>
-{/snippet}
-
-<footer class={{ editing: editTools }}>
+<footer class={{ editing: editTools }} {@attach fitTools}>
   {#each lamps as lamp (lamp.id)}
     <StatusLamp {lamp} />
     {#if lamp.summary && !lampsOnly}<span class="summary">{lamp.summary}</span>{/if}
   {/each}
   <div class="tools" hidden={lampsOnly}>
-    {#if !inSettings}
-      {#if mode === 'overview'}
-        <button
-          type="button"
-          class="tool layout"
-          data-opens="layout"
-          aria-expanded={layoutOpen}
-          title={t('overviewLayout')}
-          aria-label={t('overviewLayout')}
-          onclick={onlayout}
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M2 2.5h5.5v11H2zM9.5 2.5H14v4.5H9.5zM9.5 9H14v4.5H9.5z" />
-          </svg>
-        </button>
-      {:else}
-        <button
-          type="button"
-          class="tool position"
-          data-opens="position"
-          aria-expanded={positionOpen}
-          title={t('outputPosition')}
-          aria-label={t('outputPosition')}
-          onclick={onposition}
-        >
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={POSITIONS[outputPosition]} /></svg>
-        </button>
-      {/if}
-      <Segmented
-        label="{t('single')} / {t('overview')}"
-        options={[
-          { value: 'single', label: t('single') },
-          { value: 'overview', label: t('overview') },
-        ]}
-        value={mode}
-        onchange={onmode}
-        icon={picture}
-      />
-      <Segmented
-        label="{t('vertical')} / {t('horizontal')}"
-        options={[
-          { value: 'vertical', label: t('vertical') },
-          { value: 'horizontal', label: t('horizontal') },
-        ]}
-        value={direction}
-        onchange={ondirection}
-        icon={picture}
-      />
-    {/if}
+    {#if !inSettings}{@render layoutTools()}{/if}
     {#if editTools}
       {@render editTools()}
     {:else}
@@ -244,10 +161,6 @@
     stroke-width: 1.3;
   }
 
-  .picture {
-    fill: currentColor;
-  }
-
   .round {
     stroke-linejoin: round;
   }
@@ -317,12 +230,6 @@
     }
   }
 
-  @container panel (max-width: 800px) {
-    .editing .position {
-      display: none;
-    }
-  }
-
   /* 編輯版面時按鈕較多，先隱藏燈號的名稱，再隱藏較少用的按鈕 */
   @container panel (max-width: 760px) {
     .editing :global(.lamp .name),
@@ -340,7 +247,7 @@
   }
 
   @container panel (max-width: 520px) {
-    .editing :is(.layout, .bell) {
+    .editing .bell {
       display: none;
     }
   }

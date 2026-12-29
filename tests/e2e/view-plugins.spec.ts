@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import type { HostState, Parts } from '../../ui/layout-plugins/view.ts'
 import { plainView } from '../fixtures/plain-view.ts'
 import { openWithViews, stage } from './fake-views.ts'
-import { arranged, expect, painted, recordRequests, test } from './fixtures.ts'
+import { arranged, expect, layoutsPopup, openLayouts, painted, recordRequests, test } from './fixtures.ts'
 
 const bar = (page: Page, id: string) => page.locator(`[data-bar=${id}]`)
 const mute = (page: Page, id: string) => page.locator(`[data-mute=${id}]`)
@@ -296,8 +296,8 @@ test('編輯到一半換排法_側欄正在填的內容還在', async ({ panel, 
   await page.getByRole('button', { name: '新增推桿' }).click()
   const name = panel.inspector().getByRole('textbox').last()
   await name.fill('Draft')
-  for (const view of ['single', 'overview'] as const) {
-    await page.evaluate((to) => window.panel.updateSettings({ view: to }), view)
+  for (const layout of ['single', 'external/plain']) {
+    await page.evaluate((to) => window.useLayout(to), layout)
     await painted(page)
     await expect(name).toHaveValue('Draft')
   }
@@ -328,9 +328,14 @@ test.describe('從別的地方叫出來', () => {
     await item.click()
     await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
     await expect(panel.channel('ai')).toBeInViewport({ ratio: 1 })
+    // 只是暫時顯示，使用者選的不變；按一下就換回來
+    expect((await panel.core()).settings.layout).toBe('external/plain')
+    await page.keyboard.press('Escape')
+    await page.locator('footer').getByRole('button', { name: 'Plain', exact: true }).click()
+    await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
   })
 
-  test('排法自己的動作_群組的在右鍵選單，整體的在總覽排法', async ({ panel, page }) => {
+  test('排法自己的動作_群組的在右鍵選單，整體的在排法面板', async ({ panel, page }) => {
     await page.addInitScript(() => {
       window.viewHooks = { act: (key, id) => (document.body.dataset.acted = `${key} ${id}`) }
     })
@@ -339,8 +344,7 @@ test.describe('從別的地方叫出來', () => {
     await page.evaluate(() => window.viewHost.openMenu('win', 200, 200))
     await page.getByRole('menuitem', { name: 'Mark' }).click()
     await expect(page.locator('body')).toHaveAttribute('data-acted', 'mark win')
-    await page.getByRole('button', { name: '總覽排法' }).click()
-    const popup = page.getByRole('group', { name: '總覽排法' })
+    const popup = await openLayouts(page)
     // 推桿高度是只算位置的排法才有的
     await expect(popup.getByRole('slider', { name: '推桿高度' })).toHaveCount(0)
     await popup.getByRole('button', { name: 'Tidy' }).click()
@@ -370,8 +374,8 @@ test.describe('排法出錯', () => {
       await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
       expect((await panel.core()).settings.layout).toBe('external/broken')
       expect(await page.evaluate(() => window.fakeCore.trials.size)).toBe(0)
-      await page.getByRole('button', { name: '總覽排法' }).click()
-      await page.getByRole('group', { name: '總覽排法' }).getByRole('button', { name: 'Plain' }).click()
+      await openLayouts(page)
+      await layoutsPopup(page).getByRole('button', { name: 'Plain', exact: true }).click()
       await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
       await expect(bar(page, 'f1')).toBeVisible()
     })
@@ -415,7 +419,7 @@ test.describe('移除之後', () => {
     await page.evaluate(() => {
       window.viewHost.hold('f1', true)
       window.viewHost.press('talk')
-      window.panel.updateSettings({ view: 'single' })
+      window.useView('single')
     })
     await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
     const relevant = async () =>
@@ -444,7 +448,7 @@ test.describe('移除之後', () => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 5, y: box.y + 5 }] })
     const pads = async () => (await sent.jsonValue()).map(({ method }) => method).filter((method) => method.startsWith('pad.'))
     await expect.poll(pads).toEqual(['pad.press'])
-    await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+    await page.evaluate(() => window.useView('overview'))
     await expect.poll(pads).toEqual(['pad.press', 'pad.release'])
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   })
@@ -461,8 +465,8 @@ test.describe('移除之後', () => {
           for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
         }
         for (let index = 0; index < count; index++) {
-          for (const change of [{ view: 'single' }, { view: 'overview' }] as const) {
-            window.panel.updateSettings(change)
+          for (const layout of ['soundfader.layouts/single', 'external/plain']) {
+            window.panel.updateSettings({ layout })
             await settled()
           }
         }

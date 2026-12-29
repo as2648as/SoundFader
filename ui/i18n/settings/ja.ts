@@ -79,7 +79,7 @@ export const settingsJa = {
   addPlugin: '＋ 外部プラグインを追加…',
   externalNote: '外部プラグインは通常のアプリと同じことができ、SoundFader では制限できません。信頼できるものだけを有効にしてください。',
   confirmEnableNote: 'プラグインは独立したプログラムで、通常のアプリと同じことができます。SoundFader では制限できません。',
-  confirmEnableLayouts: '一覧の配置も提供します。配置は SoundFader の画面内で動作し、SoundFader と同じことができます。不具合があると画面が止まることがあります。',
+  confirmEnableLayouts: 'メイン画面の配置も提供します。配置は SoundFader の画面内で動作し、SoundFader と同じことができます。不具合があると画面が止まることがあります。',
   confirmEnableStyles: 'フェーダーのスタイルも提供します。スタイルは SoundFader の画面内で動作し、SoundFader と同じことができます。不具合があると画面が止まることがあります。',
   confirmEnableTrust: '信頼できるものだけを有効にしてください。',
   confirmEnable: '有効にする',

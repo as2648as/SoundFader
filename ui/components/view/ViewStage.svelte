@@ -62,7 +62,7 @@
       )),
   )
   let lastOptions: ReturnType<typeof panel.styleOptionsOf> | undefined
-  const options = $derived.by(() => (lastOptions = reuse(lastOptions, panel.mainOptions)))
+  const options = $derived.by(() => (lastOptions = reuse(lastOptions, panel.layoutOptions)))
 
   let target: HTMLElement
   let mounted: MountedView | null = null

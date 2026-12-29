@@ -69,7 +69,7 @@ for (const [width, height] of SIZES) {
         for (const direction of DIRECTIONS) {
           for (const layout of [null, 'fill', 'pack', 'side', 'rail', 'grid'] as const) {
             await page.evaluate(
-              ([view, to]) => window.panel.updateSettings({ view, directions: { [view]: to } }),
+              ([view, to]) => window.useView(view, to),
               [layout ? 'overview' : 'single', direction] as const,
             )
             if (layout) await chooseLayout(page, layout)
@@ -86,7 +86,7 @@ for (const [width, height] of SIZES) {
         for (const direction of DIRECTIONS) {
           await page.evaluate(
             ([to, d]) => {
-              window.panel.updateSettings({ view: to, directions: { [to]: d } })
+              window.useView(to, d)
               window.panel.editor.enter()
               window.panel.editor.select(null)
             },
@@ -104,7 +104,7 @@ for (const [width, height] of SIZES) {
     })
 
     test('總覽直向填滿空間_第一組推桿連同靜音按鈕不用捲動就看得完整', async ({ page }) => {
-      await page.evaluate(() => window.panel.updateSettings({ view: 'overview', directions: { overview: 'vertical' } }))
+      await page.evaluate(() => window.useView('overview', 'vertical'))
       await arranged(page)
       const view = (await page.locator('.view').boundingBox())!
       const card = (await page.locator('.card').first().boundingBox())!
@@ -141,7 +141,7 @@ for (const [width, height] of SIZES) {
       test('推桿的右鍵選單_在最下面開啟也完整', async ({ panel, page }) => {
         await page.evaluate(() => {
           window.fakeCore.addManyOutputs()
-          window.panel.updateSettings({ view: 'overview' })
+          window.useView('overview')
         })
         await arranged(page)
         await page.locator('[data-group=ws] h3').scrollIntoViewIfNeeded()
@@ -152,7 +152,7 @@ for (const [width, height] of SIZES) {
         await expectFits(page, '[data-popup] button')
       })
 
-      test('總覽排法、輸出位置、展開的輸出清單與訊息_都完整', async ({ page }) => {
+      test('排法面板、展開的輸出清單與訊息_都完整', async ({ page }) => {
         await page.evaluate(() => {
           window.fakeCore.addManyOutputs()
           window.panel.selectGroup('dac')
@@ -160,9 +160,10 @@ for (const [width, height] of SIZES) {
         await page.locator('[data-opens=outputs]').click()
         await expectFits(page, '[data-popup] [role=tab]')
         await page.keyboard.press('Escape')
-        await page.locator('[data-opens=position]').click()
-        await expectFits(page, '[data-popup] button')
-        await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+        await page.locator('[data-opens=layout]').click()
+        await expectFits(page, '[data-popup] button, [data-popup] input')
+        await page.keyboard.press('Escape')
+        await page.evaluate(() => window.useView('overview'))
         await chooseLayout(page, 'pack')
         await page.locator('[data-opens=layout]').click()
         await expectFits(page, '[data-popup] button, [data-popup] input')

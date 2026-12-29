@@ -33,7 +33,7 @@ export const setupEn = {
   'tour.outputs': 'Switch outputs',
   'tour.outputs.body': 'Each speaker or headset has its own faders. Switch between them here.',
   'tour.view': 'See everything',
-  'tour.view.body': 'Switch between one output and the overview. Next to it, choose vertical or horizontal.',
+  'tour.view.body': 'Switch how the main view is laid out, such as one output at a time or all together. The arrow next to it lists every layout and its options.',
   'tour.edit': 'Edit the layout',
   'tour.edit.body': 'Add faders and buttons, rename them or change their order from here.',
   'tour.edit.empty': 'The panel is empty. Add faders and buttons from here.',

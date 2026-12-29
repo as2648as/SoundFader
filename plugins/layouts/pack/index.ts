@@ -1,4 +1,5 @@
 import type { Input, LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
+import { direction, directionOf, faderAlign, faderHeight, look } from '../../../ui/layout-plugins/kit/options.ts'
 import {
   bottomOf,
   formFor,
@@ -25,6 +26,7 @@ export const pack: LayoutPlugin = {
   name: { en: 'Compact', 'zh-TW': '靠左貼齊', 'zh-CN': '靠左贴齐', ja: '左詰め' },
   icon: 'M1 1h9v9H1zM12 1h5v9h-5zM1 12h6v9H1z',
   options: [
+    direction('horizontal'),
     {
       key: 'align',
       label: { en: 'Align', 'zh-TW': '對齊', 'zh-CN': '对齐', ja: '配置' },
@@ -46,15 +48,17 @@ export const pack: LayoutPlugin = {
       ],
       default: 'auto',
     },
+    ...faderHeight(),
+    faderAlign(),
   ],
   edit: { move: 'order' },
-  usesFaderHeight: true,
+  look,
   arrange(input) {
-    const { direction, groups, options } = input
+    const { groups, options } = input
     if (groups.length === 0) return { height: 0, boxes: {} }
-    const items = itemsOf(groups, formFor(direction))
+    const items = itemsOf(groups, formFor(directionOf(options)))
     const columns = options.columns === 'auto' ? null : fitting(items, Number(options.columns), input)
-    const boxes = direction === 'vertical' ? packLines(items, columns, input) : packColumns(items, columns, input)
+    const boxes = directionOf(options) === 'vertical' ? packLines(items, columns, input) : packColumns(items, columns, input)
     return { height: bottomOf(boxes), boxes }
   },
 }

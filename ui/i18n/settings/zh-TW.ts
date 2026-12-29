@@ -80,7 +80,7 @@ export const settingsZhTW = {
   addPlugin: '＋ 加入外部插件…',
   externalNote: '外部插件能做的事和一般程式相同，SoundFader 無法限制它。只啟用你信任的來源。',
   confirmEnableNote: '插件是獨立執行的程式，能做的事和一般程式一樣，SoundFader 無法限制它。',
-  confirmEnableLayouts: '它也提供總覽的排法。排法在 SoundFader 的畫面裡執行，能做的事和 SoundFader 相同，寫錯時可能讓畫面停住。',
+  confirmEnableLayouts: '它也提供主畫面的排法。排法在 SoundFader 的畫面裡執行，能做的事和 SoundFader 相同，寫錯時可能讓畫面停住。',
   confirmEnableStyles: '它也提供推桿的樣式。樣式在 SoundFader 的畫面裡執行，能做的事和 SoundFader 相同，寫錯時可能讓畫面停住。',
   confirmEnableTrust: '請只啟用你信任的來源。',
   confirmEnable: '啟用',

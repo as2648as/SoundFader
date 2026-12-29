@@ -38,7 +38,7 @@ fn old_settings(columns: Json) -> Json {
 }
 
 #[test]
-fn 更新前的設定檔_啟用內建排法並轉換每列幾組_停用後重開仍是停用() {
+fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_停用後重開仍是停用() {
     let world = World::new("layouts-upgrade");
     let write = |columns: Json| {
         fs::create_dir_all(world.dir.join("data")).unwrap();
@@ -50,9 +50,15 @@ fn 更新前的設定檔_啟用內建排法並轉換每列幾組_停用後重開
     app.until_ready(ROUTES);
     let settings = &app.state["settings"];
     assert_eq!(settings["layout"], "soundfader.layouts/pack");
-    let options = json!({ "soundfader.layouts/pack": { "columns": "3" } });
-    assert_eq!(settings["layoutOptions"], options);
-    assert_eq!(settings["heights"]["vertical"], 240);
+    let options = settings["layoutOptions"].clone();
+    assert_eq!(
+        options["soundfader.layouts/pack"],
+        json!({ "columns": "3", "direction": "horizontal", "faderAlign": "left", "verticalHeight": 240 })
+    );
+    assert_eq!(
+        options["soundfader.layouts/single"]["direction"],
+        "vertical"
+    );
     assert_eq!(settings["style"], "soundfader.styles/beside");
     assert_eq!(
         settings["styleOptions"]["soundfader.styles/beside"],
@@ -72,9 +78,34 @@ fn 更新前的設定檔_啟用內建排法並轉換每列幾組_停用後重開
     write(Json::Null);
     let app = world.open();
     assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/fill");
-    assert_eq!(app.state["settings"]["layoutOptions"], json!({}));
     app.close();
     world.assert_no_writes();
+}
+
+/// 第一次開啟新版時檔案壞掉，要用備份裡的舊設定，而且一樣會轉換。
+#[test]
+fn 設定檔壞掉而備份是舊格式_用備份轉換_原檔都還在() {
+    let world = World::new("layouts-upgrade-damaged");
+    let data = world.dir.join("data");
+    fs::create_dir_all(data.join("backups")).unwrap();
+    let old = old_settings(json!(2)).to_string();
+    fs::write(data.join("backups/settings.1.json"), &old).unwrap();
+    fs::write(data.join("settings.json"), &old[..old.len() / 2]).unwrap();
+    let app = world.open();
+    let settings = &app.state["settings"];
+    assert_eq!(settings["layout"], "soundfader.layouts/pack");
+    let pack = &settings["layoutOptions"]["soundfader.layouts/pack"];
+    assert_eq!(pack["columns"], "2");
+    assert_eq!(pack["verticalHeight"], 240);
+    app.close();
+    // 轉換前的內容留在備份，壞掉的檔案也留著
+    let kept = |name: &str| {
+        let entries = fs::read_dir(data.join(name)).unwrap().flatten();
+        let files = entries.map(|entry| fs::read_to_string(entry.path()).unwrap_or_default());
+        files.collect::<Vec<_>>()
+    };
+    assert!(kept("backups").contains(&old));
+    assert!(kept("").iter().any(|text| *text == old[..old.len() / 2]));
 }
 
 #[test]

@@ -9,10 +9,9 @@ export type Say = string | { key: string; args?: Record<string, number | Say>; p
 
 export type Availability = 'active' | 'idle' | 'absent'
 export type Direction = 'vertical' | 'horizontal'
-export type ViewMode = 'single' | 'overview'
 export type ApiIcon = { builtin: string } | { plugin: string; id: string }
 
-/** 插件的能力：控制軟體或裝置、總覽的排法、推桿的樣式。 */
+/** 插件的能力：控制軟體或裝置、主畫面的排法、推桿的樣式。 */
 export type Ability = 'device' | 'layouts' | 'styles'
 
 /** 插件提供的一種排法或樣式。 */
@@ -110,9 +109,9 @@ export interface Group {
   defaultName: Say
   icon: ApiIcon | null
   hidden: boolean
-  /** 總覽只顯示名稱與總推桿。 */
+  /** 群組並列的排法只顯示名稱與總推桿。 */
   folded: boolean
-  /** 總覽的各種排法替這個群組存的內容，以排法的識別碼為鍵。 */
+  /** 各種排法替這個群組存的內容，以排法的識別碼為鍵。 */
   layoutData: Record<string, Json>
   listed: boolean
   availability: Availability
@@ -277,19 +276,15 @@ export interface Settings {
   popup: 'needed' | 'all' | 'none'
   aiMark: 'flash' | 'tag' | 'none'
 
-  view: ViewMode
-  directions: Record<ViewMode, Direction>
-  /** 總覽的排法，寫成「插件識別碼/排法代號」；插件可能停用或移除了，不一定找得到。 */
+  /** 主畫面的排法，寫成「插件識別碼/排法代號」；插件可能停用或移除了，不一定找得到。 */
   layout: string
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
-  heights: Record<Direction, number | null>
-  align: 'left' | 'center' | 'right'
+  /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
+  pinnedLayouts: string[]
   padsOpen: boolean
   /** 每個插件的摘要顯示在主畫面的哪裡；沒有的不顯示。 */
   summaries: Record<string, SummaryPlace>
-  outputPosition: 'auto' | 'top' | 'left' | 'right'
-  outputListWidth: number
 
   background: 'solid' | 'mica' | 'acrylic' | 'image'
   micaBlur: number
@@ -319,7 +314,7 @@ export interface Settings {
 
 /** 更新設定時，巢狀物件也只要寫要改的欄位。 */
 export type SettingsChange = {
-  [K in keyof Settings]?: K extends 'directions' | 'heights' | 'image' | 'layoutOptions' | 'styleOptions' | 'summaries' ? Partial<Settings[K]> : Settings[K]
+  [K in keyof Settings]?: K extends 'image' | 'layoutOptions' | 'styleOptions' | 'summaries' ? Partial<Settings[K]> : Settings[K]
 }
 
 /** 什麼時候更新：按了才更新、下次結束時、閒置時自動重新啟動、不自動檢查。 */
@@ -354,7 +349,7 @@ export interface Collections {
 /** 有變時整份送出的項目。 */
 export interface Wholes {
   groupOrder: string[]
-  /** 總覽的各種排法存的共用內容，以排法的識別碼為鍵。 */
+  /** 各種排法存的共用內容，以排法的識別碼為鍵。 */
   layoutShared: Record<string, Json>
   scenes: { id: string; name: string }[]
   sources: Source[]
@@ -453,7 +448,7 @@ export interface Methods {
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
   'group.order': [params: { ids: string[] }, result: Nothing]
-  /** 總覽的一次調整：順序、折疊與排法存的內容一起換；`data` 與 `folded` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。 */
+  /** 排法的一次調整：順序、折疊與排法存的內容一起換；`data` 與 `folded` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。 */
   'group.arrange': [
     params: { layout: string; order?: string[]; data?: Record<string, Json>; shared?: Json; folded?: Record<string, boolean> },
     result: Nothing,

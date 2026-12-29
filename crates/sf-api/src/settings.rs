@@ -1,6 +1,6 @@
 //! 外觀與操作設定。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
@@ -28,11 +28,6 @@ choices! {
     /// 哪些訊息會主動跳出
     Popup { Needed, All, None }
     AiMark { Flash, Tag, None }
-    ViewMode { Single, Overview }
-    Direction { Vertical, Horizontal }
-    Side { Left, Center, Right }
-    /// 單一輸出切換輸出的方式；自動依視窗寬度選用左側清單或上方的選擇列
-    OutputPosition { Auto, Top, Left, Right }
     /// 插件提供的摘要顯示在主畫面的哪裡。`statusBar` 是舊存檔的寫法
     SummaryPlace { Off, #[serde(alias = "statusBar")] Lamp, Group }
     Background { Solid, Mica, Acrylic, Image }
@@ -41,9 +36,18 @@ choices! {
     AccessLevel { Off, View, Control, Ask }
 }
 
-/// 舊存檔只有「每列幾組」：自動用這個，指定組數的改用下面那個
-const DEFAULT_LAYOUT: &str = "soundfader.layouts/fill";
-const COLUMNS_LAYOUT: &str = "soundfader.layouts/pack";
+const SINGLE_LAYOUT: &str = "soundfader.layouts/single";
+const FILL_LAYOUT: &str = "soundfader.layouts/fill";
+const PACK_LAYOUT: &str = "soundfader.layouts/pack";
+/// 舊存檔的總覽可以選的排法，共用方向、對齊與推桿高度；最後一種不使用推桿高度
+const OVERVIEW_LAYOUTS: [&str; 5] = [
+    FILL_LAYOUT,
+    PACK_LAYOUT,
+    "soundfader.layouts/side",
+    "soundfader.layouts/rail",
+    "soundfader.layouts/grid",
+];
+const MAX_PINNED: usize = 64;
 
 /// 內建的三種直條樣式；舊存檔的樣式設定都是它們的
 const DEFAULT_STYLE: &str = "soundfader.styles/inside";
@@ -75,25 +79,22 @@ pub struct Settings {
     pub popup: Popup,
     pub ai_mark: AiMark,
 
-    pub view: ViewMode,
-    pub directions: Directions,
-    /// 總覽的排法，以及使用者改過的選項。
+    /// 主畫面的排法，以及使用者改過的選項。
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
+    #[serde(default)]
     pub layout: String,
     pub layout_options: Options,
-    /// 舊存檔的「每列幾組」，開啟時轉成排法後就移除
-    #[serde(skip_serializing)]
-    columns: Option<u8>,
-    pub heights: Heights,
-    pub align: Side,
+    /// 釘選在工具列、一按就切換的排法。只有還沒轉換的舊存檔是空的
+    #[serde(default)]
+    pub pinned_layouts: Option<Vec<String>>,
+    #[serde(flatten, skip_serializing)]
+    old: OldView,
     pub pads_open: bool,
     /// 每個插件的摘要顯示在哪裡；沒有選過的不顯示
     pub summaries: BTreeMap<String, SummaryPlace>,
     /// 舊存檔的設定，沒有分插件；第一個提供摘要的內建插件沿用後就移除
     #[serde(skip_serializing_if = "Option::is_none")]
     pub engine_info: Option<SummaryPlace>,
-    pub output_position: OutputPosition,
-    pub output_list_width: u16,
 
     pub background: Background,
     pub mica_blur: u8,
@@ -122,18 +123,19 @@ pub struct Settings {
     pub fine_step: f64,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Directions {
-    pub single: Direction,
-    pub overview: Direction,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Heights {
-    pub vertical: Option<u16>,
-    pub horizontal: Option<u16>,
+/// 舊存檔的主畫面設定：分成單一與總覽兩種檢視。開啟時轉成排法與它的選項後就移除。
+/// 內容壞掉的只放棄那一項，所以不檢查格式。
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct OldView {
+    view: Json,
+    directions: Json,
+    heights: Json,
+    align: Json,
+    output_position: Json,
+    output_list_width: Json,
+    /// 每列幾組；空的是自動
+    columns: Json,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,18 +163,13 @@ impl Default for Settings {
             always_on_top: false,
             popup: Popup::Needed,
             ai_mark: AiMark::Flash,
-            view: ViewMode::Single,
-            directions: Directions::default(),
-            layout: DEFAULT_LAYOUT.to_owned(),
+            layout: SINGLE_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
-            columns: None,
-            heights: Heights::default(),
-            align: Side::Center,
+            pinned_layouts: Some(vec![SINGLE_LAYOUT.to_owned(), FILL_LAYOUT.to_owned()]),
+            old: OldView::default(),
             pads_open: true,
             summaries: BTreeMap::new(),
             engine_info: None,
-            output_position: OutputPosition::Auto,
-            output_list_width: 190,
             background: Background::Mica,
             mica_blur: 60,
             acrylic_transparency: 35,
@@ -190,15 +187,6 @@ impl Default for Settings {
             preview_open: true,
             step: 1.0,
             fine_step: 0.5,
-        }
-    }
-}
-
-impl Default for Directions {
-    fn default() -> Self {
-        Self {
-            single: Direction::Vertical,
-            overview: Direction::Horizontal,
         }
     }
 }
@@ -269,20 +257,67 @@ impl Settings {
             (&self.style, &self.style_options),
             (&settings.style, &settings.style_options),
         )?;
+        check_pinned(
+            self.pinned_layouts.as_deref(),
+            settings.pinned_layouts.as_deref(),
+        )?;
         Ok(settings)
     }
 
-    /// 舊存檔固定每列幾組時，改用能指定組數的排法；樣式的設定改成內建樣式的選項。
+    /// 把舊存檔的設定轉成目前的格式。已經轉換過的不變。
     pub(crate) fn convert(&mut self) {
         self.first_run = self.is_first_run();
-        if let Some(columns) = self.columns.take() {
-            COLUMNS_LAYOUT.clone_into(&mut self.layout);
-            let options = self.layout_options.entry(COLUMNS_LAYOUT.to_owned());
-            let columns = columns.clamp(1, 4).to_string();
-            options
-                .or_default()
-                .insert("columns".to_owned(), columns.into());
+        self.convert_view();
+        self.convert_style();
+    }
+
+    /// 單一與總覽兩種檢視改成排法，各自的方向等設定改成那些排法的選項。
+    fn convert_view(&mut self) {
+        let old = std::mem::take(&mut self.old);
+        if self.pinned_layouts.is_none() {
+            if let Some(columns) = old.columns.as_u64() {
+                PACK_LAYOUT.clone_into(&mut self.layout);
+                let columns = columns.clamp(1, 4).to_string();
+                self.set_option(PACK_LAYOUT, "columns", &columns.into());
+            }
+            let overview = match self.layout.as_str() {
+                "" => FILL_LAYOUT.to_owned(),
+                chosen => chosen.to_owned(),
+            };
+            self.set_option(SINGLE_LAYOUT, "direction", &old.directions["single"]);
+            self.set_option(SINGLE_LAYOUT, "faderAlign", &old.align);
+            self.set_option(SINGLE_LAYOUT, "outputs", &old.output_position);
+            self.set_option(SINGLE_LAYOUT, "listWidth", &old.output_list_width);
+            for layout in OVERVIEW_LAYOUTS {
+                self.set_option(layout, "direction", &old.directions["overview"]);
+                self.set_option(layout, "faderAlign", &old.align);
+            }
+            for layout in &OVERVIEW_LAYOUTS[..4] {
+                self.set_option(layout, "verticalHeight", &old.heights["vertical"]);
+                self.set_option(layout, "horizontalHeight", &old.heights["horizontal"]);
+            }
+            self.layout = if old.view == "overview" {
+                overview.clone()
+            } else {
+                SINGLE_LAYOUT.to_owned()
+            };
+            self.pinned_layouts = Some(vec![SINGLE_LAYOUT.to_owned(), overview]);
         }
+        if self.layout.is_empty() {
+            SINGLE_LAYOUT.clone_into(&mut self.layout);
+        }
+    }
+
+    /// 舊存檔沒有寫，或不能當成選項的內容，就用排法的預設值。
+    fn set_option(&mut self, layout: &str, option: &str, value: &Json) {
+        if value.is_string() || value.is_number() {
+            let options = self.layout_options.entry(layout.to_owned()).or_default();
+            options.insert(option.to_owned(), value.clone());
+        }
+    }
+
+    /// 樣式的設定改成內建樣式的選項。
+    fn convert_style(&mut self) {
         if let Some(style) = self.fader_style.take() {
             let style = match style.as_str() {
                 "split" => "beside",
@@ -317,19 +352,6 @@ impl Settings {
         }
         within("step", self.step, 0.1, 6.0)?;
         within("fineStep", self.fine_step, 0.1, 6.0)?;
-        within(
-            "heights.vertical",
-            self.heights.vertical.unwrap_or(80),
-            80,
-            600,
-        )?;
-        within(
-            "heights.horizontal",
-            self.heights.horizontal.unwrap_or(46),
-            46,
-            110,
-        )?;
-        within("outputListWidth", self.output_list_width, 64, 320)?;
         within("micaBlur", self.mica_blur, 0, 100)?;
         within("acrylicTransparency", self.acrylic_transparency, 0, 75)?;
         within("image.zoom", self.image.zoom, 100, 300)?;
@@ -369,6 +391,23 @@ fn check_choice(
     }
     if json!(options).to_string().len() > MAX_OPTIONS {
         return Err(ApiError::invalid(format!("{name}的選項太多")));
+    }
+    Ok(())
+}
+
+/// 釘選的排法可能停用或來自別的版本，所以只檢查新加入的寫法。
+fn check_pinned(before: Option<&[String]>, after: Option<&[String]>) -> Result<(), ApiError> {
+    if before == after {
+        return Ok(());
+    }
+    let pinned = after.ok_or_else(|| ApiError::invalid("pinnedLayouts 要是陣列"))?;
+    let distinct: BTreeSet<&String> = pinned.iter().collect();
+    if distinct.len() != pinned.len() || pinned.len() > MAX_PINNED {
+        return Err(ApiError::invalid("釘選的排法重複或太多"));
+    }
+    let is_known = |id: &String| before.is_some_and(|before| before.contains(id));
+    if !pinned.iter().all(|id| is_known(id) || is_item_id(id)) {
+        return Err(ApiError::invalid("排法要寫成 插件識別碼/代號"));
     }
     Ok(())
 }

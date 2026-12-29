@@ -47,6 +47,10 @@ let panel: Panel
 let frames: (() => void)[]
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
+async function useFill() {
+  panel.chooseLayout('soundfader.layouts/fill')
+  await settle()
+}
 const fader = (id: string) => panel.groups.flatMap((group) => group.channels).find((channel) => channel.id === id)!
 
 function nextFrame() {
@@ -401,6 +405,7 @@ test('等待同意的提案內容改變_再次跳出', async () => {
 })
 
 test('總覽連續調整不同的群組_核心確認前後都看得到兩次的結果', async () => {
+  await useFill()
   const { editor } = panel
   const saved = () => ['dac', 'win'].map((id) => panel.groups.find((group) => group.id === id)!.layoutData)
   const shown = () => [...saved(), panel.layoutShared]
@@ -420,6 +425,7 @@ test('總覽連續調整不同的群組_核心確認前後都看得到兩次的�
 })
 
 test('排法決定折疊哪些群組_確認前就看得到，之後改用核心的狀態', async () => {
+  await useFill()
   const { editor } = panel
   const folded = () => panel.groups.filter((group) => group.folded).map(({ id }) => id)
   const waiting: (() => void)[] = (connection.waiting = [])
@@ -440,6 +446,7 @@ test('排法決定折疊哪些群組_確認前就看得到，之後改用核心�
 })
 
 test('總覽拖曳後回到原位_不送出，上一次的也不重送', async () => {
+  await useFill()
   const { editor } = panel
   connection.waiting = []
   const sent = () => connection.sent.filter(([method]) => method === 'group.arrange')
@@ -458,6 +465,7 @@ test('總覽拖曳後回到原位_不送出，上一次的也不重送', async (
 })
 
 test('總覽拖曳到一半取消_留下上一次還沒確認的調整', async () => {
+  await useFill()
   const { editor } = panel
   const waiting: (() => void)[] = (connection.waiting = [])
   editor.arrange('soundfader.layouts/fill', { shared: 1 }, null)
@@ -492,7 +500,7 @@ test('排法還沒載入_先標示等待，太久改用備用的，載入後換�
   expect(next.layout.id).toBe('soundfader.app/fallback')
   loaded(await fakeModules()('soundfader.layouts', 'layouts', 1))
   await settle()
-  expect(next.layout.id).toBe('soundfader.layouts/fill')
+  expect(next.layout.id).toBe('soundfader.layouts/single')
   expect(next.snapshot.plugins['soundfader.layouts'].layouts?.items.map(({ id }) => id)).toContain('soundfader.layouts/pack')
   stop()
 })
@@ -515,7 +523,7 @@ test('排法的檔案不能用_回報失敗，重新啟動後再載入一次', a
   await next.request('plugin.restart', { id: 'soundfader.layouts' })
   await settle()
   expect(layouts()?.state).toBe('ready')
-  expect(next.layout.id).toBe('soundfader.layouts/fill')
+  expect(next.layout.id).toBe('soundfader.layouts/single')
   stop()
 })
 
@@ -543,7 +551,7 @@ test('外部排法_留下記號後才載入與執行，順利執行後清除', a
   expect(marked).toEqual([['soundfader.layouts', false], ['soundfader.styles', false], ['external', true]])
   expect([...core.trials]).toEqual([])
 
-  next.updateSettings({ view: 'overview', layout: 'external/grid' })
+  next.updateSettings({ layout: 'external/grid' })
   expect(next.layout.id).toBe('external/grid')
   expect(next.layoutPending).toBe(true)
   next.prepareLayout()
@@ -588,4 +596,50 @@ test('插件的順序_內建照核心給的，自行加入的依名稱，總覽�
   expect(next.plugins.slice(1).map(({ id }) => id)).toEqual(['soundfader.layouts', 'soundfader.styles', 'b', 'a'])
   expect([...new Set(next.layouts.map(({ id }) => id.split('/')[0]))]).toEqual(['soundfader.layouts', 'b', 'a'])
   stop()
+})
+
+test('釘選的排法_依排法的順序列出，找不到的先不顯示也不刪掉，目前的一定在裡面', async () => {
+  const shown = () => panel.pinnedLayouts.map(({ id }) => id.split('/')[1])
+  expect(shown()).toEqual(['single', 'fill'])
+  panel.updateSettings({ pinnedLayouts: ['external/removed', 'soundfader.layouts/grid', 'soundfader.layouts/pack'] })
+  expect(shown()).toEqual(['single', 'pack', 'grid'])
+  panel.togglePinned('soundfader.layouts/pack')
+  await settle()
+  expect(panel.settings.pinnedLayouts).toEqual(['external/removed', 'soundfader.layouts/grid'])
+  panel.togglePinned('soundfader.layouts/pack')
+  await settle()
+  expect(panel.settings.pinnedLayouts).toEqual(['external/removed', 'soundfader.layouts/grid', 'soundfader.layouts/pack'])
+  panel.chooseLayout('soundfader.layouts/grid')
+  expect(shown()).toEqual(['pack', 'grid'])
+})
+
+test('暫時改用單一輸出_不存檔；使用者自己選排法後以選的為準', async () => {
+  expect(panel.showSingle()).toBe(false)
+  await useFill()
+  expect(panel.showSingle()).toBe(true)
+  expect([panel.layout.id, panel.settings.layout]).toEqual(['soundfader.layouts/single', 'soundfader.layouts/fill'])
+  await settle()
+  expect((await connection.core.request('state.get', {})).settings.layout).toBe('soundfader.layouts/fill')
+  panel.chooseLayout('soundfader.layouts/fill')
+  expect(panel.layout.id).toBe('soundfader.layouts/fill')
+  await panel.request('plugin.disable', { id: 'soundfader.layouts' })
+  await settle()
+  expect(panel.showSingle()).toBe(false)
+})
+
+test('改選項_各種排法分開記住，沒有宣告或值不對的不送出', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  panel.setLayoutOption('direction', 'horizontal')
+  panel.setLayoutOption('direction', 'diagonal')
+  panel.setLayoutOption('columns', '2')
+  await useFill()
+  panel.setLayoutOption('verticalHeight', 'auto')
+  panel.setLayoutOption('verticalHeight', 9999)
+  await settle()
+  expect(panel.settings.layoutOptions).toEqual({
+    'soundfader.layouts/single': { direction: 'horizontal' },
+    'soundfader.layouts/fill': { verticalHeight: 'auto' },
+  })
+  expect(warn).toHaveBeenCalledTimes(3)
+  warn.mockRestore()
 })

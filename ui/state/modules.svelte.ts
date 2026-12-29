@@ -3,7 +3,6 @@ import { readLayouts } from '../layout-plugins/read.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import { readStyles } from '../style-plugins/read.ts'
 import type { Ability, Connection, Plugin } from './api.ts'
-import { isListed } from './single.ts'
 import type { Trials } from './trials.svelte.ts'
 
 /** 在畫面裡執行的能力。 */
@@ -118,7 +117,7 @@ export class Modules {
     }
     if (!builtin) this.#trials.unmark(plugin)
     if (!this.#change(entry, (current) => ({ ...current, state: items ? 'ready' : 'failed', items: items ?? [] }))) return
-    const listed = items && items.filter(isListed).map(({ id, name, options }) => ({ id, name, options }))
+    const listed = items && items.map(({ id, name, options }) => ({ id, name, options }))
     try {
       await this.#request('page.module', { plugin, ability, load, items: listed })
     } catch (error) {

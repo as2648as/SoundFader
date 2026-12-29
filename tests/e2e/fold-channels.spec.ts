@@ -21,7 +21,7 @@ const recordWrites = (page: Page) =>
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
-test.beforeEach(({ page }) => page.evaluate(() => window.panel.updateSettings({ view: 'overview' })))
+test.beforeEach(({ page }) => page.evaluate(() => window.useView('overview')))
 
 test.describe('折疊的多聲道群組', () => {
   test.beforeEach(({ page }) =>

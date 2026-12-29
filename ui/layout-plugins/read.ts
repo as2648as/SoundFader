@@ -10,6 +10,7 @@ function checkAction(where: string, action: unknown): asserts action is ActionIt
   const name = `${where}的動作 ${action.key}`
   checkText(`${name} 的 label `, action.label)
   if (action.scope !== 'group' && action.scope !== 'overview') fail(`${name} 的 scope 要是 group 或 overview`)
+  if (action.bar !== undefined && (action.bar !== true || action.scope !== 'overview')) fail(`${name} 的 bar 只能是 true，而且 scope 要是 overview`)
 }
 
 /** 兩種排法共同的欄位。 */
@@ -27,27 +28,28 @@ function readLayout(plugin: string, value: unknown): Layout {
   if (new Set((actions as ActionItem[]).map(({ key }) => key)).size !== actions.length) fail(`${where}的動作 key 重複`)
   // 複製一份，插件之後改自己的物件時，畫面不會跟著變
   const declared = JSON.parse(JSON.stringify({ api, name, icon, options, actions })) as Pick<LayoutPlugin, 'api' | 'name' | 'icon' | 'options' | 'actions'>
-  const own = { ...declared, id: `${plugin}/${id}` }
+  if (value.pads !== undefined && value.pads !== 'own') fail(`${where}的 pads 只能是 own`)
+  const own = { ...declared, id: `${plugin}/${id}`, ...(value.pads === 'own' && { pads: 'own' as const }) }
   if (value.component !== undefined) fail(`${where}的 component 要先打包成 mount`)
   if (value.mount === undefined) return { ...own, ...readArranged(where, value) }
   if (value.arrange !== undefined) fail(`${where}的 arrange 和 mount 只能有一個`)
   return { ...own, ...readView(where, value) }
 }
 
-function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'pads'> {
-  const { mount, pads } = value
+function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'folds'> {
+  const { mount, folds } = value
   if (typeof mount !== 'function') fail(`${where}的 mount 要是函式`)
-  if (pads !== undefined && pads !== 'own') fail(`${where}的 pads 只能是 own`)
+  if (folds !== undefined && folds !== true) fail(`${where}的 folds 只能是 true`)
   const view = value as unknown as ReadyView
-  return { ...(pads === 'own' && { pads }), mount: (target, props, onerror) => view.mount(target, props, onerror) }
+  return { ...(folds === true && { folds }), mount: (target, props, onerror) => view.mount(target, props, onerror) }
 }
 
-type Arranged = Pick<LayoutPlugin, 'edit' | 'usesFaderHeight' | 'select' | 'arrange' | 'change'>
+type Arranged = Pick<LayoutPlugin, 'edit' | 'look' | 'select' | 'arrange' | 'change'>
 
 function readArranged(where: string, value: Record<string, unknown>): Arranged {
-  const { edit = {}, actions = [], usesFaderHeight, select, arrange, change } = value
-  if (typeof usesFaderHeight !== 'boolean') fail(`${where}的 usesFaderHeight 要是 true 或 false`)
+  const { edit = {}, actions = [], look, select, arrange, change } = value
   if (typeof arrange !== 'function') fail(`${where}沒有 arrange`)
+  if (look !== undefined && typeof look !== 'function') fail(`${where}的 look 要是函式`)
   if (select !== undefined && typeof select !== 'function') fail(`${where}的 select 要是函式`)
   if (!isObject(edit)) fail(`${where}的 edit 要是物件`)
   const { move, resize, direction, reset, toggle } = edit as Edit
@@ -56,7 +58,8 @@ function readArranged(where: string, value: Record<string, unknown>): Arranged {
   if ((actions as unknown[]).length > 0 && typeof change !== 'function') fail(`${where}的 actions 需要 change`)
   const layout = value as unknown as LayoutPlugin
   return {
-    ...(JSON.parse(JSON.stringify({ edit, usesFaderHeight })) as Pick<Arranged, 'edit' | 'usesFaderHeight'>),
+    edit: JSON.parse(JSON.stringify(edit)) as Edit,
+    ...(look !== undefined && { look: (options) => layout.look!(options) }),
     ...(select !== undefined && { select: (input) => layout.select!(input) }),
     arrange: (input) => layout.arrange(input),
     ...(typeof change === 'function' && { change: (input, action) => layout.change!(input, action) }),

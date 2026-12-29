@@ -1,5 +1,6 @@
 /** 自由網格的外框大小：依內容決定，使用者拉過時改用拉的，兩者都對齊格線並有上下限。 */
 import type { Form, Group, Input, Size, Sizes } from '../../../ui/layout-plugins/api.ts'
+import { directionOf } from '../../../ui/layout-plugins/kit/options.ts'
 import { formFor } from '../shared/flow.ts'
 import { COLUMNS, type Cells } from './cells.ts'
 import type { Arrangement, Drawn, Shape } from './saved.ts'
@@ -80,9 +81,9 @@ function fit(form: Item['form'], { min, natural, max }: Sizes, kept: Drawn, draw
 
 const cellsOf = ({ width, height }: Fit) => ({ w: width.cells, h: height.cells })
 
-export function itemOf(group: Group, saved: Arrangement, { area, direction }: Input, scale: Scale): Item {
+export function itemOf(group: Group, saved: Arrangement, { area, options }: Input, scale: Scale): Item {
   const { id, folded, forms, openForms } = group
-  const form = saved.form ?? (formFor(direction) as Item['form'])
+  const form = saved.form ?? (formFor(directionOf(options)) as Item['form'])
   const opened = saved.drawn[form] ?? AUTO
   if (!folded) {
     const now = fit(form, forms[form]!, AUTO, opened, area, scale)

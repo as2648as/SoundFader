@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { openWithExternal } from './fake-layouts.ts'
-import { arranged, card, drag, expect, findProblems, grip, overview, places, recordRequests, saves, test } from './fixtures.ts'
+import { arranged, card, drag, expect, findProblems, grip, openLayouts, overview, places, recordRequests, saves, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 1700 } })
 
@@ -46,7 +46,7 @@ test('滑鼠移動、縮放、換方向與重新開始_途中只有預覽，每�
   await expect(card(page, 'win')).toHaveAttribute('data-form', 'strips')
   await expect.poll(() => saves(sent)).toHaveLength(3)
   expect(await findProblems(page)).toEqual([])
-  await page.getByRole('button', { name: '總覽排法' }).click()
+  await openLayouts(page)
   await page.getByRole('button', { name: '重新開始排列' }).click()
   await expect.poll(() => saves(sent)).toHaveLength(4)
   expect(await places(page)).toEqual(before)

@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures.ts'
+import { expect, openLayouts, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -70,7 +70,7 @@ test.describe('推桿', () => {
 
   test('在推桿外滾動滾輪_捲動畫面而不改變音量', async ({ panel, page }) => {
     await page.setViewportSize({ width: 900, height: 520 })
-    await page.getByRole('button', { name: '總覽' }).click()
+    await page.getByRole('button', { name: '填滿空間' }).click()
     await page.getByRole('heading', { name: 'Topping DAC' }).hover()
     await page.mouse.wheel(0, 100)
     await expect.poll(() => page.locator('.view').evaluate((view) => view.scrollTop)).toBeGreaterThan(0)
@@ -183,7 +183,7 @@ test.describe('畫面切換', () => {
   })
 
   test('在分頁按方向鍵_切換輸出並移動焦點', async ({ panel, page }) => {
-    await page.evaluate(() => window.panel.updateSettings({ outputPosition: 'top' }))
+    await page.evaluate(() => window.useLayout('single', { outputs: 'top' }))
     await page.getByRole('tab', { name: 'Topping DAC' }).focus()
     await page.keyboard.press('ArrowRight')
     await expect(page.getByRole('tab', { name: '螢幕' })).toBeFocused()
@@ -197,7 +197,7 @@ test.describe('畫面切換', () => {
     const pressed = (name: string) => page.getByRole('button', { name, exact: true })
     const isRow = () => panel.channel('f1').evaluate((channel) => channel.hasAttribute('data-row'))
     await pressed('橫向').click()
-    await pressed('總覽').click()
+    await pressed('填滿空間').click()
     await pressed('直向').click()
     await expect.poll(isRow).toBe(false)
     await pressed('單一輸出').click()
@@ -205,11 +205,11 @@ test.describe('畫面切換', () => {
   })
 
   test('總覽拖動高度_推桿立即改變，勾選自動後填滿視窗', async ({ panel, page }) => {
-    await page.getByRole('button', { name: '總覽' }).click()
+    await page.getByRole('button', { name: '填滿空間' }).click()
     await page.getByRole('button', { name: '直向', exact: true }).click()
     const height = () => panel.slider('f1').evaluate((slider) => (slider as HTMLElement).offsetHeight)
     const automatic = await height()
-    await page.getByRole('button', { name: '總覽排法' }).click()
+    await openLayouts(page)
     await page.getByRole('slider', { name: '推桿高度' }).fill('320')
     await expect.poll(height).toBe(320)
     await page.getByRole('checkbox', { name: '自動填滿視窗' }).check()

@@ -5,12 +5,12 @@
   import { provideMeters } from './components/context.ts'
   import { dialogs } from './components/base/dialogs.svelte.ts'
   import EditTools from './components/edit/EditTools.svelte'
+  import LayoutBar from './components/LayoutBar.svelte'
   import LayoutPopover from './components/LayoutPopover.svelte'
   import MainView from './components/MainView.svelte'
   import MessageCenter from './components/MessageCenter.svelte'
   import MessageToast from './components/MessageToast.svelte'
   import Notice from './components/Notice.svelte'
-  import OutputPositionPopover from './components/OutputPositionPopover.svelte'
   import PadMenu from './components/PadMenu.svelte'
   import { flash, highlightScrollbars, measureHeight } from './components/panel-layout.ts'
   import StatusBar from './components/StatusBar.svelte'
@@ -19,7 +19,7 @@
   import Tour from './tour/Tour.svelte'
   import type { Popups } from './components/view/events.svelte.ts'
   import type { Layout } from './layout-plugins/api.ts'
-  import { optionsOf, textOf } from './layout/arranging.ts'
+  import { textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import SetupView from './setup/SetupView.svelte'
   import type { Jump } from './state/api.ts'
@@ -49,7 +49,6 @@
         panel: { width: number; height: number }
       }
     | { kind: 'layout' }
-    | { kind: 'position' }
     | { kind: 'outputs' }
     | { kind: 'messages' }
 
@@ -69,7 +68,6 @@
   const settings = $derived(panel?.ready ? panel.settings : null)
   const language = $derived({ 'zh-TW': 'zh-Hant', 'zh-CN': 'zh-Hans', ja: 'ja', en: 'en' }[locale.current])
 
-  const direction = $derived(settings ? settings.directions[settings.view] : 'vertical')
   const toast = $derived(popup?.kind === 'messages' ? null : panel?.toast)
   const channelPopup = $derived(popup?.kind === 'channel' ? popup : null)
   const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id))
@@ -160,7 +158,7 @@
     const target = event.target as Element
     if (target.closest('[data-popup], [aria-haspopup], [data-opens]')) return
     // 選排法時可以同時操作推桿，看到實際的大小
-    if (popup.kind === 'layout' && target.closest('[data-cards]')) return
+    if (popup.kind === 'layout' && target.closest('[data-region] [data-channel], [data-cards]')) return
     close()
   }
 
@@ -226,9 +224,7 @@
     // 自己畫的排法可能要先換頁
     const isRevealed = target.type === 'fader' && panel?.revealOnLayout?.(target.id)
     await arranged()
-    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || settings?.view !== 'overview') return
-    // 被排法藏起來的推桿，單一輸出一定看得到
-    panel?.updateSettings({ view: 'single' })
+    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.showSingle()) return
     await arranged()
     show(target, 'nearest')
   }
@@ -292,36 +288,38 @@
     {/if}
     {#snippet editTools()}
       <EditTools
-        vertical={direction === 'vertical'}
-        align={settings.align}
-        onalign={(align) => panel.updateSettings({ align })}
         onadd={() => panel.editor.select({ kind: 'newFader' })}
         canUndo={panel.editor.canUndo}
         onundo={() => void undoStep()}
         ondone={() => panel.editor.leave()}
       />
     {/snippet}
+    {#snippet layoutTools()}
+      <LayoutBar
+        layout={panel.layout}
+        options={panel.layoutOptions}
+        pinned={panel.pinnedLayouts}
+        editing={panel.editor.active}
+        open={popup?.kind === 'layout'}
+        onoption={panel.setLayoutOption}
+        onlayout={panel.chooseLayout}
+        onaction={(action) => panel.actOnLayout?.(action)}
+        onopen={() => (popup?.kind === 'layout' ? close() : open({ kind: 'layout' }))}
+      />
+    {/snippet}
     <StatusBar
       lamps={panel.lamps}
       {inSettings}
       lampsOnly={settings.firstRun}
-      mode={settings.view}
-      {direction}
       unread={panel.unread.count}
       unreadWarning={panel.unread.warning}
       messagesOpen={popup?.kind === 'messages'}
-      layoutOpen={popup?.kind === 'layout'}
-      outputPosition={settings.outputPosition}
-      positionOpen={popup?.kind === 'position'}
-      onmode={(view) => panel.updateSettings({ view })}
-      ondirection={(to) => panel.updateSettings({ directions: { [settings.view]: to } })}
-      onlayout={() => (popup?.kind === 'layout' ? close() : open({ kind: 'layout' }))}
+      {layoutTools}
       onedit={() => {
         inSettings = false
         panel.editor.enter()
       }}
       editTools={panel.editor.active ? editTools : undefined}
-      onposition={() => (popup?.kind === 'position' ? close() : open({ kind: 'position' }))}
       onsettings={toggleSettings}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
     />
@@ -348,25 +346,19 @@
           close(true)
         }}
       />
-    {:else if popup?.kind === 'layout' && settings.view === 'overview'}
-      {const { layout } = $derived(panel)}
+    {:else if popup?.kind === 'layout'}
       <LayoutPopover
         layouts={panel.layouts}
-        {layout}
-        options={optionsOf(layout, settings.layoutOptions[layout.id])}
-        {direction}
-        height={settings.heights[direction]}
+        layout={panel.layout}
+        options={panel.layoutOptions}
+        pinned={settings.pinnedLayouts}
+        source={panel.layoutSource}
         measure={() => measureHeight(root)}
         onlayout={panel.chooseLayout}
+        onpin={panel.togglePinned}
         onoption={panel.setLayoutOption}
-        onheight={(height) => panel.updateSettings({ heights: { [direction]: height } })}
         onaction={(action) => panel.actOnLayout?.(action)}
         editing={panel.editor.active}
-      />
-    {:else if popup?.kind === 'position' && settings.view === 'single'}
-      <OutputPositionPopover
-        position={settings.outputPosition}
-        onchange={(outputPosition) => panel.updateSettings({ outputPosition })}
       />
     {:else if popup?.kind === 'messages'}
       <MessageCenter

@@ -1,6 +1,6 @@
 /** 自由網格特有的行為；所有排法共同的規則在 ../layouts.test.ts。 */
 import { expect, test } from 'vitest'
-import type { Change, Form, Group, Input, Sizes } from '../../../ui/layout-plugins/api.ts'
+import type { Change, Direction, Form, Group, Input, Sizes } from '../../../ui/layout-plugins/api.ts'
 import { grid } from './index.ts'
 
 type Action = Parameters<NonNullable<typeof grid.change>>[1]
@@ -48,16 +48,17 @@ const formsOf = (count: number, only?: number): Group['forms'] => {
   }
 }
 
-const start = (groups: Group[], change: Partial<Input> = {}): Input => ({
+const start = (groups: Group[], { direction = 'horizontal', ...change }: Partial<Input> & { direction?: Direction } = {}): Input => ({
   area: WIDE,
   gap: 10,
-  direction: 'horizontal',
-  fixedHeight: false,
-  options: {},
+  options: { direction },
   groups,
   shared: null,
+  pads: null,
   ...change,
 })
+
+const turned = (input: Input, direction: Direction): Input => ({ ...input, options: { ...input.options, direction } })
 
 /** 和主程式一樣存檔後再讀回來。 */
 const saved = (input: Input, { data = {}, shared }: Change): Input =>
@@ -243,12 +244,12 @@ test('單獨換方向_其他群組只在擋到時讓開，換回來就恢復', (
 
 test('直向與橫向_各記一份排列', () => {
   const horizontal = put(start(abcd()), { d: [6, 9] })
-  const vertical = put({ ...horizontal, direction: 'vertical' }, { a: [3, 20] })
+  const vertical = put(turned(horizontal, 'vertical'), { a: [3, 20] })
   expect(cells(vertical).a).toEqual([3, 20])
-  expect(cells({ ...vertical, direction: 'horizontal' })).toEqual(cells(horizontal))
+  expect(cells(turned(vertical, 'horizontal'))).toEqual(cells(horizontal))
   const again = act(vertical, { kind: 'reset' })
   expect(cells(again)).toEqual(cells(start(abcd(), { direction: 'vertical' })))
-  expect(cells({ ...again, direction: 'horizontal' })).toEqual(cells(horizontal))
+  expect(cells(turned(again, 'horizontal'))).toEqual(cells(horizontal))
 })
 
 test('新的群組_放進第一個放得下的空位，已排好的不動', () => {

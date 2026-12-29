@@ -66,7 +66,7 @@ const SHOTS: Shot[] = [
   {
     name: 'overview',
     size: TILE,
-    prepare: (page) => page.evaluate(() => window.panel.updateSettings({ view: 'overview' })),
+    prepare: (page) => page.evaluate(() => window.useView('overview')),
   },
   { name: 'pads', size: TILE, prepare: (page) => page.locator('[data-pad=listen]').click() },
   {

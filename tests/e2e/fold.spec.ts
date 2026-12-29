@@ -1,11 +1,11 @@
 import type { Page } from '@playwright/test'
-import { arranged, chooseLayout, expect, test } from './fixtures.ts'
+import { arranged, chooseLayout, expect, openLayouts, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
-test.beforeEach(({ page }) => page.evaluate(() => window.panel.updateSettings({ view: 'overview' })))
+test.beforeEach(({ page }) => page.evaluate(() => window.useView('overview')))
 
 const card = (page: Page, id: string) => page.locator(`[data-group=${id}]`)
 const arrow = (page: Page, id: string) => card(page, id).locator('[aria-expanded]')
@@ -69,7 +69,7 @@ async function findProblems(page: Page) {
 
 for (const direction of ['vertical', 'horizontal'] as const) {
   test(`總覽為 ${direction} 時點標題_折疊成同方向的總輸出，再點一次展開`, async ({ panel, page }) => {
-    await page.evaluate((to) => window.panel.updateSettings({ directions: { overview: to } }), direction)
+    await page.evaluate((to) => window.useView('overview', to), direction)
     const before = await channels(page, 'dac')
     expect(before).toEqual(['f1', 'f2', 'f3', 'f4', 'dac'])
     await title(page, 'dac').click()
@@ -144,7 +144,7 @@ test('折疊再展開_所有群組回到原本的位置與大小', async ({ page
     )
   }
   for (const direction of ['vertical', 'horizontal'] as const) {
-    await page.evaluate((to) => window.panel.updateSettings({ directions: { overview: to } }), direction)
+    await page.evaluate((to) => window.useView('overview', to), direction)
     const before = await boxes()
     await title(page, 'win').click()
     expect(await boxes()).not.toEqual(before)
@@ -171,13 +171,13 @@ test('右鍵選單折疊其他群組_只留目前的展開；其他都折疊後�
 
 test('單一輸出_仍顯示全部推桿，選單沒有折疊；切回總覽維持折疊', async ({ panel, page }) => {
   await fold(page, 'dac')
-  await page.evaluate(() => window.panel.updateSettings({ view: 'single' }))
+  await page.evaluate(() => window.useView('single'))
   await expect(page.locator('.view [data-channel]')).toHaveCount(5)
   await panel.channel('dac').locator('[data-title-text]').click({ button: 'right' })
   await expect(page.getByRole('menuitemcheckbox', { name: /隱藏群組/ })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /折疊|展開/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+  await page.evaluate(() => window.useView('overview'))
   await expect.poll(() => channels(page, 'dac')).toEqual(['dac'])
 })
 
@@ -221,19 +221,19 @@ test('編輯折疊群組裡的推桿_先展開；編輯總輸出不用展開', a
 })
 
 test('第一個群組折疊時打開排法面板_推桿高度以展開的推桿為準', async ({ page }) => {
-  await page.evaluate(() => window.panel.updateSettings({ directions: { overview: 'vertical' } }))
+  await page.evaluate(() => window.useView('overview', 'vertical'))
   await fold(page, 'dac')
   await arranged(page)
   const height = await card(page, 'win').getByRole('slider').first().evaluate((slider) => slider.getBoundingClientRect().height)
-  await page.getByRole('button', { name: '總覽排法' }).click()
+  await openLayouts(page)
   await expect(page.getByRole('slider', { name: '推桿高度' })).toHaveValue(String(Math.round(height)))
 })
 
 test('排法面板開著時用鍵盤切換方向_自動高度改成新方向的實際高度', async ({ page }) => {
-  await page.getByRole('button', { name: '總覽排法' }).click()
+  await openLayouts(page)
   const slider = page.getByRole('slider', { name: '推桿高度' })
   for (const [name, target] of [['直向', '[data-strip] [role=slider]'], ['橫向', '[data-row]:not([data-master])']]) {
-    await page.getByRole('button', { name, exact: true }).press('Enter')
+    await page.locator('footer').getByRole('button', { name, exact: true }).press('Enter')
     const measured = page.locator(`.view ${target}`).first()
     await expect(measured).toBeVisible()
     await arranged(page)
@@ -245,7 +245,7 @@ test('排法面板開著時用鍵盤切換方向_自動高度改成新方向的�
 test('沒有應用程式的群組_直向並排，不會一列一組', async ({ page }) => {
   await page.evaluate(async () => {
     window.fakeCore.addManyOutputs()
-    window.panel.updateSettings({ directions: { overview: 'vertical' } })
+    window.useView('overview', 'vertical')
     for (const { id, master } of Object.values(window.panel.snapshot.faders)) {
       if (!master) await window.fakeCore.request('fader.update', { id, hidden: true })
     }
@@ -289,7 +289,7 @@ for (const language of LANGUAGES) {
           [1400, 'pack'],
         ] as const) {
           await page.setViewportSize({ width, height: 520 })
-          await page.evaluate((overview) => window.panel.updateSettings({ directions: { overview } }), direction)
+          await page.evaluate((overview) => window.useView('overview', overview), direction)
           await chooseLayout(page, layout)
           expect(await findProblems(page), `${width} ${layout} ${direction} 展開 ${open}`).toEqual([])
         }

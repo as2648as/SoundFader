@@ -11,7 +11,7 @@ test('兩個插件有相同的排法代號_識別碼不同，各自執行自己�
     .flat()
     .filter((one) => 'arrange' in one)
   expect([a.id, b.id]).toEqual(['com.example.a/grid', 'com.example.b/grid'])
-  const input = { area: { width: 1, height: 1 }, gap: 0, direction: 'vertical', fixedHeight: false, options: {}, groups: [], shared: null } as const
+  const input = { area: { width: 1, height: 1 }, gap: 0, options: {}, groups: [], shared: null, pads: null } as const
   expect([a, b].map((one) => one.arrange({ ...input, groups: [] }).height)).toEqual([1, 2])
 })
 

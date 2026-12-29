@@ -2,7 +2,6 @@
   import ColorPicker from '../components/base/ColorPicker.svelte'
   import Segmented from '../components/base/Segmented.svelte'
   import SwitchRow from '../components/base/SwitchRow.svelte'
-  import OutputPosition from '../components/OutputPosition.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import type { SettingsChange } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -39,10 +38,6 @@
 {/snippet}
 
 <Background {panel} {scenery} />
-<h3>{t('outputPosition')}</h3>
-<div>
-  <OutputPosition position={settings.outputPosition} onchange={(outputPosition) => update({ outputPosition })} />
-</div>
 <h3>{t('accent')}</h3>
 <ColorPicker
   label={t('accent')}

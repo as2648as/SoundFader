@@ -20,7 +20,7 @@ const TARGETS: Record<string, string> = {
   fader: '.view [data-channel]:first-child',
   apps: '[data-channel=w1], [data-channel=w2], [data-channel=w3]',
   outputs: '.picker, .list:not(.option), .tabs',
-  view: 'footer .segmented',
+  view: 'footer [data-tour=view]',
   edit: 'footer button[aria-label="編輯版面"], footer button[aria-label="Edit layout"], footer button[aria-label="编辑布局"], footer button[aria-label="レイアウトを編集"]',
   settings: 'footer button[data-tour=settings]',
 }
@@ -61,18 +61,20 @@ async function problems(page: Page, { target, overlaps = false, focus = true }: 
 }
 
 /** 一路按到最後，回傳每一步與編號。 */
-async function walk(page: Page, options: { overlaps?: string[] } = {}) {
+async function walk(page: Page, options: { overlaps?: string[]; fader?: string } = {}) {
   const seen: string[] = []
   for (let guard = 0; guard < 8 && (await card(page).count()) > 0; guard++) {
     const step = (await card(page).getAttribute('data-tour-step'))!
     const count = await card(page).locator('.actions span').textContent()
     seen.push(`${step} ${count}`)
-    expect(await problems(page, { overlaps: options.overlaps?.includes(step) }), step).toEqual([])
+    expect(await problems(page, { overlaps: options.overlaps?.includes(step), target: step === 'fader' ? options.fader : undefined }), step).toEqual([])
     await card(page).locator('.primary').click()
     await painted(page)
   }
   return seen
 }
+/** 沒有切換輸出的地方時，略過那一步。 */
+const FOUR = ['fader 1 / 4', 'view 2 / 4', 'edit 3 / 4', 'settings 4 / 4']
 const FIVE = ['fader 1 / 5', 'outputs 2 / 5', 'view 3 / 5', 'edit 4 / 5', 'settings 5 / 5']
 const SIX = ['fader 1 / 6', 'apps 2 / 6', 'outputs 3 / 6', 'view 4 / 6', 'edit 5 / 6', 'settings 6 / 6']
 
@@ -86,7 +88,7 @@ for (const [width, height] of [[900, 700], [620, 428], [400, 428]] as const) {
         await page.setViewportSize({ width, height })
         await page.evaluate(
           ([direction, style]) => {
-            window.panel.updateSettings({ directions: { single: direction } })
+            window.useView('single', direction)
             window.useStyle(style)
           },
           [direction, style] as const,
@@ -97,6 +99,16 @@ for (const [width, height] of [[900, 700], [620, 428], [400, 428]] as const) {
     }
   }
 }
+
+test('400×520 換排法那一步_圈住選項與切換的按鈕，卡片不蓋住也不超出', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 520 })
+  await start(page)
+  await press(page, '下一步')
+  await press(page, '下一步')
+  await expect(at(page, 'view')).toBeVisible()
+  expect(await problems(page)).toEqual([])
+  expect(await problems(page, { target: 'footer [data-tour=view] button' })).toEqual([])
+})
 
 for (const language of ['zh-CN', 'ja', 'en'] as const) {
   test(`最小的視窗 ${language}_六步的文字都放得下`, async ({ page }) => {
@@ -301,33 +313,34 @@ for (const how of ['略過', 'Escape', '完成']) {
   })
 }
 
-test('在關於重看_先切到單一輸出，結束後恢復原本的檢視，不寫入任何設定', async ({ page }) => {
+test('在關於重看_用目前的排法，沒有切換輸出的地方就略過那一步，不寫入任何設定', async ({ page }) => {
   await overview(page, 'vertical')
   const before = await settings(page)
   const sent = await recordRequests(page)
   await page.locator('[data-tour=settings]').click()
   await page.getByRole('tab', { name: '關於' }).click()
   await page.getByRole('button', { name: '重看' }).click()
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'single')
-  expect(await walk(page)).toEqual(FIVE)
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'overview')
+  await expect(page.locator('.card').first()).toBeVisible()
+  expect(await walk(page, { fader: '.card [data-channel=f1]' })).toEqual(FOUR)
+  await expect(page.locator('.card').first()).toBeVisible()
   expect(await settings(page)).toEqual(before)
   const methods = (await sent.jsonValue()).map(({ method }) => method)
   expect(methods.filter((method) => method === 'settings.update' || method.startsWith('group.'))).toEqual([])
 })
 
-test('教學期間自己切換檢視_結束後維持，回上一步時只是暫時切回單一輸出', async ({ page }) => {
+test('教學期間自己換排法_步驟數跟著變，回上一步略過沒有目標的，結束後維持', async ({ page }) => {
   await start(page)
   await press(page, '下一步')
   await press(page, '下一步')
-  await page.locator('footer').getByRole('button', { name: '總覽' }).click()
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'overview')
+  await page.locator('footer').getByRole('button', { name: '填滿空間' }).click()
+  await expect(page.locator('.card').first()).toBeVisible()
+  await expect(at(page, 'view')).toContainText('2 / 4')
   await press(page, '上一步')
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'single')
-  expect(await problems(page)).toEqual([])
-  expect((await settings(page)).view).toBe('overview')
+  await expect(at(page, 'fader')).toContainText('1 / 4')
+  expect(await problems(page, { target: '.card [data-channel=f1]' })).toEqual([])
+  expect((await settings(page)).layout).toBe('soundfader.layouts/fill')
   await press(page, '略過')
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'overview')
+  await expect(page.locator('.card').first()).toBeVisible()
 })
 
 test('開始時還看不到視窗_叫出後才量位置，焦點也正確', async ({ page }) => {
@@ -413,14 +426,18 @@ test('總輸出排在最前面_第一步仍圈住可以教獨奏的推桿', asyn
   expect(await problems(page, { target: '[data-channel=f1]' })).toEqual([])
 })
 
-test('重看時改回原本的檢視_馬上切換', async ({ page }) => {
+test('重看時換成有切換輸出的排法_多出那一步，外框跟著移動', async ({ page }) => {
   await overview(page, 'vertical')
   await start(page)
   await press(page, '下一步')
-  await press(page, '下一步')
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'single')
-  await page.locator('footer').getByRole('button', { name: '總覽' }).click()
-  await expect(page.locator('.view')).toHaveAttribute('data-mode', 'overview')
+  await expect(at(page, 'view')).toContainText('2 / 4')
+  await page.locator('footer').getByRole('button', { name: '單一輸出' }).click()
+  await expect(at(page, 'view')).toContainText('3 / 5')
+  // 焦點留在剛按的按鈕
+  expect(await problems(page, { focus: false })).toEqual([])
+  await press(page, '上一步')
+  await expect(at(page, 'outputs')).toBeVisible()
+  expect(await problems(page)).toEqual([])
 })
 
 test('縮放視窗、增減推桿與離線_外框跟著移動', async ({ page }) => {

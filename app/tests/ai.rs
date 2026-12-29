@@ -282,8 +282,11 @@ fn AI列出排法並選擇_使用者同意後才改變() {
         "id": "soundfader.layouts/grid",
         "name": { "en": "Grid", "zh-TW": "格子" },
         "options": [{
-            "key": "size", "label": { "en": "Size" }, "type": "choice", "default": "s",
-            "choices": [{ "value": "s", "label": { "en": "Small" } }],
+            "key": "size", "label": { "en": "Size" }, "type": "choice", "default": "s", "bar": true,
+            "choices": [{ "value": "s", "label": { "en": "Small" }, "icon": "M0 0" }],
+        }, {
+            "key": "height", "label": { "en": "Height" }, "type": "number", "min": 80, "max": 600, "step": 1,
+            "default": "auto", "auto": { "en": "Fill the window" }, "when": { "size": "s" },
         }],
     });
     let load = app.state["plugins"][LAYOUTS]["layouts"]["load"].clone();
@@ -298,13 +301,16 @@ fn AI列出排法並選擇_使用者同意後才改變() {
         json!([{ "id": grid["id"], "name": "格子", "options": [{
             "key": "size", "name": "Size", "type": "choice", "default": "s",
             "choices": [{ "value": "s", "name": "Small" }],
+        }, {
+            "key": "height", "name": "Height", "type": "number", "min": 80, "max": 600, "step": 1,
+            "default": "auto", "auto": "Fill the window", "when": { "size": "s" },
         }] }])
     );
     let params = json!({ "layout": grid["id"], "layoutOptions": { "soundfader.layouts/grid": { "size": "s" } } });
     let ops = json!({ "ops": [{ "method": "settings.update", "params": params }] });
     let apply = ai.begin_tool("apply_changes", ops);
     app.until(|state| proposals(state).len() == 1);
-    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/fill");
+    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/single");
     answer(&mut app, "accept");
     assert_eq!(ai.end_tool(apply)["status"], "applied");
     app.until(|state| state["settings"]["layout"] == grid["id"]);

@@ -1,15 +1,15 @@
-# 寫一種總覽排法
+# 寫一種排法
 
-- 目的：從零建立一個提供總覽排法的插件，並查排法的接口與排列規則。
+- 目的：從零建立一個提供主畫面排法的插件，並查排法的接口與排列規則。
 - 前置條件：Node.js 24.2 以上、Rust 1.101 以上與 SoundFader 的原始碼，檢查指令會用到；執行過 `pnpm install`。
 - 內容索引：
   - 「建立、檢查與加入」：從空的資料夾到在 SoundFader 裡使用。
   - 「排法的欄位」至「結果的規則」：接口與排列計算。
   - 「挑選推桿」「分區」「說明文字」：選填的能力。
-  - 編輯、折疊、自己的動作、保存與測試見[編輯總覽排法](layout-plugins-editing.md)。
+  - 編輯、折疊、自己的動作、保存與測試見[編輯排法](layout-plugins-editing.md)。
   - 讓使用者自由擺放與縮放，見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。
 
-總覽的每一種排法都由插件提供，內建的也一樣：給它看得到的區域與各群組需要的大小，它傳回每個群組的位置。畫面、拖曳、動畫與存檔都由主程式處理，所以寫排法時只需要做計算，不必看主程式的程式碼。
+主畫面的每一種排法都由插件提供，內建的也一樣。這裡說明只算位置的排法：給它看得到的區域與各群組需要的大小，它傳回每個群組的位置。畫面、拖曳、動畫與存檔都由主程式處理，所以寫排法時只需要做計算，不必看主程式的程式碼。
 
 ## 建立、檢查與加入
 
@@ -33,11 +33,23 @@
      id: 'stack',
      name: { en: 'Stack', 'zh-TW': '一列一組', 'zh-CN': '一行一组', ja: '縦に並べる' },
      icon: 'M1 1h32v6H1zM1 9h32v6H1zM1 17h32v4H1z',
-     options: [{ key: 'wide', label: { en: 'Full width', 'zh-TW': '填滿寬度' }, type: 'toggle', default: true }],
+     options: [
+       {
+         key: 'direction',
+         label: { en: 'Direction', 'zh-TW': '方向', 'zh-CN': '方向', ja: '向き' },
+         type: 'choice',
+         bar: true,
+         choices: [
+           { value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向', 'zh-CN': '纵向', ja: '縦' } },
+           { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向', 'zh-CN': '横向', ja: '横' } },
+         ],
+         default: 'horizontal',
+       },
+       { key: 'wide', label: { en: 'Full width', 'zh-TW': '填滿寬度' }, type: 'toggle', default: true },
+     ],
      edit: { move: 'order' },
-     usesFaderHeight: true,
-     arrange({ area, gap, direction, options, groups }) {
-       const form = direction === 'vertical' ? 'strips' : 'rows'
+     arrange({ area, gap, options, groups }) {
+       const form = options.direction === 'vertical' ? 'strips' : 'rows'
        const boxes = {}
        let y = 0
        for (const { id, forms } of groups) {
@@ -67,11 +79,11 @@
    pnpm check:plugin <插件資料夾>
    ```
 
-   - 使用和內建排法相同的合格測試，內容見[編輯總覽排法](layout-plugins-editing.md)的「測試」。
+   - 使用和內建排法相同的合格測試，內容見[編輯排法](layout-plugins-editing.md)的「測試」。
    - 超過 5 秒沒有結果就停止，並說明停在哪一項。
    - 完成後的結果：顯示「結果：排法可以使用」。
 
-5. 在 SoundFader 的「設定 → 加入插件」選擇這個資料夾並啟用，再從插件的頁面或工具列的「總覽排法」選用。
+5. 在 SoundFader 的「設定 → 加入插件」選擇這個資料夾並啟用，再從插件的頁面或工具列的排法面板選用。
    - 修改後要先停用插件，再重新加入。
 
 同一個插件可以同時提供裝置、排法與[推桿樣式](style-plugins.md)，`plugin.json` 都寫即可，例如 `plugins/demo/`。其中一種失敗時，另一種照常使用。
@@ -86,6 +98,7 @@
 | `Input`、`Group`、`Fader`、`Sizes`、`Form`、`Direction` | `arrange` 與 `change` 傳入的內容 |
 | `SelectInput` | `select` 傳入的內容 |
 | `Result`、`Box`、`Section`、`Note` | `arrange` 的結果 |
+| `Option`、`Choice`、`Look` | 選項，以及依選項決定推桿怎麼畫 |
 | `Action`、`Change` | `change` 收到的動作與傳回的內容 |
 | `Text` | 多語言的文字 |
 | `Json` | `data` 與 `shared` 的內容，讀取前要自行檢查 |
@@ -103,19 +116,56 @@
 | `id` | 小寫英數與連字號，最多 32 個字，在同一個插件裡不重複。存檔用「插件的 `id`/排法的 `id`」找回排法與內容，兩者發布後都不可更改 |
 | `name` | 至少要有英文，其他語言沒寫時改用英文。`label` 也一樣 |
 | `icon` | 34 x 22 的 SVG path，畫成填滿的圖形 |
-| `options` | 選項，由主程式畫在「總覽排法」裡 |
+| `options` | 選項，由主程式畫在排法面板與工具列，見「選項」 |
+| `look` | 依選項決定推桿怎麼畫，見「推桿的對齊與高度」 |
+| `pads` | 自己決定自訂按鈕區的位置，見「自訂按鈕區」 |
 | `select` | 挑選各群組要顯示的推桿，見「挑選推桿」 |
-| `edit` | 編輯版面與折疊時支援的動作，見[編輯總覽排法](layout-plugins-editing.md) |
-| `actions` | 排法自己的動作，見[編輯總覽排法](layout-plugins-editing.md)的「自己的動作」 |
-| `usesFaderHeight` | 是否顯示「推桿高度」。不適用時固定當成自動高度 |
+| `edit` | 編輯版面與折疊時支援的動作，見[編輯排法](layout-plugins-editing.md) |
+| `actions` | 排法自己的動作，見[編輯排法](layout-plugins-editing.md)的「自己的動作」 |
 
-只有 `api`、`id`、`name`、`icon`、`usesFaderHeight` 與 `arrange` 一定要寫。
+只有 `api`、`id`、`name`、`icon` 與 `arrange` 一定要寫。
 
+### 選項
+
+主程式只依宣告畫出選項並存檔，不認得它們的意思。方向、推桿高度與對齊也是一般的選項，需要時由排法自己宣告；每種排法各記一份。
 選項有三種，值從 `input.options` 取得，已經補上預設值並檢查過：
 
 - `choice`：從 `choices` 選一個，值是文字。每個選擇可以加上 `note`，選中時顯示在下方。
 - `toggle`：開或關。
 - `number`：`min` 到 `max` 的數字，用拉桿調整。
+  - `unit` 接在數字後面，例如 `px`。
+  - `auto` 是勾選框的文字，加上後值也可以是 `'auto'`。
+  - `measure: 'faderHeight'` 讓拉桿在自動時從畫面上量到的推桿高度開始。
+
+每種選項都可以加上：
+
+| 欄位 | 內容 |
+|---|---|
+| `bar` | `true` 也放在工具列，`'edit'` 只在編輯版面時放。放不下時先收起來，所以重要的說明不要只放在那裡；排法面板一定會列出 |
+| `when` | 其他選項是這些值時才列出，例如 `{ direction: 'vertical' }`。沒列出時仍保留原本的值 |
+
+`choice` 的每個選擇都有 `icon` 時只顯示圖示，文字改成提示。`icon` 是 16 x 16 的 SVG path，用線條畫。
+
+內建排法的方向、推桿高度與對齊用 `ui/layout-plugins/kit/options.ts` 的 `direction`、`faderHeight` 與 `faderAlign` 產生，可以照著寫，或打包進自己的檔案。
+
+### 推桿的對齊與高度
+
+`look(options)` 依選項傳回群組裡的推桿怎麼畫，在 `arrange` 之前執行，`forms` 的大小依它計算。沒寫的欄位用預設值：
+
+| 欄位 | 內容 | 預設 |
+|---|---|---|
+| `form` | 隱藏的群組在編輯版面時，以及改用備用的排法時，用哪一種呈現方式 | `rows` |
+| `align` | 直向的推桿在群組裡靠哪一邊：`left`、`center`、`right` | `center` |
+| `faderHeight` | `form` 那一種推桿固定多高 (px)：直向是操作區，橫向是整列。null 是依空間調整 | null |
+
+```js
+look: ({ direction, height }) => ({
+  form: direction === 'vertical' ? 'strips' : 'rows',
+  faderHeight: height === 'auto' ? null : height,
+})
+```
+
+使用者固定高度時，`arrange` 不要再把群組拉高，否則外框會多出空白。
 
 ## 排列
 
@@ -125,10 +175,10 @@
 |---|---|
 | `area` | 看得到的區域。結果可以比它高，畫面會捲動；不能比它寬 |
 | `gap` | 群組之間要留的間距 |
-| `direction` | 狀態列選的方向 |
-| `fixedHeight` | 使用者固定了推桿高度，這時不要把群組拉高 |
+| `options` | 使用者選的選項，已經補上預設值 |
 | `groups` | 要排的群組，依輸出的順序。可能是空的 |
 | `shared` | 上次替整個排法存的內容，沒有時是 null |
+| `pads` | 自訂按鈕區需要的大小，見「自訂按鈕區」；其他時候是 null |
 
 編輯版面時會列出隱藏的群組，它們不會傳進來；主程式把它們接在結果的下面。
 
@@ -201,7 +251,7 @@ select({ groups }) {
 }
 ```
 
-- 傳入 `direction`、`options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
+- 傳入 `options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
 - 傳回群組的 `id` 對應推桿的 `id`，畫面依這個順序顯示。
 - 只能列那個群組的 `faders` 裡有的，不可重複，至少一支。不符合的群組改用預設的，其他群組照用，並提示一次。
 - 執行的順序固定是 `select`、計算 `forms`、`arrange`。`arrange` 與 `change` 的 `group.faders` 仍是全部，`group.shown` 是目前顯示的 `id`。
@@ -249,7 +299,24 @@ note: { text: { en: 'Click a group on the left to open it here', 'zh-TW': '點�
 - 排法量不到文字的大小，所以區域要留得比文字大：字級是 14px，一行高 21px。放不下時就不要寫。
 - 內容比畫面高時會捲動。要一開始就看得到，就放在 `area.height` 以內。
 - 不要改用沒有群組的 `sections`：它有外框與標題，看起來像空的群組。
-- 不能移動與縮放的原因用 `locked`，見[編輯總覽排法](layout-plugins-editing.md) 的「目前不能移動與縮放」。
+- 不能移動與縮放的原因用 `locked`，見[編輯排法](layout-plugins-editing.md) 的「目前不能移動與縮放」。
+
+### 自訂按鈕區
+
+自訂按鈕區預設由主程式放在主畫面的下方。寫上 `pads: 'own'` 後改由排法決定位置，和群組一起捲動：
+
+```js
+pads: 'own',
+arrange({ area, gap, pads, groups }) {
+  // …排好群組，y 是下一列的位置
+  if (!pads) return { height: y, boxes }
+  return { height: y + pads.height, boxes, pads: { x: 0, y, width: area.width, height: pads.height } }
+},
+```
+
+- 沒有按鈕時 `input.pads` 是 null，不必傳回位置。
+- 寬高不小於 `input.pads`；區域比它窄時，寬度可以縮到區域的寬度。
+- 不超出區域與 `height`，也不和群組、區塊或說明文字重疊。
 
 ### 結果的規則
 
@@ -257,7 +324,7 @@ note: { text: { en: 'Click a group on the left to open it here', 'zh-TW': '點�
 - 不重疊，不超出左右邊界，也不高過 `height`。
 - 寬高不小於 `min`。區域比 `min.width` 還窄時，寬度可以縮到區域的寬度。
 - 數字都是有限的。
-- 有 `sections` 時，符合「分區」的規則；有 `note` 時，符合「說明文字」的規則。
+- 有 `sections` 時，符合「分區」的規則；有 `note` 時，符合「說明文字」的規則；有 `pads` 時，符合「自訂按鈕區」的規則。
 
 結果不符合、拋出錯誤，或 `select`、`arrange` 其中一次超過 500 毫秒時，主程式改用自己的備用排法顯示並提示一次。使用者的設定與排法存的內容都不會改變。算太久的排法在重新載入畫面前不再執行。
 

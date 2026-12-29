@@ -13,7 +13,19 @@ function install(cells: LayoutPlugin) {
     id,
     name: { en: name },
     icon: '',
-    usesFaderHeight: false,
+    options: [
+      {
+        key: 'direction',
+        label: { en: 'Direction', 'zh-TW': '方向' },
+        type: 'choice',
+        choices: [
+          { value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向' } },
+          { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向' } },
+        ],
+        default: 'horizontal',
+      },
+    ],
+    look: ({ direction }) => ({ form: direction === 'vertical' ? 'strips' : 'rows' }),
     arrange,
   })
   window.extraLayouts = [
@@ -25,8 +37,8 @@ function install(cells: LayoutPlugin) {
       },
     },
     {
-      ...failing('test-hooks', 'Hooks', ({ area, direction, gap, groups }) => {
-        const form = direction === 'vertical' ? 'strips' : 'rows'
+      ...failing('test-hooks', 'Hooks', ({ area, options, gap, groups }) => {
+        const form = options.direction === 'vertical' ? 'strips' : 'rows'
         const boxes: Record<string, Box> = {}
         let y = 0
         for (const { id, forms } of groups) {

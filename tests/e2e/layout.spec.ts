@@ -40,13 +40,13 @@ for (const language of LANGUAGES) {
       for (const view of ['single', 'overview'] as const) {
         for (const direction of ['vertical', 'horizontal'] as const) {
           await page.evaluate(
-            ([v, d]) => window.panel.updateSettings({ view: v, directions: { [v]: d } }),
+            ([v, d]) => window.useView(v, d),
             [view, direction] as const,
           )
           await expect.poll(() => findProblems(page), `${width} ${view} ${direction}`).toEqual([])
         }
       }
-      await page.evaluate(() => window.panel.updateSettings({ view: 'single' }))
+      await page.evaluate(() => window.useView('single'))
       await panel.channel('dac').locator('[data-title-text]').locator('..').click()
       await expect.poll(() => findProblems(page), `${width} 右鍵選單`).toEqual([])
       await page.locator('[data-opens=messages]').click()
@@ -109,7 +109,7 @@ for (const language of LANGUAGES) {
 test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且不重疊', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ view: 'overview' })
+    window.useView('overview')
     for (const id of ['ws', 'ws2', 'ws3']) window.panel.chooseMenuItem(id, `option\nwindows/spatial-${id}\ndolby`)
     window.panel.chooseMenuItem('ws', 'option\nwindows/communications\nws')
   })
@@ -143,7 +143,7 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
 test('群組變窄_標籤依序只留圖示，提示保留完整名稱', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ view: 'overview' })
+    window.useView('overview')
     window.panel.chooseMenuItem('ws', 'option\nwindows/spatial-ws\ndolby')
   })
   await chooseLayout(page, 1)
@@ -204,7 +204,7 @@ test('按鈕文字太長_縮小顯示的字，視窗放大後恢復', async ({ p
 })
 
 test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
-  await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+  await page.evaluate(() => window.useView('overview'))
   await chooseLayout(page, 3)
   await page.setViewportSize({ width: 940, height: 640 })
   const name = panel.channel('f1').locator('[data-title-text]')
@@ -216,7 +216,8 @@ test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
 test('總覽橫向每列 3 組_預設視窗看得到名稱，更窄時一起只留圖示', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ view: 'overview', title: 'both' })
+    window.panel.updateSettings({ title: 'both' })
+    window.useView('overview')
   })
   await chooseLayout(page, 3)
   /** 名稱的顯示數量，以及被截斷或超出群組的地方。改變大小後要等畫面重新量測。 */
@@ -254,7 +255,7 @@ test('只用鍵盤_能走到每一種操作', async ({ page }) => {
     )
   }
   const channel = ['slider', '麥克風', '麥克風 dB', '麥克風 靜音', '麥克風 獨奏']
-  const others = ['tab', '所有輸出靜音', '總覽', '橫向', '編輯版面', '設定', '訊息']
+  const others = ['tab', '所有輸出靜音', '填滿空間', '橫向', '排法與選項', '編輯版面', '設定', '訊息']
   for (const target of [...channel, ...others]) expect([...reached]).toContain(target)
 })
 
@@ -272,7 +273,7 @@ test.describe('沒有聲音時', () => {
               await page.evaluate(
                 ([s, v, d]) => {
                   window.useStyle(s, { channels: 'split' })
-                  window.panel.updateSettings({ view: v, directions: { [v]: d } })
+                  window.useView(v, d)
                 },
                 [style, view, direction] as const,
               )

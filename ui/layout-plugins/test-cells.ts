@@ -24,11 +24,11 @@ export function createTestCells(): LayoutPlugin {
     return { x: clamp(x, 0, COLUMNS - wide), y: clamp(y, 0, 200), w: wide, h: clamp(h, 2, 40), vertical }
   }
 
-  function cellOf({ groups, direction, options }: Input, index: number): Cell {
+  function cellOf({ groups, options }: Input, index: number): Cell {
     const saved = groups[index].data as Partial<Cell> | null
     if (saved && [saved.x, saved.y, saved.w, saved.h].every(Number.isFinite)) return inside(saved as Cell)
     const place = options.reverse ? groups.length - 1 - index : index
-    return { x: 0, y: place * 9, w: COLUMNS, h: 8, vertical: direction === 'vertical' }
+    return { x: 0, y: place * 9, w: COLUMNS, h: 8, vertical: options.direction === 'vertical' }
   }
 
   return {
@@ -37,11 +37,15 @@ export function createTestCells(): LayoutPlugin {
     name: { en: 'Cells', 'zh-TW': '測試格子' },
     icon: 'M1 1h32v20H1z',
     options: [
+      {
+        key: 'direction', label: { en: 'Direction', 'zh-TW': '方向' }, type: 'choice', default: 'horizontal', bar: true,
+        choices: [{ value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向' } }, { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向' } }],
+      },
       { key: 'reverse', label: { en: 'Reverse', 'zh-TW': '反過來' }, type: 'toggle', default: false },
       { key: 'indent', label: { en: 'Indent', 'zh-TW': '內縮' }, type: 'number', min: 0, max: 40, step: 10, default: 0 },
     ],
     edit: { move: 'free', resize: true, direction: true, reset: true },
-    usesFaderHeight: false,
+    look: ({ direction }) => ({ form: direction === 'vertical' ? 'strips' : 'rows' }),
 
     arrange(input) {
       const { area, gap, groups, shared, options } = input

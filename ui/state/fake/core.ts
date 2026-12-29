@@ -246,7 +246,7 @@ export class FakeCore implements Connection {
     const { groups, faders, pads, options, scenes, layoutShared, settings } = this.#state
     const each = <T, R>(items: Record<string, T>, pick: (item: T) => R) =>
       Object.fromEntries(Object.entries(items).map(([id, item]) => [id, pick(item)]))
-    const { layout, layoutOptions, directions, heights, align, outputPosition, outputListWidth } = settings
+    const { layout, layoutOptions } = settings
     return structuredClone({
       groupOrder: this.#groupOrder,
       order: Object.fromEntries(this.#order),
@@ -265,7 +265,7 @@ export class FakeCore implements Connection {
       scenes,
       captured: [...this.#scenes].map(([id, plan]) => [id, [...plan]] as const),
       layoutShared,
-      settings: { layout, layoutOptions, directions, heights, align, outputPosition, outputListWidth },
+      settings: { layout, layoutOptions },
     })
   }
 
@@ -1398,10 +1398,8 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { directions, heights, image, layoutOptions, styleOptions, summaries, ...rest } = change
+      const { image, layoutOptions, styleOptions, summaries, ...rest } = change
       Object.assign(settings, rest)
-      Object.assign(settings.directions, directions)
-      Object.assign(settings.heights, heights)
       Object.assign(settings.image, image)
       Object.assign(settings.summaries, summaries)
       for (const [saved, changed] of [[settings.layoutOptions, layoutOptions], [settings.styleOptions, styleOptions]] as const) {

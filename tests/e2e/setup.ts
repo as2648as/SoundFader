@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { pathToFileURL } from 'node:url'
 import { PREVIEW_FILE } from '../../scripts/build-preview.ts'
+import type { Direction, OptionValue } from '../../ui/layout-plugins/api.ts'
 import type { StillLevels } from '../../ui/state/fake/core.ts'
 
 /** 訊息顯示的時間固定，截圖才會相同。 */
@@ -15,11 +16,34 @@ declare global {
   interface Window {
     /** 等教學出現，再按幾次「下一步」。 */
     tourStep: (presses: number) => Promise<void>
+    /** 選一種排法並改它的選項；沒寫插件時是內建的。 */
+    useLayout: (layout: string, options?: Record<string, OptionValue>) => void
+    /**
+     * 一次看一個輸出，或群組並列。並列時沿用目前的排法，目前是單一輸出時用填滿空間；
+     * 方向由每種排法各記一份，並列的一起改，換排法時才會相同。
+     */
+    useView: (view: 'single' | 'overview', direction?: Direction) => void
   }
 }
 
 /** 開啟只有介面的預覽頁，並等到畫面出現。 */
 export async function openPanel(page: Page, levels: StillLevels = {}) {
+  await page.addInitScript(() => {
+    const SINGLE = 'soundfader.layouts/single'
+    window.useLayout = (layout, options = {}) => {
+      const id = layout.includes('/') ? layout : `soundfader.layouts/${layout}`
+      window.panel.updateSettings({ layout: id, layoutOptions: { [id]: options } })
+    }
+    window.useView = (view, direction) => {
+      if (view === 'single') return window.useLayout('single', direction && { direction })
+      const { panel } = window
+      const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== SINGLE && options?.some(({ key }) => key === 'direction'))
+      panel.updateSettings({
+        layout: panel.settings.layout === SINGLE ? 'soundfader.layouts/fill' : panel.settings.layout,
+        layoutOptions: direction ? Object.fromEntries(turning.map(({ id }) => [id, { direction }])) : {},
+      })
+    }
+  })
   await page.addInitScript(() => {
     window.tourStep = async (presses) => {
       // 位置在下一次繪製時才量得到

@@ -1,11 +1,11 @@
 # 寫一種自由移動與縮放的排法
 
 - 目的：做出使用者可以拖曳群組、調整大小的排法，並在折疊、縮放視窗與更新版本後保留使用者排的位置。
-- 前置條件：照[寫一種總覽排法](layout-plugins.md)的「建立、檢查與加入」做過一次，知道 `arrange` 的規則。
+- 前置條件：照[寫一種排法](layout-plugins.md)的「建立、檢查與加入」做過一次，知道 `arrange` 的規則。
 - 步驟一覽：決定存什麼 → 從存的內容算出位置 → 處理編輯動作 → 測試
 - 完成後的結果：`pnpm check:plugin` 顯示「結果：排法可以使用」，拖曳後折疊再展開會回到原位。
 
-動作的欄位與保存的限制見[編輯總覽排法](layout-plugins-editing.md)。這裡說明怎麼把它們組合起來。
+動作的欄位與保存的限制見[編輯排法](layout-plugins-editing.md)。這裡說明怎麼把它們組合起來。
 
 ## 完整的範例
 
@@ -41,7 +41,7 @@ function place(input) {
   const pitch = (area.width + gap) / COLUMNS
   const cells = groups.map((group, order) => {
     const saved = read(group.data)
-    const form = (saved?.direction ?? input.direction) === 'vertical' ? 'strips' : 'rows'
+    const form = (saved?.direction ?? 'horizontal') === 'vertical' ? 'strips' : 'rows'
     const { min, natural } = group.forms[form]
     const full = Math.max(min.height, saved?.height ?? natural.height)
     return {
@@ -89,7 +89,6 @@ const board = {
   name: { en: 'Free board', 'zh-TW': '自由擺放' },
   icon: 'M1 1h18v9H1zM22 1h11v13H22zM1 13h11v8H1z',
   edit: { move: 'free', resize: true, direction: true, reset: true },
-  usesFaderHeight: false,
 
   arrange(input) {
     const { boxes } = place(input)
@@ -160,8 +159,8 @@ export default [board]
 | 視窗會改變大小 | 水平方向存第幾欄與占幾欄，不存 px；`arrange` 再依 `area.width` 換算 |
 | 群組會折疊 | 存展開時的高度，另外存調整當下看到的高度，見「折疊後還原」 |
 | 之後會改格式 | 每一份都寫 `version`，見「資料的版本」 |
-| 群組會增加 | 沒有存過的排在最下面，不改變其他群組。第一次調整就把全部群組的位置一起存，見[編輯總覽排法](layout-plugins-editing.md)的「第一次使用」 |
-| 重新開始時有群組隱藏 | 它的舊內容清不掉，見[編輯總覽排法](layout-plugins-editing.md)的「重新開始」 |
+| 群組會增加 | 沒有存過的排在最下面，不改變其他群組。第一次調整就把全部群組的位置一起存，見[編輯排法](layout-plugins-editing.md)的「第一次使用」 |
+| 重新開始時有群組隱藏 | 它的舊內容清不掉，見[編輯排法](layout-plugins-editing.md)的「重新開始」 |
 | 隱藏或裝置不在的群組再出現 | 它的內容仍是舊的，可能和現在的重疊，由 `arrange` 推開 |
 
 `shared` 放不屬於單一群組的內容，例如範例的「最後移動的是哪一個」。它記的群組可能已經不在，找不到時要當成沒有記。
@@ -171,7 +170,7 @@ export default [board]
 - 拖曳途中，主程式每移動一次就執行 `change`，再把結果交給 `arrange` 顯示，放開後才存檔。`input` 一直是拖曳開始時的，所以不用記住途中的狀態。
 - `move` 的 `x`、`y` 是群組的左上角被拖到哪裡，要自己對齊格線。主程式在 `arrange` 給的位置畫出放開後會放在哪裡。
 - 位置被佔用時，決定由誰讓開。範例由上往下放，拖曳的那個優先，其他的往下推。
-- 縮放時，`resize` 的寬高從目前的外框算起。外框可能比格子小時，不能直接換算成格數，見[編輯總覽排法](layout-plugins-editing.md)的「縮放」。
+- 縮放時，`resize` 的寬高從目前的外框算起。外框可能比格子小時，不能直接換算成格數，見[編輯排法](layout-plugins-editing.md)的「縮放」。
 - 拖回原位時可以傳回 `{}` 或相同的內容。傳回 `{}` 不會存檔。
 - 方向鍵每按一次執行一次 `step`，並馬上存檔；下一次的 `input` 已經包含上一次的結果。擋到群組時要和它互換先後：往上只移一格會被推回原位，往下只移一格會一直推著下面的群組走，永遠過不去。兩個群組的位置都要改，更下面的群組才會留在原位。
 - 格線要和位置的算法一致：第 `n` 欄的左邊是 `n * (area.width + gap) / columns`，第 `n` 列的上緣是 `n * (rowHeight + gap)`。
@@ -240,11 +239,10 @@ function read(data) {
    const input = (groups, shared = null) => ({
      area: { width: 1190, height: 700 },
      gap: 10,
-     direction: 'horizontal',
-     fixedHeight: false,
      options: {},
      groups,
      shared,
+     pads: null,
    })
    /** 和主程式一樣，存檔後再讀回來；`folded` 是之後折疊的群組。 */
    const after = (before, { data = {}, shared = before.shared }, folded = []) =>
@@ -274,8 +272,8 @@ function read(data) {
 
 3. 在預覽裡實際拖曳。預覽用假資料，不會碰到電腦的聲音，存檔後畫面會自動更新：
    - 暫時把排法加到 `plugins/layouts/layouts.ts` 的清單，執行 `pnpm dev:ui`，再開啟 `http://localhost:1420/preview.html`。
-   - 切換到總覽，在工具列的「總覽排法」選它，再按「編輯版面」。
+   - 在工具列的排法面板選它，再按「編輯版面」。
    - 確認滑鼠拖曳、右下角縮放、方向鍵、Shift 加方向鍵、Esc 取消與「重新開始排列」。
-   - 試過後把清單改回來。要成為內建排法時，照[編輯總覽排法](layout-plugins-editing.md)的「內建排法」。
+   - 試過後把清單改回來。要成為內建排法時，照[編輯排法](layout-plugins-editing.md)的「內建排法」。
 
 4. 在 SoundFader 裡確認。使用獨立的設定與假的 Matrix，就不會影響使用中的聲音，指令見[開發說明](development.md)的「執行」。從「設定 → 加入插件」加入資料夾並選用。

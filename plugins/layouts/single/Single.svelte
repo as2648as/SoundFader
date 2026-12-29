@@ -16,7 +16,7 @@
 
   const group = $derived(host.groups.find(({ id }) => id === host.selected))
   const direction = $derived(options.direction as Direction)
-  const align = $derived(options.align as GroupPart['align'])
+  const align = $derived(options.faderAlign as GroupPart['align'])
   const position = $derived(options.outputs as Parameters<typeof placementFor>[0])
   const placement = $derived(group && panelWidth !== undefined ? placementFor(position, panelWidth) : null)
   const side = $derived(position === 'right' ? 'right' : 'left')
@@ -50,7 +50,6 @@
         {#if group}
           <div
             class="view"
-            data-mode="single"
             {@attach fromAction(host.parts.group, () => ({ id: group.id, direction, place: 'single' as const, align }))}
             {@attach fromAction(host.parts.scroll, () => ({ fade: true }))}
           ></div>

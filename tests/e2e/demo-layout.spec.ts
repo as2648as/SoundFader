@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
 import { openWithExternal } from './fake-layouts.ts'
-import { arranged, card, expect, findProblems, overview, test } from './fixtures.ts'
+import { arranged, card, expect, findProblems, openLayouts, overview, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -45,7 +45,7 @@ test('加入常用、折疊與清空常用_分成兩區，一次只展開一組�
   await expect(page.locator('.card:not([data-folded])')).toHaveCount(1)
   await expect(card(page, 'win')).not.toHaveAttribute('data-folded')
 
-  await page.getByRole('button', { name: '總覽排法' }).click()
+  await openLayouts(page)
   await page.getByRole('button', { name: '清空常用' }).click()
   await expect(page.locator('[data-section]')).toHaveCount(0)
 })

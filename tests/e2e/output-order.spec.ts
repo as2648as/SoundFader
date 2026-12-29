@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 const place = (page: Page, outputPosition: 'auto' | 'top' | 'left') =>
-  page.evaluate((to) => window.panel.updateSettings({ outputPosition: to }), outputPosition)
+  page.evaluate((to) => window.useLayout('single', { outputs: to }), outputPosition)
 
 /** 按住一個輸出，移到另一個輸出裡靠後面的位置。 */
 async function dragPast(page: Page, from: string, to: string) {

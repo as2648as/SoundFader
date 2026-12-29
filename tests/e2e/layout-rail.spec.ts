@@ -1,6 +1,6 @@
 /** 內建的「固定側欄」：逐一折疊、說明、面板與編輯。只看計算的部分在 plugins/layouts/layouts.test.ts。 */
 import type { Page } from '@playwright/test'
-import { card, chooseLayout, drag, expect, findProblems, grip, overview, places, test } from './fixtures.ts'
+import { card, chooseLayout, drag, expect, findProblems, grip, layoutsPopup, overview, places, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -95,15 +95,15 @@ for (const [width, height] of [[1180, 800], [620, 428], [400, 428]] as const) {
     await overview(page, 'vertical')
     await foldAll(page)
     await page.locator('[data-opens=layout]').press('Enter')
-    const popup = page.getByRole('group', { name: '總覽排法' })
+    const popup = layoutsPopup(page)
     const focusTo = async (name: string) => {
-      const button = popup.getByRole('button', { name })
-      for (let presses = 0; presses < 12 && !(await button.evaluate((one) => one === document.activeElement)); presses++) await page.keyboard.press('Tab')
+      const button = popup.getByRole('button', { name, exact: true })
+      for (let presses = 0; presses < 30 && !(await button.evaluate((one) => one === document.activeElement)); presses++) await page.keyboard.press('Tab')
       await expect(button).toBeFocused()
       await expect(button).toBeInViewport({ ratio: 1 })
       return button
     }
-    await popup.getByRole('button', { name: '靠左貼齊' }).focus()
+    await popup.getByRole('button', { name: '靠左貼齊', exact: true }).focus()
     const choice = await focusTo('固定側欄')
     await page.keyboard.press('Enter')
     await expect(choice).toHaveAttribute('aria-pressed', 'true')
@@ -111,7 +111,7 @@ for (const [width, height] of [[1180, 800], [620, 428], [400, 428]] as const) {
     await focusTo('右側')
     await page.keyboard.press('Space')
     const { layout, layoutOptions } = (await panel.core()).settings
-    expect([layout, layoutOptions]).toEqual(['soundfader.layouts/rail', { 'soundfader.layouts/rail': { side: 'right' } }])
+    expect([layout, layoutOptions['soundfader.layouts/rail']]).toEqual(['soundfader.layouts/rail', { direction: 'vertical', side: 'right' }])
     // 視窗太窄時側欄在上面，左右沒有差別
     if (width > 400) await expect(note(page)).toHaveText('點右側的群組，展開到這裡')
     expect(await findProblems(page)).toEqual([])

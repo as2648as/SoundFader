@@ -202,14 +202,14 @@
 | `place` | 位置 |
 |---|---|
 | `single` | 單一輸出，空間最大 |
-| `group` | 總覽的群組 |
+| `group` | 群組並列的排法 |
 | `folded` | 折疊後只剩總輸出的群組。橫向時名稱已經在群組標題，不必再畫 |
 | `line` | 側欄裡更矮的一行，只有橫向，其他和 `folded` 相同 |
 
 依寬度改變排列時，用主程式的容器：
 
 - `@container content`：單一輸出的內容區。
-- `@container card`：總覽的一個群組。
+- `@container card`：群組並列時的一個群組。
 - `@container panel (height < 520px)`：視窗很矮。
 
 主程式提供的 CSS 變數：

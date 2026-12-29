@@ -26,6 +26,8 @@
   const MISSING_FRAMES = 60
 
   let wanted = $state<Step>(ORDER[0])
+  /** 只有部分排法有切換輸出的地方；教學中途也可能換排法。 */
+  let hasOutputs = $state(false)
   let gone = $state.raw<ReadonlySet<Step>>(new Set())
   /** 第一步圈住的推桿。 */
   let faderId = $state<string | null>(null)
@@ -51,7 +53,7 @@
     const exists: Record<Step, boolean> = {
       fader: channels.length > 0,
       apps: automatic !== undefined,
-      outputs: hasFaders && panel.groups.length > 1,
+      outputs: hasOutputs && hasFaders && panel.groups.length > 1,
       view: true,
       edit: true,
       settings: true,
@@ -65,10 +67,6 @@
 
   $effect(() => {
     wanted = step
-  })
-  // 這兩步的目標只在單一輸出看得到
-  $effect(() => {
-    if (step === 'outputs' || step === 'apps') untrack(() => panel.showView('single'))
   })
   $effect(() => {
     const id = automatic?.id
@@ -98,8 +96,6 @@
       // 展開的清單在外框以外
       case 'outputs':
         return findAll('[data-tour=outputs], [data-tour=outputs] [data-popup]')
-      case 'view':
-        return findAll('footer [role=group]')
       default:
         return findAll(`[data-tour=${step}]`)
     }
@@ -125,6 +121,8 @@
 
   function arrange() {
     if (!card) return
+    // 排法還在載入時先不判斷，步驟數才不會變來變去
+    if (!panel.layoutPending) hasOutputs = root.querySelector('[data-tour=outputs]') !== null
     const targets = targetsOf(step)
     const isNew = entered !== step
     if (isNew) targets[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })

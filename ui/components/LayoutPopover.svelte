@@ -1,77 +1,57 @@
+<!-- 工具列打開的排法面板：選排法、釘選、改選項與執行動作 -->
 <script lang="ts">
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Action, Layout, OptionValue } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
-  import { HEIGHT_RANGE } from '../layout/overview.ts'
-  import type { Direction } from '../state/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
+  import LayoutOptions from './LayoutOptions.svelte'
 
   interface Props {
     layouts: readonly Layout[]
-    /** 目前的排法。 */
+    /** 目前的排法；沒有排法可以用時是備用的，不在 `layouts` 裡。 */
     layout: Layout
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
-    direction: Direction
-    /** null 是自動填滿視窗。 */
-    height: number | null
-    /** 量出畫面上實際的高度；自動時作為拉桿的起點。 */
+    pinned: readonly string[]
+    /** 提供目前的排法的插件。 */
+    source: string | null
+    /** 量出畫面上推桿的高度。 */
     measure: () => number
     onlayout: (id: string) => void
+    onpin: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
-    onheight: (height: number | null) => void
     /** 執行排法的動作。 */
     onaction: (action: Action) => void
     /** 編輯版面時才能重新開始排列。 */
     editing: boolean
   }
 
-  let { layouts, layout, options, direction, height, measure, onlayout, onoption, onheight, onaction, editing }: Props = $props()
+  let { layouts, layout, options, pinned, source, measure, onlayout, onpin, onoption, onaction, editing }: Props = $props()
 
-  let measured = $state(untrack(() => measure()))
+  let faderHeight = $state(untrack(() => measure()))
 
   // 換排法、方向或改回自動後，等畫面重新排好再量
   $effect(() => {
-    void [layout, options, direction, height === null]
-    const frame = requestAnimationFrame(() => (measured = measure()))
+    void [layout, options]
+    const frame = requestAnimationFrame(() => (faderHeight = measure()))
     return () => cancelAnimationFrame(frame)
   })
 
-  const range = $derived(HEIGHT_RANGE[direction])
   const actions = $derived((layout.actions ?? []).filter(({ scope }) => scope === 'overview'))
-  /** 自己畫的排法不使用全域的推桿高度，也沒有主程式的編輯動作。 */
-  const arranged = $derived('arrange' in layout ? layout : null)
-  const canReset = $derived(editing && arranged?.edit?.reset)
-  const shown = $derived(height ?? Math.min(range[1], Math.max(range[0], Math.round(measured))))
+  const canReset = $derived(editing && 'arrange' in layout && layout.edit?.reset)
 </script>
 
-<div class="popup scroll" data-popup role="group" aria-label={t('overviewLayout')}>
-  <div class="header">{t('overviewLayout')}</div>
+<div class="popup scroll" data-popup role="group" aria-label={t('ability.layouts')}>
+  <div class="header">
+    <span>{t('ability.layouts')}</span>
+    {#if layouts.length > 0}<small>{t('pinHint')}</small>{/if}
+  </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
+    <div class="options"><LayoutOptions {layout} {options} {faderHeight} {onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {options} {onlayout} {onoption} />
-  {/if}
-
-  {#if arranged?.usesFaderHeight}
-    <div class="header"><span>{t('faderHeight')}</span><span>{shown} px</span></div>
-    <input
-      type="range"
-      min={range[0]}
-      max={range[1]}
-      value={shown}
-      aria-label={t('faderHeight')}
-      oninput={(event) => onheight(event.currentTarget.valueAsNumber)}
-    />
-    <label class="check">
-      <input
-        type="checkbox"
-        checked={height === null}
-        onchange={(event) => onheight(event.currentTarget.checked ? null : shown)}
-      />
-      {t('fillWindow')}
-    </label>
+    <LayoutChoices {layouts} {layout} {options} {pinned} {faderHeight} {onlayout} {onpin} {onoption} />
   {/if}
   {#if canReset || actions.length > 0}
     <div class="actions">
@@ -83,6 +63,7 @@
       {/if}
     </div>
   {/if}
+  {#if source}<small class="source">{t('layoutFrom', { plugin: source })}</small>{/if}
 </div>
 
 <style>
@@ -104,50 +85,38 @@
     overflow: hidden auto;
   }
 
-  .header {
-    display: flex;
-    justify-content: space-between;
-    margin: 10px 0 6px;
+  /* 浮動視窗的底色較亮，選中的也要跟著亮一點才看得出來 */
+  .popup :global(.segmented button[aria-pressed='true']) {
+    background: color-mix(in srgb, var(--text) 12%, transparent);
   }
 
-  .header:first-of-type {
-    margin-top: 0;
+  .header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
   }
 
   small {
     display: block;
     color: var(--dim);
+    font-size: 12px;
   }
 
-  input[type='range'] {
-    display: block;
-    width: 100%;
-    min-height: 24px;
-    margin-inline: 2px -2px;
-    padding: 0;
-    border: 0;
-    background: none;
-    accent-color: var(--live);
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    margin-block: 8px 0;
-    cursor: pointer;
-  }
-
-  input[type='checkbox'] {
-    width: 16px;
-    height: 16px;
-    min-height: 0;
-    accent-color: var(--live);
+  .options {
+    display: grid;
+    gap: 10px;
+    margin-top: 10px;
   }
 
   .actions {
     display: grid;
     gap: 6px;
     margin-top: 12px;
+  }
+
+  .source {
+    margin-top: 10px;
   }
 </style>

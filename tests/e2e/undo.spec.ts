@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { arranged, card, chooseLayout, drag, expect, grip, overview, painted, places, test } from './fixtures.ts'
+import { arranged, card, chooseLayout, drag, expect, grip, openLayouts, overview, painted, places, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -44,8 +44,8 @@ test('編輯中換排法、方向、折疊其他群組_每個動作一步並依�
   await overview(page, 'horizontal')
   await panel.startEditing()
   const start = await places(page)
-  await page.getByRole('button', { name: '總覽排法' }).click()
-  await page.getByRole('button', { name: '自由網格' }).click()
+  await openLayouts(page)
+  await page.getByRole('button', { name: '自由網格', exact: true }).click()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '直向', exact: true }).click()
   await arranged(page)
@@ -171,11 +171,17 @@ test('改變的地方目前看不到_復原後切換過去', async ({ panel, pag
   await page.keyboard.press('Control+z')
   await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
 
-  await page.getByRole('button', { name: '總覽', exact: true }).click()
+  await page.getByRole('button', { name: '填滿空間', exact: true }).click()
   await card(page, 'win').locator('h3').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '折疊群組' }).click()
   await page.getByRole('button', { name: '單一輸出' }).click()
+  await expect(card(page, 'win')).toHaveCount(0)
+  // 換排法本身是一步，先換回看得到折疊的排法
   await page.keyboard.press('Control+z')
+  await expect(card(page, 'win')).toBeVisible()
+  expect((await panel.core()).groups.win.folded).toBe(true)
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await panel.core()).groups.win.folded).toBe(false)
   await expect(card(page, 'win')).toBeVisible()
   expect((await panel.core()).groups.win.folded).toBe(false)
 })
@@ -231,7 +237,8 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
         await page.setViewportSize({ width, height: 520 })
         await page.evaluate(([l, v]) => {
           window.fakeCore.setWindows(true)
-          window.panel.updateSettings({ language: l, view: v })
+          window.panel.updateSettings({ language: l })
+          window.useView(v)
           window.panel.editor.enter()
         }, [language, view] as const)
         await painted(page)

@@ -1,5 +1,6 @@
 /** 折疊的群組排成側欄，展開的填滿其餘的空間。 */
 import type { Group, Input, Option } from '../../../ui/layout-plugins/api.ts'
+import { directionOf, heightOf } from '../../../ui/layout-plugins/kit/options.ts'
 import { itemsOf, type Boxes, type Item } from './flow.ts'
 import { stretch, type Space } from './stretch.ts'
 
@@ -21,11 +22,11 @@ export const SIDE: Option = {
 export const asideOf = ({ groups }: Input) => groups.filter(({ folded, forms }) => folded && forms.line)
 
 export function fillWith(
-  { area, gap, direction, fixedHeight }: Input,
+  { area, gap, options }: Input,
   groups: readonly Group[],
   space: Partial<Pick<Space, 'x' | 'y' | 'width' | 'height'>> = {},
 ): Boxes {
-  return stretch(groups, direction, { ...area, x: 0, y: 0, gap, fixedHeight, ...space })
+  return stretch(groups, directionOf(options), { ...area, x: 0, y: 0, gap, fixedHeight: heightOf(options) !== null, ...space })
 }
 
 /**

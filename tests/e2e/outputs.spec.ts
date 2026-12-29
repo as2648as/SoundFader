@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, painted, test } from './fixtures.ts'
+import { expect, openLayouts, painted, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 
@@ -15,12 +15,12 @@ const addManyOutputs = (page: Page) =>
   })
 
 const place = (page: Page, outputPosition: 'auto' | 'top' | 'left' | 'right') =>
-  page.evaluate((to) => window.panel.updateSettings({ outputPosition: to }), outputPosition)
+  page.evaluate((to) => window.useLayout('single', { outputs: to }), outputPosition)
 
 const width = (page: Page) => list(page).evaluate((element) => element.getBoundingClientRect().width)
 
 const savedWidth = (page: Page) =>
-  page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings.outputListWidth)
+  page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings.layoutOptions['soundfader.layouts/single']?.listWidth ?? 190)
 
 /** 按住分隔線左右拖曳；回傳放開的函式。 */
 async function dragEdge(page: Page, dx: number) {
@@ -77,25 +77,29 @@ test.describe('自動選用擺法', () => {
     await expect(list(page)).toBeVisible()
   })
 
-  test('總覽_不顯示清單、選擇列與輸出位置按鈕', async ({ page }) => {
+  test('群組並列的排法_不顯示清單、選擇列與輸出位置', async ({ page }) => {
     await page.setViewportSize({ width: 1180, height: 700 })
-    await page.getByRole('button', { name: '總覽' }).click()
+    await page.getByRole('button', { name: '填滿空間' }).click()
     await expect(page.getByRole('heading', { name: 'Topping DAC' })).toBeVisible()
     await expect(list(page)).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '輸出位置' })).toHaveCount(0)
+    const popup = await openLayouts(page)
+    await expect(popup.getByRole('group', { name: '方向' })).toBeVisible()
+    await expect(popup.getByRole('group', { name: '輸出位置' })).toHaveCount(0)
     await page.setViewportSize({ width: 620, height: 700 })
     await expect(picker(page)).toHaveCount(0)
   })
 
-  test('從下方工具列改成右側_清單移到內容區右邊並存檔', async ({ page }) => {
+  test('從排法面板改成右側_清單移到內容區右邊並存檔', async ({ page }) => {
     await page.setViewportSize({ width: 620, height: 640 })
-    await page.getByRole('button', { name: '輸出位置' }).click()
-    await page.getByRole('button', { name: '右側', exact: true }).click()
+    const position = (await openLayouts(page)).getByRole('group', { name: '輸出位置' })
+    await expect(position.getByRole('button', { name: '自動', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await position.getByRole('button', { name: '右側', exact: true }).click()
+    await expect(position.getByRole('button', { name: '右側', exact: true })).toHaveAttribute('aria-pressed', 'true')
     const left = (selector: string) => page.locator(selector).evaluate((element) => element.getBoundingClientRect().left)
     await expect(list(page)).toBeVisible()
     expect(await left('.list')).toBeGreaterThan(await left('.content'))
     const saved = await page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
-    expect(saved.outputPosition).toBe('right')
+    expect(saved.layoutOptions).toEqual({ 'soundfader.layouts/single': { outputs: 'right' } })
   })
 })
 
@@ -128,7 +132,7 @@ test.describe('清單', () => {
     await expect(page.locator('.list .name')).toHaveText(names)
     await place(page, 'top')
     await expect(page.locator('.tabs .name')).toHaveText(names)
-    await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+    await page.evaluate(() => window.useView('overview'))
     await expect(page.locator('.group-title h3 > span')).toHaveText(names)
   })
 
@@ -360,12 +364,12 @@ test.describe('放得下', () => {
         for (const w of [400, 520, 620, 819, 820, 1180]) {
           await page.setViewportSize({ width: w, height: 520 })
           for (const direction of ['vertical', 'horizontal'] as const) {
-            await page.evaluate((d) => window.panel.updateSettings({ directions: { single: d } }), direction)
+            await page.evaluate((d) => window.useView('single', d), direction)
             expect(await findOverflow(page), `${position} ${w} ${direction}`).toEqual([])
           }
         }
         await page.setViewportSize({ width: 400, height: 520 })
-        await page.locator('[data-opens=position]').click()
+        await page.locator('[data-opens=layout]').click()
         expect(await findOverflow(page), `${position} 說明`).toEqual([])
         await page.keyboard.press('Escape')
       }

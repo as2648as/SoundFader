@@ -1,7 +1,8 @@
-import type { Direction, Form, LayoutPlugin } from '../layout-plugins/api.ts'
+import type { LayoutPlugin, Look, OptionValue } from '../layout-plugins/api.ts'
+import { direction, faderAlign, faderHeight, look } from '../layout-plugins/kit/options.ts'
 
-/** 還沒排好之前，以及備用排法使用的呈現方式。 */
-export const formFor = (direction: Direction): Form => (direction === 'vertical' ? 'strips' : 'rows')
+/** 讓備用的排法用這種呈現方式。 */
+export const fallbackOptions = (form: Look['form']): Record<string, OptionValue> => ({ direction: form === 'strips' ? 'vertical' : 'horizontal' })
 
 /**
  * 備用的排法：一個接一個放，放不下就換行。
@@ -13,9 +14,10 @@ export const FALLBACK_LAYOUT: LayoutPlugin = {
   name: { en: 'Basic' },
   icon: '',
   edit: { move: 'order' },
-  usesFaderHeight: true,
-  arrange({ area, gap, direction, groups }) {
-    const form = formFor(direction)
+  options: [direction('horizontal'), ...faderHeight(), faderAlign()],
+  look,
+  arrange({ area, gap, options, groups }) {
+    const form = look(options).form!
     const boxes: ReturnType<LayoutPlugin['arrange']>['boxes'] = {}
     let [x, y, bottom] = [0, 0, 0]
     for (const { id, forms } of groups) {

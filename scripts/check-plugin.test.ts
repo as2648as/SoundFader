@@ -9,7 +9,7 @@ import type { Finding } from './check-styles.ts'
 const root = path.dirname(import.meta.dirname)
 
 const layout = (arrange: string, before = '') => `${before}
-export default [{ api: 1, id: 'a', name: { en: 'A' }, icon: '', usesFaderHeight: false, arrange(input) { ${arrange} } }]`
+export default [{ api: 1, id: 'a', name: { en: 'A' }, icon: '', arrange(input) { ${arrange} } }]`
 
 const problemsOf = (findings: Finding[]) => findings.flatMap(({ problems }) => problems)
 

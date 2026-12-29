@@ -33,8 +33,10 @@ export interface LayoutPlugin {
   edit?: Edit
   /** 排法自己的動作；觸發時 `change` 收到 `action`。 */
   actions?: ActionItem[]
-  /** 是否適用「推桿高度」設定。 */
-  usesFaderHeight: boolean
+  /** `own`：自訂按鈕區放在 `arrange` 傳回的 `pads`；沒寫時主程式放在下方。 */
+  pads?: 'own'
+  /** 依選項決定群組裡的推桿怎麼畫；在 `arrange` 之前執行，主程式依結果算出 `forms`。 */
+  look?(options: Record<string, OptionValue>): Look
   /**
    * 挑選各群組要顯示的推桿與順序；只列要改變的群組，沒列的用預設：展開時全部，折疊時只有總輸出。
    * 在 `arrange` 之前執行，主程式依結果算出 `forms`。
@@ -42,6 +44,15 @@ export interface LayoutPlugin {
   select?(input: SelectInput): Record<string, string[]>
   arrange(input: Input): Result
   change?(input: Input, action: Action): Change
+}
+
+export interface Look {
+  /** 隱藏的群組在編輯版面時，以及排不出來而改用備用的排法時，用哪一種呈現方式；預設是 `rows`。 */
+  form?: 'strips' | 'rows'
+  /** 直向的推桿在群組裡靠哪一邊，預設置中。 */
+  align?: 'left' | 'center' | 'right'
+  /** `form` 那一種推桿固定多高 (px)：直向是操作區，橫向是整列。null 是依空間調整。 */
+  faderHeight?: number | null
 }
 
 export interface Edit {
@@ -59,15 +70,48 @@ export interface ActionItem {
   /** 小寫英數與連字號，在同一種排法裡不重複。 */
   key: string
   label: Text
-  /** `group`：放進各群組的右鍵選單；`overview`：放進「總覽排法」。 */
+  /** `group`：放進各群組的右鍵選單；`overview`：放進排法面板。 */
   scope: 'group' | 'overview'
+  /** 也放在工具列；只適用 `overview`。 */
+  bar?: true
 }
 
-export type Option =
-  /** `note` 是選中時顯示在下方的一句說明。 */
-  | { key: string; label: Text; type: 'choice'; choices: { value: string; label: Text; note?: Text }[]; default: string }
-  | { key: string; label: Text; type: 'toggle'; default: boolean }
-  | { key: string; label: Text; type: 'number'; min: number; max: number; step: number; default: number }
+export interface Choice {
+  value: string
+  label: Text
+  /** 選中時顯示在下方的一句說明。 */
+  note?: Text
+  /** 16 x 16 的 SVG path，用線條畫。每一項都有時，只顯示圖示。 */
+  icon?: string
+}
+
+/** 主程式只依宣告畫出選項並存檔，不認得它們的意思。 */
+export type Option = {
+  /** 在同一種排法裡不重複。 */
+  key: string
+  label: Text
+  /** 排法面板一定會列出選項；`true` 也放在工具列，`edit` 只在編輯版面時放。放不下時先收起來。 */
+  bar?: true | 'edit'
+  /** 其他選項是這些值時才列出來，例如 `{ direction: 'vertical' }`。沒列出來的仍保留原本的值。 */
+  when?: Record<string, OptionValue>
+} & (
+  | { type: 'choice'; choices: Choice[]; default: string }
+  | { type: 'toggle'; default: boolean }
+  | {
+      type: 'number'
+      min: number
+      max: number
+      step: number
+      /** 有 `auto` 時可以是 `'auto'`。 */
+      default: number | 'auto'
+      /** 可以改成自動，值是 `'auto'`；內容是勾選框的文字。 */
+      auto?: Text
+      /** 接在數字後面，例如 `px`。 */
+      unit?: string
+      /** 自動時，拉桿從畫面上量到的推桿高度開始；沒寫時從最小值開始。 */
+      measure?: 'faderHeight'
+    }
+)
 
 export type OptionValue = string | boolean | number
 
@@ -95,20 +139,18 @@ export interface Input {
   area: Size
   /** 群組之間的間距。 */
   gap: number
-  /** 狀態列選的方向。 */
-  direction: Direction
-  /** 使用者固定了推桿高度，不要把群組拉高。 */
-  fixedHeight: boolean
   /** 已經補上預設值並檢查過。 */
   options: Record<string, OptionValue>
   /** 依輸出的順序，不含隱藏的群組。 */
   groups: Group[]
   /** 這個插件上次替整個排法存的內容；看不懂時要自行補上合理的結果。 */
   shared: Json | null
+  /** 自訂按鈕區需要的大小：最窄的寬度，以及固定的高度。沒有按鈕，或沒有宣告 `pads` 時是 null。 */
+  pads: Size | null
 }
 
 /** 挑選推桿時還不知道大小，才不會大小決定推桿、推桿又決定大小。 */
-export interface SelectInput extends Pick<Input, 'direction' | 'options' | 'shared'> {
+export interface SelectInput extends Pick<Input, 'options' | 'shared'> {
   groups: Omit<Group, 'forms' | 'openForms' | 'shown'>[]
 }
 
@@ -166,6 +208,8 @@ export interface Result {
   sections?: Section[]
   /** 在刻意空著的地方畫一段說明，例如全部折疊時告訴使用者怎麼展開；不需要時不寫。 */
   note?: Note
+  /** 宣告 `pads: 'own'` 時，自訂按鈕區放在哪裡；不可以和群組、區塊或說明重疊。沒寫就不顯示。 */
+  pads?: Size & { x: number; y: number }
 }
 
 /** 上方 28px 是標題，群組放在標題下面；每個群組要完全在區塊裡面或完全在外面。 */

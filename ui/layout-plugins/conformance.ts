@@ -1,5 +1,5 @@
 /** 每種排法都要通過的檢查；測試、檢查指令與 Web Worker 用同一組輸入。 */
-import { isInSection, prepare, problemOf, runChange, runSelect, type Unsized } from '../layout/arranging.ts'
+import { isInSection, lookProblem, prepare, problemOf, runChange, runLook, runSelect, shownOptions, type Unsized } from '../layout/arranging.ts'
 import { fadersOf } from '../layout/group-faders.ts'
 import { barSize } from '../style-plugins/kit/bar-size.ts'
 import type { StripSize } from '../layout/group-size.ts'
@@ -58,14 +58,16 @@ function group(index: number, count: number, folded: boolean): Unsized['groups']
 const isMasterOnly = ({ folded, faders, shown }: Pick<Group, 'folded' | 'faders' | 'shown'>) =>
   folded && shown.every((id) => faders.find((fader) => fader.id === id)!.master)
 
-const ROW_HEIGHT = 80
+/** 有按鈕時，按鈕區需要的大小。 */
+const PADS = { width: 300, height: 120 }
 
 /** 大小依直條的樣式計算；推桿換成別的樣式時只有數字不同。 */
 const stripSize = (master: boolean, iconOnly: boolean): StripSize => (situation) => barSize({ ...situation, master, iconOnly })
 
 /** 和主程式一樣，先讓排法挑選推桿，再依挑選的填上大小；挑選不正確時用預設的，由另一項檢查列出原因。 */
 export function sized(plugin: LayoutPlugin, input: Unsized): Input {
-  const fixed = input.fixedHeight ? { vertical: ROW_HEIGHT * 4, horizontal: ROW_HEIGHT } : { vertical: null, horizontal: null }
+  const { form, faderHeight } = runLook(plugin, input.options).look
+  const fixed = { vertical: form === 'strips' ? faderHeight : null, horizontal: form === 'rows' ? faderHeight : null }
   return prepare(plugin, input, (id, picked, folded) => {
     const { faders } = input.groups.find((one) => one.id === id)!
     const sizes = new Map(faders.map(({ id, master }, index) => [id, stripSize(master, index % 3 === 2)]))
@@ -79,15 +81,16 @@ export function sized(plugin: LayoutPlugin, input: Unsized): Input {
 }
 
 /** `select` 收到的內容，沒有大小。 */
-export const selectInputOf = ({ direction, options, shared, groups }: Unsized): SelectInput => ({
-  direction,
+export const selectInputOf = ({ options, shared, groups }: Unsized): SelectInput => ({
   options,
   shared,
   groups: groups.map(({ id, folded, faders, data }) => ({ id, folded, faders, data })),
 })
 
-/** 選項的每一種組合；數字用兩端與預設值。 */
-function optionSets({ options = [] }: LayoutPlugin): Record<string, OptionValue>[] {
+/** 選項的每一種組合；數字用兩端與預設值。沒有列出來的選項用預設值，不必再各試一次。 */
+function optionSets(plugin: LayoutPlugin): Record<string, OptionValue>[] {
+  const { options = [] } = plugin
+  const usual = Object.fromEntries(options.map((option) => [option.key, option.default]))
   return options.reduce<Record<string, OptionValue>[]>(
     (sets, option) => {
       const values: OptionValue[] =
@@ -96,27 +99,25 @@ function optionSets({ options = [] }: LayoutPlugin): Record<string, OptionValue>
           : option.type === 'toggle'
             ? [false, true]
             : [option.min, option.default, option.max]
-      return sets.flatMap((set) => values.map((value) => ({ ...set, [option.key]: value })))
+      return sets.flatMap((set) => (shownOptions(plugin, set).includes(option) ? values.map((value) => ({ ...set, [option.key]: value })) : [set]))
     },
-    [{}],
+    [usual],
   )
 }
 
 export function casesFor(plugin: LayoutPlugin): Case[] {
   const cases: Case[] = []
   for (const options of optionSets(plugin)) {
-    for (const direction of ['vertical', 'horizontal'] as const) {
-      for (const [width, height] of AREAS) {
-        for (const counts of GROUPS) {
-          for (const [fold, isFolded] of Object.entries(FOLDS)) {
-            for (const fixedHeight of plugin.usesFaderHeight ? [false, true] : [false]) {
-              const groups = counts.map((count, index) => group(index, count, isFolded(index)))
-              const area = { width, height }
-              cases.push({
-                name: `${direction} ${width} x ${height}, ${counts.length} groups, fold ${fold}, height ${fixedHeight ? ROW_HEIGHT : null}, ${JSON.stringify(options)}`,
-                input: sized(plugin, { area, gap: 10, direction, fixedHeight, options, groups, shared: null }),
-              })
-            }
+    for (const [width, height] of AREAS) {
+      for (const counts of GROUPS) {
+        for (const [fold, isFolded] of Object.entries(FOLDS)) {
+          for (const pads of plugin.pads === 'own' ? [null, PADS] : [null]) {
+            const groups = counts.map((count, index) => group(index, count, isFolded(index)))
+            const area = { width, height }
+            cases.push({
+              name: `${width} x ${height}, ${counts.length} groups, fold ${fold}, ${pads ? 'pads, ' : ''}${JSON.stringify(options)}`,
+              input: sized(plugin, { area, gap: 10, options, groups, shared: null, pads }),
+            })
           }
         }
       }
@@ -187,12 +188,13 @@ export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared 
 }
 
 /** 前面的群組不能排到後面的右下方；橫向每欄、每個區塊各自保留順序。 */
-function orderProblem({ direction, groups }: Input, { boxes, sections = [] }: Result): string | null {
+function orderProblem(plugin: LayoutPlugin, { groups, options }: Input, { boxes, sections = [] }: Result): string | null {
+  const isVertical = runLook(plugin, options).look.form === 'strips'
   const sectionOf = (id: string) => sections.findIndex((section) => isInSection(boxes[id], section))
   for (const [index, later] of groups.entries()) {
     const before = groups.slice(0, index).find(({ id, folded }) => {
       const [a, b] = [boxes[id], boxes[later.id]]
-      const sameColumn = direction !== 'horizontal' || a.x === b.x
+      const sameColumn = isVertical || a.x === b.x
       return folded === later.folded && sectionOf(id) === sectionOf(later.id) && sameColumn && a.x >= b.x && a.y >= b.y
     })
     if (before) return `${later.id} 排到 ${before.id} 前面`
@@ -201,7 +203,7 @@ function orderProblem({ direction, groups }: Input, { boxes, sections = [] }: Re
 }
 
 export function resultProblem(plugin: LayoutPlugin, input: Input, result: Result): string | null {
-  return problemOf(input, result) ?? (plugin.edit?.move === 'free' ? null : orderProblem(input, result))
+  return problemOf(input, result) ?? (plugin.edit?.move === 'free' ? null : orderProblem(plugin, input, result))
 }
 
 /** 傳入凍結的內容，改到就會拋出錯誤。已經凍結的裡面也凍結過了，不必再看。 */
@@ -258,6 +260,20 @@ const fewCases = (plugin: LayoutPlugin) => casesFor(plugin).filter((_, index) =>
 /** 沒有回傳任何問題就是通過。 */
 export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[] = [
   {
+    name: '推桿怎麼畫_每一種選項都正確，重複執行的結果相同',
+    run: (plugin) =>
+      optionSets(plugin).flatMap((options) => {
+        try {
+          if (!plugin.look) return []
+          const look = plugin.look(frozen(options))
+          const problem = lookProblem(look) ?? (isSame(plugin.look(json(options)), look) ? null : '再執行一次的結果不同')
+          return problem === null ? [] : [`${JSON.stringify(options)}：${problem}`]
+        } catch (error) {
+          return [`${JSON.stringify(options)}：${String(error)}`]
+        }
+      }),
+  },
+  {
     name: '挑選推桿_只挑群組裡的、不重複、至少一支，重複執行的結果相同，存的內容壞掉也一樣',
     run: (plugin) => {
       if (!plugin.select) return []
@@ -271,7 +287,7 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
     },
   },
   {
-    name: '各種大小、方向、折疊與選項_不重疊、不超出、保留順序，也不修改輸入',
+    name: '各種大小、折疊與選項_不重疊、不超出、保留順序，也不修改輸入',
     run: (plugin) => problems(casesFor(plugin), (input) => arrange(plugin, input)),
   },
   {

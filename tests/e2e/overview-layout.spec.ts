@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { openWithFakes } from './fake-layouts.ts'
-import { arranged, card, chooseLayout, expect, findProblems, overview, recordRequests, test } from './fixtures.ts'
+import { arranged, card, chooseLayout, expect, findProblems, layoutsPopup, openLayouts, overview, recordRequests, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
 declare global {
@@ -17,7 +17,7 @@ test.use({ viewport: { width: 1180, height: 800 } })
 const grip = (page: Page, id: string) => card(page, id).locator('[data-group-grip]')
 const shownOrder = (page: Page) =>
   page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).dataset.group!))
-const openPopup = (page: Page) => page.getByRole('button', { name: '總覽排法' }).click()
+const openPopup = (page: Page) => openLayouts(page)
 
 for (const [name, prepare] of [
   ['4 個輸出', () => {}],
@@ -87,20 +87,23 @@ test.describe('排法面板', () => {
 
   test('選排法與選項_馬上改變並存到設定，各種排法的選項分開記住', async ({ panel, page }) => {
     await openPopup(page)
-    const popup = page.getByRole('group', { name: '總覽排法' })
-    await expect(popup.getByRole('button', { name: '填滿空間' })).toHaveAttribute('aria-pressed', 'true')
-    await popup.getByRole('button', { name: '靠左貼齊' }).click()
+    const popup = layoutsPopup(page)
+    await expect(popup.getByRole('button', { name: '填滿空間', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await popup.getByRole('button', { name: '靠左貼齊', exact: true }).click()
     await popup.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '1' }).click()
-    await popup.getByRole('group', { name: '對齊' }).getByRole('button', { name: '靠右' }).click()
+    await popup.getByRole('group', { name: '對齊', exact: true }).getByRole('button', { name: '靠右' }).click()
     await arranged(page)
     const lefts = await page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
     expect(new Set(lefts).size).toBe(4)
-    await popup.getByRole('button', { name: '收合側欄' }).click()
-    await expect(popup.getByRole('group', { name: '對齊' })).toHaveCount(0)
-    await popup.getByRole('button', { name: '右側' }).click()
+    await popup.getByRole('button', { name: '收合側欄', exact: true }).click()
+    await expect(popup.getByRole('group', { name: '對齊', exact: true })).toHaveCount(0)
+    await popup.getByRole('button', { name: '右側', exact: true }).click()
     const { layout, layoutOptions } = (await panel.core()).settings
     expect(layout).toBe('soundfader.layouts/side')
-    expect(layoutOptions).toEqual({ 'soundfader.layouts/pack': { columns: '1', align: 'right' }, 'soundfader.layouts/side': { side: 'right' } })
+    expect(layoutOptions).toEqual(expect.objectContaining({
+      'soundfader.layouts/pack': { direction: 'vertical', columns: '1', align: 'right' },
+      'soundfader.layouts/side': { direction: 'vertical', side: 'right' },
+    }))
   })
 
   for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
@@ -109,8 +112,8 @@ test.describe('排法面板', () => {
       await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
       await page.locator('[data-opens=layout]').click()
       const popup = page.locator('[data-popup]')
-      for (const index of [0, 1, 2, 3, 4]) {
-        await popup.locator('.layouts button').nth(index).click()
+      for (const index of [0, 1, 2, 3, 4, 5]) {
+        await popup.locator('.layouts .layout').nth(index).click()
         await expect(popup).toBeInViewport({ ratio: 1 })
         const cut = await popup.evaluate((element) =>
           [element, ...element.querySelectorAll('*')]
@@ -518,9 +521,10 @@ test.describe('排法不能用', () => {
     await panel.slider('f1').press('ArrowUp')
     await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
     await openPopup(page)
-    const popup = page.getByRole('group', { name: '總覽排法' })
+    const popup = layoutsPopup(page)
     await expect(popup).toContainText('目前沒有可用的排法')
-    await expect(popup.getByRole('button')).toHaveCount(0)
+    await expect(popup.locator('.layouts')).toHaveCount(0)
+    await expect(popup.getByRole('group', { name: '方向' }).getByRole('button', { name: '直向' })).toHaveAttribute('aria-pressed', 'true')
     // 換順序由主程式處理，所以仍然可以用
     await panel.startEditing()
     await grip(page, 'dac').press('ArrowRight')
@@ -556,7 +560,6 @@ test.describe('外部插件的排法', () => {
         icon: 'M1 1h32v20H1z',
         options: [{ key: 'gap', label: { en: 'Gap' }, type: 'number', min: 0, max: 40, step: 10, default: 0 }],
         edit: { move: 'order' },
-        usesFaderHeight: false,
         arrange({ area, options, groups }) {
           window.trialsAtRun = [...(window.trialsAtRun ?? []), ...window.fakeCore.trials].slice(0, 3)
           let y = 0
@@ -596,11 +599,11 @@ test.describe('外部插件的排法', () => {
 
     await overview(page, 'horizontal')
     await openPopup(page)
-    const popup = page.getByRole('group', { name: '總覽排法' })
-    await expect(popup.locator('.layouts button')).toHaveText(['靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格', 'Stack', 'Fill too'])
-    await popup.getByRole('button', { name: 'Fill too' }).click()
+    const popup = layoutsPopup(page)
+    await expect(popup.locator('.layouts .layout')).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格', 'Stack', 'Fill too'])
+    await popup.getByRole('button', { name: 'Fill too', exact: true }).click()
     await expect.poll(() => lefts(page)).toEqual([20, 20, 20, 20])
-    await popup.getByRole('button', { name: 'Stack' }).click()
+    await popup.getByRole('button', { name: 'Stack', exact: true }).click()
     await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
     await popup.getByRole('slider', { name: 'Gap' }).fill('30')
     expect(await findProblems(page)).toEqual([])
@@ -608,18 +611,18 @@ test.describe('外部插件的排法', () => {
     expect(await page.evaluate(() => window.trialsAtRun![0])).toBe('external')
     expect(await page.evaluate(() => [...window.fakeCore.trials])).toEqual([])
     const saved = (await panel.core()).settings
-    expect([saved.layout, saved.layoutOptions]).toEqual(['external/stack', { 'external/stack': { gap: 30 } }])
+    expect([saved.layout, saved.layoutOptions['external/stack']]).toEqual(['external/stack', { gap: 30 }])
     const placed = () => page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
     const before = await placed()
 
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await arranged(page)
-    await expect(popup.locator('.layouts button')).toHaveCount(5)
-    await expect(popup.getByRole('button', { name: '填滿空間' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(popup.locator('.layouts .layout')).toHaveCount(6)
+    await expect(popup.getByRole('button', { name: '填滿空間', exact: true })).toHaveAttribute('aria-pressed', 'true')
     expect((await panel.core()).settings.layout).toBe('external/stack')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
     await expect.poll(placed).toEqual(before)
-    await expect(popup.getByRole('button', { name: 'Stack' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(popup.getByRole('button', { name: 'Stack', exact: true })).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('上次讓畫面停住_總覽與設定都能用，重新啟動後才再載入', async ({ page }) => {
@@ -627,7 +630,7 @@ test.describe('外部插件的排法', () => {
       await window.fakeCore.request('plugin.add', {})
       await window.fakeCore.request('plugin.enable', { id: 'external' })
       window.fakeCore.setStuck('external')
-      window.panel.updateSettings({ view: 'overview', layout: 'external/stack' })
+      window.useLayout('external/stack')
     })
     expect(await findProblems(page)).toEqual([])
     await openSettings(page)
@@ -649,7 +652,7 @@ test('橫向同群組圖示重複_窄時保留文字且約三百二十七像素�
     await Promise.all(matrix.channels.map(({ id }) => window.fakeCore.request('fader.update', { id, icon: 'volume-high' })))
     const ids = window.panel.groups.map(({ id }) => id)
     await Promise.all(ids.slice(9).map((id) => window.fakeCore.request('group.update', { id, hidden: true })))
-    window.panel.updateSettings({ view: 'overview', layout: 'soundfader.layouts/fill', directions: { overview: 'horizontal' } })
+    window.useLayout('fill', { direction: 'horizontal' })
   })
   await arranged(page)
   const width = await card(page, 'dac').evaluate((element) => element.getBoundingClientRect().width)

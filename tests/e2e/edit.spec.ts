@@ -48,7 +48,7 @@ test.describe('編輯模式', () => {
           await page.setViewportSize({ width, height })
           await page.evaluate(
             ([v, d]) => {
-              window.panel.updateSettings({ view: v, directions: { [v]: d } })
+              window.useView(v, d)
               window.panel.selectGroup('phone')
             },
             [view, direction] as const,
@@ -150,7 +150,7 @@ test.describe('推桿與總推桿', () => {
 
   for (const view of ['single', 'overview'] as const) {
     test(`${view} 隱藏群組_排在最後並可重新顯示`, async ({ panel, page }) => {
-      await page.evaluate((v) => window.panel.updateSettings({ view: v }), view)
+      await page.evaluate((v) => window.useView(v), view)
       await panel.editChannel('dac')
       await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示這個群組' }).uncheck()
       await expect(page.getByText('這個群組已隱藏')).toBeVisible()
@@ -281,7 +281,7 @@ test.describe('推桿的順序', () => {
 
   for (const direction of ['vertical', 'horizontal'] as const) {
     test(`${direction} 拖到另一支推桿之後_放開後送出，鎖定的留在原位`, async ({ panel, page }) => {
-      await page.evaluate((to) => window.panel.updateSettings({ directions: { single: to } }), direction)
+      await page.evaluate((to) => window.useView('single', to), direction)
       await page.evaluate(() => window.panel.editor.updateFader('f2', { locked: true }))
       const grip = (await panel.channel('f1').getByRole('button', { name: /調整順序/ }).boundingBox())!
       const target = (await panel.channel('f3').boundingBox())!

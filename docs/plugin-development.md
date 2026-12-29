@@ -1,7 +1,7 @@
 # 開發 SoundFader 插件
 
 - 目的：說明插件資料夾的格式，並寫一個獨立程式，讓 SoundFader 認識並控制某個軟體。
-- 適用範圍：控制軟體的裝置插件，以及所有插件共用的「插件資料夾」。只提供總覽排法時，看[寫一種總覽排法](layout-plugins.md)；只提供推桿樣式時，看[寫一種推桿樣式](style-plugins.md)。
+- 適用範圍：控制軟體的裝置插件，以及所有插件共用的「插件資料夾」。只提供排法時，看[寫一種排法](layout-plugins.md)；只提供推桿樣式時，看[寫一種推桿樣式](style-plugins.md)。
 - 前置條件：Rust 1.101 以上、Node.js 24.2 以上與 SoundFader 的原始碼；用其他語言寫時，照協定參考收發 JSON 即可。
 - 步驟一覽：建立專案 → 實作 `Plugin` → 組成插件資料夾 → 用檢查工具確認
 - 完成後的結果：檢查工具顯示「結果：符合協定」。
@@ -131,7 +131,7 @@ fn main() -> std::io::Result<()> {
 | 欄位 | 能力 | 內容 | 執行的地方 |
 |---|---|---|---|
 | `run` | 裝置：控制其他軟體 | 執行檔與啟動參數 | 獨立的程式 |
-| `layouts` | 總覽的排法，寫法見[寫一種總覽排法](layout-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
+| `layouts` | 主畫面的排法，寫法見[寫一種排法](layout-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
 | `styles` | 推桿的樣式，寫法見[寫一種推桿樣式](style-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
 
 三種都提供的插件：

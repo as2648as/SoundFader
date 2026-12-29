@@ -1,6 +1,6 @@
 /** 內建的排法：先跑共同的規則，再檢查各自的特色。 */
 import { describe, expect, test } from 'vitest'
-import type { Group, Input, LayoutPlugin, OptionValue, Sizes } from '../../ui/layout-plugins/api.ts'
+import type { Direction, Group, Input, LayoutPlugin, OptionValue, Sizes } from '../../ui/layout-plugins/api.ts'
 import { CHECKS } from '../../ui/layout-plugins/conformance.ts'
 import layouts from './arranged.ts'
 import { fill } from './fill/index.ts'
@@ -40,13 +40,16 @@ const group = (id: string, { width = 200, height = 200, folded = false } = {}): 
   data: null,
 })
 
-function arrange(plugin: LayoutPlugin, groups: Group[], change: Partial<Input> = {}) {
+/** 沒有寫的方向是直向；推桿高度是選項，這裡只分成自動與固定。 */
+type Wanted = Partial<Input> & { direction?: Direction; fixedHeight?: boolean }
+
+function arrange(plugin: LayoutPlugin, groups: Group[], { direction = 'vertical', fixedHeight = false, options, ...change }: Wanted = {}) {
   const defaults = Object.fromEntries((plugin.options ?? []).map((option) => [option.key, option.default]))
-  const input = { area: { width: 700, height: 650 }, gap: 10, direction: 'vertical' as const, fixedHeight: false, groups, shared: null, ...change }
-  return plugin.arrange({ ...input, options: { ...defaults, ...change.options } })
+  const chosen = { ...defaults, direction, ...(fixedHeight && { [`${direction}Height`]: 100 }), ...options }
+  return plugin.arrange({ area: { width: 700, height: 650 }, gap: 10, groups, shared: null, pads: null, ...change, options: chosen })
 }
 
-function places(plugin: LayoutPlugin, groups: Group[], change: Partial<Input> = {}) {
+function places(plugin: LayoutPlugin, groups: Group[], change: Wanted = {}) {
   const { boxes } = arrange(plugin, groups, change)
   return groups.map(({ id }) => {
     const { x, y, width, height } = boxes[id]

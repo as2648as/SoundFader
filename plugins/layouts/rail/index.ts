@@ -1,4 +1,5 @@
 import type { LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
+import { direction, faderAlign, faderHeight, look } from '../../../ui/layout-plugins/kit/options.ts'
 import { asideOf, fillWith, placeBeside, SIDE } from '../shared/aside.ts'
 import { bottomOf, naturalHeight } from '../shared/flow.ts'
 
@@ -32,9 +33,9 @@ export const rail: LayoutPlugin = {
   id: 'rail',
   name: { en: 'Fixed sidebar', 'zh-TW': '固定側欄', 'zh-CN': '固定侧栏', ja: '固定サイドバー' },
   icon: 'M1 1h9v20H1zM13 1h20v9H13zM13 12h20v9H13z',
-  options: [SIDE],
+  options: [direction('horizontal'), SIDE, ...faderHeight(), faderAlign()],
   edit: { move: 'order' },
-  usesFaderHeight: true,
+  look,
   arrange(input) {
     const { area, groups } = input
     const aside = asideOf(input)

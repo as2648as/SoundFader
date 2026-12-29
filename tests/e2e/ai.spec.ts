@@ -39,7 +39,7 @@ for (const [name, size, outputPosition] of [
 ] as const) {
   test(`同意後_${name}標示改過的輸出，不蓋住名稱`, async ({ page }) => {
     await page.setViewportSize(size)
-    await page.evaluate((to) => window.panel.updateSettings({ outputPosition: to }), outputPosition)
+    await page.evaluate((to) => window.useLayout('single', { outputs: to }), outputPosition)
     await page.evaluate(() => window.fakeCore.propose())
     await page.getByRole('button', { name: '同意並套用' }).click()
     if (outputPosition === 'auto') await page.locator('[data-opens=outputs]').click()

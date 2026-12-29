@@ -1,5 +1,5 @@
-/** 總覽的主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, Box, Change, Input, Json, LayoutPlugin, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
+/** 只算位置的排法，主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
+import type { Action, Box, Change, Input, Json, LayoutPlugin, Look, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
 import { defaultShown } from './group-faders.ts'
 import { formsOf, type Content } from './group-size.ts'
 
@@ -30,7 +30,35 @@ export function optionsOf(
 export function accepts(option: Option, value: unknown): boolean {
   if (option.type === 'choice') return option.choices.some((choice) => choice.value === value)
   if (option.type === 'toggle') return typeof value === 'boolean'
+  if (value === 'auto') return option.auto !== undefined
   return Number.isFinite(value) && (value as number) >= option.min && (value as number) <= option.max
+}
+
+/** 依其他選項目前的值，要列出來的選項。 */
+export const shownOptions = ({ options = [] }: Pick<LayoutPlugin, 'options'>, values: Readonly<Record<string, OptionValue>>): Option[] =>
+  options.filter(({ when = {} }) => Object.entries(when).every(([key, value]) => values[key] === value))
+
+const ALIGNS = ['left', 'center', 'right']
+
+/** 推桿怎麼畫哪裡不正確；null 是可以使用。 */
+export function lookProblem(look: unknown): string | null {
+  if (typeof look !== 'object' || look === null) return 'look 要傳回物件'
+  const { form = 'rows', align = 'center', faderHeight = null } = look as Look
+  if (form !== 'strips' && form !== 'rows') return 'look 的 form 要是 strips 或 rows'
+  if (!ALIGNS.includes(align)) return 'look 的 align 要是 left、center 或 right'
+  return faderHeight === null || (Number.isFinite(faderHeight) && faderHeight > 0) ? null : `look 的 faderHeight 是 ${faderHeight}`
+}
+
+/** 執行排法決定推桿怎麼畫；不正確時用預設的，並傳回原因。 */
+export function runLook(plugin: LayoutPlugin, options: Record<string, OptionValue>): { look: Required<Look>; problem: string | null } {
+  const usual: Required<Look> = { form: 'rows', align: 'center', faderHeight: null }
+  try {
+    const look = plugin.look ? plugin.look(options) : {}
+    const problem = lookProblem(look)
+    return { look: problem === null ? { ...usual, ...look } : usual, problem }
+  } catch (error) {
+    return { look: usual, problem: String(error) }
+  }
 }
 
 export type Picked = Record<string, string[]>
@@ -78,8 +106,8 @@ export function prepare(
   { groups, ...rest }: Unsized,
   contentOf: ContentOf,
 ): { input: Input; picked: Picked; problems: string[]; contents: Map<string, Content> } {
-  const { direction, options, shared } = rest
-  const { picked, problems } = runSelect(plugin, { direction, options, shared, groups })
+  const { options, shared } = rest
+  const { picked, problems } = runSelect(plugin, { options, shared, groups })
   const contents = new Map(groups.map(({ id, folded }) => [id, contentOf(id, picked[id], folded)]))
   const complete = groups.map((group) => ({
     ...group,
@@ -91,7 +119,7 @@ export function prepare(
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */
-export function problemOf({ area, groups }: Input, { height, boxes, sections = [], locked, note }: Result): string | null {
+export function problemOf({ area, groups, pads: needed }: Input, { height, boxes, sections = [], locked, note, pads }: Result): string | null {
   if (locked !== undefined && !locked?.en) return 'locked 要寫原因，至少要有英文 (en)'
   if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
   if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
@@ -111,7 +139,11 @@ export function problemOf({ area, groups }: Input, { height, boxes, sections = [
     if (other) return `${id} 和 ${other.id} 重疊`
     placed.push({ id, box })
   }
-  return sectionProblem(area, height, sections, placed) ?? (note === undefined ? null : noteProblem(area, height, note, sections, placed))
+  return (
+    sectionProblem(area, height, sections, placed) ??
+    (note === undefined ? null : noteProblem(area, height, note, sections, placed)) ??
+    (pads === undefined ? null : padsProblem(area, height, pads, needed, [...placed.map(({ box }) => box), ...sections, ...(note ? [note] : [])]))
+  )
 }
 
 type Rect = Size & { x: number; y: number }
@@ -161,6 +193,17 @@ function noteProblem(area: Size, height: number, note: Note, sections: Section[]
   if (group) return `note 和 ${group.id} 重疊`
   const section = sections.find((one) => overlaps(note, one))
   return section ? `note 和區塊 ${section.id} 重疊` : null
+}
+
+function padsProblem(area: Size, height: number, pads: Rect, needed: Size | null, others: readonly Rect[]): string | null {
+  // 沒有按鈕時不會顯示，放在哪裡都可以
+  if (needed === null) return null
+  const { x, y } = pads
+  if (![x, y, pads.width, pads.height].every(Number.isFinite)) return 'pads 的位置或大小不是數字'
+  if (pads.width < Math.min(needed.width, area.width) - TOLERANCE || pads.height < needed.height - TOLERANCE) return 'pads 太小'
+  if (x < -TOLERANCE || y < -TOLERANCE || x + pads.width > area.width + TOLERANCE) return 'pads 超出區域'
+  if (y + pads.height > height + TOLERANCE) return 'pads 超出整體高度'
+  return others.some((other) => overlaps(pads, other)) ? 'pads 和群組、區塊或說明重疊' : null
 }
 
 /** 執行排法；結果不正確、拋出錯誤或算太久時會拋出原因。 */

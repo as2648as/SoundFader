@@ -34,13 +34,11 @@ import {
   type SettingsChange,
   type Snapshot,
   type SummaryPlace,
-  type ViewMode,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
-import { isListed, SINGLE_LAYOUT, singleChange, singleOptions } from './single.ts'
 import { DEFAULT_STYLE, Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import { Trials } from './trials.svelte.ts'
@@ -87,8 +85,10 @@ export interface PanelOptions {
   importModule: ImportModule
 }
 
-/** 選的排法不能用時改用這個；和核心的預設值相同。 */
+/** 選的排法不能用時改用這個。 */
 const DEFAULT_LAYOUT = 'soundfader.layouts/fill'
+/** 目前的排法做不到時，用它顯示指定的推桿：一次一個輸出，每一支都看得到。 */
+const SINGLE_LAYOUT = 'soundfader.layouts/single'
 
 /** 排法或樣式屬於哪個插件。 */
 const ownerOf = (item: string) => item.split('/')[0]
@@ -104,7 +104,7 @@ interface Sending {
 export class Panel {
   readonly meters = new MeterBoard()
   readonly editor: Editor
-  /** 總覽的排法挑選的推桿；沒有列出的群組用預設的。 */
+  /** 排法挑選的推桿；沒有列出的群組用預設的。 */
   picked = $state.raw<Picked>({})
   /** 由主畫面執行排法的動作；排法不處理時回傳 false。沒有顯示主畫面時是 null。 */
   actOnLayout: ((action: Action) => boolean) | null = null
@@ -129,9 +129,9 @@ export class Panel {
   #toast = $state<string | null>(null)
   /** 正在顯示使用教學。 */
   touring = $state(false)
-  /** 教學暫時切換的檢視，不存檔；使用者自己切換後就以設定為準。 */
-  #view = $state<ViewMode | null>(null)
-  /** 教學暫時切換的輸出，做法和檢視相同。 */
+  /** 暫時顯示的排法，不存檔；使用者自己選排法後就以設定為準。 */
+  #temporary = $state<string | null>(null)
+  /** 教學暫時切換的輸出，使用者自己切換後就以選的為準。 */
   #group = $state<string | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
   #reading = false
@@ -264,12 +264,8 @@ export class Panel {
   }
 
   get settings(): Settings {
-    return this.#shown ?? this.#data.settings
+    return this.#data.settings
   }
-
-  #shown: Settings | null = $derived.by(() =>
-    this.#snapshot && this.#view ? { ...this.#snapshot.settings, view: this.#view } : null,
-  )
 
   /** 依設定頁的順序：內建的固定在前，自行加入的依名稱。 */
   plugins: Plugin[] = $derived.by(() => {
@@ -282,39 +278,50 @@ export class Panel {
     )
   })
 
-  #allLayouts: Layout[] = $derived(this.plugins.flatMap(({ id }) => this.#modules.items(id, 'layouts')))
-
-  /** 總覽可以選的排法，依插件的順序。 */
-  layouts: Layout[] = $derived(this.#allLayouts.filter(isListed))
+  /** 可以選的排法，依插件的順序。 */
+  layouts: Layout[] = $derived(this.plugins.flatMap(({ id }) => this.layoutsOf(id)))
 
   /** 一個插件提供的排法；沒有啟用或還沒載入時是空的。 */
-  layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts').filter(isListed)
-
-  /** 總覽目前的排法；選的排法找不到時用預設的，都沒有時用備用的。設定維持原樣。 */
-  get layout(): Layout {
-    const find = (wanted: string) => this.layouts.find(({ id }) => id === wanted)
-    return find(this.settings.layout) ?? find(DEFAULT_LAYOUT) ?? FALLBACK_LAYOUT
-  }
-
-  get #isSingle() {
-    return this.settings.view === 'single'
-  }
+  layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts')
 
   /** 主畫面依序要用哪一種排法。 */
   get #wantedLayouts(): string[] {
-    return this.#isSingle ? [SINGLE_LAYOUT] : [this.settings.layout, DEFAULT_LAYOUT]
+    return [this.#temporary ?? this.settings.layout, DEFAULT_LAYOUT]
   }
 
-  /** 主畫面實際使用的排法；出錯的先用備用的代替。 */
-  get mainLayout(): Layout {
-    const layout = this.#isSingle ? (this.#allLayouts.find(({ id }) => id === SINGLE_LAYOUT) ?? FALLBACK_LAYOUT) : this.layout
-    return layout === this.#broken ? FALLBACK_LAYOUT : layout
+  /** 找得到的第一種；都找不到時沒有。 */
+  #found: Layout | undefined = $derived.by(() => {
+    const [wanted, usual] = this.#wantedLayouts.map((id) => this.layouts.find((layout) => layout.id === id))
+    return wanted ?? usual
+  })
+
+  /** 主畫面使用的排法。選的找不到時用預設的；都沒有，或它出錯時用備用的。設定維持原樣。 */
+  layout: Layout = $derived(this.#found && this.#found !== this.#broken ? this.#found : FALLBACK_LAYOUT)
+
+  /** 目前的排法的選項，已經補上預設值。備用的排法沿用被代替的排法裡同名的選項，畫面才不會突然換方向。 */
+  layoutOptions: Record<string, OptionValue> = $derived.by(() => {
+    const { layout, layoutOptions: saved } = this.settings
+    if (this.layout !== FALLBACK_LAYOUT) return optionsOf(this.layout, saved[this.layout.id])
+    const replaced = this.#found ? optionsOf(this.#found, saved[this.#found.id]) : saved[layout]
+    return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
+  })
+
+  /** 工具列上一按就切換的排法：釘選的、目前的，以及使用者選的；暫時改用別種時才換得回來。 */
+  get pinnedLayouts(): Layout[] {
+    const { pinnedLayouts: pinned, layout: chosen } = this.settings
+    return this.layouts.filter((layout) => layout === this.layout || layout.id === chosen || pinned.includes(layout.id))
   }
 
-  /** 主畫面的排法目前的選項。 */
-  get mainOptions(): Record<string, OptionValue> {
-    const { settings, mainLayout } = this
-    return this.#isSingle ? singleOptions(settings) : optionsOf(mainLayout, settings.layoutOptions[mainLayout.id])
+  /** 提供目前的排法的插件名稱；備用的排法沒有。 */
+  get layoutSource(): string | null {
+    const plugin = this.#data.plugins[ownerOf(this.layout.id)]
+    return plugin ? this.say(plugin.name) : null
+  }
+
+  /** 排法會依輸出的折疊狀態顯示。 */
+  get #folds() {
+    const { layout } = this
+    return 'arrange' in layout || layout.folds === true
   }
 
   /** 自己畫的排法不能用了，改用備用的；第一次回傳 true，要告訴使用者。 */
@@ -328,7 +335,7 @@ export class Panel {
 
   /** 主畫面的排法還在載入，或還不能執行；這時先不要顯示。 */
   get layoutPending(): boolean {
-    const layout = this.mainLayout
+    const { layout } = this
     if (this.#isExternal(layout) && !this.#trials.isReady(layout)) return true
     const wanted = this.#wantedLayouts
     const better = wanted.includes(layout.id) ? wanted.slice(0, wanted.indexOf(layout.id)) : wanted
@@ -339,7 +346,7 @@ export class Panel {
 
   /** 主畫面要顯示時呼叫：外部的排法第一次執行前要先準備。 */
   prepareLayout() {
-    const layout = this.mainLayout
+    const { layout } = this
     if (this.#isExternal(layout)) untrack(() => void this.#trials.prepare(ownerOf(layout.id), layout))
   }
 
@@ -657,16 +664,13 @@ export class Panel {
 
   updateSettings(change: SettingsChange) {
     const { settings } = this.#data
-    if (change.view !== undefined) this.#view = null
-    if (change.view !== undefined || change.layout !== undefined) this.#broken = null
+    if (change.layout !== undefined) this.#temporary = this.#broken = null
     // 先套用再送出，拖動高度拉桿時畫面才跟得上
     this.#snapshot = {
       ...this.#data,
       settings: {
         ...settings,
         ...change,
-        directions: { ...settings.directions, ...change.directions },
-        heights: { ...settings.heights, ...change.heights },
         image: { ...settings.image, ...change.image },
         layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
         styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
@@ -682,7 +686,6 @@ export class Panel {
     this.editor.leave()
     this.hideToast()
     this.touring = true
-    this.showView('single')
     // 第一步要教音量、靜音與獨奏，只有總輸出的教不到獨奏
     const hasSolo = (group: GroupView | null) => this.settings.soloButton && group?.channels.some(({ isMaster }) => !isMaster)
     const found = hasSolo(this.selectedGroup) ? undefined : this.groups.find(hasSolo)
@@ -692,14 +695,8 @@ export class Panel {
   /** 看完或略過後不再自動出現。 */
   endTour() {
     this.touring = false
-    this.#view = null
     this.#group = null
     if (!this.settings.tourSeen) this.updateSettings({ tourSeen: true })
-  }
-
-  /** 教學期間先切到這個檢視，不改變使用者的設定。 */
-  showView(view: ViewMode) {
-    this.#view = this.#data.settings.view === view ? null : view
   }
 
   /** 教學期間先切到這個輸出，結束後恢復。 */
@@ -707,21 +704,34 @@ export class Panel {
     this.#group = id
   }
 
+  // ---- 排法 ----
+
   chooseLayout = (layout: string) => this.updateSettings({ layout })
 
-  /** 改目前這種排法的選項；每種排法各記一份。 */
-  setLayoutOption = (key: string, value: OptionValue) =>
-    this.updateSettings({ layoutOptions: { [this.layout.id]: { [key]: value } } })
+  /** 目前的排法顯示不了某支推桿時，先改用一定看得到的，不改變使用者選的；已經是它，或沒有它時回傳 false。 */
+  showSingle(): boolean {
+    if (this.layout.id === SINGLE_LAYOUT || !this.layouts.some(({ id }) => id === SINGLE_LAYOUT)) return false
+    this.#temporary = SINGLE_LAYOUT
+    this.#broken = null
+    return true
+  }
 
-  /** 主畫面的排法改自己的選項；沒有宣告或值不對時不改。 */
-  setMainOption(key: string, value: OptionValue) {
-    const layout = this.mainLayout
+  /** 釘選到工具列，或取消。 */
+  togglePinned = (layout: string) => {
+    const { pinnedLayouts } = this.settings
+    const others = pinnedLayouts.filter((id) => id !== layout)
+    this.updateSettings({ pinnedLayouts: others.length < pinnedLayouts.length ? others : [...pinnedLayouts, layout] })
+  }
+
+  /** 改目前這種排法的選項，每種排法各記一份；沒有宣告或值不對時不改。 */
+  setLayoutOption = (key: string, value: OptionValue) => {
+    const { layout } = this
     const option = layout.options?.find((one) => one.key === key)
     if (!option || !accepts(option, value)) {
       console.warn(`排法 ${layout.id} 的選項 ${key} 不能設成`, value)
       return
     }
-    this.updateSettings(this.#isSingle ? singleChange(key, value) : { layoutOptions: { [layout.id]: { [key]: value } } })
+    this.updateSettings({ layoutOptions: { [layout.id]: { [key]: value } } })
   }
 
   /** 排法存自己的共用內容；不能存檔時不改。 */
@@ -757,11 +767,11 @@ export class Panel {
     if (!this.actOnLayout?.({ kind: 'toggle', id })) this.setFolded([id], !this.#isFolded(this.#data.groups[id]))
   }
 
-  /** 總覽折疊的群組看不到裡面的推桿，跳到它之前先展開。 */
+  /** 折疊的群組看不到裡面的推桿，跳到它之前先展開。 */
   #unfoldFor = (id: string) => {
     const { faders, groups } = this.#data
     const fader = faders[id]
-    if (!fader || fader.master || this.settings.view !== 'overview' || !this.#isFolded(groups[fader.group])) return
+    if (!fader || fader.master || !this.#folds || !this.#isFolded(groups[fader.group])) return
     this.toggleFolded(fader.group)
     // 排法可能決定不展開
     this.setFolded([fader.group], false)
@@ -910,7 +920,7 @@ export class Panel {
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }
-    if (isGroup && this.settings.view === 'overview') {
+    if (isGroup && this.#folds) {
       const others = this.#visibleGroups.filter((other) => other.id !== id)
       const items = [item('action', MENU.fold, t(this.#isFolded(group) ? 'unfoldGroup' : 'foldGroup'), false, true)]
       if (others.length > 0) {
@@ -918,12 +928,14 @@ export class Panel {
         items.push(item('action', MENU[kind], t(kind), false, true))
       }
       sections.push({ heading: null, items })
+    }
+    if (isGroup) {
       const actions = group.hidden ? [] : (this.layout.actions ?? []).filter(({ scope }) => scope === 'group')
       if (actions.length > 0) {
         const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
         sections.push({ heading: null, items: own })
       }
-      const concealed = this.#concealedItems(id)
+      const concealed = 'arrange' in this.layout ? this.#concealedItems(id) : []
       if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
     // 有總推桿的群組，識別碼和總推桿相同
@@ -943,7 +955,7 @@ export class Panel {
     return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
   }
 
-  /** 被總覽的排法藏起來的推桿；選了就跳到看得到它的畫面。因為折疊而看不到的，展開就有，不用列。 */
+  /** 被排法藏起來的推桿；選了就跳到看得到它的畫面。因為折疊而看不到的，展開就有，不用列。 */
   #concealedItems(group: string): MenuItem[] {
     const picked = this.picked[group]
     const view = this.groups.find(({ id }) => id === group)
@@ -1078,26 +1090,16 @@ export class Panel {
     )
     if (isPadChanged && !now.settings.padsOpen) this.updateSettings({ padsOpen: true })
 
-    if (now.settings.view === 'overview') {
-      if (differs(({ settings }) => [settings.directions.single, settings.outputPosition, settings.outputListWidth])) {
-        this.updateSettings({ view: 'single' })
-      }
-      return
-    }
-    const changed = now.groupOrder.filter(isChanged)
-    if (changed.length > 0) {
-      if (!changed.includes(this.selectedGroup?.id ?? '')) this.selectGroup(changed[0])
-      return
-    }
-    const isOverviewChanged = differs(({ groups, layoutShared, settings }) => [
+    // 換排法本身也是一步，所以復原到這裡時，選的就是當時的排法
+    const isLayoutChanged = differs(({ groups, layoutShared, settings }) => [
       Object.values(groups).map(({ folded, layoutData }) => [folded, layoutData]),
       layoutShared,
       settings.layout,
       settings.layoutOptions,
-      settings.directions.overview,
-      settings.heights,
     ])
-    if (isOverviewChanged) this.updateSettings({ view: 'overview' })
+    if (isLayoutChanged) this.#temporary = this.#broken = null
+    const changed = now.groupOrder.filter(isChanged)
+    if (changed.length > 0 && !changed.includes(this.selectedGroup?.id ?? '')) this.selectGroup(changed[0])
   }
 
   #announce(message: Message) {

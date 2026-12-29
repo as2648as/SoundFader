@@ -79,7 +79,7 @@ export const settingsEn = {
   addPlugin: '＋ Add external plugin…',
   externalNote: 'External plugins can do anything a normal app can, and SoundFader cannot restrict them. Enable only sources you trust.',
   confirmEnableNote: 'A plugin is a separate program that can do anything a normal app can. SoundFader cannot restrict it.',
-  confirmEnableLayouts: 'It also provides overview layouts. Layouts run inside the SoundFader window, can do anything SoundFader can, and may freeze the window if they are faulty.',
+  confirmEnableLayouts: 'It also provides layouts for the main view. Layouts run inside the SoundFader window, can do anything SoundFader can, and may freeze the window if they are faulty.',
   confirmEnableStyles: 'It also provides fader styles. Styles run inside the SoundFader window, can do anything SoundFader can, and may freeze the window if they are faulty.',
   confirmEnableTrust: 'Only enable plugins from sources you trust.',
   confirmEnable: 'Enable',

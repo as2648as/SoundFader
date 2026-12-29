@@ -19,8 +19,7 @@
   let { panel, popups, onlayoutproblem }: Props = $props()
 
   const { editor } = $derived(panel)
-  const settings = $derived(panel.settings)
-  const layout = $derived(panel.mainLayout)
+  const layout = $derived(panel.layout)
   // 面板與浮動視窗在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
   const events = new ViewEvents(panel, popups)
@@ -59,8 +58,6 @@
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="view scroll"
-          style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
-          data-mode={settings.view}
           data-fades
           oncontextmenu={menuFromEvent(popups.openChannelMenu)}
           onscroll={(event) => fadeEdges(event.currentTarget)}
@@ -71,11 +68,11 @@
               <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
             </div>
           {:else if !panel.stylePending && !panel.layoutPending}
-            <Overview {panel} {layout} events={events.channels} onmenu={popups.openChannelMenu} onproblem={onlayoutproblem} />
+            <Overview {panel} {layout} events={events.channels} onmenu={popups.openChannelMenu} onproblem={onlayoutproblem} {pads} />
           {/if}
         </div>
       </div>
-      {@render pads()}
+      {#if layout.pads !== 'own'}{@render pads()}{/if}
     </main>
   {/if}
   <div class="inspector" data-inspector bind:this={inspector}>

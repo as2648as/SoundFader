@@ -260,31 +260,17 @@ fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
 
     for patch in [
         json!({ "step": 2, "image": { "dim": 10 } }),
-        json!({ "heights": { "vertical": 700 } }),
         json!({ "accent": "red" }),
-        json!({ "outputPosition": "bottom" }),
-        json!({ "outputListWidth": 63 }),
-        json!({ "outputListWidth": 321 }),
+        json!({ "view": "single" }),
+        json!({ "pinnedLayouts": null }),
+        json!({ "pinnedLayouts": ["fill"] }),
+        json!({ "pinnedLayouts": ["a.layouts/x", "a.layouts/x"] }),
         json!({ "stepp": 1 }),
     ] {
         let error = rig.call(window, "settings.update", patch).unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidParams);
     }
     assert_eq!(rig.state()["settings"], settings);
-}
-
-#[test]
-fn 設定檔沒有輸出位置與清單寬度_使用預設值且保留其他設定() {
-    let old = json!({ "version": 1, "settings": { "view": "overview", "step": 2.0 } });
-    let mut rig = Rig::open(Files {
-        settings: serde_json::from_value(old).unwrap(),
-        ..Files::default()
-    });
-    let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["outputPosition"], "auto");
-    assert_eq!(settings["outputListWidth"], 190);
-    assert_eq!(settings["view"], "overview");
-    assert_eq!(settings["step"], 2.0);
 }
 
 fn open_with_settings(settings: Json) -> Rig {
@@ -295,32 +281,106 @@ fn open_with_settings(settings: Json) -> Rig {
     })
 }
 
+const SINGLE: &str = "soundfader.layouts/single";
+const FILL: &str = "soundfader.layouts/fill";
+const PACK: &str = "soundfader.layouts/pack";
+const SIDE: &str = "soundfader.layouts/side";
+
 #[test]
-fn 舊設定的每列幾組_轉成靠左貼齊並保留組數_自動的改成填滿空間() {
-    let mut rig = open_with_settings(json!({ "view": "overview", "columns": 3, "align": "right" }));
+fn 全新安裝_顯示單一輸出並釘選單一輸出與填滿空間() {
+    let settings = Rig::new().state()["settings"].clone();
+    assert_eq!(settings["layout"], SINGLE);
+    assert_eq!(settings["pinnedLayouts"], json!([SINGLE, FILL]));
+    assert_eq!(settings["layoutOptions"], json!({}));
+}
+
+/// 單一與總覽原本各記一份的設定，搬到各自的排法。
+#[test]
+fn 舊設定的檢視與方向等_轉成排法與它的選項() {
+    let old = json!({
+        "view": "overview", "layout": SIDE, "layoutOptions": { SIDE: { "side": "right" } },
+        "directions": { "single": "horizontal", "overview": "vertical" },
+        "heights": { "vertical": 240, "horizontal": null },
+        "align": "right", "outputPosition": "top", "outputListWidth": 240, "step": 2.0,
+    });
+    let mut rig = open_with_settings(old);
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], "soundfader.layouts/pack");
+    assert_eq!(settings["layout"], SIDE);
+    assert_eq!(settings["pinnedLayouts"], json!([SINGLE, SIDE]));
+    let shared = json!({ "direction": "vertical", "faderAlign": "right", "verticalHeight": 240 });
+    let mut side = shared.clone();
+    side["side"] = "right".into();
     assert_eq!(
         settings["layoutOptions"],
-        json!({ "soundfader.layouts/pack": { "columns": "3" } })
+        json!({
+            SINGLE: { "direction": "horizontal", "faderAlign": "right", "outputs": "top", "listWidth": 240 },
+            FILL: shared, PACK: shared, SIDE: side, "soundfader.layouts/rail": shared,
+            "soundfader.layouts/grid": { "direction": "vertical", "faderAlign": "right" },
+        })
     );
-    assert_eq!(settings["align"], "right");
-    // 之後改用別種，重新開啟時不能又轉換一次
-    rig.run(
-        "settings.update",
-        json!({ "layout": "soundfader.layouts/side" }),
-    );
-    let mut rig = rig.reopen();
-    assert_eq!(rig.state()["settings"]["layout"], "soundfader.layouts/side");
-    assert_eq!(
-        rig.state()["settings"]["layoutOptions"],
-        json!({ "soundfader.layouts/pack": { "columns": "3" } })
-    );
+    assert_eq!(settings["step"], 2.0);
+    for name in [
+        "view",
+        "directions",
+        "heights",
+        "align",
+        "outputPosition",
+        "outputListWidth",
+        "columns",
+    ] {
+        assert_eq!(settings.get(name), None, "{name}");
+    }
 
-    let mut rig = open_with_settings(json!({ "view": "overview", "columns": null }));
-    let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], "soundfader.layouts/fill");
+    // 之後改的不能在重新開啟時又被轉換蓋掉
+    let change = json!({
+        "layout": FILL, "pinnedLayouts": [],
+        "layoutOptions": { SINGLE: { "direction": "vertical" } },
+    });
+    rig.run("settings.update", change);
+    let settings = rig.reopen().state()["settings"].clone();
+    assert_eq!(settings["layout"], FILL);
+    assert_eq!(settings["pinnedLayouts"], json!([]));
+    assert_eq!(settings["layoutOptions"][SINGLE]["direction"], "vertical");
+    assert_eq!(settings["layoutOptions"][FILL]["direction"], "vertical");
+}
+
+#[test]
+fn 舊設定停在單一輸出_釘選原本在總覽選的那一種() {
+    let external = "com.example.studio/board";
+    for (old, overview) in [
+        (json!({ "view": "single", "layout": external }), external),
+        (json!({ "view": "single", "columns": 3 }), PACK),
+        (json!({ "view": "single", "columns": null }), FILL),
+        // 沒有寫檢視時，以前顯示單一輸出
+        (json!({ "layout": SIDE }), SIDE),
+        (json!({}), FILL),
+    ] {
+        let settings = open_with_settings(old).state()["settings"].clone();
+        assert_eq!(settings["layout"], SINGLE);
+        assert_eq!(settings["pinnedLayouts"], json!([SINGLE, overview]));
+    }
+    let old = json!({ "view": "overview", "layout": external });
+    let settings = open_with_settings(old).state()["settings"].clone();
+    assert_eq!(settings["layout"], external);
     assert_eq!(settings["layoutOptions"], json!({}));
+}
+
+#[test]
+fn 舊設定的一項內容壞掉_只有那一項用預設值() {
+    let old = json!({
+        "view": "overview", "columns": 3, "directions": { "single": [1], "overview": "vertical" },
+        "heights": "x", "align": null, "outputPosition": { "a": 1 }, "outputListWidth": "寬", "step": 2,
+    });
+    let settings = open_with_settings(old).state()["settings"].clone();
+    assert_eq!(settings["layout"], PACK);
+    assert_eq!(settings["step"], 2.0);
+    let options = &settings["layoutOptions"];
+    // 值合不合適由排法判斷，這裡只看能不能當成選項
+    assert_eq!(options[SINGLE], json!({ "listWidth": "寬" }));
+    assert_eq!(
+        options[PACK],
+        json!({ "columns": "3", "direction": "vertical" })
+    );
 }
 
 /// 樣式以前是三種寫死的設定，選項三種共用。
@@ -415,8 +475,14 @@ fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維�
 #[test]
 fn 存檔有不認得的排法_原樣保留() {
     let options = json!({ "future": { "zones": [1, { "a": 2 }] } });
-    let mut rig = open_with_settings(json!({ "layout": "Future.2", "layoutOptions": options }));
+    let saved =
+        json!({ "layout": "Future.2", "layoutOptions": options, "pinnedLayouts": ["Future.2"] });
+    let mut rig = open_with_settings(saved);
     rig.run("settings.update", json!({ "step": 2 }));
+    rig.run(
+        "settings.update",
+        json!({ "pinnedLayouts": ["Future.2", FILL] }),
+    );
     let mut rig = rig.reopen();
     let settings = rig.state()["settings"].clone();
     assert_eq!(settings["step"], 2.0);
@@ -468,17 +534,6 @@ fn 舊的版面檔沒有排法的內容_其他內容不變_之後存的重新開
     let clear = json!({ "layout": "test.layouts/demo", "shared": null });
     rig.run("group.arrange", clear);
     assert_eq!(rig.state()["layoutShared"], json!({}));
-}
-
-#[test]
-fn 變更輸出位置與清單寬度_重新開啟後維持() {
-    let mut rig = Rig::new();
-    let change = json!({ "outputPosition": "right", "outputListWidth": 240 });
-    rig.run("settings.update", change);
-    let mut rig = rig.reopen();
-    let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["outputPosition"], "right");
-    assert_eq!(settings["outputListWidth"], 240);
 }
 
 #[test]

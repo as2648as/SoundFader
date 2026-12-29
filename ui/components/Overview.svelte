@@ -1,9 +1,9 @@
+<!-- 只算位置的排法：各群組的卡片由主程式畫，位置由排法決定 -->
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
+  import { tick, untrack, type Snippet } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Fader, LayoutPlugin } from '../layout-plugins/api.ts'
-  import { textOf, type ContentOf } from '../layout/arranging.ts'
-  import { formFor } from '../layout/fallback.ts'
+  import { runLook, textOf, type ContentOf } from '../layout/arranging.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
   import { shapeOf } from './fader/channel.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -22,32 +22,39 @@
     onmenu: (groupId: string, x: number, y: number) => void
     /** 這種排法第一次排不出來，已經改用備援。 */
     onproblem: (layout: LayoutPlugin) => void
+    /** 自訂按鈕區；排法宣告要自己放時才畫在這裡。 */
+    pads: Snippet
   }
 
-  let { panel, layout: plugin, events, onmenu, onproblem }: Props = $props()
+  let { panel, layout: plugin, events, onmenu, onproblem, pads }: Props = $props()
 
   /** 操作推桿時，每隔這麼久看一次停下來了沒有。 */
   const STILL_MS = 300
+  /** 按鈕區再窄，8 欄的按鈕就看不清楚。 */
+  const PADS_WIDTH = 300
 
   const { editor } = $derived(panel)
   const settings = $derived(panel.settings)
-  const direction = $derived(settings.directions[settings.view])
-  /** 使用者固定的推桿高度，只適用狀態列選的方向；null 是自動。 */
-  const height = $derived(plugin.usesFaderHeight ? settings.heights[direction] : null)
-
+  const options = $derived(panel.layoutOptions)
+  const look = $derived.by(() => {
+    const { look, problem } = runLook(plugin, options)
+    if (problem) console.warn(`排法 ${plugin.id} 沒有決定推桿怎麼畫`, problem)
+    return look
+  })
+  /** 固定的推桿高度；null 是依空間調整。 */
   const fixed = $derived({
-    vertical: direction === 'vertical' ? height : null,
-    horizontal: direction === 'horizontal' ? height : null,
+    strips: look.form === 'strips' ? look.faderHeight : null,
+    rows: look.form === 'rows' ? look.faderHeight : null,
   })
 
   let cards: HTMLElement
+  let padsBox = $state<HTMLElement>()
   const uid = $props.id()
   const layout = new OverviewLayout(
     () => ({
       plugin,
-      options: settings.layoutOptions[plugin.id],
-      direction,
-      fixedHeight: height !== null,
+      options,
+      form: look.form,
       shared: panel.layoutShared,
       contentOf,
       groups: panel.groups.map((group) => ({
@@ -57,6 +64,10 @@
         faders: steadyFaders(group),
         data: group.layoutData,
       })),
+      padsSize: () => {
+        const area = padsBox?.firstElementChild as HTMLElement | null | undefined
+        return area ? { width: PADS_WIDTH, height: area.offsetHeight } : null
+      },
     }),
     {
       problem: (failed) => onproblem(failed),
@@ -81,7 +92,7 @@
     return {
       masterOnly,
       strips: shown.map((channel) => (situation) => channel.style.size(shapeOf(channel, situation))),
-      fixed,
+      fixed: { vertical: fixed.strips, horizontal: fixed.rows },
     }
   }
 
@@ -124,12 +135,15 @@
     return () => clearInterval(timer)
   })
 
+  /** 推桿高度以外的選項。 */
+  const moving = $derived((plugin.options ?? []).filter((option) => !('measure' in option)).map(({ key }) => options[key]))
+  /** 排法自己放按鈕區時，有沒有東西要放。 */
+  const hasPads = $derived(plugin.pads === 'own' && (panel.pads.length > 0 || editor.active))
   /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗與推桿高度時不播。 */
   const arrangement = $derived(
     JSON.stringify([
       plugin.id,
-      settings.layoutOptions[plugin.id],
-      direction,
+      moving,
       panel.layoutShared,
       panel.groups.map(({ id, folded, hidden, layoutData }) => [id, folded, hidden, layoutData]),
     ]),
@@ -137,7 +151,8 @@
   /** 其他會影響排列的內容。轉成文字比較，音量改變時就不會重新排列。 */
   const shape = $derived(
     JSON.stringify([
-      height,
+      options,
+      hasPads,
       settings.soloButton,
       editor.active,
       panel.groups.map((group) => [
@@ -192,6 +207,19 @@
     return () => observer.disconnect()
   }
 
+  /** 按鈕區收合、換行或進入編輯時高度不同，要重新排列。 */
+  function watchPads(box: HTMLElement) {
+    const area = box.firstElementChild
+    if (!area) return
+    let last = area.clientHeight
+    const observer = new ResizeObserver(() => {
+      if (area.clientHeight !== last) update(false)
+      last = area.clientHeight
+    })
+    observer.observe(area)
+    return () => observer.disconnect()
+  }
+
   /** 移動的說明；不能移動時是 null。 */
   const moveHint = $derived(
     edit.move === 'order' ? t('moveGroup') : edit.move === 'free' ? t(edit.resize ? 'placeAndResizeGroup' : 'placeGroup') : null,
@@ -215,7 +243,7 @@
             : undefined,
         }
 
-  // 選單與「總覽排法」在別的地方，由面板轉過來
+  // 選單與排法面板在別的地方，由面板轉過來
   $effect(() => {
     panel.actOnLayout = drag.run
     return () => (panel.actOnLayout = null)
@@ -226,9 +254,10 @@
   <p class="locked" role="status" data-locked>{textOf(layout.locked, locale.current)}</p>
 {/if}
 <div
-  class={['cards', { auto: height === null, sorting: drag.active }]}
+  class={['cards', { 'fixed-strips': fixed.strips !== null, 'auto-rows': fixed.rows === null, sorting: drag.active }]}
   data-cards
-  style:--height={height === null ? undefined : `${height}px`}
+  style:--height={fixed.strips === null ? undefined : `${fixed.strips}px`}
+  style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[look.align]}
   bind:this={cards}
   {@attach watchSize}
 >
@@ -268,7 +297,7 @@
   {/if}
   {#each panel.groups as group (group.id)}
     {const { shown, concealed, masterOnly } = $derived(splitFaders(group, panel.picked[group.id]))}
-    {const form = $derived(layout.forms[group.id] ?? formFor(direction))}
+    {const form = $derived(layout.forms[group.id] ?? look.form)}
     {const zone = $derived(layout.sections.findIndex(({ groups }) => groups.includes(group.id)))}
     <section
       class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.id === group.id }]}
@@ -294,7 +323,7 @@
         look={settings}
         events={channelEvents}
         place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
-        fixed={fixed[form === 'strips' ? 'vertical' : 'horizontal']}
+        fixed={form === 'strips' ? fixed.strips : fixed.rows}
       />
       {#if edit.resize && !group.hidden}
         <span
@@ -307,6 +336,24 @@
       {/if}
     </section>
   {/each}
+  {#if plugin.pads === 'own'}
+    {const box = $derived(layout.pads)}
+    {#key hasPads}
+      <div
+        class="pads scroll"
+        data-pads-box
+        style:left="{box?.x ?? 0}px"
+        style:top="{box?.y ?? 0}px"
+        style:width={box ? `${box.width}px` : '100%'}
+        style:height={box ? `${box.height}px` : undefined}
+        style:visibility={box ? undefined : 'hidden'}
+        bind:this={padsBox}
+        {@attach watchPads}
+      >
+        {@render pads()}
+      </div>
+    {/key}
+  {/if}
   {#if drag.drop}
     {const { x, y, width, height } = $derived(drag.drop)}
     <div
@@ -381,7 +428,7 @@
     --fader-min: 56px;
   }
 
-  .cards:not(.auto) .strips {
+  .fixed-strips .strips {
     --fader-flex: none;
     --fader-min: 0;
     --fader-height: var(--height);
@@ -401,7 +448,7 @@
   }
 
   /* 每一列都一起拉高，但不超過這個高度；樣式本來就比較高的不縮小 */
-  .auto .rows :global([data-row]) {
+  .auto-rows .rows :global([data-row]) {
     max-height: max(76px, var(--natural-height));
   }
 
@@ -489,6 +536,19 @@
     border-radius: 9px;
     background: color-mix(in srgb, var(--live) 18%, transparent);
     pointer-events: none;
+  }
+
+  .pads {
+    position: absolute;
+    overflow: hidden auto;
+
+    > :global(*) {
+      margin-top: 0;
+    }
+
+    &:not(:has(> *)) {
+      display: none;
+    }
   }
 
   .handle {

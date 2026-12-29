@@ -1,4 +1,5 @@
 import type { ViewLayout } from '../../../ui/layout-plugins/view.ts'
+import { direction, faderAlign } from '../../../ui/layout-plugins/kit/options.ts'
 import { LIST_WIDTH } from './outputs.ts'
 import Single from './Single.svelte'
 
@@ -9,27 +10,7 @@ export const single: ViewLayout = {
   name: { en: 'Single output', 'zh-TW': '單一輸出', 'zh-CN': '单一输出', ja: '出力別' },
   icon: 'M1 1h6v20H1zM10 1h23v20H10z',
   options: [
-    {
-      key: 'direction',
-      type: 'choice',
-      default: 'vertical',
-      label: { en: 'Direction', 'zh-TW': '方向', 'zh-CN': '方向', ja: '向き' },
-      choices: [
-        { value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向', 'zh-CN': '纵向', ja: '縦' } },
-        { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向', 'zh-CN': '横向', ja: '横' } },
-      ],
-    },
-    {
-      key: 'align',
-      type: 'choice',
-      default: 'center',
-      label: { en: 'Fader alignment', 'zh-TW': '推桿對齊', 'zh-CN': '推子对齐', ja: 'フェーダーの配置' },
-      choices: [
-        { value: 'left', label: { en: 'Left', 'zh-TW': '靠左', 'zh-CN': '靠左', ja: '左寄せ' } },
-        { value: 'center', label: { en: 'Center', 'zh-TW': '置中', 'zh-CN': '居中', ja: '中央' } },
-        { value: 'right', label: { en: 'Right', 'zh-TW': '靠右', 'zh-CN': '靠右', ja: '右寄せ' } },
-      ],
-    },
+    direction('vertical'),
     {
       key: 'outputs',
       type: 'choice',
@@ -85,8 +66,10 @@ export const single: ViewLayout = {
       max: LIST_WIDTH.max,
       step: 1,
       default: LIST_WIDTH.initial,
+      unit: 'px',
       label: { en: 'List width', 'zh-TW': '清單寬度', 'zh-CN': '列表宽度', ja: '一覧の幅' },
     },
+    faderAlign(),
   ],
   pads: 'own',
   component: Single,
