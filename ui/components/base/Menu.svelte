@@ -7,10 +7,16 @@
     label: string
     sections: MenuView['sections']
     header?: Snippet
+    /** 開啟時停在這一項。 */
+    initial?: string | null
+    /** 要在下方顯示說明的項目。 */
+    explained?: string | null
     onchoose: (id: string) => void
   }
 
-  let { label, sections, header, onchoose }: Props = $props()
+  let { label, sections, header, initial = null, explained = null, onchoose }: Props = $props()
+
+  const uid = $props.id()
 
   const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', action: 'menuitem' } as const
 
@@ -32,6 +38,8 @@
   function focusFirst(menu: HTMLElement) {
     // 只在開啟時執行，內容更新時不能把焦點搶回來
     const radioOnly = untrack(() => sections.every(({ items }) => items.every((item) => item.kind === 'radio')))
+    const wanted = untrack(() => initial) && menu.querySelector<HTMLElement>(`[data-item="${CSS.escape(initial!)}"]`)
+    if (wanted) return wanted.focus({ preventScroll: true })
     const checked = radioOnly ? menu.querySelector<HTMLElement>('[aria-checked=true]:enabled') : null
     ;(checked ?? menu.querySelector<HTMLElement>('button:enabled'))?.focus({ preventScroll: true })
   }
@@ -44,13 +52,29 @@
     aria-checked={item.kind === 'action' ? undefined : item.checked}
     tabindex="-1"
     disabled={!item.enabled}
+    data-item={item.id}
+    aria-describedby={item.mark && item.id === explained ? `${uid}-mark` : undefined}
     onclick={() => onchoose(item.id)}
   >
-    <i class={item.kind}></i>
+    <i class={item.detail === undefined ? item.kind : 'box'}></i>
     <OptionSymbol name={item.symbol} />
-    {item.label}
+    {#if item.mark || item.detail}
+      <span>{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>
+    {:else}
+      {item.label}
+    {/if}
     {#if item.note}<small>{item.note}</small>{/if}
+    {#if item.mark}<b>{item.mark.label}</b>{/if}
   </button>
+  {#if item.mark && item.id === explained}
+    {const { body, action } = $derived(item.mark)}
+    <div class="mark" {@attach (note) => note.scrollIntoView({ block: 'nearest' })}>
+      <p id="{uid}-mark" role="status">{body}</p>
+      {#if action}
+        <button type="button" role="menuitem" tabindex="-1" onclick={() => onchoose(action.id)}>{action.label}</button>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 <div class="menu" role="menu" tabindex="-1" aria-label={label} {onkeydown} {@attach focusFirst}>
@@ -68,6 +92,8 @@
 <style>
   .menu {
     display: grid;
+    /* 太高時捲動，不壓縮有兩行的項目 */
+    grid-auto-rows: max-content;
     gap: var(--menu-gap, 0);
     padding: 5px;
     border: 1px solid var(--popup-line);
@@ -94,6 +120,45 @@
 
     &:focus-visible {
       outline-offset: -2px;
+    }
+  }
+
+  span {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    small {
+      margin-top: 2px;
+      line-height: 1.35;
+    }
+  }
+
+  b {
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid color-mix(in srgb, var(--solo) 45%, transparent);
+    border-radius: 5px;
+    color: var(--solo);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .mark {
+    margin: 2px 8px 6px 28px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: rgb(0 0 0 / 0.3);
+    color: var(--dim);
+
+    p {
+      margin: 0;
+    }
+
+    button {
+      margin-top: 6px;
+      padding: 4px 10px;
+      border: 1px solid var(--popup-line);
     }
   }
 
@@ -124,6 +189,31 @@
     border-width: 0 0 2px 2px;
     border-radius: 0;
     rotate: -45deg;
+  }
+
+  .box {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    margin: 0 2px;
+    border: 1px solid var(--dim);
+    border-radius: 4px;
+  }
+
+  [aria-checked='true'] .box {
+    border-color: var(--live);
+    background: var(--live);
+
+    &::after {
+      width: 8px;
+      height: 4px;
+      margin-bottom: 3px;
+      border: solid var(--on-live);
+      border-width: 0 0 2px 2px;
+      rotate: -45deg;
+      content: '';
+    }
   }
 
   button > :global(.symbol) {

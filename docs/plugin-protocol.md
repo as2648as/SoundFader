@@ -88,9 +88,14 @@
   - 滑鼠移到推桿的音量時顯示，主要數字仍是 dB。每次回報這個項目都要附上，沒附就不顯示。
   - 寫法和名稱相同，見 [plugin-catalog.md](plugin-catalog.md)「文字」。推桿有多個音量項目時，顯示第一個有附的。
 - `state` 的 `faders` 與 `groups` 回報使用中、閒置或不存在，不受 `watch` 限制。
-- 嘗試後確定選項的某一項在這裡不能用時 (例如沒有授權)，在 `state` 附上 `"unusable":[{"option":"…","item":"…"}]`。
+- 嘗試後確定選項的某一項在這裡不能用時 (例如裝置不支援)，在 `state` 附上 `"unusable":[{"option":"…","item":"…"}]`。
   - SoundFader 會把它從清單隱藏並記住，使用者可以重新顯示。使用中的項目一律顯示。
   - 暫時的失敗 (例如忙碌、逾時) 不要列入，只附 `reason`。
+  - 選項有 `displaySet` 時，只在這個選項隱藏，其他共用的選項不受影響。
+- 項目仍可再試，但要讓使用者知道原因時 (例如需要授權)，在 `state` 附上 `"marks":[{"option":"…","item":"…","on":true}]`。
+  - 標示的內容寫在項目的 `mark`，見 [plugin-catalog.md](plugin-catalog.md)「項目的狀態標示」。
+  - SoundFader 會記住標示，重新開啟後仍在。選項有 `displaySet` 時，套用到共用的所有選項。
+  - 原因解除後，例如再次選擇成功，送出 `"on":false` 取消。SoundFader 不會自己取消，因為只讀到這個值不代表原因已經解除。
 
 ## 值
 

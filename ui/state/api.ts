@@ -157,12 +157,28 @@ export interface Fader {
   effects: []
 }
 
+export interface OptionItem {
+  id: string
+  name: Say
+  /** 顯示在群組標題。 */
+  shortName: Say | null
+  /** 代表關閉。 */
+  off: boolean
+  /** 不列在選單；使用中的一律是 false。 */
+  hidden: boolean
+  /** 設定成列在選單；使用中的即使是 false 也會顯示。 */
+  listed: boolean
+  note: Say | null
+  /** 狀態標示，例如需要授權；仍可選擇。`command` 用 `command.run` 執行。 */
+  mark: { label: Say; body: Say | null; command: { id: string; name: Say } | null } | null
+  systemDevice: string | null
+}
+
 export interface Option {
   id: string
   plugin: string
   name: Say
-  /** `shortName` 顯示在群組標題；`off` 代表關閉；`hidden` 不列在選單 */
-  items: { id: string; name: Say; shortName: Say | null; off: boolean; hidden: boolean; systemDevice: string | null }[]
+  items: OptionItem[]
   value: string | null
   pending: boolean
   targets: string[]
@@ -170,6 +186,8 @@ export interface Option {
   shortName: Say | null
   /** 標題與選單的小圖示代號，見 `OptionSymbol.svelte`。 */
   symbol: string | null
+  /** `id` 相同的選項共用一份「要顯示哪些項目」；`label` 是開啟勾選清單的文字。 */
+  displaySet: { id: string; label: Say } | null
   moves: boolean
   risky: boolean
   enabled: boolean
@@ -465,8 +483,10 @@ export interface Methods {
   'pad.press': [params: ById, result: Pressed]
   'pad.release': [params: ById, result: Nothing]
   'pad.choose': [params: ById & { option: number }, result: Pressed]
+  /** 有 `displaySet` 時，套用到共用的所有選項。 */
   'option.item.update': [params: ById & { item: string; hidden: boolean }, result: Nothing]
   'option.set': [params: ById & { item: string }, result: Pressed]
+  'command.run': [params: ById, result: Pressed]
   'message.read': [params: { ids?: string[] }, result: Nothing]
   'message.dismiss': [params: ById, result: Nothing]
   'message.clear': [params: Nothing, result: Nothing]

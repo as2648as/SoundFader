@@ -40,11 +40,13 @@ import {
   LAYOUTS,
   defaultPads,
   externalPage,
+  extraFormats,
   extraSections,
   fader as createFader,
   matrixPage,
   matrixSection,
   matrixSources,
+  licenseMark,
   meetingPad,
   NO_MODULE,
   NO_PAGE,
@@ -69,6 +71,7 @@ const FRAME_MS = 33
 const CONFIRM_MS = 3000
 const RESTART_MS = 1800
 const MOVE_MS = 900
+const LICENSE_MS = 300
 const HOT_BOOST = 20
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
@@ -142,6 +145,10 @@ export class FakeCore implements Connection {
   #windowsSummary: Plugin['summary'] = null
   /** 開啟過的插件視窗。 */
   readonly openedWindows: string[] = []
+  /** 沒有授權的虛擬音效格式。 */
+  readonly unlicensed = new Set<string>()
+  /** 執行過的指令。 */
+  readonly commands: string[] = []
   /** 開啟過幾次下載頁。 */
   openedDownloads = 0
   /** 畫面回報過的操作，內容是當時忙不忙。 */
@@ -261,7 +268,7 @@ export class FakeCore implements Connection {
         ({ x, y, w, h, text, style, mode, pick, confirm, actions, options }) =>
           ({ x, y, w, h, text, style, mode, pick, confirm, actions, options }),
       ),
-      hiddenItems: each(options, ({ items }) => Object.fromEntries(items.map(({ id, hidden }) => [id, hidden]))),
+      hiddenItems: each(options, ({ items }) => Object.fromEntries(items.map(({ id, listed }) => [id, listed]))),
       scenes,
       captured: [...this.#scenes].map(([id, plan]) => [id, [...plan]] as const),
       layoutShared,
@@ -286,7 +293,7 @@ export class FakeCore implements Connection {
     put(this.#state.pads, next.pads)
     for (const id in next.groups) if (id in groups) Object.assign(groups[id], next.groups[id])
     for (const id in next.hiddenItems) {
-      for (const item of options[id]?.items ?? []) item.hidden = next.hiddenItems[id][item.id] ?? item.hidden
+      for (const item of options[id]?.items ?? []) item.listed = next.hiddenItems[id][item.id] ?? item.listed
     }
     this.#groupOrder = next.groupOrder
     this.#order = new Map(Object.entries(next.order))
@@ -306,6 +313,9 @@ export class FakeCore implements Connection {
       ...ids.filter((id) => items[id].hidden),
     ]
     this.#state.undoSteps = this.#steps?.count ?? 0
+    for (const { value, items } of Object.values(this.#state.options)) {
+      for (const item of items) item.hidden = !item.listed && item.id !== value
+    }
     // 停用的插件不列在畫面上
     const enabled = this.#groupOrder.filter((id) => plugins[groups[id].plugin].enabled)
     this.#state.groupOrder = hiddenLast(enabled, groups)
@@ -859,6 +869,13 @@ export class FakeCore implements Connection {
     })
   }
 
+  /** 裝了更多提供虛擬音效格式的 App。 */
+  addFormats() {
+    this.#scene(() => {
+      for (const { displaySet, items } of Object.values(this.#state.options)) if (displaySet) items.push(...extraFormats())
+    })
+  }
+
   /** 兩個插件共 12 個輸出，用來看清單、選擇列與分頁放不放得下。 */
   addManyOutputs() {
     if (!this.scenario.windows) this.setWindows(true)
@@ -1249,16 +1266,24 @@ export class FakeCore implements Connection {
       return { status: 'done' }
     },
     'option.item.update': ({ id, item, hidden }) => {
-      const entry = this.#state.options[id]?.items.find((entry) => entry.id === item)
-      if (!entry) throw new ApiError('notFound', id)
-      entry.hidden = hidden
+      const same = this.#sameItems(id, item)
+      if (same.length === 0) throw new ApiError('notFound', id)
+      for (const entry of same) entry.listed = !hidden
       return {}
     },
     'option.set': ({ id, item }) => {
       const option = this.#state.options[id]
       if (!option) throw new ApiError('notFound', id)
       if (option.moves) this.#moveApp(option.targets[0], id, item)
-      else option.value = item
+      else if (this.unlicensed.has(item)) this.#refuseLicense(id, item)
+      else {
+        option.value = item
+        for (const entry of this.#sameItems(id, item)) entry.mark = null
+      }
+      return { status: 'done' }
+    },
+    'command.run': ({ id }) => {
+      this.commands.push(id)
       return { status: 'done' }
     },
     'message.read': ({ ids }) => {
@@ -1423,6 +1448,34 @@ export class FakeCore implements Connection {
     for (const pad of Object.values(this.#state.pads)) {
       pad.text = padText(pad.id, this.#locale) ?? pad.text
     }
+  }
+
+  /** 選項的一個項目；有 `displaySet` 時是共用的每個選項裡的同一項。 */
+  #sameItems(id: string, item: string) {
+    const { options } = this.#state
+    const set = options[id]?.displaySet?.id
+    return Object.values(options)
+      .filter((option) => option.id === id || (set !== undefined && option.displaySet?.id === set))
+      .flatMap(({ items }) => items.filter((entry) => entry.id === item))
+  }
+
+  /** 過一會才知道沒有授權，維持原本使用的格式。 */
+  #refuseLicense(id: string, item: string) {
+    const option = this.#state.options[id]
+    const before = option.value
+    Object.assign(option, { value: item, pending: true })
+    this.#later(LICENSE_MS, () => {
+      Object.assign(option, { value: before, pending: false })
+      const mark = licenseMark(item)!
+      for (const entry of this.#sameItems(id, item)) entry.mark = mark
+      this.#post({
+        kind: 'option.failed',
+        level: 'warning',
+        title: { key: 'option.failed', args: { option: option.name } },
+        body: mark.body,
+        attention: true,
+      })
+    })
   }
 
   /** 把程式移到別的裝置；自行指定輸出的程式移不動。 */

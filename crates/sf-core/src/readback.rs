@@ -8,6 +8,7 @@ use sf_protocol::{
 
 use crate::Key;
 use crate::core::{Core, Effect, Event, Failed, Failure};
+use crate::items::is_shared;
 use crate::layout::Id;
 use crate::level::{add, same, same_value, subtract};
 use crate::operate::By;
@@ -271,6 +272,7 @@ impl Core {
             }),
             &state.unusable,
         );
+        self.set_marks(name, state.marks);
         for UnusableItem { option, item } in state.unusable {
             let option = Key::new(name, &option);
             // 已經改選別的才失敗時，剛才的讀取沒有回報，另外通知
@@ -292,16 +294,13 @@ impl Core {
         });
         if in_use != Some(false)
             || !self.has_item(option, item)
-            || self.layout.is_item_hidden(option, item)
+            || !self.is_item_listed(option, item)
         {
             return false;
         }
-        self.layout
-            .hidden_items
-            .entry(option.clone())
-            .or_default()
-            .insert(item.to_owned());
-        self.layout_changed = true;
+        let catalog = self.catalog(&option.plugin);
+        let is_shared = catalog.is_some_and(|catalog| is_shared(catalog, &option.id));
+        self.set_unusable(option, item, is_shared);
         true
     }
 
@@ -405,8 +404,8 @@ impl Core {
                     .map(|other| other.item.clone())
                     .filter(|_| item.kind == Kind::Free);
                 if let Some(choice) = &hidden {
-                    let items = self.layout.hidden_items.entry(Key::new(name, &id));
-                    self.layout_changed |= items.or_default().insert(choice.clone());
+                    let is_shared = is_shared(&plugin.catalog, &id);
+                    self.set_unusable(&Key::new(name, &id), choice, is_shared);
                 }
                 let shift = self.intended(item, &pending.value);
                 let prop = item.prop(name, &id);

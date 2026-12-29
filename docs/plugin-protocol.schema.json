@@ -145,6 +145,17 @@
     "Choice": {
       "description": "從幾個項目選一個。目前是哪個由 `state` 回報，值是項目的代號。",
       "properties": {
+        "displaySet": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DisplaySet"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "使用者可以勾選哪些項目要列在選單；同一個插件裡 `id` 相同的選項共用一份勾選"
+        },
         "id": {
           "type": "string"
         },
@@ -205,11 +216,37 @@
     },
     "ChoiceItem": {
       "properties": {
+        "hidden": {
+          "description": "預設不列在選單，只適用有 `displaySet` 的選項；使用者勾選過之後以使用者的為準",
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
+        "mark": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ItemMark"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "嘗試後可能出現的狀態，例如需要授權；用 `state` 的 `marks` 標示或取消之後才顯示"
+        },
         "name": {
           "$ref": "#/definitions/Label"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "補充說明，顯示在勾選清單的名稱下方"
         },
         "off": {
           "description": "代表關閉；群組標題改顯示選項的名稱，讓人知道這裡可以設定",
@@ -311,6 +348,23 @@
           "type": "string"
         }
       ]
+    },
+    "DisplaySet": {
+      "description": "多個選項共用的顯示設定。這些選項裡代號相同的項目視為同一項。",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/definitions/Label",
+          "description": "選單裡用來開啟勾選清單的文字"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
     },
     "Done": {
       "description": "完成，沒有其他內容。",
@@ -895,6 +949,37 @@
       ],
       "type": "object"
     },
+    "ItemMark": {
+      "description": "項目的狀態標示。標示後仍可選擇，SoundFader 會記住到插件取消為止。",
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "選擇後沒有成功時，顯示在項目下方的說明"
+        },
+        "command": {
+          "description": "說明下方的按鈕，內容是 `commands` 裡的指令代號；按鈕的文字是指令的名稱",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "$ref": "#/definitions/Label",
+          "description": "名稱旁的短字"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
     "Label": {
       "anyOf": [
         {
@@ -968,6 +1053,26 @@
         "name",
         "protocol",
         "version"
+      ],
+      "type": "object"
+    },
+    "MarkedItem": {
+      "description": "標示或取消選項的一個項目。有 `displaySet` 時套用到共用的所有選項。",
+      "properties": {
+        "item": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "option": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "on",
+        "option"
       ],
       "type": "object"
     },
@@ -1592,8 +1697,15 @@
           },
           "type": "array"
         },
+        "marks": {
+          "description": "標示或取消項目的狀態，內容寫在項目的 `mark`；只列出有變動的",
+          "items": {
+            "$ref": "#/definitions/MarkedItem"
+          },
+          "type": "array"
+        },
         "unusable": {
-          "description": "剛才嘗試後才知道在這裡不能用的項目，例如沒有授權",
+          "description": "剛才嘗試後才知道在這裡不能用的項目，例如裝置不支援",
           "items": {
             "$ref": "#/definitions/UnusableItem"
           },

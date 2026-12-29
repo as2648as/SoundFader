@@ -124,6 +124,14 @@ export interface MenuItem {
   enabled: boolean
   /** 選了只跳到這裡，不執行其他操作。 */
   jump?: Jump
+  /** 選了在同一個選單換成這份勾選清單。 */
+  checklist?: { hint: string; items: MenuItem[] }
+  /** 名稱下方的補充。 */
+  detail?: string
+  /** 選擇後可能沒有成功的選項：還在等結果。 */
+  waiting?: boolean
+  /** 狀態標示；選了沒有成功時，在下方顯示說明與按鈕。 */
+  mark?: { label: string; body: string; action: { id: string; label: string } | null }
 }
 
 export interface MenuView {

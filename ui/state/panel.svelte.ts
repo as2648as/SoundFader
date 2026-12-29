@@ -26,6 +26,7 @@ import {
   type Message,
   type Method,
   type Option,
+  type OptionItem,
   type Params,
   type Plugin,
   type Pressed,
@@ -66,6 +67,9 @@ const MENU = {
   unfoldAll: 'unfoldAll',
   hide: 'hide',
   option: 'option',
+  command: 'command',
+  listed: 'listed',
+  checklist: 'checklist',
   find: 'find',
   act: 'act',
   style: 'style',
@@ -900,15 +904,17 @@ export class Panel {
     for (const option of this.#optionsOf(id)) {
       sections.push({
         heading: { text: this.#texts.say(option.name), source: this.#texts.say(this.#data.plugins[option.plugin]?.name ?? '') },
-        items: option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name }) =>
-          item(
+        items: [...option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name, mark }) => ({
+          ...item(
             'radio',
             `${MENU.option}\n${option.id}\n${itemId}`,
             this.#texts.say(name),
             itemId === option.value,
             option.enabled,
           ),
-        ),
+          ...(option.displaySet && { waiting: option.pending }),
+          ...(mark && { mark: this.#markView(mark) }),
+        })), ...this.#checklist(option)],
       })
     }
     if (isGroup) {
@@ -955,6 +961,40 @@ export class Panel {
     return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
   }
 
+  #markView({ label, body, command }: NonNullable<OptionItem['mark']>): MenuItem['mark'] {
+    const { say } = this.#texts
+    return {
+      label: say(label),
+      body: body === null ? '' : say(body),
+      action: command && { id: `${MENU.command}\n${command.id}`, label: say(command.name) },
+    }
+  }
+
+  /** 使用者可以選擇列出哪些項目時，選單最後的「選擇要顯示的…」。 */
+  #checklist({ id, items, displaySet }: Option): MenuItem[] {
+    if (!displaySet) return []
+    const { say } = this.#texts
+    const base = { note: '', enabled: true }
+    return [{
+      ...base,
+      id: `${MENU.checklist}\n${id}`,
+      label: say(displaySet.label),
+      kind: 'action',
+      checked: false,
+      checklist: {
+        hint: t('checklistHint'),
+        items: items.filter(({ off }) => !off).map(({ id: itemId, name, note, listed }) => ({
+          ...base,
+          id: `${MENU.listed}\n${id}\n${itemId}`,
+          label: say(name),
+          detail: note === null ? '' : say(note),
+          kind: 'check',
+          checked: listed,
+        })),
+      },
+    }]
+  }
+
   /** 被排法藏起來的推桿；選了就跳到看得到它的畫面。因為折疊而看不到的，展開就有，不用列。 */
   #concealedItems(group: string): MenuItem[] {
     const picked = this.picked[group]
@@ -978,7 +1018,12 @@ export class Panel {
     const fader = this.#data.faders[id]
     const [kind, option, item] = itemId.split('\n')
     if (kind === MENU.option) return this.#confirmable('option.set', { id: option, item })
-    if (kind === MENU.mute) this.setMute(id, !fader.mute)
+    if (kind === MENU.command) return this.#confirmable('command.run', { id: option })
+    if (kind === MENU.listed) {
+      const entry = this.#data.options[option]?.items.find((other) => other.id === item)
+      if (entry) this.run('option.item.update', { id: option, item, hidden: entry.listed })
+    }
+    else if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
     else if (kind === MENU.act) this.actOnLayout?.({ kind: 'action', key: option, id })
     else if (kind === MENU.style) void this.editor.updateFader(id, { style: option || null })
@@ -1169,7 +1214,7 @@ export class Panel {
   }
 
   /** 送出可能要再按一次確認的操作。失敗時核心會用訊息說明。 */
-  async #confirmable<M extends 'option.set' | 'message.act'>(
+  async #confirmable<M extends 'option.set' | 'command.run' | 'message.act'>(
     method: M,
     params: Params<M>,
   ): Promise<Pressed['status']> {

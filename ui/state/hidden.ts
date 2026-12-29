@@ -47,9 +47,27 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
     }
   })
 
-  // 例如裝置不支援的虛擬音效格式；每個裝置各自隱藏
-  const hiddenChoices = Object.values(options)
-    .filter((option) => option.plugin === plugin)
+  const own = Object.values(options).filter((option) => option.plugin === plugin)
+
+  // 多個選項共用的項目，例如每個裝置的虛擬音效格式，只列一次；重新顯示時套用到所有選項
+  const shared = new Map<string, HiddenItem>()
+  for (const option of own) {
+    for (const item of option.displaySet ? option.items : []) {
+      const key = `choice ${option.displaySet!.id} ${item.id}`
+      if (item.listed || shared.has(key)) continue
+      shared.set(key, {
+        key,
+        icon: panel.iconOf(null),
+        name: panel.say(item.name),
+        note: [option.name, item.note].filter((text) => text !== null).map(panel.say).join(' · '),
+        show: () => panel.run('option.item.update', { id: option.id, item: item.id, hidden: false }),
+      })
+    }
+  }
+
+  // 其他選項各自隱藏
+  const hiddenChoices = own
+    .filter((option) => !option.displaySet)
     .flatMap((option) => {
       const owner = option.targets.map((id) => groups[id] ?? faders[id]).find((item) => item !== undefined)
       const places = option.targets.map((id) => groups[id]).filter((group) => group !== undefined)
@@ -64,5 +82,5 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
         }))
     })
 
-  return [...hiddenGroups, ...hiddenFaders, ...hiddenChoices]
+  return [...hiddenGroups, ...hiddenFaders, ...shared.values(), ...hiddenChoices]
 }

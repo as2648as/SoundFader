@@ -271,9 +271,21 @@ pub struct State {
     /// 不受 `watch` 限制，改變時就回報
     #[serde(skip_serializing_if = "is_default")]
     pub groups: Vec<AvailabilityItem>,
-    /// 剛才嘗試後才知道在這裡不能用的項目，例如沒有授權
+    /// 剛才嘗試後才知道在這裡不能用的項目，例如裝置不支援
     #[serde(skip_serializing_if = "is_default")]
     pub unusable: Vec<UnusableItem>,
+    /// 標示或取消項目的狀態，內容寫在項目的 `mark`；只列出有變動的
+    #[serde(skip_serializing_if = "is_default")]
+    pub marks: Vec<MarkedItem>,
+}
+
+/// 標示或取消選項的一個項目。有 `displaySet` 時套用到共用的所有選項。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MarkedItem {
+    pub option: String,
+    pub item: String,
+    pub on: bool,
 }
 
 /// 選項的一個項目在這裡不能用。SoundFader 會把它從清單隱藏，使用者可以重新顯示。

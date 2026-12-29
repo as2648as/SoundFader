@@ -12,6 +12,7 @@ import type {
   InfoSection,
   Module,
   Option,
+  OptionItem,
   Pad,
   Plugin,
   Route,
@@ -96,6 +97,29 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     ],
     spatial: ['虛擬音效', '虚拟音效', '立体音響', 'Spatial sound'],
     off: ['關閉', '关闭', 'オフ', 'Off'],
+    choose: ['選擇要顯示的格式…', '选择要显示的格式…', '表示する形式を選択…', 'Choose which formats to show…'],
+    builtin: ['Windows 內建', 'Windows 内置', 'Windows に内蔵', 'Built into Windows'],
+    from: ['來自 {app}', '来自 {app}', '{app} が提供', 'From {app}'],
+    manufacturer: [
+      '僅適用於製造商已授權的電腦',
+      '仅适用于制造商已授权的电脑',
+      'メーカーがライセンスを取得した PC でのみ利用できます',
+      'Only for PCs licensed by their manufacturer',
+    ],
+    license: ['需要授權', '需要授权', 'ライセンスが必要', 'License required'],
+    noLicense: [
+      '目前沒有有效的授權，可能已到期或尚未購買。取得授權後，再次選擇即可使用。',
+      '目前没有有效的授权，可能已到期或尚未购买。取得授权后，再次选择即可使用。',
+      '有効なライセンスがありません。期限切れか、未購入の可能性があります。ライセンスを取得してから、もう一度選択してください。',
+      'There is no valid license. It may have expired or not been purchased. Once you have a license, select this format again to use it.',
+    ],
+    noManufacturer: [
+      '此格式需要電腦製造商的授權，這台電腦無法使用。',
+      '此格式需要电脑制造商的授权，这台电脑无法使用。',
+      'この形式には PC メーカーのライセンスが必要なため、この PC では使用できません。',
+      'This format requires a license from the PC manufacturer and cannot be used on this PC.',
+    ],
+    open: ['開啟 {app}', '打开 {app}', '{app} を開く', 'Open {app}'],
     default: ['Windows 預設輸出', 'Windows 默认输出', 'Windows の既定の出力', 'Windows default output'],
     defaultShort: ['預設', '默认', '既定', 'Default'],
     communications: [
@@ -537,6 +561,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     inTitle: false,
     shortName: null,
     symbol: null,
+    displaySet: null,
     moves: false,
     risky: false,
     enabled: true,
@@ -548,6 +573,9 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     shortName: null,
     off: false,
     hidden: false,
+    listed: true,
+    note: null,
+    mark: null,
     systemDevice,
   })
   const devices = groups.map((group) => item(group.id, group.defaultName))
@@ -559,10 +587,10 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
         [group.id],
         [
           { ...item('off', say('windows', 'off')), off: true },
-          { ...item('sonic', 'Windows Sonic for Headphones'), shortName: 'Windows Sonic' },
-          { ...item('dolby', 'Dolby Atmos for Headphones'), shortName: 'Dolby Atmos' },
+          { ...item('sonic', 'Windows Sonic for Headphones'), shortName: 'Windows Sonic', note: say('windows', 'builtin') },
+          { ...item('dolby', 'Dolby Atmos for Headphones'), shortName: 'Dolby Atmos', note: say('windows', 'from', { app: 'Dolby Access' }) },
         ],
-        { value: 'off', inTitle: true, symbol: 'spatial' },
+        { value: 'off', inTitle: true, symbol: 'spatial', displaySet: { id: 'windows/formats', label: say('windows', 'choose') } },
       ),
     ),
     ...[
@@ -587,6 +615,33 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
       ),
   ]
 }
+
+/** 另外安裝的虛擬音效格式；製造商才能授權的預設不列出。 */
+export const extraFormats = (): OptionItem[] =>
+  ([
+    ['dts', 'DTS Headphone:X', 'DTS Headphone:X', true],
+    ['speakers', 'Dolby Atmos for built-in speakers', 'Dolby Atmos', false],
+    ['ultra', 'DTS:X Ultra', 'DTS:X Ultra', false],
+  ] as const).map(([id, name, shortName, listed]) => ({
+    id,
+    name,
+    shortName,
+    off: false,
+    hidden: !listed,
+    listed,
+    note: listed ? say('windows', 'from', { app: 'DTS Sound Unbound' }) : say('windows', 'manufacturer'),
+    mark: null,
+    systemDevice: null,
+  }))
+
+/** 沒有授權時的標示；製造商的授權不能在 App 裡取得。 */
+export const licenseMark = (item: string): OptionItem['mark'] => ({
+  label: say('windows', 'license'),
+  body: say('windows', item === 'dts' || item === 'dolby' ? 'noLicense' : 'noManufacturer'),
+  command: { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }[item]
+    ? { id: `windows/open-${item}`, name: say('windows', 'open', { app: { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }[item]! }) }
+    : null,
+})
 
 const mute = (value: 'on' | 'off', target: Extract<Action, { type: 'mute' }>['target']): Action => ({
   type: 'mute',

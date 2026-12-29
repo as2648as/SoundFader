@@ -232,6 +232,18 @@ pub struct Choice {
     /// 標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示
     #[serde(default, skip_serializing_if = "is_default")]
     pub symbol: Option<String>,
+    /// 使用者可以勾選哪些項目要列在選單；同一個插件裡 `id` 相同的選項共用一份勾選
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub display_set: Option<DisplaySet>,
+}
+
+/// 多個選項共用的顯示設定。這些選項裡代號相同的項目視為同一項。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct DisplaySet {
+    pub id: String,
+    /// 選單裡用來開啟勾選清單的文字
+    pub label: Label,
 }
 
 /// 推桿、群組或裝置消失後再次出現時，怎麼處理使用者選過的項目。
@@ -261,6 +273,29 @@ pub struct ChoiceItem {
     /// 代表關閉；群組標題改顯示選項的名稱，讓人知道這裡可以設定
     #[serde(default, skip_serializing_if = "is_default")]
     pub off: bool,
+    /// 補充說明，顯示在勾選清單的名稱下方
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub note: Option<Label>,
+    /// 預設不列在選單，只適用有 `displaySet` 的選項；使用者勾選過之後以使用者的為準
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden: bool,
+    /// 嘗試後可能出現的狀態，例如需要授權；用 `state` 的 `marks` 標示或取消之後才顯示
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub mark: Option<ItemMark>,
+}
+
+/// 項目的狀態標示。標示後仍可選擇，SoundFader 會記住到插件取消為止。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ItemMark {
+    /// 名稱旁的短字
+    pub label: Label,
+    /// 選擇後沒有成功時，顯示在項目下方的說明
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub body: Option<Label>,
+    /// 說明下方的按鈕，內容是 `commands` 裡的指令代號；按鈕的文字是指令的名稱
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub command: Option<String>,
 }
 
 /// 執行一次的動作，沒有持續狀態。

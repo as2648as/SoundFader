@@ -24,8 +24,18 @@ pub struct Layout {
     pub scene_order: Vec<Id>,
     /// 視為同一項的推桿，使用者選過的顯示或隱藏；之後才出現的也適用
     pub hidden: BTreeMap<Key, bool>,
-    /// 每個選項隱藏的項目；插件回報不能用，或使用者選的
+    /// 每個選項隱藏的項目；插件回報不能用，或使用者選的。
+    /// 有 `displaySet` 的選項不使用：0.1.0 存在這裡的紀錄會在讀到清單時清掉
     pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
+    /// 使用者替共用的項目勾選過的顯示或隱藏；鍵是插件與 `displaySet` 的代號
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub item_display: BTreeMap<Key, ItemDisplay>,
+    /// 有 `displaySet` 的選項裡，插件回報在那個選項不能用的項目
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unusable_items: BTreeMap<Key, BTreeSet<String>>,
+    /// 插件標示的項目；鍵是插件與 `displaySet` 的代號，沒有時是選項的代號
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub marked_items: BTreeMap<Key, BTreeSet<String>>,
     /// 總覽的各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_shared: BTreeMap<String, Json>,
@@ -42,6 +52,14 @@ impl Layout {
             .get(option)
             .is_some_and(|items| items.contains(item))
     }
+}
+
+/// 只記使用者動過的項目，其他的用插件的預設。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ItemDisplay {
+    pub shown: BTreeSet<String>,
+    pub hidden: BTreeSet<String>,
 }
 
 /// 使用者自訂的外觀；沒有設定時用插件提供的或預設值。

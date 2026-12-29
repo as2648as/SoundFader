@@ -6,7 +6,8 @@ use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
 use sf_protocol::{
-    Ability, Availability, ChannelPair, Db, Label, Range, SettingValues, SystemDevice, Text, Value,
+    Ability, Availability, Catalog, ChannelPair, Db, ItemMark, Label, Range, SettingValues,
+    SystemDevice, Text, Value,
 };
 
 use crate::api::PluginInfo;
@@ -228,9 +229,17 @@ pub struct OptionView {
     pub in_title: bool,
     pub short_name: Option<Say>,
     pub symbol: Option<String>,
+    pub display_set: Option<DisplaySetView>,
     pub moves: bool,
     pub risky: bool,
     pub enabled: bool,
+}
+
+/// `id` 相同的選項共用一份「要顯示哪些項目」。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DisplaySetView {
+    pub id: String,
+    pub label: Say,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -242,7 +251,26 @@ pub struct OptionItemView {
     pub off: bool,
     /// 不列在選單；使用中的一律是 `false`
     pub hidden: bool,
+    /// 設定成列在選單；使用中的即使是 `false` 也會顯示
+    pub listed: bool,
+    pub note: Option<Say>,
+    /// 目前的狀態標示，例如需要授權；仍可選擇
+    pub mark: Option<ItemMarkView>,
     pub system_device: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ItemMarkView {
+    pub label: Say,
+    pub body: Option<Say>,
+    /// 用 `command.run` 執行的指令
+    pub command: Option<MarkCommandView>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MarkCommandView {
+    pub id: String,
+    pub name: Say,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -471,17 +499,24 @@ impl Snapshot {
                     items: option
                         .items
                         .iter()
-                        .map(|item| OptionItemView {
-                            id: item.id.clone(),
-                            name: Say::label(plugin, &item.name),
-                            short_name: item
-                                .short_name
-                                .as_ref()
-                                .map(|name| Say::label(plugin, name)),
-                            off: item.off,
-                            hidden: layout.is_item_hidden(&key, &item.id)
-                                && !matches!(&tuning.value, Some(Value::Choice(value)) if *value == item.id),
-                            system_device: item.system_device.clone(),
+                        .map(|item| {
+                            let say = |label: &Label| Say::label(plugin, label);
+                            let listed = core.is_item_listed(&key, &item.id);
+                            let in_use = matches!(&tuning.value, Some(Value::Choice(value)) if *value == item.id);
+                            let mark = item.mark.as_ref();
+                            OptionItemView {
+                                id: item.id.clone(),
+                                name: say(&item.name),
+                                short_name: item.short_name.as_ref().map(say),
+                                off: item.off,
+                                hidden: !listed && !in_use,
+                                listed,
+                                note: item.note.as_ref().map(say),
+                                mark: mark
+                                    .filter(|_| core.is_item_marked(plugin, option, item))
+                                    .map(|mark| mark_view(plugin, catalog, mark)),
+                                system_device: item.system_device.clone(),
+                            }
                         })
                         .collect(),
                     value: match tuning.value {
@@ -502,6 +537,10 @@ impl Snapshot {
                         .as_ref()
                         .map(|name| Say::label(plugin, name)),
                     symbol: option.symbol.clone(),
+                    display_set: option.display_set.as_ref().map(|set| DisplaySetView {
+                        id: Key::new(plugin, &set.id).to_string(),
+                        label: Say::label(plugin, &set.label),
+                    }),
                     moves: option.moves,
                     risky: option.risky,
                     enabled: tuning.ready,
@@ -615,6 +654,19 @@ impl Snapshot {
         whole(&mut state, "update", &old.update, &self.update)?;
         whole(&mut state, "undoSteps", &old.undo_steps, &self.undo_steps)?;
         Ok((!state.is_empty()).then(|| json!(state)))
+    }
+}
+
+fn mark_view(plugin: &str, catalog: &Catalog, mark: &ItemMark) -> ItemMarkView {
+    let mut commands = catalog.commands.iter();
+    let command = commands.find(|command| Some(&command.id) == mark.command.as_ref());
+    ItemMarkView {
+        label: Say::label(plugin, &mark.label),
+        body: mark.body.as_ref().map(|body| Say::label(plugin, body)),
+        command: command.map(|command| MarkCommandView {
+            id: Key::new(plugin, &command.id).to_string(),
+            name: Say::label(plugin, &command.name),
+        }),
     }
 }
 

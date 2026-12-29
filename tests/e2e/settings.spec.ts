@@ -251,14 +251,14 @@ test.describe('插件', () => {
     await expect(page.locator('[role=tabpanel] li')).toHaveCount(0)
   })
 
-  test('隱藏的虛擬音效格式_列出是哪個裝置，重新顯示後選單就有', async ({ page }) => {
+  test('隱藏的虛擬音效格式_所有裝置只列一次，重新顯示後選單就有', async ({ page }) => {
     await page.evaluate(() => {
       window.fakeCore.setWindows(true)
       void window.fakeCore.request('option.item.update', { id: 'windows/spatial-ws', item: 'dolby', hidden: true })
     })
     await openSettings(page, 'Windows')
     const items = page.locator('[role=tabpanel] li')
-    await expect(items.last()).toHaveText(/Dolby Atmos for Headphones\s*虛擬音效 · 喇叭/)
+    await expect(items.last()).toHaveText(/Dolby Atmos for Headphones\s*虛擬音效 · 來自 Dolby Access/)
     await page.getByRole('button', { name: '重新顯示 Dolby Atmos for Headphones' }).click()
     await expect(items.filter({ hasText: 'Dolby' })).toHaveCount(0)
     await page.keyboard.press('Escape')

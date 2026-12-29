@@ -144,6 +144,20 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
             } else if !items.insert(&item.id) {
                 problems.push(format!("選項「{id}」的項目「{}」重複", item.id));
             }
+            if item.hidden && option.display_set.is_none() {
+                problems.push(format!(
+                    "選項「{id}」的項目「{}」預設隱藏，但選項沒有 displaySet",
+                    item.id
+                ));
+            }
+            if let Some(command) = item.mark.as_ref().and_then(|mark| mark.command.as_ref())
+                && !catalog.commands.iter().any(|other| other.id == *command)
+            {
+                problems.push(format!(
+                    "選項「{id}」的項目「{}」指向不存在的指令「{command}」",
+                    item.id
+                ));
+            }
             if let Some(device) = &item.system_device
                 && !devices.insert(device)
             {
@@ -224,9 +238,14 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
     for option in &catalog.options {
         labels.push(&option.name);
         labels.extend(&option.short_name);
+        labels.extend(option.display_set.iter().map(|set| &set.label));
         for item in &option.items {
             labels.push(&item.name);
-            labels.extend(&item.short_name);
+            labels.extend(item.short_name.iter().chain(&item.note));
+            if let Some(mark) = &item.mark {
+                labels.push(&mark.label);
+                labels.extend(&mark.body);
+            }
         }
     }
     labels.extend(catalog.faders.iter().map(|fader| &fader.name));

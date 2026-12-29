@@ -1,11 +1,11 @@
 //! 整批操作的執行與說明。說明依實際變更產生，不採用外部連線寫的文字。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 use sf_core::{
     Action, By, Core, FaderLayout, GroupLayout, Id, Key, Layout, Mode, Origin, Pad, SceneValue,
-    Switching, Target,
+    Switching, Target, display_key,
 };
 use sf_protocol::{Db, Value};
 
@@ -219,9 +219,12 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         }
     }
 
+    // 多個選項共用的勾選只列一次
+    let mut described = BTreeSet::new();
     for (plugin, catalog) in core.catalogs() {
         for option in &catalog.options {
             let key = Key::new(plugin, &option.id);
+            let set = display_key(plugin, option);
             let mut body = Vec::new();
             let value = core.option_value(&key);
             if value != before.core.option_value(&key)
@@ -230,8 +233,12 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
                 body.push(Say::key("field.option").with("item", item_name(core, &key, &item)));
             }
             for item in &option.items {
-                let hidden = new.is_item_hidden(&key, &item.id);
-                if hidden != old.is_item_hidden(&key, &item.id) {
+                let hidden = !core.is_item_listed(&key, &item.id);
+                if hidden == before.core.is_item_listed(&key, &item.id)
+                    && set
+                        .as_ref()
+                        .is_none_or(|set| described.insert((set.clone(), &item.id)))
+                {
                     let name = if hidden {
                         "field.item.hidden"
                     } else {

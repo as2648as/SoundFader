@@ -75,6 +75,7 @@ impl Core {
         self.merge_groups(name, &catalog);
         self.merge_faders(name, &catalog, first);
         self.number_routes(name, &catalog);
+        self.drop_old_hidden_items(name, &catalog);
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.catalog = catalog;
         }

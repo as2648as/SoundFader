@@ -21,6 +21,7 @@ export const en: Messages = {
   notPlaying: 'Not playing',
   levelHint: 'Type −60 to +12 dB',
   pressAgain: 'Press again to confirm',
+  checklistHint: 'Checked items appear in the menu, on every device',
   customOption: 'Custom',
   switchLayout: 'Switch layout',
   layoutsAndOptions: 'Layouts and options',

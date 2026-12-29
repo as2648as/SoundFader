@@ -329,7 +329,7 @@ impl Api {
                     .ok_or_else(|| ApiError::not_found(id))?;
                 for (option, item) in items {
                     // 可能已經從別處重新顯示
-                    if self.state.core.layout().is_item_hidden(&option, &item) {
+                    if !self.state.core.is_item_listed(&option, &item) {
                         self.state.core.update_option_item(&option, &item, false)?;
                     }
                 }

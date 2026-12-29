@@ -6,8 +6,9 @@ use std::io::Write;
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
     Catalog, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup, FieldKind, Form, Group,
-    Icon, Meter, MeterItem, Notice, NoticeAction, NoticeButton, OnReturn, Range, RpcError, Scope,
-    SetFailure, SetItem, SettingValues, Source, State, StateItem, Status, Text, Value, Watch,
+    Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton, OnReturn, Range,
+    RpcError, Scope, SetFailure, SetItem, SettingValues, Source, State, StateItem, Status, Text,
+    Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -216,6 +217,12 @@ impl Plugin for Faulty {
                         .map(|id| ChoiceItem {
                             id: id.into(),
                             system_device: Some("same-device".into()),
+                            hidden: true,
+                            mark: Some(ItemMark {
+                                label: Text::new("missing.mark").into(),
+                                body: None,
+                                command: Some("gone".into()),
+                            }),
                             ..ChoiceItem::default()
                         })
                         .to_vec(),

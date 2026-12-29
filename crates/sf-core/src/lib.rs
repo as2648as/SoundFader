@@ -10,6 +10,7 @@ mod catalog;
 mod compute;
 mod core;
 mod edit;
+mod items;
 mod key;
 mod layout;
 mod level;
@@ -23,9 +24,11 @@ pub use arrange::is_item_id;
 pub use catalog::RouteRequest;
 pub use compute::{Lamp, PadState, StripState, Tuning};
 pub use edit::{FaderPatch, NewFader, PadPlace, RouteSpec};
+pub use items::display_key;
 pub use key::Key;
 pub use layout::{
-    FaderLayout, GroupLayout, Id, Layout, Level, Look, Origin, Route, Scene, SceneValue, Title,
+    FaderLayout, GroupLayout, Id, ItemDisplay, Layout, Level, Look, Origin, Route, Scene,
+    SceneValue, Title,
 };
 pub use level::MAX_DB;
 pub use operate::{By, Pressed};
