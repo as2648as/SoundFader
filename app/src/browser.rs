@@ -159,6 +159,141 @@ fn keep_allowed_items(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> Resu
     Ok(())
 }
 
+// ---- 畫面程序 ----
+
+/// 畫面不能用的原因。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// 畫面程序結束，重新載入就能恢復
+    PageEnded,
+    /// 整個瀏覽器結束，要重新開啟程式
+    BrowserEnded,
+    /// 沒有回應使用者的操作；可能只是忙碌或正在偵錯，要再確認
+    Unresponsive,
+}
+
+/// 畫面程序結束或停住時執行 `report`。其他程序由 WebView2 自己恢復。
+pub fn on_trouble(
+    window: &WebviewWindow,
+    report: impl Fn(Trouble) + Send + 'static,
+) -> tauri::Result<()> {
+    window.with_webview(move |webview| {
+        if let Err(error) = watch_processes(&webview.controller(), report) {
+            eprintln!("無法得知畫面程序結束：{error}");
+        }
+    })
+}
+
+fn watch_processes(
+    controller: &ICoreWebView2Controller,
+    report: impl Fn(Trouble) + 'static,
+) -> Result<()> {
+    let handler = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        if let Some(args) = args {
+            // SAFETY: WebView2 在同一個執行緒呼叫，args 在處理期間有效；kind 在呼叫期間有效。
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let trouble = match kind {
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => Trouble::PageEnded,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => Trouble::BrowserEnded,
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                    Trouble::Unresponsive
+                }
+                _ => return Ok(()),
+            };
+            report(trouble);
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: with_webview 保證在建立 WebView2 的執行緒執行；token 在呼叫期間有效。
+    unsafe {
+        controller
+            .CoreWebView2()?
+            .add_ProcessFailed(&handler, &mut token)
+    }
+}
+
+/// 畫面程序到目前為止用掉的處理器時間。
+pub async fn page_time(window: &WebviewWindow) -> Option<Duration> {
+    let ids = page_processes(window).await?;
+    let times = ids.into_iter().map(|id| {
+        let process = Process::open(id, PROCESS_QUERY_LIMITED_INFORMATION)?;
+        process.used()
+    });
+    times.sum::<Result<Duration>>().ok()
+}
+
+/// 結束停住的畫面程序；停住時不能重新載入，結束後才可以。沒有結束任何程序時是 `false`。
+pub async fn end_page(window: &WebviewWindow) -> bool {
+    let ids = page_processes(window).await.unwrap_or_default();
+    let ended = ids.into_iter().filter(|id| {
+        let ended = Process::open(*id, PROCESS_TERMINATE).and_then(|process| {
+            // SAFETY: handle 有效，並且有結束程序的權限。
+            unsafe { TerminateProcess(process.0, 1) }
+        });
+        ended.is_ok()
+    });
+    ended.count() > 0
+}
+
+async fn page_processes(window: &WebviewWindow) -> Option<Vec<u32>> {
+    let (send, found) = oneshot::channel();
+    let ask = move |webview: tauri::webview::PlatformWebview| {
+        let _ = send.send(renderers(&webview.environment()).ok());
+    };
+    window.with_webview(ask).ok()?;
+    found.await.ok()?
+}
+
+fn renderers(environment: &ICoreWebView2Environment) -> Result<Vec<u32>> {
+    let mut ids = Vec::new();
+    // SAFETY: with_webview 保證在建立 WebView2 的執行緒執行；輸出的指標都指向區域變數。
+    unsafe {
+        let environment: ICoreWebView2Environment8 = environment.cast()?;
+        let processes = environment.GetProcessInfos()?;
+        let mut count = 0;
+        processes.Count(&mut count)?;
+        for index in 0..count {
+            let process = processes.GetValueAtIndex(index)?;
+            let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
+            process.Kind(&mut kind)?;
+            if kind == COREWEBVIEW2_PROCESS_KIND_RENDERER {
+                let mut id = 0;
+                process.ProcessId(&mut id)?;
+                ids.push(id as u32);
+            }
+        }
+    }
+    Ok(ids)
+}
+
+struct Process(HANDLE);
+
+impl Process {
+    fn open(id: u32, access: PROCESS_ACCESS_RIGHTS) -> Result<Self> {
+        // SAFETY: 沒有指標參數；handle 由 Drop 關閉。
+        unsafe { OpenProcess(access, false, id) }.map(Self)
+    }
+
+    fn used(&self) -> Result<Duration> {
+        let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+        // SAFETY: handle 有效；輸出的指標都指向區域變數。
+        unsafe { GetProcessTimes(self.0, &mut created, &mut exited, &mut kernel, &mut user)? };
+        // 單位是 100 奈秒
+        let ticks =
+            |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+        Ok(Duration::from_nanos((ticks(kernel) + ticks(user)) * 100))
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        // SAFETY: handle 只在這裡關閉。
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
 fn is_allowed(item: &str, is_editable: bool) -> bool {
     (is_editable && EDITING.contains(&item)) || (IS_DEV && item == "inspectElement")
 }

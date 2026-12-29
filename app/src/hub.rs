@@ -1015,7 +1015,67 @@ impl Worker {
         outputs
     }
 
-    /// 使用者決定再試一次。
+    // ---- 畫面停住或結束 ----
+
+    /// 目前載入排法或樣式的外部插件。畫面停住時無法分辨是哪一個造成的，所以一律一起處理。
+    fn external_views(&self) -> Vec<String> {
+        let external = self.api.enabled_plugins().filter(|info| !info.builtin);
+        let loaded = external.filter(|info| self.modules.offers(&info.id));
+        loaded.map(|info| info.id.clone()).collect()
+    }
+
+    fn update_has_views(&self) {
+        let has_views = !self.external_views().is_empty();
+        self.has_views
+            .send_if_modified(|current| std::mem::replace(current, has_views) != has_views);
+    }
+
+    /// 先不載入外部的排法與樣式。
+    fn withhold(&mut self, problem: ModuleProblem) -> Vec<Output> {
+        let time = self.time();
+        let mut outputs = Vec::new();
+        for id in self.external_views() {
+            self.modules.withdraw(&id);
+            let provides = self
+                .slots
+                .get(&id)
+                .map(|slot| &slot.installed.info.provides);
+            for ability in provides.into_iter().flatten() {
+                if *ability != Ability::Device {
+                    let file = ModuleFile::Failed(problem);
+                    outputs.extend(self.api.set_module(&id, *ability, file, time));
+                }
+            }
+            self.log
+                .write("app", &format!("先不載入 {id} 的排法與樣式：{problem:?}"));
+            self.withheld.insert(id, problem);
+        }
+        self.update_has_views();
+        self.save_session();
+        outputs
+    }
+
+    fn page_failed(&mut self, reopens: bool) -> Vec<Output> {
+        let now = Instant::now();
+        if now - self.page_failed_at >= STABLE {
+            self.page_failures = 0;
+        }
+        self.page_failed_at = now;
+        self.page_failures += 1;
+        self.is_page_down = true;
+        self.reopens = reopens;
+        self.log.write(
+            "app",
+            &format!("畫面結束了，連續第 {} 次", self.page_failures),
+        );
+        if self.page_failures > 1 {
+            return self.withhold(ModuleProblem::Stuck);
+        }
+        self.save_session();
+        Vec::new()
+    }
+
+    /// 使用者決定再試一次，之後的失敗重新計算。
     fn forgive(&mut self, id: &str) {
         if self.withheld.remove(id).is_some() {
             self.page_failures = 0;

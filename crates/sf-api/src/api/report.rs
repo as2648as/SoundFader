@@ -95,6 +95,54 @@ impl Api {
         Some((format!("{kind}:{id}"), message))
     }
 
+    /// 先不載入哪些插件的排法與樣式、為什麼，以及再試一次的按鈕。
+    fn withheld_condition(&self, problem: ModuleProblem) -> Option<(String, Message)> {
+        let items: Vec<_> = self
+            .withheld_plugins(problem)
+            .into_iter()
+            .map(|(plugin, abilities)| MessageItem {
+                title: self
+                    .plugins
+                    .get(plugin)
+                    .map_or_else(|| plugin.into(), PluginInfo::say_name),
+                body: abilities.into_iter().map(Say::key).collect(),
+                target: None,
+            })
+            .collect();
+        if items.is_empty() {
+            return None;
+        }
+        let reason = match problem {
+            ModuleProblem::Skipped => "views.withheld.skipped",
+            _ => "views.withheld.stuck",
+        };
+        let mut message = Message::new("views.withheld", Say::key("views.withheld"));
+        message.level = MessageLevel::Warning;
+        message.attention = true;
+        message.body = Some(Say::key(reason));
+        message.items = items;
+        Some((reason.to_owned(), message.button("tryViews", true)))
+    }
+
+    /// 因為這個原因先不載入的插件，以及它們的排法或樣式。
+    pub(super) fn withheld_plugins(
+        &self,
+        problem: ModuleProblem,
+    ) -> BTreeMap<&str, Vec<&'static str>> {
+        let mut plugins: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+        for ((plugin, ability), module) in &self.modules {
+            let ability = match ability {
+                Ability::Layouts => "ability.layouts",
+                Ability::Styles => "ability.styles",
+                Ability::Device => continue,
+            };
+            if module.problem == Some(problem) {
+                plugins.entry(plugin).or_default().push(ability);
+            }
+        }
+        plugins
+    }
+
     pub(super) fn notice(&self, plugin: &str, notice: &sf_protocol::Notice) -> Message {
         let say = |text: &Text| Say::plugin_text(plugin, text);
         let mut message = Message::new("plugin.notice", say(&notice.title));

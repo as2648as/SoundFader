@@ -354,6 +354,17 @@ impl Api {
                     .id;
                 return Ok(self.ask_app(caller, AppAction::RestartPlugin(plugin)));
             }
+            "tryViews" => {
+                if !by.local {
+                    return Err(ApiError::local_only());
+                }
+                let problems = [ModuleProblem::Stuck, ModuleProblem::Skipped];
+                let plugins = problems
+                    .into_iter()
+                    .flat_map(|it| self.withheld_plugins(it));
+                let plugins = plugins.map(|(plugin, _)| plugin.to_owned()).collect();
+                return Ok(self.ask_app(caller, AppAction::RestartModules(plugins)));
+            }
             _ => return self.act_notice(by, id, button, time),
         }
         Ok(Answer::Now(json!({ "status": "done" })))
