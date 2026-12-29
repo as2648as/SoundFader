@@ -222,8 +222,6 @@ export const en: Messages = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} not found',
   'plugin.offline.body': 'Open {plugin} and it connects automatically. Your faders are kept.',
-  'plugin.unresponsive': 'The {plugin} plugin is not responding',
-  'plugin.unresponsive.body': 'Restart the plugin to keep using it.',
   'plugin.failed': 'The {plugin} plugin keeps stopping',
   'plugin.failed.body': 'It no longer restarts by itself. You can restart it.',
   'layouts.failed': "The layouts from “{plugin}” can't be used",

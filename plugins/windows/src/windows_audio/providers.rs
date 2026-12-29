@@ -27,8 +27,6 @@ use crate::worker::Signals;
 
 /// 一次安裝會收到好幾個通知，安靜這麼久之後才查詢。
 const SETTLE: Duration = Duration::from_millis(500);
-/// 插件要在 5 秒內回覆；還沒有結果時當成正在開啟。
-const OPEN_TIMEOUT: Duration = Duration::from_secs(4);
 const EXTENSION: &str = "windows.mediaPlayback";
 
 /// 開始查詢；第一次的結果與之後的改變都用 [`Signal::ProvidersChanged`] 送出。
@@ -149,23 +147,16 @@ fn formats_in(manifest: &str) -> Result<Vec<String>> {
 pub fn open(family: &str) -> OpenApp {
     let family = HSTRING::from(family);
     Box::new(move || {
-        let start = || -> Result<_> {
+        let open = || -> Result<_> {
             let packages = PackageManager::new()?
                 .FindPackagesByUserSecurityIdPackageFamilyName(&HSTRING::new(), &family)?;
             let package = packages.First()?.Current()?;
-            let (done, result) = mpsc::channel();
-            package
-                .GetAppListEntries()?
-                .GetAt(0)?
-                .LaunchAsync()?
-                .when(move |result| drop(done.send(result)))?;
-            Ok(result)
+            package.GetAppListEntries()?.GetAt(0)?.LaunchAsync()?.join()
         };
-        let result = start().map_err(|error| error.to_string())?;
-        match result.recv_timeout(OPEN_TIMEOUT) {
-            Ok(Ok(true)) | Err(_) => Ok(()),
-            Ok(Ok(false)) => Err("Windows 沒有開啟它".to_owned()),
-            Ok(Err(error)) => Err(error.to_string()),
+        match open() {
+            Ok(true) => Ok(()),
+            Ok(false) => Err("Windows 沒有開啟它".to_owned()),
+            Err(error) => Err(error.to_string()),
         }
     })
 }

@@ -8,7 +8,7 @@ use sf_core::{Phase, PluginEvent};
 use sf_host::{
     End, PackageError, Plugin, PluginEvents, PluginHost, PluginMessage, PluginPackage, RequestError,
 };
-use sf_protocol::{Label, List, Manifest, Text};
+use sf_protocol::{Label, Manifest, Text};
 use tokio::sync::{mpsc, oneshot};
 use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
@@ -262,25 +262,12 @@ pub fn translate(event: sf_host::PluginEvent) -> Option<PluginEvent> {
     })
 }
 
-/// 沒有得到回覆的原因。
-enum NoAnswer {
-    /// 插件已經結束；之後會收到插件管理員的事件
-    Gone,
-    TimedOut,
-}
-
 /// 送出要求並等待回覆，轉成要交給核心的事件。
+///
+/// 沒有回覆時是 `None`：插件已經結束或即將重新啟動，之後會收到插件管理員的事件。
 pub async fn ask(plugin: Plugin, request: PluginRequest) -> Option<PluginEvent> {
-    match answer(&plugin, request).await {
-        Ok(event) => event,
-        Err(NoAnswer::Gone) => None,
-        Err(NoAnswer::TimedOut) => Some(PluginEvent::Unresponsive),
-    }
-}
-
-async fn answer(plugin: &Plugin, request: PluginRequest) -> Result<Option<PluginEvent>, NoAnswer> {
-    Ok(Some(match request {
-        PluginRequest::List => PluginEvent::Listed(settle(plugin.request(&List {}).await)?),
+    Some(match request {
+        PluginRequest::List => PluginEvent::Listed(plugin.list().await.ok()?),
         PluginRequest::Resolve { tag, request } => PluginEvent::Resolved {
             tag,
             result: settle(plugin.request(&request).await)?,
@@ -309,10 +296,10 @@ async fn answer(plugin: &Plugin, request: PluginRequest) -> Result<Option<Plugin
         }
         PluginRequest::Watch(request) => {
             // 被拒絕時沒有其他補救方法，插件管理員已經記錄原因
-            let _ = settle(plugin.request(&request).await)?;
-            return Ok(None);
+            let _ = plugin.request(&request).await;
+            return None;
         }
-    }))
+    })
 }
 
 /// 使用者剛按過 SoundFader 的按鈕時，把帶到最上層的權利交給插件開啟的視窗。
@@ -321,13 +308,12 @@ fn allow_foreground() {
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
 }
 
-/// 分成「有回覆」(包含拒絕與說明) 和「沒有回覆」。
-fn settle<T>(result: Result<T, RequestError>) -> Result<Result<T, Option<Text>>, NoAnswer> {
+/// 拒絕與說明也算有回覆；沒有回覆時是 `None`。
+fn settle<T>(result: Result<T, RequestError>) -> Option<Result<T, Option<Text>>> {
     match result {
-        Ok(value) => Ok(Ok(value)),
-        Err(RequestError::Rejected(error)) => Ok(Err(error.data.and_then(|data| data.reason))),
-        Err(RequestError::Encode(_) | RequestError::InvalidReply(_)) => Ok(Err(None)),
-        Err(RequestError::Timeout) => Err(NoAnswer::TimedOut),
-        Err(RequestError::NotRunning | RequestError::Disconnected) => Err(NoAnswer::Gone),
+        Ok(value) => Some(Ok(value)),
+        Err(RequestError::Rejected(error)) => Some(Err(error.data.and_then(|data| data.reason))),
+        Err(RequestError::Encode(_) | RequestError::InvalidReply(_)) => Some(Err(None)),
+        Err(RequestError::Timeout | RequestError::NotRunning | RequestError::Disconnected) => None,
     }
 }

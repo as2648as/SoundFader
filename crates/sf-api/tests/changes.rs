@@ -284,11 +284,14 @@ fn 插件離線_出現訊息且恢復連線後自動移除() {
 }
 
 #[test]
-fn 插件沒有回覆_提供重新啟動() {
+fn 插件失敗太多次_跳出說明並提供重新啟動() {
     let mut rig = Rig::new();
     rig.start(MIXER);
-    rig.event(MIXER, PluginEvent::Unresponsive);
-    let message = rig.messages("plugin.unresponsive").remove(0);
+    rig.event(MIXER, PluginEvent::Restarting);
+    assert!(rig.messages("plugin.failed").is_empty());
+    rig.event(MIXER, PluginEvent::Stopped(Phase::Failed));
+    let message = rig.messages("plugin.failed").remove(0);
+    assert_eq!(message["attention"], true);
     assert!(rig.app.is_empty());
 
     let window = rig.window;
@@ -466,7 +469,7 @@ fn 清除訊息_留下還成立的狀況與還沒決定的提案() {
     let rename = |name: &str| json!({ "ops": [{ "method": "fader.update", "params": { "id": music, "name": name } }] });
     accept(&mut rig, ai, rename("音樂"));
     rig.call(ai, "changes.apply", rename("歌")).unwrap();
-    rig.event(APPS, PluginEvent::Unresponsive);
+    rig.event(APPS, PluginEvent::Stopped(Phase::Failed));
 
     rig.run("message.clear", json!({}));
     let state = rig.state();
@@ -477,7 +480,7 @@ fn 清除訊息_留下還成立的狀況與還沒決定的提案() {
         .map(|message| message["kind"].as_str().unwrap())
         .collect();
     kinds.sort_unstable();
-    assert_eq!(kinds, ["change.proposal", "plugin.unresponsive"]);
+    assert_eq!(kinds, ["change.proposal", "plugin.failed"]);
     assert_eq!(state["faders"][&music]["name"], "音樂");
     assert!(rig.session.undo.is_empty());
 }

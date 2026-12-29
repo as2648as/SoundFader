@@ -16,7 +16,7 @@
     unavailable: 'offline',
     disabled: 'offline',
   }
-  const BROKEN: Plugin['state'][] = ['unresponsive', 'failed', 'incompatible']
+  const BROKEN: Plugin['state'][] = ['failed', 'incompatible']
 
   /** 等使用者同意啟用的外部插件。 */
   let askingFor = $state<string | null>(null)
@@ -33,7 +33,7 @@
       const detail = !setup.needsPicking(plugin) ? t('setupAutomatic') : plugin.software && panel.say(plugin.software)
       return detail ? t('setupConnected', { detail }) : t('pluginConnected')
     }
-    if (plugin.state === 'unresponsive' || plugin.state === 'failed' || plugin.state === 'incompatible') {
+    if (plugin.state === 'failed' || plugin.state === 'incompatible') {
       return t(`plugin.${plugin.state}`, { plugin: nameOf(plugin) })
     }
     // 插件知道原因時比較清楚，例如程式開著但沒有回應

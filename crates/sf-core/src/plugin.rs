@@ -18,8 +18,6 @@ pub enum Phase {
     Connected,
     Offline,
     Restarting,
-    /// 沒有回覆；由使用者重新啟動，不自動重啟
-    Unresponsive,
     /// 失敗太多次
     Failed,
     Incompatible,
@@ -31,12 +29,10 @@ pub enum PluginEvent {
     Starting,
     /// 可以送出要求了，但不一定連上軟體
     Running,
-    /// 意外結束，等待自動重啟
+    /// 意外結束或沒有回覆，等待自動重啟
     Restarting,
     /// 不再執行：`Disabled`、`Failed` 或 `Incompatible`
     Stopped(Phase),
-    /// 要求逾時沒有回覆
-    Unresponsive,
     Status(Status),
     /// 設定頁要顯示的資訊
     Info(Info),
@@ -47,8 +43,8 @@ pub enum PluginEvent {
     State(State),
     Notice(Notice),
     Withdraw(Withdraw),
-    /// `list` 的回覆
-    Listed(Result<Catalog, Option<Text>>),
+    /// `list` 的回覆。被拒絕時由插件管理員重新啟動插件
+    Listed(Catalog),
     /// `resolve` 的回覆
     Resolved {
         tag: u64,

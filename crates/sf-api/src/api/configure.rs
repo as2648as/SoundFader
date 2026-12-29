@@ -29,10 +29,7 @@ impl Api {
             PluginEvent::Info(info) if info.summary.is_some() => self.adopt_summary_place(plugin),
             PluginEvent::Answered { ticket, result } => self.answered(plugin, *ticket, result),
             // 程式結束後不會再有回覆
-            PluginEvent::Starting
-            | PluginEvent::Restarting
-            | PluginEvent::Stopped(_)
-            | PluginEvent::Unresponsive => {
+            PluginEvent::Starting | PluginEvent::Restarting | PluginEvent::Stopped(_) => {
                 self.refused.remove(plugin);
                 let lost: Vec<u64> = self
                     .asked

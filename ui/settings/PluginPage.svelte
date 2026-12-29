@@ -20,13 +20,11 @@
     connected: 'pluginConnected',
     offline: 'pluginOffline',
     restarting: 'pluginRestarting',
-    unresponsive: 'plugin.unresponsive',
     failed: 'plugin.failed',
     incompatible: 'plugin.incompatible',
   } satisfies Record<Exclude<Plugin['state'], 'active'>, MessageKey>
   /** 不會自己恢復的狀態，要說明怎麼處理。 */
   const BROKEN = {
-    unresponsive: 'plugin.unresponsive.body',
     failed: 'plugin.failed.body',
     incompatible: 'plugin.incompatible.body',
   } satisfies Partial<Record<Plugin['state'], MessageKey>>

@@ -51,7 +51,6 @@ export interface Plugin {
     | 'connected'
     | 'offline'
     | 'restarting'
-    | 'unresponsive'
     | 'failed'
     | 'incompatible'
   reason: Say | null

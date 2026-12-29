@@ -8,6 +8,8 @@
 //! event<tab>end<tab>程序編號
 //! event<tab>rebuild<tab>裝置
 //! event<tab>crash
+//! event<tab>freeze<tab>毫秒
+//! event<tab>app<tab>名稱<tab>毫秒
 //! ```
 
 mod fake;
@@ -20,7 +22,7 @@ use std::thread;
 use std::time::Duration;
 
 use fake::{FakeAudio, FakeWindows};
-use sf_plugin_windows::audio::{Assigned, Event};
+use sf_plugin_windows::audio::{Assigned, Event, Provider};
 
 fn main() -> std::io::Result<()> {
     let mut journal = None;
@@ -117,6 +119,24 @@ fn replay(
             ["event", "crash"] if !is_starting => {
                 lock(windows).is_broken = true;
                 signal(Event::DevicesChanged);
+            }
+            // Windows 音效卡住，之後的操作都要等它
+            ["event", "freeze", time] if !is_starting => {
+                let _frozen = lock(windows);
+                thread::sleep(Duration::from_millis(time.parse().unwrap()));
+            }
+            // 提供一個 App，按下開啟後過這麼久才失敗
+            ["event", "app", name, time] => {
+                let mut state = lock(windows);
+                state.open_failure = Some(Duration::from_millis(time.parse().unwrap()));
+                state.providers = Some(vec![Provider {
+                    id: name.to_owned(),
+                    name: name.to_owned(),
+                    formats: Vec::new(),
+                    can_open: true,
+                }]);
+                drop(state);
+                signal(Event::ProvidersChanged);
             }
             ["write", ref fields @ ..] if is_starting => apply(&mut lock(windows), fields),
             _ => {}

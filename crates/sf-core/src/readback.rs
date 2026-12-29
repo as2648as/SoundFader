@@ -80,11 +80,6 @@ impl Core {
             PluginEvent::Starting => self.enter(name, Phase::Starting),
             PluginEvent::Restarting => self.enter(name, Phase::Restarting),
             PluginEvent::Stopped(phase) => self.enter(name, phase),
-            // 被卡住的插件恢復後可能一次執行累積的要求，所以不再送出，等使用者重新啟動
-            PluginEvent::Unresponsive => {
-                self.lose(name);
-                self.set_phase(name, Phase::Unresponsive);
-            }
             PluginEvent::Status(status) => self.connection(name, status),
             PluginEvent::Info(info) => plugin.info = info,
             PluginEvent::Form(form) => plugin.form = form,
@@ -104,17 +99,11 @@ impl Core {
                 plugin.notices.remove(&withdraw.id);
             }
             PluginEvent::State(state) => self.state(name, state),
-            PluginEvent::Listed(result) => match result {
-                Ok(catalog) if plugin.connected() => self.merge(name, catalog),
-                Ok(_) => {}
-                Err(reason) => {
-                    self.lose(name);
-                    self.set_phase(name, Phase::Unresponsive);
-                    if let Some(plugin) = self.plugins.get_mut(name) {
-                        plugin.reason = reason;
-                    }
+            PluginEvent::Listed(catalog) => {
+                if plugin.connected() {
+                    self.merge(name, catalog);
                 }
-            },
+            }
             PluginEvent::Resolved { tag, result } => self.resolved(tag, result),
             PluginEvent::SetDone { batch, result } => self.set_done(name, batch, result, now),
             PluginEvent::RunDone { batch, result } => self.run_done(name, batch, result),
@@ -150,7 +139,7 @@ impl Core {
         };
         if matches!(
             plugin.phase,
-            Phase::Disabled | Phase::Unresponsive | Phase::Failed | Phase::Incompatible
+            Phase::Disabled | Phase::Failed | Phase::Incompatible
         ) {
             return;
         }

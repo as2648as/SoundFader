@@ -17,6 +17,7 @@ use tokio::time::{sleep, timeout};
 
 use crate::PluginPackage;
 use crate::connection::{Connection, Pending};
+use crate::deadline::within;
 use crate::host::{Shared, Timing};
 use crate::log::PluginLog;
 use crate::process::{LineReader, Pipes, Process};
@@ -35,7 +36,7 @@ pub enum PluginEvent {
     Running {
         process_id: u32,
     },
-    /// 意外結束或無法啟動，等待 `delay` 後重啟。插件先前的狀態與提醒都失效
+    /// 無法啟動、意外結束或不能繼續使用，等待 `delay` 後重啟。插件先前的狀態與提醒都失效
     Restarting {
         failure: Failure,
         delay: std::time::Duration,
@@ -84,6 +85,10 @@ pub enum Failure {
     Exited(Option<i32>),
     /// 程式還在執行，但關閉了標準輸出
     OutputClosed,
+    /// 沒有在時限內回覆要求
+    Unresponsive,
+    /// 拒絕提供清單，或清單的內容不正確
+    NoCatalog(String),
 }
 
 impl fmt::Display for Failure {
@@ -95,6 +100,8 @@ impl fmt::Display for Failure {
             Self::Exited(Some(code)) => write!(f, "意外結束，結束代碼 {code}"),
             Self::Exited(None) => f.write_str("意外結束"),
             Self::OutputClosed => f.write_str("關閉了標準輸出"),
+            Self::Unresponsive => f.write_str("沒有在時限內回覆要求"),
+            Self::NoCatalog(reason) => write!(f, "沒有提供清單：{reason}"),
         }
     }
 }
@@ -204,14 +211,15 @@ impl Supervisor {
         let stderr = tokio::spawn(copy_errors(stderr, self.log.clone()));
         let mut stdout = LineReader::new(stdout, MAX_MESSAGE_BYTES);
 
-        let handshake = timeout(
+        let handshake = within(
             self.timing.startup_timeout,
+            process.id,
             initialize(&mut stdin, &mut stdout, &self.log, &self.events),
         );
         let ready = tokio::select! {
             _ = &mut self.stop => ControlFlow::Break(Ok(End::Stopped { forced: true })),
-            result = handshake => match result {
-                Err(_) => ControlFlow::Break(Err(Failure::StartupTimeout)),
+            result = handshake => match result.ok_or(Failure::StartupTimeout) {
+                Err(failure) => ControlFlow::Break(Err(failure)),
                 Ok(Ok(protocol)) if !is_compatible(&protocol) => {
                     self.log.write("host", &format!("協定 {protocol} 不相容，不再啟動"));
                     ControlFlow::Break(Ok(End::Incompatible { protocol }))
@@ -243,7 +251,8 @@ impl Supervisor {
         stdin: ChildStdin,
         stdout: LineReader<ChildStdout>,
     ) -> Result<End, Failure> {
-        let connection = Arc::new(Connection::open(stdin, INITIALIZE_ID + 1));
+        let (connection, mut failed) = Connection::open(process.id, stdin, INITIALIZE_ID + 1);
+        let connection = Arc::new(connection);
         let pending = connection.pending();
         let mut reader = tokio::spawn(read_messages(
             stdout,
@@ -259,6 +268,7 @@ impl Supervisor {
         let result = tokio::select! {
             code = process.wait() => Err(Failure::Exited(code)),
             _ = &mut reader => Err(self.why_closed(&mut process).await),
+            Some(failure) = failed.recv() => Err(failure),
             stop = &mut self.stop => {
                 self.shared.connect(None);
                 let limit = self.timing.shutdown_timeout;

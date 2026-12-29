@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Icon, RpcError, SetFailure, SetItem, Text, Watch};
+use sf_protocol::{Catalog, Icon, SetFailure, SetItem, Watch};
 
 use crate::audio::Audio;
 use crate::mixer::Mixer;
@@ -110,12 +110,16 @@ impl<A: Audio + 'static> Plugin for WindowsPlugin<A> {
     fn run(&mut self, command: &str) -> plugin::Result<()> {
         let id = command.to_owned();
         let open = self.call(move |mixer, _| mixer.command(&id))?;
-        // 在這裡等，音量與通知才不會停住
-        open().map_err(|error| {
-            let id = command.to_owned();
-            self.call(move |mixer, _| mixer.command_failed(&id));
-            RpcError::failed(error, Text::new("error.open"))
-        })
+        // 開啟 App 可能要很久：先回覆，否則會被當成卡住而重新啟動
+        let (id, messages) = (command.to_owned(), self.messages.clone());
+        plugin::spawn_worker(move || {
+            if let Err(error) = open() {
+                eprintln!("無法執行 {id}：{error}");
+                let failed = move |mixer: &mut Mixer<A>, _| mixer.command_failed(&id);
+                drop(messages.send(Message::Call(Box::new(failed))));
+            }
+        });
+        Ok(())
     }
 
     fn icon(&mut self, id: &str) -> plugin::Result<Icon> {

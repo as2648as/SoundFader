@@ -646,7 +646,6 @@ export class Panel {
         return lamp('waiting', t('starting', { name }))
       case 'restarting':
         return lamp('waiting', t('restarting', { name }))
-      case 'unresponsive':
       case 'failed':
       case 'incompatible':
         return lamp('bad', t(`plugin.${plugin.state}`, { plugin: name }), t(`plugin.${plugin.state}.body`))

@@ -222,8 +222,6 @@ export const zhTW = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
   'plugin.offline.body': '開啟 {plugin} 後會自動連線，設定都會保留。',
-  'plugin.unresponsive': '{plugin} 插件沒有回應',
-  'plugin.unresponsive.body': '重新啟動插件後就能繼續使用。',
   'plugin.failed': '{plugin} 插件多次意外結束',
   'plugin.failed.body': '已停止自動重啟，可以手動重新啟動。',
   'layouts.failed': '無法使用「{plugin}」的排法',

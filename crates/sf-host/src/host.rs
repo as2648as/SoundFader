@@ -5,15 +5,15 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use sf_protocol::Request;
+use sf_protocol::{Catalog, List, Request};
 use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
-use tokio::time::timeout;
 
 use crate::PluginPackage;
 use crate::connection::{Connection, RequestError};
+use crate::deadline::within;
 use crate::log::PluginLog;
-use crate::supervisor::{PluginEvents, Supervisor};
+use crate::supervisor::{Failure, PluginEvents, Supervisor};
 
 /// 各種時限；測試可以縮短，不必真的等待。
 #[derive(Clone, Debug)]
@@ -154,13 +154,40 @@ pub struct Plugin {
 }
 
 impl Plugin {
+    /// 送出要求並等待回覆。
+    ///
+    /// 逾時代表插件卡住：要求已經收不回來，插件恢復後仍會執行，所以結束它並重新啟動。
     pub async fn request<R: Request>(&self, params: &R) -> Result<R::Result, RequestError> {
-        let connection = self.shared.connection().ok_or(RequestError::NotRunning)?;
-        let result = timeout(self.request_timeout, connection.request(params))
-            .await
-            .unwrap_or(Err(RequestError::Timeout));
+        self.ask(&*self.connection()?, params).await
+    }
+
+    /// 取得清單。沒有清單就不能使用，所以拒絕或內容不正確時，和當掉一樣重新啟動。
+    pub async fn list(&self) -> Result<Catalog, RequestError> {
+        let connection = self.connection()?;
+        let result = self.ask(&connection, &List {}).await;
+        if let Err(error @ (RequestError::Rejected(_) | RequestError::InvalidReply(_))) = &result {
+            connection.fail(Failure::NoCatalog(error.to_string()));
+        }
+        result
+    }
+
+    fn connection(&self) -> Result<Arc<Connection>, RequestError> {
+        self.shared.connection().ok_or(RequestError::NotRunning)
+    }
+
+    async fn ask<R: Request>(
+        &self,
+        connection: &Connection,
+        params: &R,
+    ) -> Result<R::Result, RequestError> {
+        let reply = connection.request(params);
+        let result = within(self.request_timeout, connection.process_id, reply).await;
+        let result = result.unwrap_or(Err(RequestError::Timeout));
         if let Err(error @ (RequestError::Timeout | RequestError::InvalidReply(_))) = &result {
             self.log.write("host", &format!("{}：{error}", R::METHOD));
+        }
+        if matches!(result, Err(RequestError::Timeout)) {
+            connection.fail(Failure::Unresponsive);
         }
         result
     }

@@ -466,14 +466,14 @@ fn 獨奏期間斷線_恢復連線後解除獨奏並還原靜音() {
 }
 
 #[test]
-fn 插件沒有回覆_鎖住推桿直到重新啟動() {
+fn 插件失敗太多次_鎖住推桿直到重新啟動() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
 
-    desk.event(MIXER, sf_core::PluginEvent::Unresponsive);
+    desk.event(MIXER, sf_core::PluginEvent::Stopped(sf_core::Phase::Failed));
     desk.status(MIXER, sf_protocol::Connection::Connected);
-    assert_eq!(desk.phase(MIXER), sf_core::Phase::Unresponsive);
+    assert_eq!(desk.phase(MIXER), sf_core::Phase::Failed);
     assert!(!desk.core.strip(&mic).ready);
 
     desk.connect(MIXER);

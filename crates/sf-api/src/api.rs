@@ -473,10 +473,7 @@ impl Api {
     /// 裝置的程式不會自己恢復，要重新啟動。
     pub fn is_device_broken(&self, plugin: &str) -> bool {
         let phase = self.state.core.phase(plugin);
-        matches!(
-            phase,
-            Phase::Unresponsive | Phase::Failed | Phase::Incompatible
-        )
+        matches!(phase, Phase::Failed | Phase::Incompatible)
     }
 
     pub fn uninstall(&mut self, plugin: &str, time: Time) -> Vec<Output> {

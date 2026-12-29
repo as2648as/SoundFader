@@ -11,6 +11,8 @@ use sf_protocol::{Request, RpcError, Shutdown};
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::{mpsc, oneshot};
 
+use crate::supervisor::Failure;
+
 /// 超過時要求會排隊等待，直到逾時。
 const QUEUE_LENGTH: usize = 64;
 
@@ -79,22 +81,37 @@ enum Outgoing {
 }
 
 pub struct Connection {
+    pub process_id: u32,
     queue: mpsc::Sender<Outgoing>,
     pending: Arc<Pending>,
     next_id: AtomicU64,
+    failures: mpsc::UnboundedSender<Failure>,
 }
 
 impl Connection {
-    /// `first_id` 之前的編號已經用在版本交換。
-    pub fn open(output: impl AsyncWrite + Send + Unpin + 'static, first_id: u64) -> Self {
+    /// `first_id` 之前的編號已經用在版本交換。另外傳回從要求的結果發現的失敗，見 [`Connection::fail`]。
+    pub fn open(
+        process_id: u32,
+        output: impl AsyncWrite + Send + Unpin + 'static,
+        first_id: u64,
+    ) -> (Self, mpsc::UnboundedReceiver<Failure>) {
         let (queue, receiver) = mpsc::channel(QUEUE_LENGTH);
+        let (failures, failed) = mpsc::unbounded_channel();
         let pending = Arc::new(Pending(Mutex::new(Some(HashMap::new()))));
         tokio::spawn(write(output, receiver, pending.clone()));
-        Self {
+        let connection = Self {
+            process_id,
             queue,
             pending,
             next_id: AtomicU64::new(first_id),
-        }
+            failures,
+        };
+        (connection, failed)
+    }
+
+    /// 程式還在執行，但已經不能使用：結束它並重新啟動。
+    pub fn fail(&self, failure: Failure) {
+        let _ = self.failures.send(failure);
     }
 
     pub fn pending(&self) -> Arc<Pending> {
@@ -173,7 +190,7 @@ mod tests {
     async fn 要求在送出前就逾時_不再送給插件() {
         // 緩衝比一則訊息小，插件不讀取時第一則就會卡住，後面的都在排隊
         let (output, input) = tokio::io::duplex(8);
-        let connection = Connection::open(output, 0);
+        let (connection, _failed) = Connection::open(0, output, 0);
         let run = |command: &str| Run {
             command: command.to_owned(),
         };

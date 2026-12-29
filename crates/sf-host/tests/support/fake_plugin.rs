@@ -14,6 +14,18 @@ fn main() {
         ["silent"] => while read_line().is_some() {},
         ["protocol", version] => serve(version, |_| {}),
         ["normal"] => serve("0.1", |_| {}),
+        ["refuse"] => {
+            handshake("0.1");
+            // 編號從 1 開始依序增加
+            for id in 1.. {
+                if read_line().is_none_or(|line| line.contains(r#""shutdown""#)) {
+                    return;
+                }
+                send(&format!(
+                    r#"{{"jsonrpc":"2.0","id":{id},"error":{{"code":-32000,"message":"busy"}}}}"#
+                ));
+            }
+        }
         ["stubborn"] => {
             serve("0.1", |_| {});
             // 已經收到 shutdown，但不結束

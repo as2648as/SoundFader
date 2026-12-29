@@ -60,6 +60,8 @@ pub struct FakeWindows {
     pub writes: Vec<String>,
     /// 收到寫入時通知，用來另外保存
     pub on_write: Option<OnWrite>,
+    /// 開啟 App 時，過這麼久才失敗
+    pub open_failure: Option<std::time::Duration>,
 }
 
 impl Default for FakeWindows {
@@ -85,6 +87,7 @@ impl Default for FakeWindows {
             is_broken: false,
             writes: Vec::new(),
             on_write: None,
+            open_failure: None,
         };
         windows.add_device(SPEAKERS, "Speakers");
         windows.add_device(HEADPHONES, "Headphones");
@@ -420,8 +423,15 @@ impl Audio for FakeAudio {
     fn open_app(&self, id: &str) -> OpenApp {
         let (windows, id) = (self.windows.clone(), id.to_owned());
         Box::new(move || {
-            windows.lock().unwrap().record(&["open", &id]);
-            Ok(())
+            let failure = {
+                let mut windows = windows.lock().unwrap();
+                windows.record(&["open", &id]);
+                windows.open_failure
+            };
+            failure.map_or(Ok(()), |time| {
+                std::thread::sleep(time);
+                Err("測試要求失敗".to_owned())
+            })
         })
     }
 

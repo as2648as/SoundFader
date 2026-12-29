@@ -1550,18 +1550,29 @@ fn 在Windows換成某個格式_取消它的標示_啟動時讀到的不算() {
 }
 
 #[test]
-fn 開啟提供格式的App_打不開時不再提供按鈕() {
+fn 開啟提供格式的App_打不開時說明原因且不再提供按鈕_重新安裝後恢復() {
     let mut world = with_formats(Some(vec![dolby()]));
     assert_eq!(world.list().commands[0].id, "open:dolby");
     assert!(world.mixer.command("open:other").is_err());
     let open = world.mixer.command("open:dolby").unwrap();
     assert_eq!(open(), Ok(()));
     assert_eq!(world.windows().writes, ["open\tdolby"]);
+    world.messages();
 
     world.mixer.command_failed("open:dolby");
+    let notices = world.notifications("notice");
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["title"]["args"]["app"], "Dolby Access");
     assert_eq!(world.list().commands, []);
     let option = world.option(&spatial(SPEAKERS)).unwrap();
     assert_eq!(option.items[2].mark.as_ref().unwrap().command, None);
+
+    world.signal(Event::ProvidersChanged);
+    assert_eq!(
+        world.notifications("withdraw"),
+        [json!({"id": notices[0]["id"]})]
+    );
+    assert_eq!(world.list().commands[0].id, "open:dolby");
 }
 
 #[test]

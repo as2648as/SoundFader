@@ -414,7 +414,7 @@ impl Software {
 
     pub fn answer(&mut self, effect: Effect) -> Vec<PluginEvent> {
         match effect {
-            Effect::List { .. } => vec![PluginEvent::Listed(Ok(self.catalog.clone()))],
+            Effect::List { .. } => vec![PluginEvent::Listed(self.catalog.clone())],
             Effect::Resolve { tag, request, .. } => vec![PluginEvent::Resolved {
                 tag,
                 result: Ok(self.resolve(&request)),

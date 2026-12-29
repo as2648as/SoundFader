@@ -75,7 +75,6 @@ pub enum PluginState {
     Connected,
     Offline,
     Restarting,
-    Unresponsive,
     Failed,
     Incompatible,
 }
@@ -88,7 +87,6 @@ impl From<Phase> for PluginState {
             Phase::Connected => Self::Connected,
             Phase::Offline => Self::Offline,
             Phase::Restarting => Self::Restarting,
-            Phase::Unresponsive => Self::Unresponsive,
             Phase::Failed => Self::Failed,
             Phase::Incompatible => Self::Incompatible,
         }

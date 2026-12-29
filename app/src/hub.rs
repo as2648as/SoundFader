@@ -444,7 +444,7 @@ impl Worker {
                 if self.epoch(&plugin) != Some(epoch) {
                     return;
                 }
-                let is_catalog = matches!(*event, PluginEvent::Listed(Ok(_)));
+                let is_catalog = matches!(*event, PluginEvent::Listed(_));
                 let groups = &self.api.layout().groups;
                 let is_new = !groups.values().any(|group| group.plugin == plugin);
                 let outputs = self.api.plugin(&plugin, *event, time);

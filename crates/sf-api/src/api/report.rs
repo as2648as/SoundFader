@@ -43,7 +43,6 @@ impl Api {
             let reason = core.reason(id).map(|reason| Say::plugin_text(id, reason));
             let kind = match core.phase(id) {
                 Phase::Offline => Some("plugin.offline"),
-                Phase::Unresponsive => Some("plugin.unresponsive"),
                 Phase::Failed => Some("plugin.failed"),
                 Phase::Incompatible => Some("plugin.incompatible"),
                 _ => None,
@@ -56,7 +55,8 @@ impl Api {
                 message.body = Some(
                     reason.unwrap_or_else(|| Say::key(format!("{kind}.body")).with("plugin", name)),
                 );
-                if matches!(kind, "plugin.unresponsive" | "plugin.failed") {
+                if kind == "plugin.failed" {
+                    message.attention = true;
                     message = message.button("restart", true);
                 }
                 conditions.insert(format!("{kind}:{id}"), message);

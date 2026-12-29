@@ -222,8 +222,6 @@ export const zhCN: Messages = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
   'plugin.offline.body': '打开 {plugin} 后会自动连接，设置都会保留。',
-  'plugin.unresponsive': '{plugin} 插件没有响应',
-  'plugin.unresponsive.body': '重新启动插件后就能继续使用。',
   'plugin.failed': '{plugin} 插件多次意外退出',
   'plugin.failed.body': '已停止自动重启，可以手动重新启动。',
   'layouts.failed': '无法使用“{plugin}”的排法',

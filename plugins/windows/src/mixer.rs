@@ -68,6 +68,8 @@ pub struct Mixer<A> {
     marks: Vec<MarkedItem>,
     /// 提供虛擬音效格式的 App；不知道時是 `None`，只看 Windows 的回答
     providers: Option<Vec<Provider>>,
+    /// 打不開、已經提醒的指令
+    unopened: BTreeSet<String>,
     /// 音訊正在重建的裝置
     rebuilding: BTreeMap<String, Rebuild>,
     /// 連線已經結束，但仍被指定到某個裝置的程式
@@ -183,6 +185,7 @@ impl<A: Audio> Mixer<A> {
             unusable: Vec::new(),
             marks: Vec::new(),
             providers: None,
+            unopened: BTreeSet::new(),
             rebuilding: BTreeMap::new(),
             stranded: BTreeMap::new(),
             next_stranded_check: Duration::ZERO,
@@ -276,6 +279,14 @@ impl<A: Audio> Mixer<A> {
         for provider in self.providers.iter_mut().flatten() {
             if open_id(provider) == id {
                 provider.can_open = false;
+                self.notifier.send(&Notice {
+                    id: id.to_owned(),
+                    level: Level::Warning,
+                    title: Text::new("notice.open.title").arg("app", provider.name.as_str()),
+                    body: Some(Text::new("notice.open.body")),
+                    ..Notice::default()
+                });
+                self.unopened.insert(id.to_owned());
             }
         }
         self.publish([]);
@@ -446,7 +457,12 @@ impl<A: Audio> Mixer<A> {
                 self.start_rebuild(now, &id);
                 self.refresh_spatial(&id);
             }
-            Event::ProvidersChanged => self.providers = self.audio.providers(),
+            Event::ProvidersChanged => {
+                for id in std::mem::take(&mut self.unopened) {
+                    self.notifier.send(&Withdraw { id });
+                }
+                self.providers = self.audio.providers();
+            }
             Event::SpatialFinished(id, format, result) => {
                 let item = format.unwrap_or_else(|| SPATIAL_OFF.to_owned());
                 // 已經改選別的格式時，這個結果不代表後來選的

@@ -11,8 +11,11 @@ use sf_host::{
     End, Failure, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage,
     RequestError, Timing,
 };
-use sf_protocol::{Connection, List, Run, Status};
+use sf_protocol::{Connection, Run, Status};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::System::Diagnostics::Debug::{
+    DebugActiveProcess, DebugActiveProcessStop, DebugSetProcessKillOnExit,
+};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
 };
@@ -288,19 +291,92 @@ async fn 等待回覆時插件當掉_要求立刻失敗() {
     );
 }
 
+/// 已經送進插件的要求收不回來，插件恢復後會突然改變音量，所以不能等它恢復。
 #[tokio::test]
-async fn 插件不回覆要求_逾時並寫進紀錄檔() {
+async fn 插件不回覆要求_寫進紀錄檔並結束後重新啟動() {
     let workspace = workspace("no-reply");
     let timing = Timing {
         request_timeout: Duration::from_millis(50),
-        ..Timing::default()
+        ..quick_restart()
     };
     let (_host, plugin, mut events) = start(&workspace, &["normal"], timing);
-    wait_until_running(&mut events).await;
-    let result = plugin.request(&List {}).await;
+    let stuck = Watched::open(wait_until_running(&mut events).await);
+    let result = plugin.request(&run("wait")).await;
     assert!(matches!(result, Err(RequestError::Timeout)), "{result:?}");
     let text = read_log(&workspace);
-    assert!(text.contains("list"), "{text}");
+    assert!(text.contains("run"), "{text}");
+    assert_eq!(wait_for_failure(&mut events).await, Failure::Unresponsive);
+    assert!(stuck.ends());
+    wait_until_running(&mut events).await;
+}
+
+#[tokio::test]
+async fn 插件一直不回覆_重新啟動5次後停止() {
+    let timing = Timing {
+        request_timeout: Duration::from_millis(50),
+        ..quick_restart()
+    };
+    let (_host, plugin, mut events) = start(&workspace("stuck"), &["normal"], timing);
+    for _ in 0..5 {
+        wait_until_running(&mut events).await;
+        let _ = plugin.request(&run("wait")).await;
+    }
+    assert_eq!(
+        wait_for_end(&mut events).await,
+        End::GaveUp(Failure::Unresponsive)
+    );
+}
+
+#[tokio::test]
+async fn 插件拒絕提供清單_重新啟動() {
+    let (_host, plugin, mut events) = start(&workspace("no-list"), &["refuse"], quick_restart());
+    wait_until_running(&mut events).await;
+    let result = plugin.list().await;
+    assert!(
+        matches!(result, Err(RequestError::Rejected(_))),
+        "{result:?}"
+    );
+    let failure = wait_for_failure(&mut events).await;
+    assert!(matches!(failure, Failure::NoCatalog(_)), "{failure}");
+}
+
+/// 其他要求被拒絕是正常的回覆，例如軟體做不到。
+#[tokio::test]
+async fn 插件拒絕執行指令_繼續使用同一個程式() {
+    let (_host, plugin, mut events) = start(&workspace("refuse"), &["refuse"], quick_restart());
+    wait_until_running(&mut events).await;
+    for _ in 0..2 {
+        let result = plugin.request(&run("wait")).await;
+        assert!(
+            matches!(result, Err(RequestError::Rejected(_))),
+            "{result:?}"
+        );
+    }
+}
+
+/// 停在中斷點時不會回覆；結束插件的話就不能偵錯。
+#[tokio::test]
+async fn 插件停在偵錯工具裡_不算逾時() {
+    let timing = Timing {
+        request_timeout: Duration::from_millis(50),
+        ..quick_restart()
+    };
+    let (_host, plugin, mut events) = start(&workspace("debugged"), &["normal"], timing);
+    let process_id = wait_until_running(&mut events).await;
+    // SAFETY: 只附加到這個測試啟動的插件，並在同一個執行緒解除。
+    unsafe {
+        DebugActiveProcess(process_id).unwrap();
+        DebugSetProcessKillOnExit(false).unwrap();
+    }
+    let request = run("wait");
+    let reply = plugin.request(&request);
+    tokio::pin!(reply);
+    let waited = tokio::time::timeout(Duration::from_secs(1), &mut reply).await;
+    // SAFETY: 同上。
+    unsafe { DebugActiveProcessStop(process_id).unwrap() };
+    assert!(waited.is_err(), "{waited:?}");
+    assert!(matches!(reply.await, Err(RequestError::Timeout)));
+    assert_eq!(wait_for_failure(&mut events).await, Failure::Unresponsive);
 }
 
 #[tokio::test]

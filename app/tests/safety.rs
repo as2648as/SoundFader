@@ -328,6 +328,51 @@ fn 插件內部發生錯誤_不用操作就重新啟動並恢復() {
     world.assert_no_writes();
 }
 
+/// 卡住的插件恢復後仍會執行收到的操作，所以要結束它，不能只是不理會。
+#[test]
+fn 插件卡住超過時限_不用操作就重新啟動且不執行舊的操作() {
+    let world = World::new("frozen");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let browser = app.fader("browser", "Speakers");
+    world.windows_event(&["freeze", "8000"]);
+    std::thread::sleep(Duration::from_millis(200));
+    app.run("fader.set", json!({ "id": browser, "db": -30 }));
+    app.until(|state| state["plugins"][WINDOWS]["state"] == "restarting");
+    app.until_ready(ROUTES);
+    assert_eq!(app.state["faders"][&browser]["db"], 0.0);
+    // 原本會恢復並執行的時間也過了
+    std::thread::sleep(Duration::from_millis(2500));
+    app.close();
+    world.assert_no_writes();
+}
+
+/// 開啟 App 可能比插件的時限更久，不能因此被當成卡住。
+#[test]
+fn 開啟App很久才失敗_期間照常操作且說明原因() {
+    let world = World::new("slow-open");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let browser = app.fader("browser", "Speakers");
+    world.windows_event(&["app", "Dolby Access", "6000"]);
+    let command = format!("{WINDOWS}/open:Dolby Access");
+    app.until(|state| state["commands"][&command].is_object());
+    app.run("command.run", json!({ "id": command }));
+    app.run("fader.set", json!({ "id": browser, "db": -20 }));
+    app.until(|_| world.windows_writes().len() == 2);
+    let explains = |state: &Json| {
+        let messages = entries(state, "messages");
+        messages.iter().any(|message| {
+            message["kind"] == "plugin.notice" && message["title"]["key"] == "notice.open.title"
+        })
+    };
+    assert!(!explains(&app.state));
+    app.until(|state| state["plugins"][WINDOWS]["state"] != "connected" || explains(state));
+    assert_eq!(app.state["plugins"][WINDOWS]["state"], "connected");
+    app.until(|state| state["commands"][&command].is_null());
+    app.close();
+}
+
 /// 換預設輸出時，跟著預設的程式會在新裝置重新建立連線，Windows 保留舊裝置上的靜音。
 #[test]
 fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音() {

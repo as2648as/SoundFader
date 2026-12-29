@@ -3,6 +3,7 @@
 //! 只透過 `sf-protocol` 的訊息和插件溝通，不認識插件控制的軟體。
 
 mod connection;
+mod deadline;
 mod host;
 mod job;
 mod log;

@@ -222,8 +222,6 @@ export const ja: Messages = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} が見つかりません',
   'plugin.offline.body': '{plugin} を起動すると自動で接続します。設定は保持されます。',
-  'plugin.unresponsive': '{plugin} プラグインの応答がありません',
-  'plugin.unresponsive.body': 'プラグインを再起動すると続けて使えます。',
   'plugin.failed': '{plugin} プラグインが何度も終了しました',
   'plugin.failed.body': '自動再起動を停止しました。手動で再起動できます。',
   'layouts.failed': '「{plugin}」の配置を使用できません',
