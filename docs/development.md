@@ -23,6 +23,12 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。按 Ctrl+R 可以重新載入畫面，核心與插件不受影響。
 
+`settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`：
+
+- 損壞或不見時，用最近的一份恢復，並馬上寫回。
+- 沒有備份才算第一次開啟，所以要重設時，連 `backups/` 裡的一起刪除。
+- 讀不到時先重試幾秒，仍讀不到就不開啟，也不更動檔案。
+
 | 參數 | 用途 |
 |---|---|
 | `--matrix-port <連接埠>` | 連到假的 Matrix，不連真的 |

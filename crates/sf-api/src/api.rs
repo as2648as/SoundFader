@@ -287,6 +287,8 @@ pub struct Api {
     asked: BTreeMap<u64, Asked>,
     access: BTreeMap<String, AccessLevel>,
     messages: Messages,
+    /// 存不進去時是設定資料夾
+    unsaved: Option<String>,
     proposals: BTreeMap<String, Proposal>,
     /// 失敗訊息對應的按鈕與項目，用來重試；不存檔
     failures: BTreeMap<String, (Id, Vec<Failure>)>,
@@ -367,6 +369,7 @@ impl Api {
             asked: BTreeMap::new(),
             access,
             messages: Messages::load(files.messages, &undoable, time.utc),
+            unsaved: None,
             proposals: BTreeMap::new(),
             failures: BTreeMap::new(),
             hidden_items: BTreeMap::new(),
@@ -668,6 +671,12 @@ impl Api {
     /// 存檔讀不出來時告訴使用者；`restored` 代表已經用備份恢復。
     pub fn report_damaged(&mut self, file: &str, restored: bool, time: Time) -> Vec<Output> {
         self.post_damaged(file, restored, time);
+        self.flush(time)
+    }
+
+    /// 有檔案存不進去時是設定資料夾，全部存好後是 `None`。
+    pub fn set_unsaved(&mut self, folder: Option<String>, time: Time) -> Vec<Output> {
+        self.unsaved = folder;
         self.flush(time)
     }
 

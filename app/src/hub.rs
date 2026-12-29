@@ -227,6 +227,8 @@ struct Worker {
     updater: Option<Arc<dyn Updater>>,
     data: PathBuf,
     unsaved: Vec<File>,
+    /// 上次存檔失敗的原因；全部存好後是 `None`
+    save_error: Option<String>,
     settings: watch::Sender<Settings>,
     window: Option<WindowPlace>,
     save_at: Option<Instant>,
@@ -306,7 +308,8 @@ impl Worker {
             picker: config.picker,
             updater: config.updater,
             data: config.data,
-            unsaved: Vec::new(),
+            unsaved: loaded.unsaved,
+            save_error: None,
             settings,
             window: loaded.window,
             save_at: None,
@@ -315,16 +318,14 @@ impl Worker {
             started,
             frame: Vec::new(),
         };
-        if loaded.is_new {
-            worker.save_soon(File::Settings);
-        }
-        if loaded.is_converted {
-            worker.save_session();
+        // 恢復或重設的內容馬上寫回，之後才不會又不見
+        if loaded.is_converted || !worker.unsaved.is_empty() {
+            worker.save_all();
         }
         for damaged in loaded.damaged {
             worker
                 .log
-                .write("app", &format!("{} 讀不出來，已改名保留", damaged.file));
+                .write("app", &format!("{} 不能使用", damaged.file));
             let time = worker.time();
             let outputs = worker
                 .api
@@ -404,6 +405,12 @@ impl Worker {
             self.finish_stopping();
         }
         self.save_all();
+        // 可能只是剛好被別的程式占用，再等一下才放棄
+        let limit = Instant::now() + SETTLE_LIMIT;
+        while self.save_at.is_some() && Instant::now() < limit {
+            sleep(Duration::from_millis(100)).await;
+            self.save_all();
+        }
         // 不再接收插件的訊息，否則插件管理員會等我們
         drop(self.arrived);
         self.keeper.shutdown().await;
@@ -1131,17 +1138,36 @@ impl Worker {
         self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
     }
 
+    /// 存不進去的留在清單，隔 [`SAVE_DELAY`] 再試；這段時間仍照常控制，不擋住操作。
     fn save_all(&mut self) {
         self.save_at = None;
-        for file in std::mem::take(&mut self.unsaved) {
+        let had_failed = self.save_error.is_some();
+        let mut error = None;
+        let (api, storage) = (&self.api, &mut self.storage);
+        self.unsaved.retain(|file| {
             let result = match file {
-                File::Layout => self.storage.save_layout(self.api.layout()),
-                File::Settings => self.storage.save_settings(&self.api.settings_file()),
-                File::Messages => self.storage.save_messages(&self.api.messages_file()),
+                File::Layout => storage.save_layout(api.layout()),
+                File::Settings => storage.save_settings(&api.settings_file()),
+                File::Messages => storage.save_messages(&api.messages_file()),
             };
-            self.report_save(result);
+            result.map_err(|failed| error = Some(failed)).is_err()
+        });
+        if let Some(error) = error {
+            self.save_failed(&error);
         }
         self.save_session();
+        // 第一次失敗可能只是剛好被別的程式占用，補存也失敗才告訴使用者
+        if !had_failed {
+            return;
+        }
+        let is_failing = self.save_at.is_some();
+        if !is_failing {
+            self.log.write("app", "已經補存");
+            self.save_error = None;
+        }
+        let folder = is_failing.then(|| self.storage.dir().display().to_string());
+        let outputs = self.api.set_unsaved(folder, self.time());
+        self.perform(outputs);
     }
 
     fn save_session(&mut self) {
@@ -1149,13 +1175,18 @@ impl Worker {
         let result = self
             .storage
             .save_session(&self.session, &self.listed, self.window, &trials);
-        self.report_save(result);
+        if let Err(error) = result {
+            self.save_failed(&error);
+        }
     }
 
-    /// 存不進去時仍照常控制：使用者的操作不該因為硬碟滿了而沒有反應。
-    fn report_save(&self, result: io::Result<()>) {
-        if let Err(error) = result {
+    /// 排定補存的時間。
+    fn save_failed(&mut self, error: &io::Error) {
+        self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
+        let error = error.to_string();
+        if self.save_error.as_ref() != Some(&error) {
             self.log.write("app", &format!("存檔失敗：{error}"));
+            self.save_error = Some(error);
         }
     }
 }

@@ -199,12 +199,16 @@ fn 完成後還沒存檔就被強制結束_從頭開始_後來上線的裝置仍
 }
 
 #[test]
-fn 設定檔損壞且沒有備份_不出現第一次開啟() {
+fn 設定檔損壞且沒有備份_不出現第一次開啟_內建插件照常啟用() {
     let world = World::new("setup-damaged");
     fs::create_dir_all(world.dir.join("data")).unwrap();
     fs::write(world.dir.join("data/settings.json"), "{").unwrap();
-    let app = world.open();
-    assert_eq!(setting(&app, "firstRun"), false);
-    assert_eq!(setting(&app, "tourSeen"), true);
-    app.close();
+    // 第二次開啟時，重設後的設定要已經存好
+    for _ in 0..2 {
+        let mut app = world.open();
+        assert_eq!(setting(&app, "firstRun"), false);
+        assert_eq!(setting(&app, "tourSeen"), true);
+        app.until_ready(ROUTES);
+        app.kill();
+    }
 }

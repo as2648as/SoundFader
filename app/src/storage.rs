@@ -1,9 +1,13 @@
-//! 設定、版面與狀態的存檔：先寫暫存檔再替換，損壞時用最近的備份。
+//! 設定、版面與狀態的存檔：先寫暫存檔再替換，不能用時改用最近的備份。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -15,6 +19,9 @@ use crate::listing::Progress;
 /// 目前的檔案格式。改變格式時加一，並在讀取時轉換舊版。
 pub const VERSION: u64 = 1;
 const MAX_BACKUPS: usize = 5;
+/// 檔案可能剛好被防毒或備份軟體占用，開啟時全部最多等這麼久。
+const PATIENCE: Duration = Duration::from_secs(5);
+const RETRY: Duration = Duration::from_millis(100);
 
 const LAYOUT: &str = "layout";
 const SETTINGS: &str = "settings";
@@ -23,8 +30,12 @@ const MESSAGES: &str = "messages";
 
 pub struct Storage {
     dir: PathBuf,
+    /// 開啟的時間，用在備份與另外保留的檔名
+    opened: u64,
     /// 上次寫入的內容；沒有變化時不必再寫
     written: BTreeMap<&'static str, Vec<u8>>,
+    /// 內容不能用，但還在原位的檔案；要先改名保留才能寫入
+    unread: BTreeSet<&'static str>,
 }
 
 /// 開啟時讀到的內容。
@@ -34,8 +45,10 @@ pub struct Loaded {
     pub listing: Progress,
     /// `listing` 由舊版的紀錄轉換而來，要馬上存檔，之後才不會再轉換一次
     pub is_converted: bool,
-    /// 還沒有設定檔，也就是第一次開啟
+    /// 沒有可以用的設定：第一次開啟，或損壞而且沒有備份
     pub is_new: bool,
+    /// 內容和磁碟上的不同，要馬上寫回
+    pub unsaved: Vec<sf_api::File>,
     pub damaged: Vec<Damaged>,
     pub window: Option<WindowPlace>,
     /// 上次結束時，畫面還在第一次執行這些外部插件的程式
@@ -52,13 +65,28 @@ pub struct WindowPlace {
     pub maximized: bool,
 }
 
-/// 讀不出來的檔案。原檔已經改名保留。
+/// 不能用的檔案。原檔還在時會改名保留。
 #[derive(Debug, PartialEq, Eq)]
 pub struct Damaged {
     pub file: String,
     /// 用備份恢復；沒有備份時是 false，使用預設值
     pub restored: bool,
 }
+
+/// 設定或版面讀不到。內容可能還是好的，所以不能換成別的內容開啟。
+#[derive(Debug)]
+pub struct Unreadable {
+    path: PathBuf,
+    error: io::Error,
+}
+
+impl fmt::Display for Unreadable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}\n{}", self.path.display(), self.error)
+    }
+}
+
+impl Error for Unreadable {}
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -82,35 +110,56 @@ struct SessionOnDisk {
 }
 
 impl Storage {
-    /// 讀取所有檔案。`now` 是 UTC 毫秒，用在備份的檔名。
+    /// 讀取所有檔案。`now` 是 UTC 毫秒。
+    ///
+    /// 設定與版面讀不到時回傳 [`Unreadable`]，不更動任何檔案。
     pub fn open(dir: &Path, now: u64) -> io::Result<(Self, Loaded)> {
+        Self::open_within(dir, now, PATIENCE)
+    }
+
+    fn open_within(dir: &Path, now: u64, patience: Duration) -> io::Result<(Self, Loaded)> {
         fs::create_dir_all(dir.join("backups"))?;
-        let storage = Self {
+        let mut storage = Self {
             dir: dir.to_owned(),
+            opened: now,
             written: BTreeMap::new(),
+            unread: BTreeSet::new(),
         };
+        let deadline = Instant::now() + patience;
         let mut damaged = Vec::new();
+        let layout = read(&storage.path(LAYOUT), deadline)?;
+        let settings = read(&storage.path(SETTINGS), deadline)?;
+        // 設定壞掉的人已經用過，不必從頭設定
+        let was_used = settings.is_some();
+        let layout: Option<LayoutOnDisk> =
+            storage.recover(LAYOUT, layout, deadline, &mut damaged)?;
+        let settings: Option<SettingsFile> =
+            storage.recover(SETTINGS, settings, deadline, &mut damaged)?;
+        let is_replaced = |name: &str| damaged.iter().any(|it: &Damaged| it.is(name));
+        // 版面不見或換成較舊的備份後，推桿可能比紀錄少，要重新查
+        let is_same_layout = !is_replaced(LAYOUT);
+
         let mut loaded = Loaded {
-            is_new: !storage.path(SETTINGS).exists(),
+            is_new: settings.is_none(),
             ..Loaded::default()
         };
-        let layout: LayoutOnDisk = storage.load(LAYOUT, true, now, &mut damaged);
-        loaded.files.layout = layout.layout;
-        loaded.files.settings = storage.load(SETTINGS, true, now, &mut damaged);
-        // 設定壞掉的人已經用過，不必從頭設定
-        let is_reset = |damaged: &Damaged| damaged.file == "settings.json" && !damaged.restored;
-        if damaged.iter().any(is_reset) {
+        if !is_same_layout {
+            loaded.unsaved.push(sf_api::File::Layout);
+        }
+        if loaded.is_new || is_replaced(SETTINGS) {
+            loaded.unsaved.push(sf_api::File::Settings);
+        }
+        loaded.files.layout = layout.unwrap_or_default().layout;
+        loaded.files.settings = settings.unwrap_or_default();
+        if loaded.is_new && was_used {
             loaded.files.settings.settings.tour_seen = true;
         }
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
-        let session: SessionOnDisk = storage.load(SESSION, false, now, &mut damaged);
+        let session: SessionOnDisk = storage.load(SESSION, deadline, &mut damaged);
         loaded.files.session = session.session;
         loaded.window = session.window;
         loaded.trials = session.trials;
-        // 版面不見或換成較舊的備份後，推桿可能比紀錄少，要重新查
-        let is_same_layout = !loaded.files.layout.groups.is_empty()
-            && damaged.iter().all(|damaged| damaged.file != "layout.json");
-        if is_same_layout {
+        if is_same_layout && !loaded.files.layout.groups.is_empty() {
             loaded.is_converted = session.queried.is_none();
             loaded.listing = session.queried.unwrap_or_else(|| {
                 let mut listed = session.listed;
@@ -118,7 +167,7 @@ impl Storage {
                 listed
             });
         }
-        loaded.files.messages = storage.load(MESSAGES, false, now, &mut damaged);
+        loaded.files.messages = storage.load(MESSAGES, deadline, &mut damaged);
         loaded.damaged = damaged;
         Ok((storage, loaded))
     }
@@ -182,6 +231,10 @@ impl Storage {
         if self.written.get(name) == Some(&json) {
             return Ok(());
         }
+        if self.unread.contains(name) {
+            self.set_aside(name)?;
+            self.unread.remove(name);
+        }
         let path = self.path(name);
         let draft = path.with_extension("json.tmp");
         let mut file = File::create(&draft)?;
@@ -193,70 +246,106 @@ impl Storage {
         Ok(())
     }
 
-    fn load<T: Default + DeserializeOwned>(
+    /// 主檔損壞或不見時，改用最近的備份；沒有備份時是 `None`。`json` 是主檔的內容。
+    fn recover<T: DeserializeOwned>(
         &self,
         name: &str,
-        has_backups: bool,
-        now: u64,
+        json: Option<Vec<u8>>,
+        deadline: Instant,
+        damaged: &mut Vec<Damaged>,
+    ) -> io::Result<Option<T>> {
+        if let Some(json) = &json
+            && let Some(value) = parse(json)
+        {
+            self.back_up(name, json);
+            return Ok(Some(value));
+        }
+        let mut backup = None;
+        for path in self.backups(name)?.iter().rev() {
+            backup = read(path, deadline)?.and_then(|json| parse(&json));
+            if backup.is_some() {
+                break;
+            }
+        }
+        if json.is_some() {
+            patiently(deadline, || self.set_aside(name))
+                .map_err(|error| unreadable(&self.path(name), error))?;
+        }
+        if json.is_some() || backup.is_some() {
+            damaged.push(Damaged::new(name, backup.is_some()));
+        }
+        Ok(backup)
+    }
+
+    /// 沒有備份的檔案：不能用時從預設值開始，原檔留著。
+    fn load<T: Default + DeserializeOwned>(
+        &mut self,
+        name: &'static str,
+        deadline: Instant,
         damaged: &mut Vec<Damaged>,
     ) -> T {
-        let path = self.path(name);
-        let json = match fs::read(&path) {
-            Ok(json) => json,
-            Err(error) if error.kind() == ErrorKind::NotFound => return T::default(),
-            Err(_) => Vec::new(),
+        let value = match read(&self.path(name), deadline) {
+            Ok(None) => return T::default(),
+            Ok(Some(json)) => parse(&json),
+            Err(_) => None,
         };
-        if let Some(value) = parse(&json) {
-            if has_backups {
-                self.back_up(name, &json, now);
+        value.unwrap_or_else(|| {
+            if self.set_aside(name).is_err() {
+                self.unread.insert(name);
             }
-            return value;
+            damaged.push(Damaged::new(name, false));
+            T::default()
+        })
+    }
+
+    /// 改名保留，之後還能手動救回。
+    fn set_aside(&self, name: &str) -> io::Result<()> {
+        let kept = self
+            .dir
+            .join(format!("{name}.damaged-{}.json", self.opened));
+        match fs::rename(self.path(name), kept) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+            result => result,
         }
-        // 留著原檔，之後還能手動救回；改名失敗時也不能因此打不開程式
-        let _ = fs::rename(&path, self.dir.join(format!("{name}.damaged-{now}.json")));
-        let backup = self
-            .backups(name)
-            .iter()
-            .rev()
-            .find_map(|path| parse(&fs::read(path).ok()?));
-        damaged.push(Damaged {
-            file: format!("{name}.json"),
-            restored: backup.is_some(),
-        });
-        backup.unwrap_or_default()
     }
 
     fn older_layouts(&self) -> Vec<Layout> {
-        let backups = self.backups(LAYOUT).into_iter();
+        let backups = self.backups(LAYOUT).unwrap_or_default().into_iter();
         let layouts = backups.filter_map(|path| parse::<LayoutOnDisk>(&fs::read(path).ok()?));
         layouts.map(|file| file.layout).collect()
     }
 
     /// 由舊到新。
-    fn backups(&self, name: &str) -> Vec<PathBuf> {
+    fn backups(&self, name: &str) -> io::Result<Vec<PathBuf>> {
         let prefix = format!("{name}.");
-        let mut backups: Vec<(u64, PathBuf)> = fs::read_dir(self.dir.join("backups"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let file = entry.file_name().into_string().ok()?;
+        let dir = self.dir.join("backups");
+        let mut backups: Vec<(u64, PathBuf)> = Vec::new();
+        let failed = |error| unreadable(&dir, error);
+        for entry in fs::read_dir(&dir).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let file = entry.file_name();
+            let time = file.to_str().and_then(|file| {
                 let time = file.strip_prefix(&prefix)?.strip_suffix(".json")?;
-                Some((time.parse().ok()?, entry.path()))
-            })
-            .collect();
+                time.parse().ok()
+            });
+            backups.extend(time.map(|time| (time, entry.path())));
+        }
         backups.sort();
-        backups.into_iter().map(|(_, path)| path).collect()
+        Ok(backups.into_iter().map(|(_, path)| path).collect())
     }
 
     /// 每次開啟時備份能正確讀取的檔案，內容沒變就不重複。備份失敗不影響使用。
-    fn back_up(&self, name: &str, json: &[u8], now: u64) {
-        let mut backups = self.backups(name);
+    fn back_up(&self, name: &str, json: &[u8]) {
+        let Ok(mut backups) = self.backups(name) else {
+            return;
+        };
         let is_same = |path: &PathBuf| fs::read(path).is_ok_and(|old| old == json);
         if backups.last().is_some_and(is_same) {
             return;
         }
-        let path = self.dir.join(format!("backups/{name}.{now}.json"));
+        let path = self
+            .dir
+            .join(format!("backups/{name}.{}.json", self.opened));
         if fs::write(&path, json).is_ok() {
             backups.push(path);
         }
@@ -264,6 +353,45 @@ impl Storage {
             let _ = fs::remove_file(old);
         }
     }
+}
+
+impl Damaged {
+    fn new(name: &str, restored: bool) -> Self {
+        Self {
+            file: format!("{name}.json"),
+            restored,
+        }
+    }
+
+    fn is(&self, name: &str) -> bool {
+        self.file.strip_suffix(".json") == Some(name)
+    }
+}
+
+/// 檔案不存在時是 `None`；讀不到和不存在不同，不能當成沒有。
+fn read(path: &Path, deadline: Instant) -> io::Result<Option<Vec<u8>>> {
+    match patiently(deadline, || fs::read(path)) {
+        Ok(json) => Ok(Some(json)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unreadable(path, error)),
+    }
+}
+
+/// 除了檔案不存在，其他錯誤都可能是暫時的，到期限前反覆再試。
+fn patiently<T>(deadline: Instant, mut work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match work() {
+            Err(error) if error.kind() != ErrorKind::NotFound && Instant::now() < deadline => {
+                thread::sleep(RETRY);
+            }
+            result => return result,
+        }
+    }
+}
+
+fn unreadable(path: &Path, error: io::Error) -> io::Error {
+    let path = path.to_owned();
+    io::Error::other(Unreadable { path, error })
 }
 
 /// 內容不正確，或由更新的版本寫入時是 `None`。
@@ -281,6 +409,8 @@ fn parse<T: DeserializeOwned>(json: &[u8]) -> Option<T> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::windows::fs::OpenOptionsExt;
+
     use sf_core::Id;
     use sf_protocol::{Db, Group, Label, Master};
 
@@ -468,6 +598,78 @@ mod tests {
             }]
         );
         assert!(dir.join("layout.damaged-4.json").exists());
+    }
+
+    /// 像防毒或備份軟體正在讀取，別的程式不能開啟。
+    fn occupy(path: &Path) -> File {
+        let mut options = fs::OpenOptions::new();
+        options.read(true).share_mode(0).open(path).unwrap()
+    }
+
+    #[test]
+    fn 用備份恢復後什麼都不改_再次開啟仍是備份的內容() {
+        let dir = folder("restored");
+        let (mut storage, _) = Storage::open(&dir, 1).unwrap();
+        let mut settings = SettingsFile::default();
+        settings.settings.accent = "#ff0000".to_owned();
+        storage.save_settings(&settings).unwrap();
+        let _ = Storage::open(&dir, 2).unwrap();
+        fs::write(dir.join("settings.json"), b"{").unwrap();
+        for time in [3, 4] {
+            let (_, loaded) = Storage::open(&dir, time).unwrap();
+            assert_eq!(loaded.files.settings.settings.accent, "#ff0000");
+            assert!(!loaded.is_new);
+        }
+    }
+
+    #[test]
+    fn 版面一直被占用_不開啟也不更動檔案() {
+        let dir = folder("occupied");
+        let (mut storage, _) = Storage::open(&dir, 1).unwrap();
+        storage.save_layout(&layout(-1.0)).unwrap();
+        let (mut storage, _) = Storage::open(&dir, 2).unwrap();
+        storage.save_layout(&layout(-2.0)).unwrap();
+        let held = occupy(&dir.join("layout.json"));
+        assert!(Storage::open_within(&dir, 3, Duration::ZERO).is_err());
+        drop(held);
+        let (_, loaded) = Storage::open(&dir, 4).unwrap();
+        assert_eq!(master(&loaded), Some(Db(-2.0)));
+        assert_eq!(loaded.damaged, []);
+    }
+
+    #[test]
+    fn 版面只被占用一下_放開後正常開啟() {
+        let dir = folder("occupied-briefly");
+        let (mut storage, _) = Storage::open(&dir, 1).unwrap();
+        storage.save_layout(&layout(-1.0)).unwrap();
+        let held = occupy(&dir.join("layout.json"));
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        let (_, loaded) = Storage::open(&dir, 2).unwrap();
+        assert_eq!(master(&loaded), Some(Db(-1.0)));
+        assert_eq!(loaded.damaged, []);
+        release.join().unwrap();
+    }
+
+    #[test]
+    fn 還原紀錄被占用_照常開啟而且不覆蓋原檔() {
+        const OLD: &[u8] = b"{\"version\":1,\"undo\":[]}";
+        let dir = folder("occupied-session");
+        let _ = Storage::open(&dir, 1).unwrap();
+        let path = dir.join("session.json");
+        fs::write(&path, OLD).unwrap();
+        let held = occupy(&path);
+        let (mut storage, _) = Storage::open_within(&dir, 2, Duration::ZERO).unwrap();
+        let mut save = || {
+            let (session, listed) = (SessionFile::default(), Progress::default());
+            storage.save_session(&session, &listed, None, &BTreeSet::new())
+        };
+        assert!(save().is_err());
+        drop(held);
+        save().unwrap();
+        assert_eq!(fs::read(dir.join("session.damaged-2.json")).unwrap(), OLD);
     }
 
     #[test]

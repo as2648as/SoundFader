@@ -16,6 +16,13 @@ impl Api {
     /// 目前還成立的狀況，解除時訊息會自動移除。
     pub(super) fn conditions(&self) -> BTreeMap<String, Message> {
         let mut conditions: BTreeMap<_, _> = self.updates.message().into_iter().collect();
+        if let Some(folder) = &self.unsaved {
+            let mut message = Message::new("file.unsaved", Say::key("file.unsaved"));
+            message.level = MessageLevel::Warning;
+            message.attention = true;
+            message.body = Some(Say::key("file.unsaved.body").with("folder", folder.as_str()));
+            conditions.insert("file.unsaved".to_owned(), message);
+        }
         for (id, info) in &self.plugins {
             if !self.enabled.contains(id) {
                 continue;
