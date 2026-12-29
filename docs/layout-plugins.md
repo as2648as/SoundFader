@@ -5,7 +5,7 @@
 - 內容索引：
   - 「建立、檢查與加入」：從空的資料夾到在 SoundFader 裡使用。
   - 「排法的欄位」至「結果的規則」：接口與排列計算。
-  - 「挑選推桿」「分區」「說明文字」：選填的能力。
+  - 「挑選推桿」「折疊後的副本」「分區」「說明文字」：選填的能力。
   - 編輯、折疊、自己的動作、保存與測試見[編輯排法](layout-plugins-editing.md)。
   - 讓使用者自由擺放與縮放，見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。
 
@@ -222,6 +222,8 @@ const { natural } = (group.openForms ?? group.forms)[form]
 - 沒有 `line`。
 - 排法用 `select` 在展開時少顯示幾支推桿的話，實際的大小會比較小。
 
+展開的群組則有 `group.foldedForms`，是折疊後只顯示總輸出時需要的大小，用在「折疊後的副本」。
+
 ### 推桿
 
 `group.faders` 列出這個群組的推桿，依畫面順序，包含總輸出。折疊時仍列出全部，不含使用者隱藏的。每一支有：
@@ -252,7 +254,7 @@ select({ groups }) {
 }
 ```
 
-- 傳入 `options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
+- 傳入 `options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms`、`foldedForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
 - 傳回群組的 `id` 對應推桿的 `id`，畫面依這個順序顯示。
 - 只能列那個群組的 `faders` 裡有的，不可重複，至少一支。不符合的群組改用預設的，其他群組照用，並提示一次。
 - 執行的順序固定是 `select`、計算 `forms`、`arrange`。`arrange` 與 `change` 的 `group.faders` 仍是全部，`group.shown` 是目前顯示的 `id`。
@@ -272,6 +274,27 @@ select({ groups }) {
 - 寬度也不要從 `x` 推算。例如把左邊與右邊的位置各自取整再相減，`x` 改變時寬度就會差 1px。先算出寬度並取整，再決定 `x`。
 
 `select` 只在兩次之前執行一次。
+
+### 折疊後的副本
+
+`arrange` 的結果可以加上 `copies`，替展開的群組另外放一份折疊後的樣子。例如內建的「收合側欄」打開「展開時保留在側欄」後，側欄一直列出全部群組，順序與位置不因展開而改變：
+
+```js
+const copies = {}
+groups.forEach(({ id, folded, forms, foldedForms }, index) => {
+  const { natural } = (folded ? forms : foldedForms).line
+  const box = { x: 0, y: index * (natural.height + gap), width: natural.width, height: natural.height, form: 'line' }
+  if (folded) boxes[id] = box
+  else copies[id] = box // boxes[id] 是展開的那一份，放在旁邊
+})
+```
+
+- 只能列展開的群組。大小看 `group.foldedForms`，其他規則和 `boxes` 相同，也不可以和任何群組、區塊的標題、說明文字或按鈕區重疊。
+- 副本固定只顯示總輸出，不受 `select` 影響。
+- 主程式標示它目前是展開的。點兩邊的標題都能折疊，總輸出的音量與靜音也是同一個。
+- 折疊時，把 `boxes` 的位置放在原本副本的位置，那一格就不會移動，鍵盤的焦點也留在原處。
+- 編輯版面時，`move: 'order'` 的排法拖曳任一份都能換順序；其他的動作只能在 `boxes` 的那一份操作。
+- 不需要時不寫，行為和以前相同。
 
 ### 分區
 
@@ -325,6 +348,7 @@ arrange({ area, gap, pads, groups }) {
 - 不重疊，不超出左右邊界，也不高過 `height`。
 - 寬高不小於 `min`。區域比 `min.width` 還窄時，寬度可以縮到區域的寬度。
 - 數字都是有限的。
+- 有 `copies` 時，符合「折疊後的副本」的規則。
 - 有 `sections` 時，符合「分區」的規則；有 `note` 時，符合「說明文字」的規則；有 `pads` 時，符合「自訂按鈕區」的規則。
 
 結果不符合、拋出錯誤，或 `select`、`arrange` 其中一次超過 500 毫秒時，主程式改用自己的備用排法顯示並提示一次。使用者的設定與排法存的內容都不會改變。算太久的排法在重新載入畫面前不再執行。

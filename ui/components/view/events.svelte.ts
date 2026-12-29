@@ -63,10 +63,11 @@ export class ViewEvents {
 
 /** 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單。 */
 export const menuFromEvent = (open: Popups['openChannelMenu']) => (event: MouseEvent) => {
-  const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group]')
+  const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group], [data-copy]')
   if (!channel) return
   event.preventDefault()
   const box = channel.getBoundingClientRect()
   // 用鍵盤開啟時沒有滑鼠位置
-  open(channel.dataset.channel ?? channel.dataset.group!, event.clientX || box.left + 20, event.clientY || box.top + 40)
+  const { channel: fader, group, copy } = channel.dataset
+  open((fader ?? group ?? copy)!, event.clientX || box.left + 20, event.clientY || box.top + 40)
 }

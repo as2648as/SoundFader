@@ -40,6 +40,7 @@ export const zhCN: Messages = {
   foldOthers: '折叠其他群组',
   unfoldAll: '展开全部群组',
   foldedFaders: '{count} 支推子',
+  openedCopy: '{name} (已展开)',
   concealedFaders: '未显示的推子',
   concealedCount: '{count} 支未显示',
   hideHint: '编辑布局时可重新显示',

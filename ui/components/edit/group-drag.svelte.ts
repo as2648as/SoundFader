@@ -12,6 +12,15 @@ const EDGE = { size: 28, step: 14 }
 
 type Kind = 'move' | 'resize'
 
+/** 正在拖曳的卡片；同一個群組可能另外有一張副本。 */
+interface Dragged {
+  id: string
+  /** 卡片的代號，見 overview-layout.svelte.ts。 */
+  card: string
+  isCopy: boolean
+  kind: Kind
+}
+
 interface Host {
   editor: () => Editor
   /** 目前畫面上的排列。 */
@@ -38,7 +47,7 @@ function reorder(ids: readonly string[], id: string, index: number): string[] | 
  * 要放在哪裡由排法決定；只換順序的排法由這裡決定順序。
  */
 export class GroupDrag {
-  active = $state.raw<{ id: string; kind: Kind } | null>(null)
+  active = $state.raw<Dragged | null>(null)
   /** 放開後會放在哪裡；只換順序時其他群組會讓位，不用另外標示。 */
   drop = $state.raw<Box | null>(null)
   #host: Host
@@ -53,7 +62,8 @@ export class GroupDrag {
   grab = (id: string, kind: Kind, event: PointerEvent) => {
     const start = this.#host.placed()
     if (event.button !== 0 || !start) return
-    const card = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-group]')!
+    const card = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-card]')!
+    const dragged: Dragged = { id, card: card.dataset.card!, isCopy: card.hasAttribute('data-copy'), kind }
     const cards = card.parentElement!
     const view = cards.parentElement!
     const at = ({ clientX, clientY }: MouseEvent) => {
@@ -61,7 +71,7 @@ export class GroupDrag {
       return { x: clientX - left, y: clientY - top }
     }
     const from = at(event)
-    const box = start.result.boxes[id]
+    const box = boxOf(start, dragged)!
     const editor = this.#host.editor()
     const base = editor.arrangement
     const isFree = start.plugin.edit?.move === 'free'
@@ -70,7 +80,7 @@ export class GroupDrag {
     trackPointer({
       onmove: (moved) => {
         if (!this.active && Math.hypot(at(moved).x - from.x, at(moved).y - from.y) < DRAG_START) return
-        this.active = { id, kind }
+        this.active = dragged
         this.#cards = cards
         scrollNearEdge(view, moved.clientY)
         const now = at(moved)
@@ -84,7 +94,7 @@ export class GroupDrag {
         else {
           const { input, result } = this.#host.placed()!
           const ids = input.groups.map((group) => group.id)
-          const next = ids.find((other) => other !== id && contains(result.boxes[other], now))
+          const next = ids.find((other) => other !== id && [result.boxes[other], result.copies?.[other]].some((one) => one && contains(one, now)))
           // 停在同一個群組上時不再換，否則換完位置後會來回跳動
           const order = next !== undefined && next !== over ? reorder(ids, id, ids.indexOf(next)) : undefined
           over = next
@@ -109,18 +119,19 @@ export class GroupDrag {
     const { active } = this
     const placed = this.#host.placed()
     if (!active || !this.#cards || !this.#position || !placed) return
-    const box = placed.result.boxes[active.id]
+    const box = boxOf(placed, active)
+    if (!box) return
     if (placed.plugin.edit?.move === 'free') this.drop = box
-    const card = this.#cardOf(active.id)
+    const card = this.#cardOf(active.card)
     if (card) card.style.translate = `${this.#position.x - box.x}px ${this.#position.y - box.y}px`
   }
 
-  #cardOf = (id: string) => this.#cards?.querySelector<HTMLElement>(`:scope > [data-group="${CSS.escape(id)}"]`)
+  #cardOf = (card: string) => this.#cards?.querySelector<HTMLElement>(`:scope > [data-card="${CSS.escape(card)}"]`)
 
   #stop() {
-    const { id } = this.active!
+    const { card } = this.active!
     this.#host.settle()
-    this.#cardOf(id)?.style.removeProperty('translate')
+    this.#cardOf(card)?.style.removeProperty('translate')
     this.active = this.drop = this.#position = this.#cards = null
   }
 
@@ -167,9 +178,11 @@ export class GroupDrag {
     // 換位置時瀏覽器會取消焦點，要還回去才能連續按
     await tick()
     grip.focus({ preventScroll: true })
-    requestAnimationFrame(() => grip.closest('[data-group]')?.scrollIntoView({ block: 'nearest' }))
+    requestAnimationFrame(() => grip.closest('[data-card]')?.scrollIntoView({ block: 'nearest' }))
   }
 }
+
+const boxOf = ({ result }: Placed, { id, isCopy }: Dragged): Box | undefined => (isCopy ? result.copies : result.boxes)?.[id]
 
 const contains = (box: Box, { x, y }: { x: number; y: number }) =>
   x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height

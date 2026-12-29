@@ -15,9 +15,11 @@
     place: Place
     /** 使用者固定的推桿高度。 */
     fixed?: number | null
+    /** 同一個群組在別的地方也畫了一份；從別處找推桿時不會找到這一份。 */
+    isCopy?: boolean
   }
 
-  let { group, channels = group.channels, look, events, direction, place, fixed = null }: Props = $props()
+  let { group, channels = group.channels, look, events, direction, place, fixed = null, isCopy = false }: Props = $props()
 
   const folded = $derived(place === 'folded' || place === 'line')
   // 看不到的推桿被 AI 改過時，標示在總推桿上；沒有總推桿時標示在第一支
@@ -35,7 +37,7 @@
   class={['group', direction, 'scroll', { compact: place !== 'single', folded, offline: !group.online || group.absent }]}
 >
   {#each marked as channel (channel.id)}
-    <Slot {channel} {look} {events} horizontal={direction === 'horizontal'} {place} {fixed} {twoLines} />
+    <Slot {channel} {look} {events} horizontal={direction === 'horizontal'} {place} {fixed} {twoLines} {isCopy} />
   {/each}
 </div>
 

@@ -73,6 +73,33 @@ test.each<[string, unknown, RegExp]>([
   expect(() => runArrange(plugin({ ...apart, sections }), input)).toThrow(reason)
 })
 
+const copied = { ...input, groups: input.groups.map((one) => ({ ...one, foldedForms: { rows: sizes, line: sizes } })) }
+const withCopy = (copies: unknown) => plugin({ height: 270, boxes: good.boxes, copies })
+
+test('展開的群組另外放一份折疊後的樣子_沒有重疊時可以使用，量出高度後沿用第一次的寬度', () => {
+  const copy = box(0, 110, { form: 'line' })
+  expect(runArrange(withCopy({ a: copy }), copied).copies).toEqual({ a: copy })
+  const first = runArrange(withCopy({ a: copy }), copied)
+  expect(settle(withCopy({ a: { ...copy, width: 150, height: 120, form: 'rows' } }), copied, first).copies).toEqual({ a: { ...copy, height: 120 } })
+  expect(() => settle(withCopy({}), copied, first)).toThrow(/同一批/)
+})
+
+test.each<[string, unknown, RegExp]>([
+  ['和群組重疊', { a: box(0, 50, { form: 'line' }) }, /a 的副本 和 a 重疊/],
+  ['彼此重疊', { a: box(0, 110, { form: 'line' }), b: box(150, 110, { form: 'line' }) }, /b 的副本 和 a 的副本 重疊/],
+  ['太小', { a: box(0, 110, { form: 'line', width: 90 }) }, /a 的副本 太小/],
+  ['超出整體高度', { a: box(0, 200, { form: 'line' }) }, /a 的副本 超出整體高度/],
+  ['用了沒有的呈現方式', { a: box(0, 110) }, /a 的副本 不能用 strips/],
+  ['沒有這個群組', { c: box(0, 110, { form: 'line' }) }, /不能有 c/],
+])('折疊後的樣子%s_不使用', (_case, copies, reason) => {
+  expect(() => runArrange(withCopy(copies), copied)).toThrow(reason)
+})
+
+test('已經折疊的群組_不能再放一份', () => {
+  const groups = [{ ...input.groups[0], folded: true }, input.groups[1]]
+  expect(() => runArrange(withCopy({ a: box(0, 110, { form: 'line' }) }), { ...input, groups })).toThrow(/不能有 a/)
+})
+
 const note = (change = {}) => ({ text: { en: 'Pick a group' }, x: 210, y: 0, width: 290, height: 170, ...change })
 const noted = { ...apart, sections: [zone('live')] }
 
@@ -113,6 +140,9 @@ test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折�
   // 18 + 90 × 2 + 106
   expect(open.forms.strips!.natural.width).toBe(304)
   expect(open).not.toHaveProperty('openForms')
+  // 展開的群組則附上折疊後的大小
+  expect(open.foldedForms).toEqual(shut.forms)
+  expect(shut).not.toHaveProperty('foldedForms')
 })
 
 test('挑選推桿_不正確的群組用預設的並列出原因，其他群組照用', () => {

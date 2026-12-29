@@ -40,6 +40,7 @@ export const zhTW = {
   foldOthers: '折疊其他群組',
   unfoldAll: '展開全部群組',
   foldedFaders: '{count} 支推桿',
+  openedCopy: '{name} (已展開)',
   concealedFaders: '沒有顯示的推桿',
   concealedCount: '{count} 支沒有顯示',
   hideHint: '編輯版面時可重新顯示',

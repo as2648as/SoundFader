@@ -40,6 +40,7 @@ export const en: Messages = {
   foldOthers: 'Collapse other groups',
   unfoldAll: 'Expand all groups',
   foldedFaders: '{count} faders',
+  openedCopy: '{name} (expanded)',
   concealedFaders: 'Faders not shown',
   concealedCount: '{count} not shown',
   hideHint: 'Show it again while editing',

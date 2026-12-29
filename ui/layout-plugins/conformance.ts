@@ -3,7 +3,7 @@ import { isInSection, lookProblem, prepare, problemOf, runChange, runLook, runSe
 import { fadersOf } from '../layout/group-faders.ts'
 import { barSize } from '../style-plugins/kit/bar-size.ts'
 import type { StripSize } from '../layout/group-size.ts'
-import type { Action, ActionItem, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
+import type { Action, ActionItem, Box, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
 
 const AREAS = [
   [90, 200],
@@ -142,14 +142,14 @@ export const brokenCases = (plugin: LayoutPlugin, { name, input }: Case): Case[]
 export const measured = (input: Input): Input => ({
   ...input,
   groups: input.groups.map((one, index) => {
-    const forms = Object.entries(one.forms).map(([form, { min, natural, max }]) => {
+    const taller = (sizes: Group['forms']): Group['forms'] => Object.fromEntries(Object.entries(sizes).map(([form, { min, natural, max }]) => {
       const height = natural.height + ((index * 37) % 90)
       // 橫向在群組裡捲動，最矮的高度不變；其他的只有操作區可以縮短
       const isScrolled = form === 'rows' && min.height < natural.height
       const least = isScrolled ? min.height : height - (natural.height - min.height)
       return [form, { min: { ...min, height: least }, natural: { ...natural, height }, max: { ...max, height: Math.max(max.height, height) } }]
-    })
-    return { ...one, forms: Object.fromEntries(forms) }
+    }))
+    return { ...one, forms: taller(one.forms), ...(one.foldedForms && { foldedForms: taller(one.foldedForms) }) }
   }),
 })
 
@@ -190,14 +190,19 @@ export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared 
 }
 
 /** 前面的群組不能排到後面的右下方；橫向每欄、每個區塊各自保留順序。 */
-function orderProblem(plugin: LayoutPlugin, { groups, options }: Input, { boxes, sections = [] }: Result): string | null {
+function orderProblem(plugin: LayoutPlugin, { groups, options }: Input, { boxes, copies = {}, sections = [] }: Result): string | null {
   const isVertical = runLook(plugin, options).look.form === 'strips'
-  const sectionOf = (id: string) => sections.findIndex((section) => isInSection(boxes[id], section))
-  for (const [index, later] of groups.entries()) {
-    const before = groups.slice(0, index).find(({ id, folded }) => {
-      const [a, b] = [boxes[id], boxes[later.id]]
+  const sectionOf = (box: Box) => sections.findIndex((section) => isInSection(box, section))
+  // 展開的群組的副本，和折疊的群組一起比較
+  const placed = groups.flatMap(({ id, folded }) => [
+    { id, folded, box: boxes[id] },
+    ...(Object.hasOwn(copies, id) ? [{ id, folded: true, box: copies[id] }] : []),
+  ])
+  for (const [index, later] of placed.entries()) {
+    const before = placed.slice(0, index).find(({ folded, box: a }) => {
+      const b = later.box
       const sameColumn = isVertical || a.x === b.x
-      return folded === later.folded && sectionOf(id) === sectionOf(later.id) && sameColumn && a.x >= b.x && a.y >= b.y
+      return folded === later.folded && sectionOf(a) === sectionOf(b) && sameColumn && a.x >= b.x && a.y >= b.y
     })
     if (before) return `${later.id} 排到 ${before.id} 前面`
   }
@@ -296,8 +301,8 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
     name: '量到的高度和估計不同_寬度與呈現方式不變，結果仍然正確',
     run: (plugin) => {
       const shape = (input: Input) => {
-        const { boxes } = plugin.arrange(input)
-        return input.groups.map((one) => `${boxes[one.id].width} ${boxes[one.id].form}`).join()
+        const { boxes, copies = {} } = plugin.arrange(input)
+        return input.groups.flatMap(({ id }) => [boxes[id], ...(copies[id] ? [copies[id]] : [])].map(({ width, form }) => `${width} ${form}`)).join()
       }
       return problems(casesFor(plugin), (input) => {
         const actual = frozen(measured(input))

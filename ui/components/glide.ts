@@ -12,6 +12,7 @@ interface Inside {
 
 type Spot = Inside & Omit<Box, 'form'>
 
+/** 副本裡只有總輸出，不會在裡面移動，所以不用列。 */
 const channelsIn = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>('[data-channel]')]
 const appear = (element: HTMLElement) => element.animate([{ opacity: 0 }, { opacity: 1 }], APPEAR)
 

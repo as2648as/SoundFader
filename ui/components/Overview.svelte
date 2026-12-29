@@ -12,7 +12,7 @@
   import HiddenGroup from './edit/HiddenGroup.svelte'
   import GroupTitle from './GroupTitle.svelte'
   import OutputGroup from './OutputGroup.svelte'
-  import { OverviewLayout } from './overview-layout.svelte.ts'
+  import { cardKeys, OverviewLayout } from './overview-layout.svelte.ts'
   import { fadeEdges } from './panel-layout.ts'
 
   interface Props {
@@ -107,12 +107,23 @@
       events.hold(id, isHeld)
     },
   })
+  /** 副本只能操作總輸出，換順序與編輯都在群組本身。 */
+  const copyEvents: ChannelEvents = $derived({ ...channelEvents, edit: undefined })
   /** 正在拖曳、輸入數值，或滑鼠停在推桿上。 */
   const isOperating = () =>
     held.size > 0 ||
     drag.active !== null ||
     editor.order !== null ||
-    cards.querySelector('[data-channel]:hover, [data-channel] input:focus') !== null
+    cards.querySelector('.slot:hover, .slot input:focus') !== null
+
+  /** 畫面上的卡片。副本放在群組前面，兩張一起按 Tab 才會接續。 */
+  const shownCards = $derived(
+    panel.groups.flatMap((group) => {
+      const { main, copy } = cardKeys(group.id, group.folded ? {} : layout.copies)
+      const card = { key: main, group, isCopy: false }
+      return copy === null ? [card] : [{ key: copy, group, isCopy: true }, card]
+    }),
+  )
 
   const faders = $derived(panel.groups.flatMap(fadersOf))
   /** 轉成文字比較，音量改變時不變。 */
@@ -173,7 +184,7 @@
   )
 
   function update(animated: boolean) {
-    layout.update(cards, animated, drag.active?.id)
+    layout.update(cards, animated, drag.active?.card)
     drag.follow()
     fadeEdges(cards.parentElement!)
   }
@@ -226,17 +237,17 @@
     edit.move === 'order' ? t('moveGroup') : edit.move === 'free' ? t(edit.resize ? 'placeAndResizeGroup' : 'placeGroup') : null,
   )
 
-  /** 依排法支援的動作，決定標題可以做什麼。 */
-  const titleEdit = ({ id, hidden }: GroupView, isVertical: boolean) =>
+  /** 依排法支援的動作，決定標題可以做什麼。副本的位置跟著順序，所以只能換順序。 */
+  const titleEdit = ({ id, hidden }: GroupView, isVertical: boolean, isCopy: boolean) =>
     hidden
       ? undefined
       : {
-          move: moveHint === null ? undefined : {
+          move: moveHint === null || (isCopy && edit.move !== 'order') ? undefined : {
             hint: moveHint,
             grab: (event: PointerEvent) => drag.grab(id, 'move', event),
             onkeydown: (event: KeyboardEvent) => drag.onkeydown(id, event),
           },
-          direction: edit.direction
+          direction: edit.direction && !isCopy
             ? {
                 current: isVertical ? ('vertical' as const) : ('horizontal' as const),
                 turn: () => drag.run({ kind: 'direction', id, direction: isVertical ? 'horizontal' : 'vertical' }),
@@ -296,26 +307,32 @@
       {textOf(text, locale.current)}
     </p>
   {/if}
-  {#each panel.groups as group (group.id)}
-    {const { shown, concealed, masterOnly } = $derived(splitFaders(group, panel.picked[group.id]))}
-    {const form = $derived(layout.forms[group.id] ?? look.form)}
-    {const zone = $derived(layout.sections.findIndex(({ groups }) => groups.includes(group.id)))}
+  {#each shownCards as { key, group, isCopy } (key)}
+    {const folded = $derived(isCopy || group.folded)}
+    {const { shown, concealed, masterOnly } = $derived(
+      splitFaders({ folded, channels: group.channels }, isCopy ? undefined : panel.picked[group.id]),
+    )}
+    {const form = $derived((isCopy ? layout.copies : layout.forms)[group.id] ?? look.form)}
+    {const zone = $derived(layout.sections.findIndex(({ cards }) => cards.includes(key)))}
     <section
-      class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.id === group.id }]}
-      data-group={group.id}
+      class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.card === key }]}
+      data-card={key}
+      data-group={isCopy ? undefined : group.id}
+      data-copy={isCopy ? group.id : undefined}
       data-form={form}
-      data-folded={group.folded ? '' : undefined}
-      aria-label={group.name}
+      data-folded={folded ? '' : undefined}
+      aria-label={isCopy ? t('openedCopy', { name: group.name }) : group.name}
       aria-describedby={zone < 0 ? undefined : `${uid}-${zone}`}
     >
       {#if group.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
       <GroupTitle
         {group}
         {concealed}
+        {folded}
         soloButton={settings.soloButton}
         onmenu={(x, y) => onmenu(group.id, x, y)}
         ontoggle={() => panel.toggleFolded(group.id)}
-        edit={editor.active ? titleEdit(group, form === 'strips') : undefined}
+        edit={editor.active ? titleEdit(group, form === 'strips', isCopy) : undefined}
       />
       <div class="faders">
         <OutputGroup
@@ -323,12 +340,13 @@
           channels={shown}
           direction={form === 'strips' ? 'vertical' : 'horizontal'}
           look={settings}
-          events={channelEvents}
+          events={isCopy ? copyEvents : channelEvents}
+          {isCopy}
           place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
           fixed={form === 'strips' ? fixed.strips : fixed.rows}
         />
       </div>
-      {#if edit.resize && !group.hidden}
+      {#if edit.resize && !group.hidden && !isCopy}
         <span
           class="handle"
           data-resize
@@ -432,6 +450,12 @@
 
   .card[data-folded] {
     padding-bottom: 6px;
+  }
+
+  /* 這一組目前展開在別的地方 */
+  .card[data-copy] {
+    border-color: color-mix(in srgb, var(--live) 60%, var(--line));
+    background: var(--raise);
   }
 
   /* 直向：推桿跟著卡片拉高，通常至少 150px；排法給的高度較矮時才縮短 */

@@ -23,6 +23,8 @@
     fixed?: number | null
     /** 同一組有推桿同時顯示圖示與名稱。 */
     twoLines?: boolean
+    /** 同一支推桿在別的地方也有；從別處找它時不會找到這一份。 */
+    isCopy?: boolean
   }
 
   let {
@@ -33,6 +35,7 @@
     place,
     fixed = null,
     twoLines = false,
+    isCopy = false,
   }: Props = $props()
 
   const board = useMeters()
@@ -154,7 +157,7 @@
       moving: events.edit?.dragging === id,
     },
   ]}
-  data-channel={id}
+  data-channel={isCopy ? undefined : id}
   data-strip={horizontal ? undefined : ''}
   data-row={isRow ? '' : undefined}
   data-master={isRow && channel.isMaster ? '' : undefined}

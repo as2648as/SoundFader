@@ -18,6 +18,8 @@ const sizes = (min: number, natural: [number, number], max: [number, number]): S
   max: { width: max[0], height: max[1] },
 })
 
+const LINE = sizes(200, [230, 80], [560, 80])
+
 /** 直向寬 `width`，橫向高 `height`。 */
 const group = (id: string, { width = 200, height = 200, folded = false } = {}): Group => ({
   id,
@@ -35,8 +37,9 @@ const group = (id: string, { width = 200, height = 200, folded = false } = {}): 
   forms: {
     strips: sizes(100, [width, 300], [width * 1.45, 560]),
     rows: sizes(150, [340, height], [560, 900]),
-    ...(folded && { line: sizes(200, [230, 80], [560, 80]) }),
+    ...(folded && { line: LINE }),
   },
+  ...(!folded && { foldedForms: { line: LINE } }),
   data: null,
 })
 
@@ -221,9 +224,38 @@ test('收合側欄打開「全部收合時填滿空間」_全部折疊才填滿�
 
 const shut = (id: string, line = 80) => {
   const one = group(id, { folded: true })
-  one.forms.line!.min.height = one.forms.line!.natural.height = one.forms.line!.max.height = line
+  one.forms.line = sizes(200, [230, line], [560, line])
+  one.forms.line.min.height = line
   return one
 }
+
+test('收合側欄展開時保留在側欄_側欄一直列出全部群組，位置不因展開而改變，展開的另外放在旁邊', () => {
+  const keep = (value: string, width = 700) => ({ area: { width, height: 650 }, options: { keepOpen: true, side: value } })
+  const all = [shut('a'), shut('b'), shut('c')]
+  const some = [shut('a'), group('b', { width: 400 }), shut('c')]
+  for (const [value, x, rest] of [['left', 0, 240], ['right', 470, 0]] as const) {
+    const listed = arrange(side, all, keep(value)).boxes
+    expect(Object.values(listed).map((box) => [box.x, box.y])).toEqual([[x, 0], [x, 90], [x, 180]])
+    const { boxes, copies, ...others } = arrange(side, some, keep(value))
+    expect({ a: boxes.a, ...copies, c: boxes.c }).toEqual(listed)
+    expect(boxes.b).toEqual({ x: rest, y: 0, width: 460, height: 560, form: 'strips' })
+    expect(others).toEqual({ height: 560 })
+  }
+  // 視窗太窄時側欄在上面，一列兩組
+  const listed = arrange(side, all, keep('right', 500)).boxes
+  const { boxes, copies } = arrange(side, some, keep('right', 500))
+  expect({ a: boxes.a, ...copies, c: boxes.c }).toEqual(listed)
+  expect(boxes.b).toMatchObject({ x: 0, y: 180, width: 500 })
+})
+
+test('收合側欄保留展開的群組又打開全部收合時填滿_全部收合才填滿，全部展開也留著側欄', () => {
+  const options = { keepOpen: true, fillWhenFolded: true }
+  const all = [shut('a'), shut('b')]
+  expect(arrange(side, all, { options })).toEqual(arrange(fill, all))
+  const { boxes, copies } = arrange(side, [group('a'), group('b')], { options })
+  expect(Object.values(copies!).map(({ x, y }) => [x, y])).toEqual([[0, 0], [0, 90]])
+  expect(boxes.a.x).toBe(240)
+})
 
 test('收合側欄全部折疊_仍在側欄排成一欄，其餘空間說明點哪一側展開', () => {
   const groups = [shut('a'), shut('b'), shut('c')]

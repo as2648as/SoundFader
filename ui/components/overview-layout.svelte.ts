@@ -1,8 +1,8 @@
 import { flushSync } from 'svelte'
-import type { Box, Fader, Form, Input, Json, LayoutPlugin, Look, OptionValue, Result, Section, Size } from '../layout-plugins/api.ts'
+import type { Box, Fader, Form, Group, Input, Json, LayoutPlugin, Look, OptionValue, Result, Section, Size } from '../layout-plugins/api.ts'
 import { isInSection, prepare, runArrange, settle, TooSlow, type ContentOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
-import { sizesOf } from '../layout/group-size.ts'
+import { sizesOf, type Content } from '../layout/group-size.ts'
 import { Glide } from './glide.ts'
 import { fitTitles } from './panel-layout.ts'
 
@@ -47,7 +47,20 @@ export interface Placed {
 }
 
 const cardsIn = (cards: HTMLElement) =>
-  new Map([...cards.querySelectorAll<HTMLElement>(':scope > [data-group]')].map((card) => [card.dataset.group!, card]))
+  new Map([...cards.querySelectorAll<HTMLElement>(':scope > [data-card]')].map((card) => [card.dataset.card!, card]))
+
+/**
+ * 卡片的代號。有副本時由副本沿用群組的代號：折疊的卡片在同一個位置變成副本時，元素與焦點都不變，
+ * 展開的那一張才是新出現的。
+ */
+export const cardKeys = (id: string, copies: Result['copies'] | Record<string, Form> = {}) =>
+  Object.hasOwn(copies, id) ? { main: `${id} open`, copy: id } : { main: id, copy: null }
+
+/** 每張卡片的位置。 */
+const keyed = ({ boxes, copies = {} }: Pick<Result, 'boxes' | 'copies'>): Record<string, Box> => ({
+  ...copies,
+  ...Object.fromEntries(Object.entries(boxes).map(([id, box]) => [cardKeys(id, copies).main, box])),
+})
 
 /**
  * 只算位置的排法的排列流程：先挑選推桿，再決定寬度與呈現方式，依此畫出來並量出高度，最後放到定位。
@@ -56,11 +69,13 @@ const cardsIn = (cards: HTMLElement) =>
 export class OverviewLayout {
   /** 各群組要用哪一種方式畫。 */
   forms = $state.raw<Record<string, Form>>({})
+  /** 哪些群組另外放一份折疊後的樣子，以及用哪一種方式畫。 */
+  copies = $state.raw<Record<string, Form>>({})
   guides = $state.raw<Result['guides']>()
   /** 目前不能移動與縮放的原因。 */
   locked = $state.raw<Result['locked']>()
-  /** 區塊的外框，以及裡面有哪些群組。 */
-  sections = $state.raw<(Section & { groups: string[] })[]>([])
+  /** 區塊的外框，以及裡面有哪些卡片。 */
+  sections = $state.raw<(Section & { cards: string[] })[]>([])
   /** 畫在空著的地方的說明。 */
   note = $state.raw<Result['note']>()
   /** 排法放按鈕區的位置。 */
@@ -79,25 +94,24 @@ export class OverviewLayout {
     this.#on = on
   }
 
-  /** `dragged` 正跟著滑鼠移動，不播放動畫。 */
+  /** `dragged` 是正跟著滑鼠移動的卡片，不播放動畫。 */
   update(cards: HTMLElement, animated: boolean, dragged?: string) {
     const view = cards.parentElement
     // 視窗縮到最小時沒有大小
     if (!view?.clientWidth) return
-    const elements = cardsIn(cards)
-    const before = animated ? this.#glide.before(cards, elements) : null
+    const before = animated ? this.#glide.before(cards, cardsIn(cards)) : null
     this.#glide.stop()
     cards.toggleAttribute('data-animated', before !== null)
     const wanted = this.#wanted()
-    const boxes = this.#attempt(wanted, view, cards, elements)
-    this.#glide.play(before, elements, boxes, dragged)
+    const boxes = this.#attempt(wanted, view, cards)
+    this.#glide.play(before, cardsIn(cards), boxes, dragged)
   }
 
-  #attempt(wanted: Wanted, view: HTMLElement, cards: HTMLElement, elements: Map<string, HTMLElement>) {
+  #attempt(wanted: Wanted, view: HTMLElement, cards: HTMLElement) {
     const { plugin } = wanted
     if (!this.#slow.has(plugin.id)) {
       try {
-        return this.#place(plugin, wanted, view, cards, elements)
+        return this.#place(plugin, wanted, view, cards)
       } catch (error) {
         if (error instanceof TooSlow) this.#slow.add(plugin.id)
         this.#report(plugin, error)
@@ -105,7 +119,7 @@ export class OverviewLayout {
         this.#on.ran(plugin)
       }
     }
-    return this.#place(FALLBACK_LAYOUT, wanted, view, cards, elements)
+    return this.#place(FALLBACK_LAYOUT, wanted, view, cards)
   }
 
   #report(plugin: LayoutPlugin, reason: unknown) {
@@ -120,7 +134,6 @@ export class OverviewLayout {
     { plugin: chosen, options, form, shared: saved, contentOf, groups, padsSize }: Wanted,
     view: HTMLElement,
     cards: HTMLElement,
-    elements: Map<string, HTMLElement>,
   ): Record<string, Box> {
     const area = { width: view.clientWidth, height: view.clientHeight }
     const pads = chosen.pads === 'own' ? padsSize() : null
@@ -147,10 +160,13 @@ export class OverviewLayout {
     if (problems.length > 0) this.#report(plugin, problems)
     const firsts = parts.map(({ plugin, input }) => runArrange(plugin, input))
     const wanted = Object.fromEntries(firsts.flatMap(({ boxes }) => Object.entries(boxes)))
+    const { copies = {} } = firsts[0]
 
-    this.#draw(wanted, picked)
-    for (const [id, card] of elements) {
-      card.style.width = `${wanted[id].width}px`
+    this.#draw(wanted, copies, picked)
+    const elements = cardsIn(cards)
+    for (const [key, { width }] of Object.entries(keyed({ boxes: wanted, copies }))) {
+      const card = elements.get(key)!
+      card.style.width = `${width}px`
       card.style.removeProperty('height')
       card.removeAttribute('data-short')
     }
@@ -158,9 +174,14 @@ export class OverviewLayout {
     const inputs = parts.map(({ input, contents }) => ({
       ...input,
       groups: input.groups.map((group) => {
-        const { form } = wanted[group.id]
-        const sizes = sizesOf(form, contents.get(group.id)!, elements.get(group.id)!.offsetHeight)
-        return { ...group, forms: { ...group.forms, [form]: sizes } }
+        const { id, forms, foldedForms } = group
+        const { main, copy } = cardKeys(id, copies)
+        const measured = (form: Form, content: Content, key: string) => ({ [form]: sizesOf(form, content, elements.get(key)!.offsetHeight) })
+        return {
+          ...group,
+          forms: { ...forms, ...measured(wanted[id].form, contents.get(id)!, main) },
+          ...(copy && { foldedForms: { ...foldedForms, ...measured(copies[id].form, contentOf(id, undefined, true), copy) } }),
+        }
       }),
     }))
     const [shown, hidden] = parts.map(({ plugin }, index) => settle(plugin, inputs[index], firsts[index]))
@@ -168,11 +189,16 @@ export class OverviewLayout {
     const boxes = { ...shown.boxes }
     const top = shown.height > 0 ? shown.height + GAP : 0
     for (const [id, box] of Object.entries(hidden.boxes)) boxes[id] = { ...box, y: box.y + top }
-    for (const { id, forms } of inputs.flatMap(({ groups }) => groups)) {
-      const { x, y, height, form } = boxes[id]
-      const card = elements.get(id)!
+    const placed = keyed({ boxes, copies: shown.copies })
+    const put = (key: string, { x, y, height, form }: Box, forms: Group['forms']) => {
+      const card = elements.get(key)!
       Object.assign(card.style, { left: `${x}px`, top: `${y}px`, height: `${height}px` })
       card.toggleAttribute('data-short', height < forms[form]!.natural.height)
+    }
+    for (const { id, forms, foldedForms } of inputs.flatMap(({ groups }) => groups)) {
+      const { main, copy } = cardKeys(id, copies)
+      put(main, boxes[id], forms)
+      if (copy) put(copy, placed[copy], foldedForms!)
     }
     const bottom = hidden.height > 0 ? top + hidden.height : shown.height
     // 改用備用的排法時，按鈕區放在最下面
@@ -182,20 +208,22 @@ export class OverviewLayout {
     this.locked = shown.locked
     this.sections = (shown.sections ?? []).map((section) => ({
       ...section,
-      groups: Object.keys(shown.boxes).filter((id) => isInSection(shown.boxes[id], section)),
+      cards: Object.keys(placed).filter((key) => isInSection(placed[key], section)),
     }))
     this.note = shown.note
     this.placed = { plugin, input: inputs[0], result: shown }
-    return boxes
+    return placed
   }
 
   /** 呈現方式或推桿改變時，先畫出來才量得到高度。 */
-  #draw(boxes: Record<string, Box>, picked: Picked) {
-    const forms = Object.fromEntries(Object.entries(boxes).map(([id, { form }]) => [id, form]))
-    const next = JSON.stringify([forms, picked])
+  #draw(boxes: Record<string, Box>, copies: Record<string, Box>, picked: Picked) {
+    const formsOf = (all: Record<string, Box>) => Object.fromEntries(Object.entries(all).map(([id, { form }]) => [id, form]))
+    const forms = formsOf(boxes)
+    const next = JSON.stringify([forms, formsOf(copies), picked])
     if (next === this.#drawn) return
     this.#drawn = next
     this.forms = forms
+    this.copies = formsOf(copies)
     this.#on.picked(picked)
     flushSync()
   }

@@ -151,7 +151,7 @@ export interface Input {
 
 /** 挑選推桿時還不知道大小，才不會大小決定推桿、推桿又決定大小。 */
 export interface SelectInput extends Pick<Input, 'options' | 'shared'> {
-  groups: Omit<Group, 'forms' | 'openForms' | 'shown'>[]
+  groups: Omit<Group, 'forms' | 'openForms' | 'foldedForms' | 'shown'>[]
 }
 
 export interface Group {
@@ -171,6 +171,8 @@ export interface Group {
    * 折疊的群組才有，展開的看 `forms`。不能展開的和 `forms` 相同。
    */
   openForms?: Partial<Record<Form, Sizes>>
+  /** 折疊後只顯示總輸出時的大小，用在 `copies`；展開的群組才有，折疊的看 `forms`。 */
+  foldedForms?: Partial<Record<Form, Sizes>>
   /** 這個插件上次替它存的內容；看不懂時要自行補上合理的結果。 */
   data: Json | null
 }
@@ -199,6 +201,11 @@ export interface Result {
   height: number
   /** 以群組的 `id` 為鍵，每個群組都要有。 */
   boxes: Record<string, Box>
+  /**
+   * 展開的群組另外放一份折疊後的樣子，例如讓側欄一直列出全部群組；大小見 `foldedForms`，位置的規則和 `boxes` 相同。
+   * 主程式標示它目前是展開的，兩邊的總輸出是同一個，點任一邊的標題都能折疊。只能列展開的群組，不需要時不寫。
+   */
+  copies?: Record<string, Box>
   /** 編輯時要畫的格線：把寬度平分成幾欄，以及每列多高；欄與列之間都隔著 `gap`。 */
   guides?: { columns: number; rowHeight: number }
   /**

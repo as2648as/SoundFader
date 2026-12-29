@@ -1,5 +1,5 @@
 /** 只算位置的排法，主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, Box, Change, Input, Json, LayoutPlugin, Look, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
+import type { Action, Box, Change, Group, Input, Json, LayoutPlugin, Look, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
 import { defaultShown } from './group-faders.ts'
 import { formsOf, type Content } from './group-size.ts'
 
@@ -113,20 +113,21 @@ export function prepare(
     ...group,
     shown: picked[group.id] ?? defaultShown(group),
     forms: formsOf(contents.get(group.id)!),
-    ...(group.folded && { openForms: formsOf(contentOf(group.id, undefined, !group.foldable)) }),
+    ...(group.folded
+      ? { openForms: formsOf(contentOf(group.id, undefined, !group.foldable)) }
+      : { foldedForms: formsOf(contentOf(group.id, undefined, true)) }),
   }))
   return { input: { ...rest, groups: complete }, picked, problems, contents }
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */
-export function problemOf({ area, groups, pads: needed }: Input, { height, boxes, sections = [], locked, note, pads }: Result): string | null {
+export function problemOf({ area, groups, pads: needed }: Input, { height, boxes, copies = {}, sections = [], locked, note, pads }: Result): string | null {
   if (locked !== undefined && !locked?.en) return 'locked 要寫原因，至少要有英文 (en)'
   if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
   if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
   const placed: { id: string; box: Box }[] = []
-  for (const { id, forms } of groups) {
-    const box = Object.hasOwn(boxes, id) ? boxes[id] : undefined
-    if (!box) return `少了 ${id}`
+  /** 沒有問題就記在 `placed`。 */
+  const place = (id: string, box: Box, forms: Group['forms']): string | null => {
     const { x, y, form } = box
     if (![x, y, box.width, box.height].every(Number.isFinite)) return `${id} 的位置或大小不是數字`
     const sizes = Object.hasOwn(forms, form) ? forms[form] : undefined
@@ -138,6 +139,16 @@ export function problemOf({ area, groups, pads: needed }: Input, { height, boxes
     const other = placed.find((one) => overlaps(box, one.box))
     if (other) return `${id} 和 ${other.id} 重疊`
     placed.push({ id, box })
+    return null
+  }
+  for (const { id, forms } of groups) {
+    const problem = Object.hasOwn(boxes, id) ? place(id, boxes[id], forms) : `少了 ${id}`
+    if (problem !== null) return problem
+  }
+  for (const [id, box] of Object.entries(copies)) {
+    const forms = groups.find((group) => group.id === id)?.foldedForms
+    const problem = forms ? place(`${id} 的副本`, box, forms) : `copies 只能列展開的群組，不能有 ${id}`
+    if (problem !== null) return problem
   }
   return (
     sectionProblem(area, height, sections, placed) ??
@@ -220,13 +231,14 @@ export function runArrange(plugin: LayoutPlugin, input: Input): Result {
  */
 export function settle(plugin: LayoutPlugin, measured: Input, first: Result): Result {
   const result = runArrange(plugin, measured)
-  const boxes = Object.fromEntries(
-    Object.entries(result.boxes).map(([id, box]) => {
-      const { width, form } = first.boxes[id]
-      return [id, { ...box, width, form }]
-    }),
-  )
-  const settled = { ...result, boxes }
+  if (Object.keys(result.copies ?? {}).sort().join() !== Object.keys(first.copies ?? {}).sort().join()) throw new Error('量出高度後，copies 不是同一批群組')
+  const keep = (boxes: Result['boxes'], before: Result['boxes']) =>
+    Object.fromEntries(Object.entries(boxes).map(([id, box]) => [id, { ...box, width: before[id].width, form: before[id].form }]))
+  const settled = {
+    ...result,
+    boxes: keep(result.boxes, first.boxes),
+    ...(result.copies && { copies: keep(result.copies, first.copies!) }),
+  }
   const problem = problemOf(measured, settled)
   if (problem !== null) throw new Error(problem)
   return settled

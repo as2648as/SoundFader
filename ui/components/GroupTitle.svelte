@@ -10,6 +10,8 @@
     group: GroupView
     /** 折疊或被排法藏起來，看不到的推桿。 */
     concealed: ChannelView[]
+    /** 畫成折疊後的樣子；預設依群組的狀態。展開的群組在別的地方放一份時，這一份仍是折疊的樣子。 */
+    folded?: boolean
     soloButton: boolean
     onmenu: (x: number, y: number) => void
     ontoggle: () => void
@@ -20,12 +22,13 @@
     }
   }
 
-  let { group, concealed, soloButton, onmenu, ontoggle, edit }: Props = $props()
+  let { group, concealed, folded = group.folded, soloButton, onmenu, ontoggle, edit }: Props = $props()
 
   const board = useMeters()
-  const { folded, foldable } = $derived(group)
+  const { foldable } = $derived(group)
+  const opened = $derived(!group.folded)
   const soloed = $derived(soloButton && concealed.some((fader) => fader.soloed))
-  const action = $derived(t(folded ? 'unfoldGroup' : 'foldGroup'))
+  const action = $derived(t(opened ? 'foldGroup' : 'unfoldGroup'))
   const count = $derived(concealed.length > 0 ? concealed.length : null)
   const note = $derived(count === null ? '' : t(folded ? 'foldedFaders' : 'concealedCount', { count }))
 
@@ -51,12 +54,12 @@
 
 <!-- 點標題任何地方只是捷徑，鍵盤用箭頭操作 -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class={['group-title', { folded, foldable, counted: count !== null, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
+<div class={['group-title', { folded, opened, foldable, counted: count !== null, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
   {#if foldable}
     <button
       type="button"
       class="arrow"
-      aria-expanded={!folded}
+      aria-expanded={opened}
       aria-label="{group.name}：{action}{note && ` (${note})`}"
       title={folded || !note ? action : `${action} (${note})`}
       {@attach (folded || count !== null) && overload}
@@ -196,7 +199,7 @@
     stroke-width: 1.6;
     rotate: 90deg;
 
-    .folded & {
+    .group-title:not(.opened) & {
       rotate: none;
     }
   }

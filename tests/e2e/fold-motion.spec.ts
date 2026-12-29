@@ -34,13 +34,14 @@ const watchToggle = (page: Page, id: string) =>
     return { moved: moved > 3, scrolling: [...scrolling], changed: [...new Set(changed)] }
   }, id)
 
-for (const layout of ['fill', 'pack', 'side'] as const) {
-  test(`${layout} 直向收合與展開_動畫期間不能橫向捲動，推桿在群組裡的位置與寬高不變`, async ({ page }) => {
+for (const [name, layout, keepOpen] of [['填滿空間', 'fill', false], ['靠左貼齊', 'pack', false], ['收合側欄', 'side', false], ['展開時保留在側欄', 'side', true]] as const) {
+  test(`${name} 直向收合與展開_動畫期間不能橫向捲動，推桿在群組裡的位置與寬高不變`, async ({ page }) => {
     // 兩種寬度的群組會跨過樣式依寬度改變間距的地方
     for (const width of [1180, 1464]) {
       await page.setViewportSize({ width, height: 975 })
       await overview(page, 'vertical')
       await chooseLayout(page, layout)
+      if (keepOpen) await page.evaluate(() => window.useLayout('side', { keepOpen: true }))
       await arranged(page)
       for (const id of ['dac', 'win', 'dac', 'win']) {
         expect(await watchToggle(page, id), `${width} ${id}`).toEqual({ moved: true, scrolling: [], changed: [] })
