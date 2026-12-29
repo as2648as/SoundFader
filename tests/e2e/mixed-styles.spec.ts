@@ -1,6 +1,6 @@
 /** 單獨替某一支推桿指定樣式：指定的方式，以及同一個畫面混用時的排列與操作。 */
 import type { Page } from '@playwright/test'
-import { chooseLayout, expect, painted, test } from './fixtures.ts'
+import { chooseLayout, expect, painted, test, type PanelPage } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -82,47 +82,104 @@ for (const direction of ['vertical', 'horizontal'] as const) {
   })
 }
 
-test('在右鍵選單指定樣式_只有這一支改變，改全部推桿時不變，可以恢復', async ({ page, panel }) => {
-  await panel.channel('f2').click({ button: 'right' })
-  const choice = (name: string | RegExp) => page.getByRole('menuitemradio', { name })
-  await expect(choice(/跟著全部推桿/)).toBeChecked()
-  await choice('旋鈕').click()
+/** 編輯側欄的樣式欄位。 */
+const field = (panel: PanelPage, name = '這支推桿的樣式') => panel.inspector().getByRole('group', { name })
+const chosen = (panel: PanelPage, name?: string) => field(panel, name).locator('[aria-pressed=true]')
+const clear = (panel: PanelPage) => panel.inspector().getByRole('button', { name: /取消單獨指定/ })
+
+test('在編輯側欄指定樣式_只有這一支改變，改全部推桿時不變，可以用鍵盤取消', async ({ page, panel }) => {
+  await panel.startEditing()
+  await panel.editChannel('f2')
+  await expect(field(panel).getByRole('button')).toHaveText(['音量表在內', '分開', '音量表為主', '旋鈕'])
+  await expect(chosen(panel)).toHaveText('音量表在內')
+  await expect(clear(panel)).toHaveCount(0)
+  await field(panel).getByRole('button', { name: '旋鈕' }).press('Enter')
   await expect(panel.channel('f2').locator('.dial')).toBeVisible()
   await expect(panel.channel('f1').locator('.dial')).toHaveCount(0)
+  await expect(chosen(panel)).toHaveText('旋鈕')
+  await expect(clear(panel)).toContainText('改回音量表在內')
   expect(await styles(page)).toEqual({ f2: KNOB })
 
   await page.evaluate(() => window.useStyle('meter'))
   await expect(panel.channel('f1').locator('.first')).toBeVisible()
   await expect(panel.channel('f2').locator('.dial')).toBeVisible()
+  await expect(clear(panel)).toContainText('改回音量表為主')
 
-  await panel.channel('f2').click({ button: 'right' })
-  await expect(choice('旋鈕')).toBeChecked()
-  await choice(/跟著全部推桿/).click()
+  await clear(panel).press('Enter')
   await expect(panel.channel('f2').locator('.first')).toBeVisible()
+  await expect(chosen(panel)).toHaveText('音量表為主')
+  await expect(clear(panel)).toHaveCount(0)
   expect(await styles(page)).toEqual({})
 })
 
-test('總輸出也能單獨指定_在群組的選單與編輯側欄都可以選', async ({ page, panel }) => {
-  await panel.channel('dac').click({ button: 'right' })
-  await page.getByRole('menuitemradio', { name: '旋鈕' }).click()
-  await expect(panel.channel('dac').locator('.dial')).toBeVisible()
+test('沒有單獨指定時選目前用的那一種_不算指定；指定過的可以指定成和全部相同', async ({ page, panel }) => {
   await panel.startEditing()
-  await panel.editChannel('dac')
-  const field = panel.inspector().getByRole('combobox', { name: '總輸出的樣式' })
-  await expect(field).toHaveValue(KNOB)
-  await field.selectOption('音量表為主')
-  await expect(panel.channel('dac').locator('.first')).toBeVisible()
   await panel.editChannel('f1')
-  await panel.inspector().getByRole('combobox', { name: '推桿樣式' }).selectOption('旋鈕')
-  await expect(panel.channel('f1').locator('.dial')).toBeVisible()
-  expect(await styles(page)).toEqual({ dac: 'soundfader.styles/meter', f1: KNOB })
+  await field(panel).getByRole('button', { name: '音量表在內' }).click()
+  await expect(clear(panel)).toHaveCount(0)
+  expect(await styles(page)).toEqual({})
+  await field(panel).getByRole('button', { name: '旋鈕' }).click()
+  await expect(chosen(panel)).toHaveText('旋鈕')
+  await field(panel).getByRole('button', { name: '音量表在內' }).click()
+  await expect(clear(panel)).toBeVisible()
+  expect(await styles(page)).toEqual({ f1: 'soundfader.styles/inside' })
+  // 改全部推桿時，指定過的不變
+  await page.evaluate(() => window.useStyle('knob'))
+  await expect(panel.channel('f2').locator('.dial')).toBeVisible()
+  await expect(panel.channel('f1').locator('.cap')).toBeVisible()
 })
 
-test('指定的樣式找不到_跟著全部推桿顯示，存檔內容保留', async ({ page, panel }) => {
+test('總輸出也能單獨指定_標題是總輸出的樣式', async ({ page, panel }) => {
+  await panel.startEditing()
+  await panel.editChannel('dac')
+  await field(panel, '總輸出的樣式').getByRole('button', { name: '音量表為主' }).click()
+  await expect(panel.channel('dac').locator('.first')).toBeVisible()
+  await expect(panel.channel('f1').locator('.first')).toHaveCount(0)
+  expect(await styles(page)).toEqual({ dac: 'soundfader.styles/meter' })
+})
+
+test('指定的樣式找不到_用全部推桿的那一種顯示並說明原因，存檔內容保留，可以取消', async ({ page, panel }) => {
   await assign(page, { f1: 'com.example.gone/neon' })
   await page.evaluate(() => window.useStyle('meter'))
   await expect(panel.channel('f1').locator('.first')).toBeVisible()
-  await panel.channel('f1').click({ button: 'right' })
-  await expect(page.getByRole('menuitemradio', { name: /com\.example\.gone\/neon/ })).toBeChecked()
+  await panel.startEditing()
+  await panel.editChannel('f1')
+  await expect(chosen(panel)).toHaveText('音量表為主')
+  await expect(panel.inspector().getByRole('status')).toHaveText('目前不能使用「com.example.gone/neon」，先用「音量表為主」顯示。')
   expect(await styles(page)).toEqual({ f1: 'com.example.gone/neon' })
+  await clear(panel).click()
+  await expect(panel.inspector().getByRole('status')).toHaveCount(0)
+  expect(await styles(page)).toEqual({})
 })
+
+test('右鍵選單_不列出推桿樣式', async ({ page, panel }) => {
+  for (const id of ['f1', 'dac']) {
+    await panel.channel(id).click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: '編輯…' })).toBeVisible()
+    await expect(page.getByRole('menu')).not.toContainText('旋鈕')
+    await expect(page.getByRole('menu')).not.toContainText('樣式')
+    await page.keyboard.press('Escape')
+  }
+})
+
+for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
+  test(`語言 ${language}_側欄的樣式欄位在寬窄視窗都放得下`, async ({ page, panel }) => {
+    await assign(page, { f1: 'com.example.gone/neon', f2: KNOB })
+    await page.evaluate((to) => {
+      window.panel.updateSettings({ language: to })
+      window.panel.editor.enter()
+    }, language)
+    for (const [width, height] of [[620, 428], [400, 428], [1180, 800]]) {
+      await page.setViewportSize({ width, height })
+      for (const id of ['f1', 'f2', 'dac']) {
+        await page.evaluate((to) => window.panel.editor.select({ kind: 'channel', id: to }), id)
+        const cut = await panel.inspector().evaluate((aside) =>
+          [...aside.querySelectorAll<HTMLElement>('button, small')]
+            .filter((one) => one.scrollWidth > one.clientWidth + 1 && one.clientWidth > 0)
+            .map((one) => one.innerText),
+        )
+        expect(cut, `${width} ${id}`).toEqual([])
+      }
+    }
+  })
+}

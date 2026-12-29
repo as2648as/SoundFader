@@ -51,7 +51,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Scroll over a fader | Adjusts by 1 dB per step, or 0.5 dB while holding Shift |
 | Double-click a fader | Resets to 0 dB |
 | Click the volume value | Enters an exact value |
-| Right-click a fader | Opens a menu with the output device, fader style and other options |
+| Right-click a fader | Opens a menu with mute, solo, the output device and other options |
 | Click an output title | Collapses or expands the output in the overview |
 
 Closing the window keeps the app running in the system tray. This can be changed in Settings > General.

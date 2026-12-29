@@ -15,6 +15,7 @@ import {
   type Snapshot,
 } from './api.ts'
 import type { Icons } from './icons.svelte.ts'
+import type { StyleField } from './view.ts'
 
 /** 側欄正在編輯什麼。 */
 export type Selection =
@@ -44,8 +45,8 @@ export interface EditorHost {
   say: (say: Say) => string
   icons: Icons
   channelName: (fader: Fader) => string
-  /** 可以單獨指定的樣式；`own` 是目前指定的。 */
-  styleChoices: (own: string | null) => { value: string; label: string; note: string }[]
+  /** 編輯樣式需要的內容；`own` 是目前單獨指定的。 */
+  styleField: (own: string | null) => StyleField
   groupName: (group: Group) => string
   /** 單一輸出目前顯示的群組；沒有任何群組時是 null。 */
   shownGroup: () => string | null

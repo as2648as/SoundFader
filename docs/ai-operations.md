@@ -29,7 +29,7 @@
 - `fader.add`：`{"group": 輸出, "routes": [{"source": 來源}], "name"?, "color"?: "#rrggbb"}`
   - 新增推桿。路由還不存在時會建立，並先保持靜音。
 - `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "routes"?}`
-  - `style` 單獨指定這一支的樣式，`null` 是跟著全部推桿。可以用的樣式見 `settings.update`。
+  - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用全部推桿的樣式。可以用的樣式見 `settings.update`。
 - `fader.remove`：`{"id"}`
   - 只限 `removable` 的推桿，其他的改用 `hidden`。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`

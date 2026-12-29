@@ -53,6 +53,7 @@ import type {
   MessageView,
   PadView,
   StyleEvents,
+  StyleField,
   TitleStyle,
 } from './view.ts'
 
@@ -72,7 +73,6 @@ const MENU = {
   checklist: 'checklist',
   find: 'find',
   act: 'act',
-  style: 'style',
 } as const
 
 const fromDb = (db: Db) => (db === '-inf' ? -Infinity : db)
@@ -151,7 +151,7 @@ export class Panel {
       say: this.#texts.say,
       icons: this.#icons,
       channelName: this.#channelName,
-      styleChoices: (own) => this.styleChoices(own),
+      styleField: (own) => this.styleField(own),
       groupName: this.#groupName,
       shownGroup: () => this.selectedGroup?.id ?? null,
       showGroup: (id) => this.selectGroup(id),
@@ -377,16 +377,17 @@ export class Panel {
   /** 目前用到的指定；null 是跟著全部推桿。 */
   #ownStyles = $derived(new Set([null, ...Object.values(this.#snapshot?.faders ?? {}).map(({ style }) => style)]))
 
-  /** 一支推桿可以選的樣式；空的是跟著全部推桿。指定的目前找不到時也列出來，才看得出原因。 */
-  styleChoices(own: string | null): { value: string; label: string; note: string }[] {
+  /** 編輯一支推桿的樣式需要的內容；`own` 是單獨指定的，null 是用全部推桿的那一種。 */
+  styleField = (own: string | null): StyleField => {
     const say = ({ name }: ReadyStyle) => textOf(name, locale.current)
-    const choices = this.styles.map((style) => ({ value: style.id, label: say(style), note: '' }))
-    const isMissing = own !== null && !choices.some(({ value }) => value === own)
-    return [
-      { value: '', label: t('followStyle'), note: say(this.style) },
-      ...choices,
-      ...(isMissing ? [{ value: own, label: own, note: t('styleMissing') }] : []),
-    ]
+    const used = this.#styleFor(own)
+    const chosen = this.styles.find(({ id }) => id === own)
+    return {
+      styles: this.styles,
+      used: used.id,
+      unusable: own === null || own === used.id ? null : { name: chosen ? say(chosen) : own, used: say(used) },
+      shared: say(this.style),
+    }
   }
 
   /** 每種樣式的選項各記一份，使用同一種樣式的推桿都相同。 */
@@ -973,16 +974,6 @@ export class Panel {
       const concealed = 'arrange' in this.layout ? this.#concealedItems(id) : []
       if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
-    // 有總推桿的群組，識別碼和總推桿相同
-    if (fader && this.styles.length > 0) {
-      sections.push({
-        heading: { text: t(isGroup ? 'masterStyle' : 'faderStyle'), source: '' },
-        items: this.styleChoices(fader.style).map(({ value, label, note }) => ({
-          ...item('radio', `${MENU.style}\n${value}`, label, value === (fader.style ?? ''), true),
-          note,
-        })),
-      })
-    }
     const { hidden } = isGroup ? group : fader
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
     const hideNote = hidden ? '' : t('hideHint')
@@ -1055,7 +1046,6 @@ export class Panel {
     else if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
     else if (kind === MENU.act) this.actOnLayout?.({ kind: 'action', key: option, id })
-    else if (kind === MENU.style) void this.editor.updateFader(id, { style: option || null })
     else if (kind === MENU.fold) this.toggleFolded(id)
     else if (kind === MENU.foldOthers || kind === MENU.unfoldAll) {
       const shown = this.#visibleGroups.map((group) => group.id)

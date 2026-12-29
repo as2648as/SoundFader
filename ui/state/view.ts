@@ -166,6 +166,18 @@ export interface StyleEvents {
   failed: (style: ReadyStyle, reason: unknown) => void
 }
 
+/** 編輯側欄的樣式欄位。 */
+export interface StyleField {
+  /** 可以選的樣式。 */
+  styles: readonly ReadyStyle[]
+  /** 目前用的那一種。 */
+  used: string
+  /** 單獨指定的目前不能用時，它的名稱與代替它的。 */
+  unusable: { name: string; used: string } | null
+  /** 取消單獨指定後會變成哪一種。 */
+  shared: string
+}
+
 /** 每支推桿都相同、不屬於樣式的設定。 */
 export type FaderLook = Pick<Settings, 'soloButton' | 'step' | 'fineStep'>
 
