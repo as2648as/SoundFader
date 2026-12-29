@@ -28,8 +28,8 @@ export interface Module {
   state: 'disabled' | 'loading' | 'ready' | 'failed'
   /** 目前開放載入的編號，內容改變時一定不同；不能載入時是 null。 */
   load: number | null
-  /** 失敗的原因：讀不到檔案、內容不能使用，或上次執行時畫面停住了。 */
-  problem: 'unreadable' | 'invalid' | 'stuck' | null
+  /** 失敗的原因：讀不到檔案、內容不能使用、使用時畫面沒有回應，或使用者選擇先不使用。 */
+  problem: 'unreadable' | 'invalid' | 'stuck' | 'skipped' | null
   items: ModuleItem[]
 }
 
@@ -529,8 +529,6 @@ export interface Methods {
   ]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
-  /** 第一次執行外部插件的程式前後；回覆時核心已經記到磁碟。 */
-  'page.trial': [params: { plugin: string; running: boolean }, result: Nothing]
   /** 載入插件檔案的結果；`items` 是 null 時不能使用。 */
   'page.module': [
     params: { plugin: string; ability: Exclude<Ability, 'device'>; load: number; items: ModuleItem[] | null },

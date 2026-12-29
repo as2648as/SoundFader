@@ -1,10 +1,11 @@
-//! 視窗在桌面上的行為：依設定調整、縮到系統匣、叫出視窗與結束。
+//! 視窗在桌面上的行為：依設定調整、縮到系統匣、叫出視窗、畫面停住或結束後恢復，以及結束程式。
 
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -12,26 +13,29 @@ use serde_json::json;
 use sf_api::{Background, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
+use soundfader_app::page_watch::{Page, TIMING, spent, until_stuck};
 use soundfader_app::storage::WindowPlace;
 use soundfader_app::update::restart_arguments;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window, Wry};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::time::timeout;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
 use crate::bridge::Bridge;
-use crate::browser;
+use crate::browser::{self, Trouble};
 use crate::cover::Cover;
 use crate::instance::Instance;
-use crate::tray::Tray;
+use crate::tray::{Shown, Tray};
 use crate::updater::AppUpdater;
-use crate::window_frame;
+use crate::{failure, window_frame};
 
 pub const MAIN: &str = "main";
 
 /// 結束前最多等多久讓畫面送出剩下的操作；沒有反應時不能卡住。
 const FLUSH_LIMIT: Duration = Duration::from_secs(2);
+/// 這段時間畫面程序執行這麼久都沒有回報，就是停住了；正常時不到幾十毫秒就會完成。
+const FLUSH_WORK: Duration = Duration::from_millis(500);
 
 /// 通知畫面和視窗有關的事。
 #[derive(Clone, Serialize)]
@@ -43,6 +47,8 @@ pub enum WindowEvent {
     Moved { x: i32, y: i32 },
     /// 桌布或螢幕可能改變了
     Wallpaper,
+    /// 確認畫面沒有停住，收到後馬上呼叫 [`page_alive`]
+    Check,
     /// 程式要結束，把還沒送出的操作送完後呼叫 [`page_flushed`]
     Quitting,
 }
@@ -57,6 +63,16 @@ pub struct Desktop {
     /// 上次關閉時是最大化，第一次顯示時要恢復；內容是取消最大化後的位置
     maximized: Mutex<Option<WindowPlace>>,
     flushed: Arc<Notify>,
+    /// 畫好後視窗看不看得到；最小化也算看不到
+    is_visible: AtomicBool,
+    /// WebView2 發現畫面沒有回應使用者的操作，還沒確認
+    is_doubted: AtomicBool,
+    /// 需要一直確認畫面有沒有停住
+    needs_answer: watch::Sender<bool>,
+    /// 畫面回覆的次數；重新載入時也會增加，先前問的就不算
+    answers: watch::Sender<u64>,
+    /// 連續失敗太多次而不再自動恢復，等使用者叫出視窗
+    given_up: Mutex<Option<Trouble>>,
 }
 
 impl Desktop {
@@ -68,6 +84,20 @@ impl Desktop {
             is_wanted: AtomicBool::new(is_wanted),
             maximized: Mutex::new(place.filter(|place| place.maximized)),
             flushed: Arc::default(),
+            is_visible: AtomicBool::new(false),
+            is_doubted: AtomicBool::new(false),
+            needs_answer: watch::Sender::new(false),
+            answers: watch::Sender::new(0),
+            given_up: Mutex::default(),
+        }
+    }
+
+    /// 使用者看得到畫面，或正在等它畫好。
+    fn is_in_use(&self) -> bool {
+        if self.is_ready.load(Ordering::SeqCst) {
+            self.is_visible.load(Ordering::SeqCst)
+        } else {
+            self.is_wanted.load(Ordering::SeqCst)
         }
     }
 
@@ -88,6 +118,7 @@ impl Desktop {
         let _ = window.show();
         let _ = browser::show(window.as_ref());
         self.cover.finish();
+        set_visible(window.app_handle(), true);
     }
 
     /// 畫面還沒載入時回傳 false。
@@ -96,6 +127,15 @@ impl Desktop {
         events
             .as_ref()
             .is_some_and(|channel| channel.send(event).is_ok())
+    }
+}
+
+/// 畫面沒有停住。
+#[tauri::command]
+pub fn page_alive(app: AppHandle, desktop: State<'_, Desktop>) {
+    desktop.answers.send_modify(|count| *count += 1);
+    if desktop.is_doubted.swap(false, Ordering::SeqCst) {
+        update_needs_answer(&app);
     }
 }
 
@@ -122,6 +162,7 @@ pub fn is_maximized(window: WebviewWindow, desktop: State<'_, Desktop>) -> bool 
 /// 畫面與背景都畫好了。透明視窗在這之前看不到東西，所以現在才顯示。
 #[tauri::command]
 pub fn page_ready(window: WebviewWindow, desktop: State<'_, Desktop>) {
+    window.state::<Bridge>().hub.page_answered();
     // 重新載入時不必再顯示，視窗可能已經縮到系統匣
     if desktop.is_ready.swap(true, Ordering::SeqCst) {
         return;
@@ -157,7 +198,12 @@ pub fn leave(window: WebviewWindow, how: Leave) {
 pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Box<dyn Error>> {
     let mut settings = app.state::<Bridge>().hub.settings();
     let mut current = settings.borrow_and_update().clone();
-    let tray = Tray::new(app, current.language, open, quit)?;
+    let mut has_views = app.state::<Bridge>().hub.has_views();
+    let shown = Shown {
+        language: current.language,
+        has_views: *has_views.borrow_and_update(),
+    };
+    let mut tray = Tray::new(app, shown, open, reopen_plain, quit)?;
     let mut autostart =
         program.map(|program| Autostart::new(UserStartup, program, current.start_with_windows));
     if let Some(window) = app.get_webview_window(MAIN) {
@@ -172,13 +218,26 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
     window_frame::on_display_change(notify(app.clone()));
     backdrop::watch(notify(app.clone()));
 
+    update_needs_answer(app);
+    tauri::async_runtime::spawn(watch_page(app.clone()));
+
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        while settings.changed().await.is_ok() {
-            let next = settings.borrow_and_update().clone();
-            if next.language != current.language {
-                let _ = tray.set_language(next.language);
+        loop {
+            let changed = tokio::select! {
+                changed = settings.changed() => changed,
+                changed = has_views.changed() => changed,
+            };
+            if changed.is_err() {
+                return;
             }
+            let next = settings.borrow_and_update().clone();
+            let shown = Shown {
+                language: next.language,
+                has_views: *has_views.borrow_and_update(),
+            };
+            let _ = tray.update(shown);
+            update_needs_answer(&app);
             if let Some(window) = app.get_webview_window(MAIN) {
                 if next.always_on_top != current.always_on_top {
                     let _ = window.set_always_on_top(next.always_on_top);
@@ -218,7 +277,16 @@ fn undo_autostart(app: &AppHandle, before: &Settings) {
 pub fn open(app: &AppHandle) {
     let desktop = app.state::<Desktop>();
     desktop.is_wanted.store(true, Ordering::SeqCst);
+    let given_up = desktop
+        .given_up
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    if let Some(trouble) = given_up {
+        recover(app, trouble, false);
+    }
     if !desktop.is_ready.load(Ordering::SeqCst) {
+        update_needs_answer(app);
         let closing = app.clone();
         desktop.cover.begin(move || quit(&closing));
         return;
@@ -255,6 +323,13 @@ fn to_tray<R: Runtime>(window: &Window<R>) {
         let _ = browser::hide::<R>(main.as_ref());
     }
     let _ = window.hide();
+    set_visible(window.app_handle(), false);
+}
+
+fn set_visible<R: Runtime>(app: &AppHandle<R>, is_visible: bool) {
+    let desktop = app.state::<Desktop>();
+    desktop.is_visible.store(is_visible, Ordering::SeqCst);
+    update_needs_answer(app);
 }
 
 /// 看不到視窗時一併隱藏網頁，並記住視窗的位置。
@@ -270,6 +345,7 @@ pub fn moved_or_resized(window: &Window) {
     } else {
         browser::hide(webview)
     };
+    set_visible(app, is_shown);
     if !is_shown {
         return;
     }
@@ -286,17 +362,150 @@ pub fn moved_or_resized(window: &Window) {
     }
 }
 
+// ---- 畫面停住或結束 ----
+
+struct MainPage(AppHandle);
+
+impl Page for MainPage {
+    fn ask(&self) -> bool {
+        self.0.state::<Desktop>().notify(WindowEvent::Check)
+    }
+
+    async fn used(&self) -> Option<Duration> {
+        browser::page_time(&self.0.get_webview_window(MAIN)?).await
+    }
+}
+
+/// 看得到畫面，而且有外部的排法或樣式，或 WebView2 發現沒有回應時才需要詢問；其他時候完全不執行。
+fn update_needs_answer<R: Runtime>(app: &AppHandle<R>) {
+    let desktop = app.state::<Desktop>();
+    let has_cause = desktop.is_doubted.load(Ordering::SeqCst)
+        || *app.state::<Bridge>().hub.has_views().borrow();
+    let needs = has_cause && desktop.is_in_use();
+    desktop
+        .needs_answer
+        .send_if_modified(|current| std::mem::replace(current, needs) != needs);
+}
+
+/// 畫面停住時結束它的程序，接著由 [`page_troubled`] 恢復。
+async fn watch_page(app: AppHandle) {
+    let page = MainPage(app.clone());
+    let desktop = app.state::<Desktop>();
+    let mut needed = desktop.needs_answer.subscribe();
+    let mut answers = desktop.answers.subscribe();
+    loop {
+        until_stuck(&page, &mut needed, &mut answers, &TIMING).await;
+        if app.state::<Instance>().is_closing() {
+            return;
+        }
+        eprintln!("畫面沒有回應，重新載入");
+        let is_ended = match app.get_webview_window(MAIN) {
+            Some(window) => browser::end_page(&window).await,
+            None => false,
+        };
+        if !is_ended {
+            app.state::<Bridge>().hub.page_stuck();
+            finish(&app, Ending::Reopen { in_tray: false });
+            return;
+        }
+    }
+}
+
+/// 畫面不能用時，先當成連線中斷，再恢復畫面。
+pub fn page_troubled(app: &AppHandle, trouble: Trouble) {
+    if app.state::<Instance>().is_closing() {
+        return;
+    }
+    let desktop = app.state::<Desktop>();
+    let is_doubted = trouble == Trouble::Unresponsive;
+    desktop.is_doubted.store(is_doubted, Ordering::SeqCst);
+    update_needs_answer(app);
+    if is_doubted {
+        return;
+    }
+    *desktop
+        .events
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = None;
+    desktop.answers.send_modify(|count| *count += 1);
+    let bridge = app.state::<Bridge>();
+    bridge.disconnect();
+    let (app, hub) = (app.clone(), bridge.hub.clone());
+    tauri::async_runtime::spawn(async move {
+        let is_lost = trouble == Trouble::BrowserEnded;
+        match hub.page_failed(is_lost).await {
+            Some(true) => recover(&app, trouble, !app.state::<Desktop>().is_in_use()),
+            Some(false) => give_up(&app, trouble),
+            None => {}
+        }
+    });
+}
+
+fn recover(app: &AppHandle, trouble: Trouble, in_tray: bool) {
+    if trouble == Trouble::BrowserEnded {
+        finish(app, Ending::Reopen { in_tray });
+    } else if let Some(window) = app.get_webview_window(MAIN)
+        && let Err(error) = window.reload()
+    {
+        eprintln!("無法重新載入畫面：{error}");
+    }
+}
+
+/// 不再自動恢復。使用者正在使用時要說明，不能只是留下空白的視窗。
+fn give_up(app: &AppHandle, trouble: Trouble) {
+    let desktop = app.state::<Desktop>();
+    let is_in_use = desktop.is_in_use();
+    *desktop
+        .given_up
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = Some(trouble);
+    desktop.is_wanted.store(false, Ordering::SeqCst);
+    // 使用者再叫出來時，等畫好才顯示
+    desktop.is_ready.store(false, Ordering::SeqCst);
+    desktop.cover.finish();
+    if let Some(window) = app.get_webview_window(MAIN) {
+        to_tray(&window.as_ref().window());
+    }
+    if is_in_use {
+        let language = app.state::<Bridge>().hub.settings().borrow().language;
+        thread::spawn(move || failure::show_page(language));
+    }
+}
+
+// ---- 結束 ----
+
+/// 結束後接著做的事。
+#[derive(Clone, Copy)]
+enum Ending {
+    Quit,
+    /// 安裝更新後重新開啟；`quiet` 時不顯示安裝進度
+    Update {
+        quiet: bool,
+    },
+    Reopen {
+        in_tray: bool,
+    },
+}
+
 /// 視窗先消失，再等畫面送完操作、獨奏還原與存檔完成才結束。有等著安裝的更新時，最後才執行安裝檔。
 pub fn quit(app: &AppHandle) {
-    finish(app, None);
+    finish(app, Ending::Quit);
 }
 
-/// 和 [`quit`] 相同，但安裝更新後重新開啟。`quiet` 時不顯示安裝進度。
+/// 和 [`quit`] 相同，但安裝更新後重新開啟。
 pub fn quit_to_update(app: &AppHandle, quiet: bool) {
-    finish(app, Some(quiet));
+    finish(app, Ending::Update { quiet });
 }
 
-fn finish(app: &AppHandle, restart: Option<bool>) {
+/// 不使用外部的排法與樣式重新開啟，畫面被蓋住或停住時也能用。
+fn reopen_plain(app: &AppHandle) {
+    if !app.state::<Instance>().is_closing() {
+        app.state::<Bridge>().hub.skip_views();
+        finish(app, Ending::Reopen { in_tray: false });
+    }
+}
+
+fn finish(app: &AppHandle, ending: Ending) {
     if !app.state::<Instance>().close() {
         // 還在還原與存檔，第二次關閉不能讓程式提早結束
         return;
@@ -316,12 +525,25 @@ fn finish(app: &AppHandle, restart: Option<bool>) {
     let flushed = desktop.flushed.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        if is_asked && timeout(FLUSH_LIMIT, flushed.notified()).await.is_err() {
-            eprintln!("畫面沒有回報操作已經送完");
-        }
         let hub = app.state::<Bridge>().hub.clone();
-        if hub.shutdown(!is_system_closing()).await {
-            install(&app, restart, is_hidden);
+        if is_asked {
+            let page = MainPage(app.clone());
+            let before = page.used().await;
+            if timeout(FLUSH_LIMIT, flushed.notified()).await.is_err() {
+                eprintln!("畫面沒有回報操作已經送完");
+                if spent(before, page.used().await) >= FLUSH_WORK {
+                    hub.page_stuck();
+                }
+            }
+        }
+        let may_install = !is_system_closing();
+        if let Ending::Reopen { in_tray } = ending {
+            hub.shutdown(false).await;
+            if may_install {
+                start_again(in_tray);
+            }
+        } else if hub.shutdown(may_install).await {
+            install(&app, ending, is_hidden);
         }
         if window.is_none() {
             // 主執行緒還停在建立視窗，收不到一般的結束要求
@@ -331,18 +553,24 @@ fn finish(app: &AppHandle, restart: Option<bool>) {
     });
 }
 
-fn install(app: &AppHandle, restart: Option<bool>, is_hidden: bool) {
+/// 開啟的程式會等我們結束。
+fn start_again(in_tray: bool) {
+    if let Ok(program) = std::env::current_exe() {
+        let arguments = restart_arguments(std::env::args().skip(1), in_tray);
+        let _ = Command::new(program).args(arguments).spawn();
+    }
+}
+
+fn install(app: &AppHandle, ending: Ending, is_hidden: bool) {
     let updater = app.state::<Arc<AppUpdater<Wry>>>();
-    let Some(quiet) = restart else {
+    let Ending::Update { quiet } = ending else {
         let _ = updater.install(false, None);
         return;
     };
     let arguments = restart_arguments(std::env::args().skip(1), is_hidden);
-    if updater.install(quiet, Some(&arguments)).is_err()
-        && let Ok(program) = std::env::current_exe()
-    {
+    if updater.install(quiet, Some(&arguments)).is_err() {
         // 安裝檔沒有執行，重新開啟目前的版本，使用者才不會覺得程式不見了
-        let _ = Command::new(program).args(arguments).spawn();
+        start_again(is_hidden);
     }
 }
 

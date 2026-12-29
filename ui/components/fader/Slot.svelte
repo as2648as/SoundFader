@@ -57,11 +57,6 @@
     return min[1] === natural[1]
   })
 
-  const isReady = $derived(events.styles.isReady(style))
-  $effect(() => {
-    if (!isReady) events.styles.prepare(style)
-  })
-
   let body: HTMLElement
 
   const controls = new StyleControls(() => ({ channel, horizontal, step: look.step, fineStep: look.fineStep, events }), {
@@ -74,7 +69,6 @@
   let last: { channel: Channel; options: ChannelView['styleOptions'] } | null = null
   $effect(() => {
     const [current, target] = [style, id]
-    if (!isReady) return
     const fail = (reason: unknown) => events.styles.failed(current, reason)
     // 樣式的程式會讀取推桿的狀態，不能因此變成這裡的依賴
     untrack(() => {
@@ -119,14 +113,11 @@
   $effect(() => {
     void [horizontal, place]
     const current = style
-    if (!isReady) return
     let last = ''
     let frame = requestAnimationFrame(function check() {
       const { offsetWidth: width, offsetHeight: height } = body
       // 看不到時沒有大小，例如收起來的預覽
       if (width === 0) return
-      // 畫面沒有停住，合不合格另外判斷
-      events.styles.shown(current)
       const { hasMute, hasSolo } = shown
       const problem = problemOf(controls.placed, body, { horizontal, place, hasMute, hasSolo, width })
       if (problem === null) return

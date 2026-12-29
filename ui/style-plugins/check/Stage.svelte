@@ -24,7 +24,7 @@
     mute: ignore,
     solo: ignore,
     menu: ignore,
-    styles: { isReady: () => true, prepare: ignore, shown: ignore, failed: (_, reason) => onfail(name, reason) },
+    styles: { failed: (_, reason) => onfail(name, reason) },
   })
   const look = { soloButton: true, step: 1, fineStep: 0.5 }
 </script>

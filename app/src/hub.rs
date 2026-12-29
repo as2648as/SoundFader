@@ -30,7 +30,7 @@ use crate::modules::Modules;
 use crate::pick::Picker;
 use crate::pipe;
 use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
-use crate::storage::{Storage, VERSION, WindowPlace};
+use crate::storage::{SavedViews, Storage, VERSION, WindowPlace};
 use crate::texts;
 use crate::update::Updater;
 use crate::{backdrop, external};
@@ -49,6 +49,10 @@ const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
 ///
 /// 裝置剛離線或剛上線時，軟體的回覆可能和「沒有接通」相同，插件也要幾秒才會發現裝置變了。
 pub const RECHECK: Duration = Duration::from_secs(5);
+/// 畫面連續失敗幾次以後不再自動重新載入。
+const MAX_RELOADS: u32 = 3;
+/// 畫面這麼久沒有再失敗，就重新計算次數。
+const STABLE: Duration = Duration::from_secs(5 * 60);
 /// 還沒處理的插件訊息上限；超過時暫停讀取插件。
 const MAX_WAITING: usize = 256;
 
@@ -100,6 +104,10 @@ enum Input {
     /// 檔案已經刪除
     Removed(u64, String, io::Result<()>),
     Update(UpdateEvent),
+    PageFailed(bool, oneshot::Sender<bool>),
+    PageAnswered,
+    PageStuck,
+    SkipViews,
     Shutdown(bool, oneshot::Sender<bool>),
 }
 
@@ -109,6 +117,7 @@ pub struct Hub {
     inputs: mpsc::UnboundedSender<Input>,
     settings: watch::Receiver<Settings>,
     modules: Modules,
+    has_views: watch::Receiver<bool>,
     window: Option<WindowPlace>,
 }
 
@@ -121,6 +130,7 @@ impl Hub {
             inputs: sender,
             settings: worker.settings.subscribe(),
             modules: worker.modules.clone(),
+            has_views: worker.has_views.subscribe(),
             window: worker.window,
         };
         tokio::spawn(worker.run(received));
@@ -135,6 +145,35 @@ impl Hub {
     /// 目前開放給畫面的插件檔案。
     pub fn modules(&self) -> &Modules {
         &self.modules
+    }
+
+    /// 目前有沒有載入外部的排法或樣式。它們和畫面在一起執行，可能讓畫面停住。
+    pub fn has_views(&self) -> watch::Receiver<bool> {
+        self.has_views.clone()
+    }
+
+    /// 畫面程序結束了，包含停住後由主程式結束的。回傳要不要自動重新載入；程式正在結束時是 `None`。
+    ///
+    /// 第一次照常載入；接著又失敗時，先不載入外部的排法與樣式。`reopens` 是要整個程式重新開啟才能恢復。
+    pub async fn page_failed(&self, reopens: bool) -> Option<bool> {
+        let (reply, decided) = oneshot::channel();
+        let _ = self.inputs.send(Input::PageFailed(reopens, reply));
+        decided.await.ok()
+    }
+
+    /// 畫面已經正常顯示。
+    pub fn page_answered(&self) {
+        let _ = self.inputs.send(Input::PageAnswered);
+    }
+
+    /// 結束程式時畫面停住了，下次先不載入外部的排法與樣式。
+    pub fn page_stuck(&self) {
+        let _ = self.inputs.send(Input::PageStuck);
+    }
+
+    /// 使用者要求先不使用外部的排法與樣式，重新開啟後仍然有效。
+    pub fn skip_views(&self) {
+        let _ = self.inputs.send(Input::SkipViews);
     }
 
     /// 上次關閉時視窗的位置。
@@ -213,10 +252,15 @@ struct Worker {
     recheck: Duration,
     slots: BTreeMap<String, Slot>,
     modules: Modules,
-    /// 畫面正在第一次執行這些外部插件的程式；結束時還在的，下次開啟就當成停住了
-    trials: BTreeSet<String>,
-    /// 上次讓畫面停住的插件，使用者重新啟動前不再提供檔案
-    stuck: BTreeSet<String>,
+    has_views: watch::Sender<bool>,
+    /// 先不載入的外部插件與原因，使用者再試一次前不提供檔案
+    withheld: BTreeMap<String, ModuleProblem>,
+    /// 畫面停住或結束後還沒恢復；這時結束程式，下次就不載入外部的排法與樣式
+    is_page_down: bool,
+    page_failures: u32,
+    page_failed_at: Instant,
+    /// 接著要重新開啟程式，讓下一個程式接續計算次數
+    reopens: bool,
     /// 內建插件的順序
     order: Vec<String>,
     ports: HashMap<ConnectionId, Box<dyn Port>>,
@@ -298,8 +342,12 @@ impl Worker {
             recheck: config.recheck,
             slots,
             modules: Modules::default(),
-            trials: BTreeSet::new(),
-            stuck: loaded.trials,
+            has_views: watch::Sender::new(false),
+            withheld: withheld(&loaded.views),
+            is_page_down: false,
+            page_failures: loaded.views.page_failures,
+            page_failed_at: started,
+            reopens: false,
             order,
             ports: HashMap::new(),
             keeper,
@@ -543,7 +591,6 @@ impl Worker {
                 let result = match removed {
                     Ok(()) => {
                         self.slots.remove(&id);
-                        self.trials.remove(&id);
                         self.forgive(&id);
                         let outputs = self.api.uninstall(&id, time);
                         self.run_outputs(outputs).await;
@@ -554,6 +601,25 @@ impl Worker {
                 self.api.finish(ticket, result, time)
             }
             Input::Update(event) => self.api.update_event(event, time),
+            Input::PageFailed(reopens, reply) => {
+                let outputs = self.page_failed(reopens);
+                self.run_outputs(outputs).await;
+                let _ = reply.send(self.page_failures <= MAX_RELOADS);
+                return;
+            }
+            Input::PageAnswered => {
+                if std::mem::take(&mut self.is_page_down) {
+                    self.save_session();
+                }
+                return;
+            }
+            Input::PageStuck => {
+                self.log.write("app", "結束時畫面沒有回應");
+                self.is_page_down = true;
+                self.save_session();
+                return;
+            }
+            Input::SkipViews => self.withhold(ModuleProblem::Skipped),
             // 結束由 `run` 處理
             Input::Shutdown(..) => return,
         };
@@ -708,7 +774,7 @@ impl Worker {
             }
             AppAction::DisablePlugin(ref plugin) | AppAction::RemovePlugin(ref plugin) => {
                 self.modules.withdraw(plugin);
-                self.trials.remove(plugin);
+                self.update_has_views();
                 self.stopping.push(Stopping {
                     plugin: plugin.clone(),
                     ticket,
@@ -740,15 +806,14 @@ impl Worker {
                 outputs.extend(self.api.finish(ticket, done, time));
                 return outputs;
             }
-            AppAction::Trial { plugin, running } => {
-                if running {
-                    self.trials.insert(plugin);
-                } else {
-                    self.trials.remove(&plugin);
+            AppAction::RestartModules(plugins) => {
+                let mut outputs = Vec::new();
+                for plugin in plugins {
+                    self.forgive(&plugin);
+                    outputs.extend(self.start_plugin(&plugin, false, true));
                 }
-                // 寫入後才回覆，畫面接著停住時也留得下來
-                self.save_session();
-                done
+                outputs.extend(self.api.finish(ticket, done, time));
+                return outputs;
             }
             AppAction::AccessSetup => pipe::setup(self.storage.dir())
                 .map_err(|error| ApiError::new(ErrorCode::Failed, error)),
@@ -890,6 +955,7 @@ impl Worker {
             self.log
                 .write("app", &format!("{id} 的檔案和同意時不同，沒有啟動"));
             self.modules.withdraw(id);
+            self.update_has_views();
             self.keeper.stop(id.to_owned());
             let _ = self.inputs.send(Input::Unapproved(id.to_owned()));
             return Vec::new();
@@ -935,7 +1001,7 @@ impl Worker {
         let mut outputs = Vec::new();
         for (ability, content) in modules {
             let file = match content {
-                _ if self.stuck.contains(id) => ModuleFile::Failed(ModuleProblem::Stuck),
+                _ if self.withheld.contains_key(id) => ModuleFile::Failed(self.withheld[id]),
                 Ok(content) => ModuleFile::Ready(self.modules.publish(id, ability, content)),
                 Err(error) => {
                     self.log
@@ -945,12 +1011,14 @@ impl Worker {
             };
             outputs.extend(self.api.set_module(id, ability, file, time));
         }
+        self.update_has_views();
         outputs
     }
 
     /// 使用者決定再試一次。
     fn forgive(&mut self, id: &str) {
-        if self.stuck.remove(id) {
+        if self.withheld.remove(id).is_some() {
+            self.page_failures = 0;
             self.save_session();
         }
     }
@@ -1171,10 +1239,22 @@ impl Worker {
     }
 
     fn save_session(&mut self) {
-        let trials = self.trials.union(&self.stuck).cloned().collect();
+        let because = |problem| {
+            let ids = self.withheld.iter().filter(move |(_, it)| **it == problem);
+            ids.map(|(id, _)| id.clone())
+        };
+        let mut views = SavedViews {
+            stuck: because(ModuleProblem::Stuck).collect(),
+            skipped: because(ModuleProblem::Skipped).collect(),
+            page_failures: if self.reopens { self.page_failures } else { 0 },
+        };
+        // 要重新開啟才能恢復時，不代表是外部插件造成的，由次數決定
+        if self.is_page_down && !self.reopens {
+            views.stuck.extend(self.external_views());
+        }
         let result = self
             .storage
-            .save_session(&self.session, &self.listed, self.window, &trials);
+            .save_session(&self.session, &self.listed, self.window, &views);
         if let Err(error) = result {
             self.save_failed(&error);
         }
@@ -1189,6 +1269,17 @@ impl Worker {
             self.save_error = Some(error);
         }
     }
+}
+
+/// 上次開啟時決定先不載入的外部插件。
+fn withheld(saved: &SavedViews) -> BTreeMap<String, ModuleProblem> {
+    let of = |ids: &BTreeSet<String>, problem| {
+        let ids = ids.iter().cloned();
+        ids.map(|id| (id, problem)).collect::<Vec<_>>()
+    };
+    let stuck = of(&saved.stuck, ModuleProblem::Stuck);
+    let skipped = of(&saved.skipped, ModuleProblem::Skipped);
+    stuck.into_iter().chain(skipped).collect()
 }
 
 fn time_since(started: Instant) -> Time {

@@ -467,7 +467,6 @@ test.describe('排法出錯', () => {
       await panel.slider('f1').press('ArrowUp')
       await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
       expect((await panel.core()).settings.layout).toBe('external/broken')
-      expect(await page.evaluate(() => window.fakeCore.trials.size)).toBe(0)
       await openLayouts(page)
       await layoutsPopup(page).getByRole('button', { name: 'Plain', exact: true }).click()
       await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
@@ -495,12 +494,6 @@ test.describe('排法出錯', () => {
     await expect(panel.slider('f1')).toHaveAttribute('aria-orientation', 'horizontal')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'soundfader.layouts' }))
     await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
-  })
-
-  test('外部排法第一次執行前_先請核心留下記號，畫過一次後清除', async ({ page }) => {
-    await openWithViews(page, plainView({ before: 'window.viewMarked = window.fakeCore.trials.has("external")' }))
-    expect(await page.evaluate(() => (window as unknown as { viewMarked: boolean }).viewMarked)).toBe(true)
-    await expect.poll(() => page.evaluate(() => window.fakeCore.trials.size)).toBe(0)
   })
 })
 

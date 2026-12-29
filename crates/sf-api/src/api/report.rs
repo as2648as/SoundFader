@@ -23,6 +23,9 @@ impl Api {
             message.body = Some(Say::key("file.unsaved.body").with("folder", folder.as_str()));
             conditions.insert("file.unsaved".to_owned(), message);
         }
+        for problem in [ModuleProblem::Stuck, ModuleProblem::Skipped] {
+            conditions.extend(self.withheld_condition(problem));
+        }
         for (id, info) in &self.plugins {
             if !self.enabled.contains(id) {
                 continue;
@@ -81,7 +84,8 @@ impl Api {
         let reason = match module.problem? {
             ModuleProblem::Unreadable => "module.failed.unreadable",
             ModuleProblem::Invalid => "module.failed.invalid",
-            ModuleProblem::Stuck => "module.failed.stuck",
+            // 不是檔案的問題，全部合成一則說明
+            ModuleProblem::Stuck | ModuleProblem::Skipped => return None,
         };
         let title = Say::key(kind).with("plugin", info.say_name());
         let mut message = Message::new(kind, title).button("restart", true);

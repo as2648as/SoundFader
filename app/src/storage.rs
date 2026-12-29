@@ -51,8 +51,19 @@ pub struct Loaded {
     pub unsaved: Vec<sf_api::File>,
     pub damaged: Vec<Damaged>,
     pub window: Option<WindowPlace>,
-    /// 上次結束時，畫面還在第一次執行這些外部插件的程式
-    pub trials: BTreeSet<String>,
+    pub views: SavedViews,
+}
+
+/// 畫面裡的外部插件要接續到下一次開啟的事。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SavedViews {
+    /// 使用時畫面沒有回應，先不載入
+    pub stuck: BTreeSet<String>,
+    /// 使用者選擇先不使用
+    pub skipped: BTreeSet<String>,
+    /// 畫面的瀏覽器結束，所以重新開啟；內容是連續失敗了幾次
+    pub page_failures: u32,
 }
 
 /// 視窗沒有最大化時的位置與大小，單位是實際像素。
@@ -104,7 +115,8 @@ struct SessionOnDisk {
     /// 舊版的紀錄，裝置停止時也會記成查過。更舊的存檔兩個欄位都沒有，會全部重查一次
     listed: Progress,
     window: Option<WindowPlace>,
-    trials: BTreeSet<String>,
+    #[serde(flatten)]
+    views: SavedViews,
     #[serde(flatten)]
     session: SessionFile,
 }
@@ -158,7 +170,7 @@ impl Storage {
         let session: SessionOnDisk = storage.load(SESSION, deadline, &mut damaged);
         loaded.files.session = session.session;
         loaded.window = session.window;
-        loaded.trials = session.trials;
+        loaded.views = session.views;
         if is_same_layout && !loaded.files.layout.groups.is_empty() {
             loaded.is_converted = session.queried.is_none();
             loaded.listing = session.queried.unwrap_or_else(|| {
@@ -200,13 +212,14 @@ impl Storage {
         session: &SessionFile,
         listed: &Progress,
         window: Option<WindowPlace>,
-        trials: &BTreeSet<String>,
+        views: &SavedViews,
     ) -> io::Result<()> {
         #[derive(Serialize)]
         struct Combined<'a> {
             queried: &'a Progress,
             window: Option<WindowPlace>,
-            trials: &'a BTreeSet<String>,
+            #[serde(flatten)]
+            views: &'a SavedViews,
             #[serde(flatten)]
             session: &'a SessionFile,
         }
@@ -215,7 +228,7 @@ impl Storage {
             &Combined {
                 queried: listed,
                 window,
-                trials,
+                views,
                 session,
             },
         )
@@ -466,7 +479,7 @@ mod tests {
             maximized: true,
         };
         storage
-            .save_session(&session, &listed, Some(window), &BTreeSet::new())
+            .save_session(&session, &listed, Some(window), &SavedViews::default())
             .unwrap();
 
         let (_, loaded) = Storage::open(&dir, 2).unwrap();
@@ -548,7 +561,7 @@ mod tests {
                 &SessionFile::default(),
                 &loaded.listing,
                 None,
-                &BTreeSet::new(),
+                &SavedViews::default(),
             )
             .unwrap();
         let (_, again) = Storage::open(&dir, 3).unwrap();
@@ -664,7 +677,7 @@ mod tests {
         let (mut storage, _) = Storage::open_within(&dir, 2, Duration::ZERO).unwrap();
         let mut save = || {
             let (session, listed) = (SessionFile::default(), Progress::default());
-            storage.save_session(&session, &listed, None, &BTreeSet::new())
+            storage.save_session(&session, &listed, None, &SavedViews::default())
         };
         assert!(save().is_err());
         drop(held);

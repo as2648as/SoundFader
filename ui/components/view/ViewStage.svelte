@@ -107,10 +107,7 @@
         return true
       }
       panel.revealOnLayout = (id) => attempt(() => mounted?.reveal?.(id) === true) ?? false
-      // 畫面更新過一次，沒有停住
-      const frame = requestAnimationFrame(() => panel.layoutRan(view))
       return () => {
-        cancelAnimationFrame(frame)
         panel.actOnLayout = null
         panel.revealOnLayout = null
         update = null

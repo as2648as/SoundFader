@@ -3,7 +3,6 @@ import { readLayouts } from '../layout-plugins/read.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import { readStyles } from '../style-plugins/read.ts'
 import type { Ability, Connection, Plugin } from './api.ts'
-import type { Trials } from './trials.svelte.ts'
 
 /** 在畫面裡執行的能力。 */
 export type ModuleAbility = Exclude<Ability, 'device'>
@@ -31,7 +30,6 @@ interface Entry {
   plugin: string
   ability: ModuleAbility
   load: number
-  builtin: boolean
   state: 'waiting' | 'late' | 'ready' | 'failed'
   items: Contents[ModuleAbility][]
 }
@@ -42,16 +40,14 @@ const keyOf = (plugin: string, ability: ModuleAbility) => `${plugin} ${ability}`
 export class Modules {
   #import: ImportModule
   #request: Connection['request']
-  #trials: Trials
   #entries = $state.raw<Record<string, Entry>>({})
   #running = false
   /** 正在使用的插件，最先載入。 */
   #first: readonly string[] = []
 
-  constructor(load: ImportModule, request: Connection['request'], trials: Trials) {
+  constructor(load: ImportModule, request: Connection['request']) {
     this.#import = load
     this.#request = request
-    this.#trials = trials
   }
 
   /** 核心的插件改變時呼叫；沒有改變的不會重新載入。 */
@@ -67,7 +63,7 @@ export class Modules {
         entries[key] =
           current?.load === load
             ? current
-            : { plugin: plugin.id, ability, load, builtin: plugin.builtin, state: 'waiting', items: [] }
+            : { plugin: plugin.id, ability, load, state: 'waiting', items: [] }
       }
     }
     const keys = Object.keys(entries)
@@ -85,7 +81,7 @@ export class Modules {
     return this.#entries[keyOf(plugin, ability)]?.state === 'waiting'
   }
 
-  /** 一次載入一個，正在使用的最先；停住時才知道是哪一個。 */
+  /** 一次載入一個，正在使用的最先。 */
   async #run() {
     if (this.#running) return
     this.#running = true
@@ -107,15 +103,13 @@ export class Modules {
   }
 
   async #read(entry: Entry) {
-    const { plugin, ability, load, builtin } = entry
+    const { plugin, ability, load } = entry
     let items: Contents[ModuleAbility][] | null = null
-    if (!builtin) await this.#trials.mark(plugin)
     try {
       items = READERS[ability](plugin, await this.#import(plugin, ability, load))
     } catch (error) {
       console.warn(`無法使用插件 ${plugin} 的 ${ability}`, error)
     }
-    if (!builtin) this.#trials.unmark(plugin)
     if (!this.#change(entry, (current) => ({ ...current, state: items ? 'ready' : 'failed', items: items ?? [] }))) return
     const listed = items && items.map(({ id, name, options }) => ({ id, name, options }))
     try {

@@ -100,6 +100,11 @@ impl Instance {
         });
     }
 
+    /// 已經開始結束程式。
+    pub fn is_closing(&self) -> bool {
+        self.is_closing.load(Ordering::Acquire)
+    }
+
     /// 開始結束程式；之後再開啟的程式會等我們存完檔。已經在結束時回傳 `false`。
     pub fn close(&self) -> bool {
         let is_first = !self.is_closing.swap(true, Ordering::AcqRel);

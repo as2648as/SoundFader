@@ -63,10 +63,11 @@ test('外部樣式_同意後使用，重新開啟後直接使用，停用後移�
   expect(await sheets(again.page, 'neon')).toBe(0)
 })
 
-test('外部樣式放到畫面時無窮迴圈_重新開啟後用預設樣式，主視窗與設定可以使用', async () => {
+test('外部樣式放到畫面後無窮迴圈_仍能結束程式，重新開啟後用預設樣式並說明', async () => {
   world = new World('styles-loop')
+  // 選好的樣式存檔之後才停住
   const loop = `export default [{ api: 1, id: 'loop', name: { en: 'Loop' },
-    size: () => ({ min: [60, 200], natural: [90, 240] }), mount() { for (;;); } }]`
+    size: () => ({ min: [60, 200], natural: [90, 240] }), mount() { setTimeout(() => { for (;;); }, 1500); } }]`
   world.addPlugin('com.example.loop', 'Loop', 'styles', loop)
   const app = await world.open()
   await app.page.locator('[data-channel]').first().waitFor()
@@ -75,14 +76,16 @@ test('外部樣式放到畫面時無窮迴圈_重新開啟後用預設樣式，�
     .then(() => chooseStyle(app.page, 'Loop'))
     .catch(() => {})
   await world.saved('settings.json', 'com.example.loop/loop')
-  await world.saved('session.json', 'com.example.loop')
-  await app.kill()
+  await new Promise((resolve) => setTimeout(resolve, 3000))
+  await app.closeWindow()
 
   const again = await world.open()
-  await expect(again.page.locator('[data-channel] .cap').first()).toBeVisible()
+  await expect(again.page.getByText('先不載入外部的排法與樣式')).toBeVisible()
+  // 提示倒數時其他內容會比較晚出現，見 app.ts 的 BROWSER_ARGS
+  await again.page.locator('[data-channel] .cap').first().waitFor()
   await openPlugin(again.page, 'Loop')
   const pane = again.page.getByRole('tabpanel')
   await expect(pane).toContainText('無法使用「Loop」的樣式')
-  await expect(pane).toContainText('沒有再回應')
+  await expect(pane).toContainText('畫面沒有回應')
   await expect(pane.getByRole('button', { name: '重新啟動' })).toBeVisible()
 })

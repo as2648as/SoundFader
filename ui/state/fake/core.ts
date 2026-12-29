@@ -136,8 +136,6 @@ export class FakeCore implements Connection {
   chosenPlugin: string | null | ErrorCode = null
   /** 選到的插件有哪些能力。 */
   chosenAbilities: Ability[] = ['device']
-  /** 正在第一次執行的外部插件。 */
-  readonly trials = new Set<string>()
   /** 選檔視窗的答案：檔名、取消，或打不開。 */
   chosenImage: string | null | Error = null
   /** 使用者改過的插件設定。 */
@@ -668,6 +666,7 @@ export class FakeCore implements Connection {
       return { status: 'done' }
     }
     if (button === 'install' || button === 'openPage') this.#methods['update.install']({})
+    if (button === 'tryViews') this.#tryViews(Object.values(this.#state.plugins))
     if (button === 'skip') delete this.#state.messages[message.id]
     if (button === 'retry') {
       this.fail(false)
@@ -776,11 +775,27 @@ export class FakeCore implements Connection {
     return language === 'system' ? this.#systemLocale : language
   }
 
-  /** 上次使用這個插件的排法或樣式時畫面停住了。 */
-  setStuck(id: string, ability: 'layouts' | 'styles' = 'layouts') {
+  /** 使用這個插件的排法時畫面停住了，先不載入。 */
+  setStuck(id: string) {
     this.#scene(() => {
-      this.#state.plugins[id][ability] = { ...NO_MODULE, state: 'failed', problem: 'stuck' }
+      const plugin = this.#state.plugins[id]
+      plugin.layouts = { ...NO_MODULE, state: 'failed', problem: 'stuck' }
+      this.#post({
+        kind: 'views.withheld',
+        level: 'warning',
+        title: { key: 'views.withheld' },
+        body: { key: 'views.withheld.stuck' },
+        items: [{ title: plugin.name, body: [{ key: 'ability.layouts' }], target: null }],
+        buttons: [{ id: 'tryViews', label: { key: 'button.tryViews' }, primary: true }],
+        attention: true,
+      })
     })
+  }
+
+  /** 再試一次先不載入的插件。 */
+  #tryViews(plugins: Plugin[]) {
+    for (const plugin of plugins) if (plugin.layouts?.state === 'failed') this.#publish(plugin)
+    this.#withdraw('views.withheld')
   }
 
   #loads = 1
@@ -1365,7 +1380,7 @@ export class FakeCore implements Connection {
     },
     'plugin.restart': ({ id }) => {
       const plugin = this.#state.plugins[id]
-      if ([plugin.layouts, plugin.styles].some((module) => module?.state === 'failed')) this.#publish(plugin)
+      if ([plugin.layouts, plugin.styles].some((module) => module?.state === 'failed')) this.#tryViews([plugin])
       else plugin.state = 'connected'
       return {}
     },
@@ -1433,11 +1448,6 @@ export class FakeCore implements Connection {
     },
     'page.activity': ({ busy }) => {
       this.activity.push(busy)
-      return {}
-    },
-    'page.trial': ({ plugin, running }) => {
-      if (running) this.trials.add(plugin)
-      else this.trials.delete(plugin)
       return {}
     },
     'page.module': ({ plugin, ability, load, items }) => {

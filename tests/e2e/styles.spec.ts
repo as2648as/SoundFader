@@ -3,14 +3,7 @@ import type { Page } from '@playwright/test'
 import path from 'node:path'
 import { buildStyles } from '../../scripts/build-plugin.ts'
 import { plainStyle, styleModule, useExternalStyle as use } from './fake-styles.ts'
-import { expect, holdKey, painted, recordRequests, test, type PanelPage } from './fixtures.ts'
-
-declare global {
-  interface Window {
-    /** 每次留下 (true) 或清除記號時，畫面上有幾支 Neon。 */
-    trialLog?: [running: boolean, shown: number][]
-  }
-}
+import { expect, holdKey, recordRequests, test, type PanelPage } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -83,52 +76,6 @@ test('Svelte 元件更新時拋出錯誤_全部推桿改用預設樣式，剛才
   await expect(panel.channel('f2').getByRole('button', { name: '靜音' })).toHaveAttribute('aria-pressed', 'true')
   await expectUsable(panel, 'neon')
 })
-
-test('外部樣式_第一次放到畫面前留下記號，出現後清除', async ({ page, panel }) => {
-  const marks = () => page.evaluate(() => [...window.fakeCore.trials])
-  await page.evaluate(() => {
-    const { fakeCore } = window
-    const request = fakeCore.request.bind(fakeCore)
-    window.trialLog = []
-    fakeCore.request = (method, params) => {
-      if (method === 'page.trial') window.trialLog!.push([(params as { running: boolean }).running, document.querySelectorAll('.neon').length])
-      return request(method, params)
-    }
-  })
-  await use(page, await buildNeon(), 'neon')
-  await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
-  await expect.poll(marks).toEqual([])
-  // 載入檔案一次，放到畫面一次；清除時已經在畫面上
-  const log = await page.evaluate(() => window.trialLog!)
-  expect(log.map(([running]) => running)).toEqual([true, false, true, false])
-  expect(log[2][1]).toBe(0)
-  expect(log[3][1]).toBeGreaterThan(0)
-})
-
-for (const view of ['single', 'overview'] as const) {
-  test(`${view} 記號比較慢才留好_先空著，出現後重新決定名稱欄的寬度`, async ({ page, panel }) => {
-    await page.evaluate((to) => {
-      const { fakeCore } = window
-      const request = fakeCore.request.bind(fakeCore)
-      fakeCore.request = async (method, params) => {
-        if (method === 'page.trial') await new Promise((done) => setTimeout(done, 200))
-        return request(method, params)
-      }
-      window.useView(to, 'horizontal')
-    }, view)
-    await use(page, await buildNeon(), 'neon')
-    const column = () => page.locator('.view').evaluate((element) => element.style.getPropertyValue('--title-column'))
-    await expect(panel.channel('f1').getByRole('slider')).toHaveCount(0)
-    await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
-    await painted(page)
-    const shown = await column()
-    // 還沒有內容時量到的是 1px
-    expect(parseFloat(shown)).toBeGreaterThan(10)
-    await page.setViewportSize({ width: 901, height: 700 })
-    await painted(page)
-    expect(await column()).toBe(shown)
-  })
-}
 
 test('停用外部樣式_換回預設樣式並移除樣式表，重新啟用後恢復', async ({ page, panel }) => {
   const sheets = () =>

@@ -1,4 +1,3 @@
-import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
@@ -43,7 +42,6 @@ import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
 import { DEFAULT_STYLE, Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
-import { Trials } from './trials.svelte.ts'
 import type {
   ChannelView,
   GroupView,
@@ -122,7 +120,6 @@ export class Panel {
   #options: PanelOptions
   #texts: Texts
   #icons: Icons
-  #trials: Trials
   #modules: Modules
   #styles: Styles
   #snapshot = $state.raw<Snapshot | null>(null)
@@ -145,8 +142,7 @@ export class Panel {
     this.#options = options
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
-    this.#trials = new Trials(this.#request)
-    this.#modules = new Modules(options.importModule, this.#request, this.#trials)
+    this.#modules = new Modules(options.importModule, this.#request)
     this.#styles = new Styles(() => this.styles, FALLBACK_STYLE)
     this.editor = new Editor({
       data: () => this.#data,
@@ -332,31 +328,18 @@ export class Panel {
   /** 自己畫的排法不能用了，改用備用的；第一次回傳 true，要告訴使用者。 */
   viewFailed(view: ReadyView, reason: unknown): boolean {
     console.warn(`排法 ${view.id} 發生錯誤`, reason)
-    this.layoutRan(view)
     if (this.#broken === view) return false
     this.#broken = view
     return true
   }
 
-  /** 主畫面的排法還在載入，或還不能執行；這時先不要顯示。 */
+  /** 主畫面的排法還在載入，這時先不要顯示。 */
   get layoutPending(): boolean {
     const { layout } = this
-    if (this.#isExternal(layout) && !this.#trials.isReady(layout)) return true
     const wanted = this.#wantedLayouts
     const better = wanted.includes(layout.id) ? wanted.slice(0, wanted.indexOf(layout.id)) : wanted
     return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'layouts'))
   }
-
-  #isExternal = ({ id }: Layout | ReadyStyle) => this.#data.plugins[ownerOf(id)]?.builtin === false
-
-  /** 主畫面要顯示時呼叫：外部的排法第一次執行前要先準備。 */
-  prepareLayout() {
-    const { layout } = this
-    if (this.#isExternal(layout)) untrack(() => void this.#trials.prepare(ownerOf(layout.id), layout))
-  }
-
-  /** 排法執行過一次，畫面沒有停住。 */
-  layoutRan = (layout: Layout) => this.#trials.ran(ownerOf(layout.id), layout)
 
   /** 可以選的推桿樣式，依插件的順序。 */
   styles: ReadyStyle[] = $derived(this.plugins.flatMap(({ id }) => this.stylesOf(id)))
@@ -408,12 +391,8 @@ export class Panel {
   }
 
   readonly styleEvents: StyleEvents = {
-    isReady: (style) => !this.#isExternal(style) || this.#trials.isReady(style),
-    prepare: (style) => untrack(() => void this.#trials.prepare(ownerOf(style.id), style)),
-    shown: (style) => this.#trials.ran(ownerOf(style.id), style),
     // 全部推桿都不再用它，並提示一次
     failed: (style, reason) => {
-      this.styleEvents.shown(style)
       if (this.#styles.fail(style, reason)) this.failedStyle = style
     },
   }
@@ -843,7 +822,6 @@ export class Panel {
   /** 結束或重新載入前，把還沒送出的操作送完。 */
   async flush() {
     this.#flushAll()
-    this.#trials.unmarkAll()
     await this.#options.connection.flush()
   }
 

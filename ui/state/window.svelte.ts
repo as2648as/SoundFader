@@ -6,6 +6,7 @@ type WindowEvent =
   | { type: 'closing' }
   | { type: 'moved'; x: number; y: number }
   | { type: 'wallpaper' }
+  | { type: 'check' }
   | { type: 'quitting' }
 
 interface Handlers {
@@ -35,6 +36,7 @@ export class WindowState {
       if (event.type === 'closing') this.closing = true
       else if (event.type === 'moved') handlers.moved(event)
       else if (event.type === 'wallpaper') handlers.wallpaper()
+      else if (event.type === 'check') void invoke('page_alive')
       else void handlers.flush().finally(() => invoke('page_flushed'))
     }
     void invoke('window_events', { channel })

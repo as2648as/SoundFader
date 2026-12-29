@@ -157,11 +157,8 @@ pub enum AppAction {
     ChooseImage,
     /// 使用者先不建立這些插件的推桿，之後也不要自動列出已經接通的路由
     DeclineRoutes(Vec<String>),
-    /// 記住或清除「畫面正在第一次執行外部插件的程式」
-    Trial {
-        plugin: String,
-        running: bool,
-    },
+    /// 再載入一次這些插件在畫面裡執行的檔案
+    RestartModules(Vec<String>),
     /// AI 工具要啟動哪個程式
     AccessSetup,
     PluginTexts {
@@ -1001,10 +998,6 @@ impl Api {
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
                 json!({})
-            }
-            Operation::PageTrial { plugin, running } => {
-                self.installed(&plugin)?;
-                return Ok(self.ask_app(caller, AppAction::Trial { plugin, running }));
             }
             Operation::PageModule {
                 plugin,

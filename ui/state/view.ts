@@ -161,13 +161,7 @@ export interface MessageView {
   time: number
 }
 
-/** 樣式放到畫面上的經過。 */
 export interface StyleEvents {
-  /** 可以放到畫面上了；外部的樣式第一次使用前要先 `prepare`。 */
-  isReady: (style: ReadyStyle) => boolean
-  prepare: (style: ReadyStyle) => void
-  /** 已經放到畫面上，沒有讓畫面停住。 */
-  shown: (style: ReadyStyle) => void
   /** 不能使用，要換成別的。 */
   failed: (style: ReadyStyle, reason: unknown) => void
 }

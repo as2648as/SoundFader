@@ -182,62 +182,71 @@ test('單一輸出與自己畫的外部排法_從插件資料夾載入並可以�
   await expect(again.page.locator('.plain [data-channel]').first().getByRole('textbox')).toHaveValue(lowered)
 })
 
-test('自己畫的外部排法放上時無窮迴圈_重新開啟後仍能調音量與換排法', async () => {
-  world = new World('loop-mount')
-  world.addPlugin('com.example.loop', 'Loop', 'layouts', `export default [${plainView({ before: 'for (;;);' })}]`)
-  const app = await world.open()
-  await app.page.locator('.card').first().waitFor()
-  // 畫面會停住，所以不等這些操作完成
-  void enable(app.page, 'Loop')
-    .then(() => app.page.keyboard.press('Escape'))
-    .then(() => chooseLayout(app.page, 'Plain'))
-    .catch(() => {})
-  await world.saved('settings.json', 'com.example.loop/plain')
-  await world.saved('session.json', 'com.example.loop')
-  await app.kill()
+/** 選好的排法存檔之後才停住，重新開啟時設定仍然是它。 */
+const LATER = 'setTimeout(() => { for (;;); }, 1500);'
 
-  const again = await world.open()
-  await again.page.locator('.card').first().waitFor()
-  await expect(again.page.locator('[data-stage]')).toHaveCount(0)
-  const level = again.page.locator('[data-channel]').first().getByRole('textbox')
-  await operable(again.page)
-  const before = await level.inputValue()
-  await again.page.getByRole('slider').first().press('ArrowDown')
-  await expect(level).not.toHaveValue(before)
-  await chooseLayout(again.page, '填滿空間')
-  await expect(again.page.locator('.card').first()).toBeVisible()
-  await openPlugin(again.page, 'Loop')
-  await expect(again.page.getByRole('tabpanel')).toContainText('沒有再回應')
-})
-
-for (const [when, script] of [
-  ['排列時', stack({ during: 'for (;;);' })],
-  ['載入時', stack({ before: 'for (;;);' })],
+for (const [when, layout, script] of [
+  ['放上之後', 'plain', `export default [${plainView({ before: LATER })}]`],
+  ['排列之後', 'fill', stack({ during: LATER })],
+  ['載入時', null, stack({ before: 'for (;;);' })],
 ] as const) {
-  test(`外部排法在${when}無窮迴圈_重新開啟後主視窗與設定可以使用`, async () => {
-    world = new World(when === '排列時' ? 'loop-arrange' : 'loop-import')
+  test(`外部排法在${when}無窮迴圈_仍能結束程式，重新開啟後說明並可以調音量與換排法`, async () => {
+    world = new World(`loop-${layout ?? 'import'}`)
     world.addPlugin('com.example.loop', 'Loop', 'layouts', script)
     const app = await world.open()
     await app.page.locator('.card').first().waitFor()
     // 畫面會停住，所以不等這些操作完成
     void enable(app.page, 'Loop')
       .then(() => app.page.keyboard.press('Escape'))
-      .then(() => chooseLayout(app.page, 'Stack'))
+      .then(() => layout && chooseLayout(app.page, layout === 'fill' ? 'Stack' : 'Plain'))
       .catch(() => {})
-    await world.saved('settings.json', when === '排列時' ? 'com.example.loop/fill' : 'com.example.loop')
-    await world.saved('session.json', 'com.example.loop')
-    await app.kill()
+    await world.saved('settings.json', layout ? `com.example.loop/${layout}` : 'com.example.loop')
+    // 選好之後過一段時間才停住
+    await new Promise((resolve) => setTimeout(resolve, 3000))
+    await app.closeWindow()
 
     const again = await world.open()
+    // 提示只顯示一段時間，倒數時其他內容會比較晚出現，見 app.ts 的 BROWSER_ARGS
+    await expect(again.page.getByText('先不載入外部的排法與樣式')).toBeVisible()
     await again.page.locator('.card').first().waitFor()
+    await expect(again.page.locator('[data-stage]')).toHaveCount(0)
     expect(await lefts(again.page)).not.toEqual([7])
+    await operable(again.page)
+    const level = again.page.locator('[data-channel]').first().getByRole('textbox')
+    const before = await level.inputValue()
+    await again.page.getByRole('slider').first().press('ArrowDown')
+    await expect(level).not.toHaveValue(before)
+    await chooseLayout(again.page, '填滿空間')
+    await expect(again.page.locator('.card').first()).toBeVisible()
     await openPlugin(again.page, 'Loop')
     const pane = again.page.getByRole('tabpanel')
-    await expect(pane).toContainText('沒有再回應')
+    await expect(pane).toContainText('畫面沒有回應')
     await expect(pane.getByRole('button', { name: '重新啟動' })).toBeVisible()
     await again.page.getByLabel('啟用').click()
     await expect(again.page.getByLabel('啟用')).not.toBeChecked()
-    await again.page.keyboard.press('Escape')
-    await expect(again.page.locator('.card').first()).toBeVisible()
+    await expect(again.page.getByText('先不載入外部的排法與樣式')).toHaveCount(0)
   })
 }
+
+test('畫面當掉_第一次照常使用外部排法，再當掉就先不載入並說明，可以再試一次', async () => {
+  world = new World('crash')
+  world.addPlugin('com.example.studio', 'Studio', 'layouts', stack())
+  const app = await world.open()
+  await enable(app.page, 'Studio')
+  await app.page.keyboard.press('Escape')
+  await chooseLayout(app.page, 'Stack')
+  await expect.poll(() => lefts(app.page)).toEqual([7])
+  await world.saved('settings.json', 'com.example.studio/fill')
+
+  await app.crash()
+  await expect.poll(() => lefts(app.page)).toEqual([7])
+  await operable(app.page)
+  await app.crash()
+  await expect(app.page.getByText('先不載入外部的排法與樣式')).toBeVisible()
+  await app.page.locator('.card').first().waitFor()
+  expect(await lefts(app.page)).not.toEqual([7])
+  await operable(app.page)
+  await app.page.getByRole('button', { name: '全部再試一次' }).click()
+  await expect.poll(() => lefts(app.page)).toEqual([7])
+  await app.quit()
+})

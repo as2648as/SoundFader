@@ -8,6 +8,7 @@
 //! - [`storage`]：設定、版面與狀態的存檔。
 //! - [`modules`]：插件在畫面裡執行的檔案。
 //! - [`options`]：啟動參數。
+//! - [`page_watch`]：判斷畫面是不是停住了。
 //! - [`update`]：更新用到的網路與安裝檔。
 //! - [`autostart`]：開機啟動。
 //! - [`backdrop`]：視窗背景的圖片處理。
@@ -20,6 +21,7 @@ pub mod hub;
 pub mod listing;
 pub mod modules;
 pub mod options;
+pub mod page_watch;
 pub mod pick;
 pub mod pipe;
 pub mod plugins;

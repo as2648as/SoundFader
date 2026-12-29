@@ -86,6 +86,7 @@ fn main() -> ExitCode {
             desktop::is_maximized,
             desktop::leave,
             desktop::page_ready,
+            desktop::page_alive,
             desktop::page_flushed,
             scenery::wallpaper_screens,
             scenery::wallpaper_frame,
@@ -212,6 +213,10 @@ fn open(
 
     let window = build_window(app, options.webview.as_deref())?;
     browser::limit_context_menu(&window)?;
+    let handle = app.handle().clone();
+    browser::on_trouble(&window, move |trouble| {
+        desktop::page_troubled(&handle, trouble);
+    })?;
     window_frame::apply(window.hwnd()?)?;
     if let Some(place) = place {
         window_frame::restore(window.hwnd()?, place)?;

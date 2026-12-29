@@ -32,8 +32,6 @@ export interface Wanted {
 interface Events {
   /** 某種排法第一次沒有算出正確的結果；每種只有一次。 */
   problem: (plugin: LayoutPlugin) => void
-  /** 每次執行後都呼叫。 */
-  ran: (plugin: LayoutPlugin) => void
   /** 排法挑選的推桿改變了，要馬上照著畫。 */
   picked: (picked: Picked) => void
 }
@@ -115,8 +113,6 @@ export class OverviewLayout {
       } catch (error) {
         if (error instanceof TooSlow) this.#slow.add(plugin.id)
         this.#report(plugin, error)
-      } finally {
-        this.#on.ran(plugin)
       }
     }
     return this.#place(FALLBACK_LAYOUT, wanted, view, cards)

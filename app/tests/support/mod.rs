@@ -426,6 +426,21 @@ impl App {
         self.state = self.run("state.subscribe", json!({}));
     }
 
+    /// 畫面程序結束，連線跟著中斷。回傳要不要自動重新載入，要的話就像新的畫面一樣重新連上。
+    pub fn fail_page(&mut self, reopens: bool) -> bool {
+        self.hub.disconnect(self.window);
+        let reloads = self.runtime.block_on(self.hub.page_failed(reopens));
+        let reloads = reloads.expect("程式還沒有結束");
+        if reloads && !reopens {
+            self.reload();
+        }
+        reloads
+    }
+
+    pub fn hub(&self) -> &Hub {
+        &self.hub
+    }
+
     /// 正常關閉。回傳接著要不要安裝更新。
     pub fn close(self) -> bool {
         let installs = self.runtime.block_on(self.hub.shutdown(true));

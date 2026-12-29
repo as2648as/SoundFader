@@ -34,7 +34,7 @@ function freePort(): Promise<number> {
 
 /**
  * 視窗縮在系統匣時，WebView2 每秒只更新一次畫面，每次點擊都要等一兩秒，整個測試容易超過時限。
- * 不限制更新率，操作就和視窗開著時一樣快。
+ * 不限制更新率，操作就和視窗開著時一樣快；但有動畫時會一直重畫，插件的檔案要好幾秒才載入得完。
  */
 const BROWSER_ARGS = '--disable-frame-rate-limit --disable-gpu-vsync'
 
@@ -99,14 +99,7 @@ export class World {
       ['--tray', '--data', this.data, '--plugins', this.#plugins, '--matrix-port', String(this.#port)],
       { stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debug} ${BROWSER_ARGS}` } },
     )
-    const browser = await until(
-      () => chromium.connectOverCDP(`http://127.0.0.1:${debug}`).catch(() => null),
-      'WebView2',
-    )
-    const page = await until(async () => browser.contexts().flatMap((context) => context.pages())[0], '畫面')
-    this.#open = new App(child, browser, page)
-    // 一開始是空白頁，等換到自己的畫面
-    await page.locator('footer').waitFor()
+    this.#open = await App.connect(child, debug)
     return this.#open
   }
 
@@ -117,20 +110,45 @@ export class World {
 }
 
 export class App {
-  readonly page: Page
+  page: Page
   /** 載入畫面以後的錯誤，包含被內容安全政策擋下的檔案。 */
   readonly errors: string[] = []
   readonly #child: ChildProcess
-  readonly #browser: Browser
+  readonly #debug: number
   readonly #ended: Promise<unknown>
+  #browser: Browser
 
-  constructor(child: ChildProcess, browser: Browser, page: Page) {
+  private constructor(child: ChildProcess, debug: number, browser: Browser, page: Page) {
     this.#child = child
+    this.#debug = debug
     this.#browser = browser
     this.page = page
     this.#ended = new Promise((resolve) => child.on('exit', resolve))
-    page.on('pageerror', (error) => this.errors.push(error.message))
-    page.on('console', (message) => message.type() === 'error' && this.errors.push(message.text()))
+    this.#watch()
+  }
+
+  static async connect(child: ChildProcess, debug: number): Promise<App> {
+    return new App(child, debug, ...(await openPage(debug)))
+  }
+
+  #watch() {
+    this.page.on('pageerror', (error) => this.errors.push(error.message))
+    this.page.on('console', (message) => message.type() === 'error' && this.errors.push(message.text()))
+  }
+
+  /** 讓畫面程序當掉，等主程式重新載入。 */
+  async crash() {
+    const session = await this.#browser.newBrowserCDPSession()
+    const pages = async () => {
+      const { processInfo } = await session.send('SystemInfo.getProcessInfo')
+      return processInfo.filter(({ type }) => type === 'renderer').map(({ id }) => id)
+    }
+    const old = await pages()
+    for (const id of old) process.kill(id)
+    await until(async () => (await pages()).some((id) => !old.includes(id)), '重新載入')
+    await this.#browser.close().catch(() => {})
+    ;[this.#browser, this.page] = await openPage(this.#debug)
+    this.#watch()
   }
 
   /** 重新載入，才能從頭記錄錯誤。 */
@@ -146,6 +164,13 @@ export class App {
     await this.#browser.close().catch(() => {})
   }
 
+  /** 畫面停住時按不到關閉的按鈕，改為直接要求視窗關閉，和從工作列關閉相同。 */
+  async closeWindow() {
+    execFileSync('powershell', ['-NoProfile', '-Command', closeScript(this.#child.pid!)], { stdio: 'inherit' })
+    await this.#ended
+    await this.#browser.close().catch(() => {})
+  }
+
   /** 像在工作管理員結束。 */
   async kill() {
     if (this.#child.exitCode === null) this.#child.kill()
@@ -153,6 +178,37 @@ export class App {
     await this.#browser.close().catch(() => {})
   }
 }
+
+/** 連上畫面，並等它載入完成。 */
+async function openPage(debug: number): Promise<[Browser, Page]> {
+  const browser = await until(
+    () => chromium.connectOverCDP(`http://127.0.0.1:${debug}`).catch(() => null),
+    'WebView2',
+  )
+  const page = await until(async () => browser.contexts().flatMap((context) => context.pages())[0], '畫面')
+  // 一開始是空白頁，等換到自己的畫面
+  await page.locator('footer').waitFor()
+  return [browser, page]
+}
+
+/** 只對這個程序的主視窗送 WM_CLOSE。 */
+const closeScript = (pid: number) => `
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
+}
+'@
+$window = [IntPtr]::Zero
+do {
+  $window = [Win]::FindWindowEx([IntPtr]::Zero, $window, [NullString]::Value, 'SoundFader')
+  $owner = 0
+  [void][Win]::GetWindowThreadProcessId($window, [ref]$owner)
+} while ($window -ne [IntPtr]::Zero -and $owner -ne ${pid})
+if ($window -eq [IntPtr]::Zero) { throw '找不到 SoundFader 的視窗' }
+[void][Win]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`
 
 /** 開啟設定的插件頁。 */
 export async function openPlugin(page: Page, name: string) {

@@ -72,7 +72,6 @@
     }),
     {
       problem: (failed) => onproblem(failed),
-      ran: (layout) => panel.layoutRan(layout),
       picked: (picked) => (panel.picked = picked),
     },
   )
@@ -177,7 +176,6 @@
           missing,
           style.id,
           styleOptions,
-          panel.styleEvents.isReady(style),
         ]),
       ]),
     ]),

@@ -45,6 +45,13 @@ impl Modules {
             .retain(|path, _| !path.starts_with(&folder));
     }
 
+    /// 有沒有開放這個插件的檔案。
+    pub fn offers(&self, plugin: &str) -> bool {
+        let folder = format!("/{plugin}/");
+        let state = self.state();
+        state.files.keys().any(|path| path.starts_with(&folder))
+    }
+
     /// 沒有開放時是 `None`。
     pub fn get(&self, path: &str) -> Option<Arc<[u8]>> {
         self.state().files.get(path).cloned()

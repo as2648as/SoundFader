@@ -10,6 +10,7 @@ use super::{
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
 use crate::message::{Jump, JumpKind, Message, MessageItem, MessageLevel, Outcome};
+use crate::module::ModuleProblem;
 use crate::operation::Op;
 use crate::settings::AccessLevel;
 use crate::undo::UndoRecord;

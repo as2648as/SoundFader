@@ -34,7 +34,7 @@
       settings.soloButton,
       panel.editor.active,
       group && [group.id, group.name, group.hidden, group.folded, group.foldable, group.titleOptions],
-      content?.shown.map((c) => [c.title, c.titleStyle, c.missing, c.style.id, c.styleOptions, panel.styleEvents.isReady(c.style)]),
+      content?.shown.map((c) => [c.title, c.titleStyle, c.missing, c.style.id, c.styleOptions]),
     ]),
   )
 

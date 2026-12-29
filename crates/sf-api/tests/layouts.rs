@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{ErrorCode, ModuleFile, PluginInfo};
+use sf_api::{ErrorCode, ModuleFile, ModuleProblem, PluginInfo};
 use sf_protocol::Ability;
 use support::*;
 
@@ -138,4 +138,51 @@ fn 同時提供排法與樣式_各自回報_一種不能用時另一種照常() 
     assert!(rig.messages("layouts.failed").is_empty());
     let messages = rig.messages("styles.failed");
     assert_eq!(messages[0]["buttons"][0]["id"], "restart");
+}
+
+#[test]
+fn 先不載入的插件_依原因各合成一則說明_外部連線不能再試一次() {
+    let mut rig = Rig::new();
+    let other = "com.example.other";
+    let withheld = [
+        (STUDIO, ModuleProblem::Stuck),
+        (other, ModuleProblem::Skipped),
+    ];
+    for (id, problem) in withheld {
+        let provides = vec![Ability::Layouts, Ability::Styles];
+        let info = PluginInfo {
+            id: id.to_owned(),
+            provides: provides.clone(),
+            ..studio()
+        };
+        install(&mut rig, info);
+        rig.send(rig.window, "plugin.enable", json!({ "id": id }));
+        for ability in provides {
+            let file = ModuleFile::Failed(problem);
+            let outputs = rig.api.set_module(id, ability, file, rig.time);
+            rig.perform(outputs);
+        }
+    }
+    assert!(rig.messages("layouts.failed").is_empty());
+    let messages = rig.messages("views.withheld");
+    let reasons: Vec<_> = messages.iter().map(|it| &it["body"]["key"]).collect();
+    assert_eq!(reasons, ["views.withheld.stuck", "views.withheld.skipped"]);
+    // 兩種能力寫在同一個插件底下
+    assert_eq!(messages[0]["items"][0]["body"].as_array().unwrap().len(), 2);
+
+    let press = json!({ "id": messages[0]["id"], "button": "tryViews" });
+    let ai = rig.ai();
+    let denied = rig.call(ai, "message.act", press);
+    assert!(denied.is_err());
+
+    // 其中一種載入後，說明跟著減少
+    publish(&mut rig, STUDIO, 1);
+    let left = rig.messages("views.withheld");
+    let stuck = left
+        .iter()
+        .find(|it| it["body"]["key"] == "views.withheld.stuck");
+    assert_eq!(
+        stuck.unwrap()["items"][0]["body"].as_array().unwrap().len(),
+        1
+    );
 }

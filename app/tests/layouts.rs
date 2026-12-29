@@ -164,10 +164,6 @@ fn report_grid(app: &mut App, id: &str) {
     app.run("page.module", report);
 }
 
-fn trial(app: &mut App, id: &str, running: bool) {
-    app.run("page.trial", json!({ "plugin": id, "running": running }));
-}
-
 /// 加入後的檔案在這裡，原本的資料夾不再使用。
 fn installed(world: &World, id: &str) -> std::path::PathBuf {
     world.dir.join("data/plugins").join(id)
@@ -338,45 +334,6 @@ fn 兩個插件有相同的排法代號_停用其中一個不影響另一個() {
 }
 
 #[test]
-fn 外部排法執行到一半就結束_下次不載入_重新啟動後才再試() {
-    let world = World::new("layouts-stuck");
-    let mut app = world.open();
-    app.until_ready(ROUTES);
-    for id in [STUDIO, OTHER] {
-        add(&world, &mut app, id, id);
-        app.run("plugin.enable", json!({ "id": id }));
-    }
-    trial(&mut app, OTHER, true);
-    trial(&mut app, OTHER, false);
-    // 畫面停住時主程式仍在執行，所以設定會照常存檔
-    let settings = world.dir.join("data/settings.json");
-    app.until(|_| fs::read_to_string(&settings).is_ok_and(|text| text.contains(STUDIO)));
-    trial(&mut app, STUDIO, true);
-    app.kill();
-
-    for _ in 0..2 {
-        let mut app = world.open();
-        assert_eq!(layouts(&app, STUDIO)["state"], "failed");
-        assert_eq!(layouts(&app, STUDIO)["problem"], "stuck");
-        assert_eq!(app.state["plugins"][STUDIO]["state"], "failed");
-        assert_eq!(served(&app, STUDIO), None);
-        // 其他插件照常使用
-        assert!(served(&app, OTHER).is_some());
-        app.until_ready(ROUTES);
-        // 正常結束也不會自己恢復
-        app.close();
-    }
-    let mut app = world.open();
-    app.run("plugin.restart", json!({ "id": STUDIO }));
-    assert_eq!(served(&app, STUDIO).as_deref(), Some(STUDIO));
-    assert_eq!(app.state["plugins"][STUDIO]["enabled"], true);
-    app.close();
-    let app = world.open();
-    assert!(served(&app, STUDIO).is_some());
-    app.close();
-}
-
-#[test]
 fn 同時提供排法與樣式的外部插件_兩個檔案分開提供_停住後兩個都不載入() {
     let world = World::new("layouts-and-styles");
     let mut app = world.open();
@@ -405,15 +362,212 @@ fn 同時提供排法與樣式的外部插件_兩個檔案分開提供_停住後
     app.run("plugin.enable", json!({ "id": STUDIO }));
     assert_eq!(styles(&app).as_deref(), Some("換掉的"));
 
-    let settings = world.dir.join("data/settings.json");
-    app.until(|_| fs::read_to_string(&settings).is_ok_and(|text| text.contains(STUDIO)));
-    trial(&mut app, STUDIO, true);
-    app.kill();
+    app.hub().page_stuck();
+    app.close();
     let app = world.open();
     for ability in ["layouts", "styles"] {
         let problem = &app.state["plugins"][STUDIO][ability]["problem"];
         assert_eq!(problem, "stuck", "{ability}");
     }
     assert_eq!(styles(&app), None);
+    app.close();
+}
+
+// ---- 畫面停住或結束 ----
+
+/// 加入並啟用兩個只有排法的外部插件。
+fn open_with_views(world: &World) -> App {
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    for id in [STUDIO, OTHER] {
+        add(world, &mut app, id, id);
+        app.run("plugin.enable", json!({ "id": id }));
+    }
+    // 要能在強制結束後重新開啟
+    let settings = world.dir.join("data/settings.json");
+    app.until(|_| fs::read_to_string(&settings).is_ok_and(|text| text.contains(OTHER)));
+    app
+}
+
+/// 外部排法目前的狀況：能不能載入，以及不能的原因。
+fn views(app: &App) -> [(bool, Json); 2] {
+    [STUDIO, OTHER].map(|id| {
+        let problem = layouts(app, id)["problem"].clone();
+        (served(app, id).is_some(), problem)
+    })
+}
+
+fn all(problem: &str) -> [(bool, Json); 2] {
+    [(false, json!(problem)), (false, json!(problem))]
+}
+
+const LOADED: [(bool, Json); 2] = [(true, Json::Null), (true, Json::Null)];
+
+/// 先不載入的說明；沒有時是 `Null`。
+fn explanation(app: &App) -> Json {
+    let messages = entries(&app.state, "messages").into_iter();
+    let mut found = messages.filter(|message| message["kind"] == "views.withheld");
+    found.next().cloned().unwrap_or(Json::Null)
+}
+
+#[test]
+fn 畫面停住時結束程式_下次不載入外部排法並說明_再試一次才載入() {
+    let world = World::new("views-stuck");
+    let app = open_with_views(&world);
+    app.hub().page_stuck();
+    app.close();
+
+    for _ in 0..2 {
+        let mut app = world.open();
+        assert_eq!(views(&app), all("stuck"));
+        assert_eq!(app.state["plugins"][STUDIO]["state"], "failed");
+        let message = explanation(&app);
+        assert_eq!(message["body"]["key"], "views.withheld.stuck");
+        assert_eq!(message["attention"], true);
+        let names: Vec<_> = message["items"].as_array().unwrap().iter().collect();
+        assert_eq!(names.len(), 2);
+        assert_eq!(names[0]["title"], OTHER);
+        // 內建的排法與裝置照常使用
+        assert!(served(&app, LAYOUTS).is_some());
+        app.until_ready(ROUTES);
+        // 正常結束也不會自己恢復
+        app.close();
+    }
+    let mut app = world.open();
+    let message = explanation(&app)["id"].clone();
+    app.run(
+        "message.act",
+        json!({ "id": message, "button": "tryViews" }),
+    );
+    assert_eq!(views(&app), LOADED);
+    assert_eq!(explanation(&app), Json::Null);
+    app.close();
+    let app = world.open();
+    assert_eq!(views(&app), LOADED);
+    app.close();
+}
+
+#[test]
+fn 先不載入的排法_可以只重新啟動其中一個() {
+    let world = World::new("views-restart-one");
+    let app = open_with_views(&world);
+    app.hub().page_stuck();
+    app.close();
+    let mut app = world.open();
+    app.run("plugin.restart", json!({ "id": STUDIO }));
+    assert_eq!(served(&app, STUDIO).as_deref(), Some(STUDIO));
+    assert_eq!(served(&app, OTHER), None);
+    assert_eq!(explanation(&app)["items"].as_array().unwrap().len(), 1);
+    app.close();
+}
+
+#[test]
+fn 畫面停住時被強制結束_下次不載入_恢復顯示後才結束的照常載入() {
+    let world = World::new("views-killed");
+    let mut app = open_with_views(&world);
+    assert!(app.fail_page(false));
+    app.hub().page_answered();
+    app.run("state.get", json!({}));
+    app.kill();
+    let mut app = world.open();
+    assert_eq!(views(&app), LOADED);
+
+    assert!(app.fail_page(false));
+    app.kill();
+    let app = world.open();
+    assert_eq!(views(&app), all("stuck"));
+    app.close();
+}
+
+#[test]
+fn 畫面連續結束_第一次照常載入_第二次不載入外部排法_之後不再自動載入() {
+    let world = World::new("views-crash");
+    let mut app = open_with_views(&world);
+    app.watch_meters();
+    app.frames(2);
+    for expected in [LOADED, all("stuck"), all("stuck")] {
+        assert!(app.fail_page(false));
+        app.hub().page_answered();
+        assert_eq!(views(&app), expected);
+        // 新的畫面還沒要求前，不查詢電平
+        assert!(app.frames.is_empty());
+    }
+    assert_eq!(explanation(&app)["body"]["key"], "views.withheld.stuck");
+    // 使用者再試一次後重新計算
+    app.run("plugin.restart", json!({ "id": STUDIO }));
+    assert!(app.fail_page(false));
+    assert!(served(&app, STUDIO).is_some());
+    assert!(app.fail_page(false));
+    assert_eq!(views(&app), all("stuck"));
+    assert!(app.fail_page(false));
+    assert!(!app.fail_page(false));
+    app.close();
+}
+
+#[test]
+fn 沒有外部插件時畫面連續結束_重新載入三次後停止() {
+    let world = World::new("views-none");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    assert!(!*app.hub().has_views().borrow());
+    let reloads: Vec<_> = (0..4).map(|_| app.fail_page(false)).collect();
+    assert_eq!(reloads, [true, true, true, false]);
+    app.close();
+}
+
+#[test]
+fn 要重新開啟程式才能恢復_次數接續到下一個程式() {
+    let world = World::new("views-reopen");
+    let mut app = open_with_views(&world);
+    assert!(app.fail_page(true));
+    app.close();
+    let mut app = world.open();
+    assert_eq!(views(&app), LOADED);
+    assert!(app.fail_page(true));
+    app.close();
+    let app = world.open();
+    assert_eq!(views(&app), all("stuck"));
+    app.close();
+    // 正常結束後不再接續
+    let mut app = world.open();
+    app.run("plugin.restart", json!({ "id": STUDIO }));
+    app.close();
+    let mut app = world.open();
+    assert!(app.fail_page(false));
+    assert!(served(&app, STUDIO).is_some());
+    app.close();
+}
+
+#[test]
+fn 使用者選擇先不使用_剛改的設定有存檔_重新開啟後說明是自己選的() {
+    let world = World::new("views-skipped");
+    let mut app = open_with_views(&world);
+    app.send("settings.update", json!({ "accent": "#123456" }));
+    app.hub().skip_views();
+    app.close();
+    let app = world.open();
+    assert_eq!(app.state["settings"]["accent"], "#123456");
+    assert_eq!(views(&app), all("skipped"));
+    assert_eq!(explanation(&app)["body"]["key"], "views.withheld.skipped");
+    app.close();
+}
+
+#[test]
+fn 有沒有外部排法或樣式_啟用停用與先不載入時跟著改變() {
+    let world = World::new("views-watched");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let has_views = app.hub().has_views();
+    assert!(!*has_views.borrow());
+    add(&world, &mut app, STUDIO, "studio");
+    assert!(!*has_views.borrow());
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    assert!(*has_views.borrow());
+    app.run("plugin.disable", json!({ "id": STUDIO }));
+    assert!(!*has_views.borrow());
+    app.run("plugin.enable", json!({ "id": STUDIO }));
+    app.hub().skip_views();
+    app.run("state.get", json!({}));
+    assert!(!*has_views.borrow());
     app.close();
 }

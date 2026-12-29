@@ -32,6 +32,13 @@ impl Bridge {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// 畫面不會再送來操作：放開按住的按鈕與推桿，並停止查詢電平。
+    pub fn disconnect(&self) {
+        if let Some(old) = self.replace(None) {
+            self.hub.disconnect(old);
+        }
+    }
+
     fn replace(&self, connection: Option<ConnectionId>) -> Option<ConnectionId> {
         let mut current = self
             .connection
@@ -77,9 +84,7 @@ pub async fn connect(
     bridge: State<'_, Bridge>,
     channel: Channel<InvokeResponseBody>,
 ) -> Result<(), ApiError> {
-    if let Some(old) = bridge.replace(None) {
-        bridge.hub.disconnect(old);
-    }
+    bridge.disconnect();
     let port = Box::new(WindowPort(channel));
     let connection = bridge.hub.connect(Client::Window, port).await?;
     if let Some(old) = bridge.replace(Some(connection)) {

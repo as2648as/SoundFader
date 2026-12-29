@@ -24,10 +24,6 @@
   // svelte-ignore state_referenced_locally
   const events = new ViewEvents(panel, popups)
 
-  $effect(() => {
-    if (panel.layoutPending) panel.prepareLayout()
-  })
-
   let region: HTMLElement
   let inspector = $state<HTMLElement>()
 
@@ -45,7 +41,7 @@
 
 <div class="region" data-region data-workspace bind:this={region}>
   {#if 'mount' in layout}
-    <!-- 還沒準備好時馬上就會完成，先不要閃過別種排法。側欄先出現，排法才拿得到它 -->
+    <!-- 還在載入時先不要閃過別種排法。側欄先出現，排法才拿得到它 -->
     {#if !panel.layoutPending && inspector}
       {#key layout}
         <ViewStage {panel} view={layout} {events} {popups} {placeInspector} onproblem={onlayoutproblem} />

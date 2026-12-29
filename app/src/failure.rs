@@ -38,10 +38,40 @@ pub fn show(language: Language, error: &(dyn Error + 'static)) {
     } else {
         other
     };
-    let text = HSTRING::from(format!("{reason}\n\n{error}"));
+    message(title, &format!("{reason}\n\n{error}"));
+}
+
+/// 畫面一直失敗，已經不再重新載入。等使用者按下確定。
+pub fn show_page(language: Language) {
+    let [title, text] = page_texts(tray::resolve(language));
+    message(title, text);
+}
+
+fn message(title: &str, text: &str) {
     let style = MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST;
     // SAFETY: 文字在呼叫期間有效。
-    unsafe { MessageBoxW(None, &text, &HSTRING::from(title), style) };
+    unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(title), style) };
+}
+
+fn page_texts(language: Language) -> [&'static str; 2] {
+    match language {
+        Language::TraditionalChinese => [
+            "SoundFader 的畫面無法顯示",
+            "畫面連續發生問題，所以先縮到系統匣，音量維持目前的設定。從系統匣選「開啟 SoundFader」可以再試一次；仍然不行時，請重新登入 Windows。",
+        ],
+        Language::SimplifiedChinese => [
+            "SoundFader 的界面无法显示",
+            "界面连续出现问题，所以先缩到系统托盘，音量保持当前的设置。从系统托盘选择“打开 SoundFader”可以再试一次；仍然不行时，请重新登录 Windows。",
+        ],
+        Language::Japanese => [
+            "SoundFader の画面を表示できません",
+            "画面で問題が続いたため、システムトレイに格納しました。音量は現在の設定のままです。システムトレイの「SoundFader を開く」でもう一度試せます。それでも表示されない場合は、Windows にサインインし直してください。",
+        ],
+        Language::English | Language::System => [
+            "SoundFader can't show its window",
+            "The window kept failing, so SoundFader moved to the system tray. Volumes stay as they are. To try again, select Open SoundFader in the tray. If that doesn't help, sign out of Windows and back in.",
+        ],
+    }
 }
 
 fn texts(language: Language) -> [&'static str; 4] {

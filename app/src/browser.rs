@@ -1,15 +1,29 @@
-//! 關閉內嵌瀏覽器自己的選單、快捷鍵與換頁，畫面才像一般的桌面程式；也負責顯示與隱藏畫面。
+//! 關閉內嵌瀏覽器自己的選單、快捷鍵與換頁，畫面才像一般的桌面程式；也負責顯示與隱藏畫面，
+//! 以及得知畫面程序結束或停住。
 //!
 //! Ctrl+R 重新載入畫面由介面自己處理，見 `ui/Main.svelte`。
 
+use std::time::Duration;
+
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Runtime, Url, Webview, WebviewWindow, WebviewWindowBuilder, Wry};
+use tokio::sync::oneshot;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
-    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, ICoreWebView2_11, ICoreWebView2_19,
-    ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Controller,
+    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, COREWEBVIEW2_PROCESS_FAILED_KIND,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+    COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE, COREWEBVIEW2_PROCESS_KIND,
+    COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2_11, ICoreWebView2_19,
+    ICoreWebView2ContextMenuRequestedEventArgs, ICoreWebView2Controller, ICoreWebView2Environment,
+    ICoreWebView2Environment8,
 };
-use webview2_com::{ContextMenuRequestedEventHandler, take_pwstr};
+use webview2_com::{ContextMenuRequestedEventHandler, ProcessFailedEventHandler, take_pwstr};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows::Win32::System::Threading::{
+    GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_TERMINATE, TerminateProcess,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR, Result, w};
@@ -151,7 +165,24 @@ fn is_allowed(item: &str, is_editable: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use super::*;
+
+    #[test]
+    fn 處理器時間_只有執行時才增加() {
+        let id = std::process::id();
+        let used = || {
+            let process = Process::open(id, PROCESS_QUERY_LIMITED_INFORMATION);
+            process.unwrap().used().unwrap()
+        };
+        let before = used();
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_millis(200) {}
+        let spent = used() - before;
+        assert!(spent >= Duration::from_millis(100), "{spent:?}");
+        assert!(spent < Duration::from_secs(30), "{spent:?}");
+    }
 
     #[test]
     fn 右鍵選單_輸入框只留編輯項目_其他地方都不留() {

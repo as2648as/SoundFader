@@ -5,13 +5,6 @@ import { openWithFakes } from './fake-layouts.ts'
 import { arranged, card, chooseLayout, expect, findProblems, layoutsPopup, openLayouts, overview, recordRequests, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
-declare global {
-  interface Window {
-    /** 外部排法執行時，核心有記號的插件。 */
-    trialsAtRun?: string[]
-  }
-}
-
 test.use({ viewport: { width: 1180, height: 800 } })
 
 const grip = (page: Page, id: string) => card(page, id).locator('[data-group-grip]')
@@ -550,7 +543,7 @@ test.describe('排法不能用', () => {
 })
 
 test.describe('外部插件的排法', () => {
-  /** 開啟時帶著一個外部插件的排法：每個群組各佔一列；記下執行當下有沒有留下記號。 */
+  /** 開啟時帶著一個外部插件的排法：每個群組各佔一列。 */
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {
       const stack = (id: string, name: string, indent: number): LayoutPlugin => ({
@@ -561,7 +554,6 @@ test.describe('外部插件的排法', () => {
         options: [{ key: 'gap', label: { en: 'Gap' }, type: 'number', min: 0, max: 40, step: 10, default: 0 }],
         edit: { move: 'order' },
         arrange({ area, options, groups }) {
-          window.trialsAtRun = [...(window.trialsAtRun ?? []), ...window.fakeCore.trials].slice(0, 3)
           let y = 0
           const boxes: ReturnType<LayoutPlugin['arrange']>['boxes'] = {}
           for (const { id: group, forms } of groups) {
@@ -607,9 +599,6 @@ test.describe('外部插件的排法', () => {
     await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
     await popup.getByRole('slider', { name: 'Gap' }).fill('30')
     expect(await findProblems(page)).toEqual([])
-    // 每一種第一次執行時核心都有記號，之後清除
-    expect(await page.evaluate(() => window.trialsAtRun![0])).toBe('external')
-    expect(await page.evaluate(() => [...window.fakeCore.trials])).toEqual([])
     const saved = (await panel.core()).settings
     expect([saved.layout, saved.layoutOptions['external/stack']]).toEqual(['external/stack', { gap: 30 }])
     const placed = () => page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
@@ -625,22 +614,29 @@ test.describe('外部插件的排法', () => {
     await expect(popup.getByRole('button', { name: 'Stack', exact: true })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  test('上次讓畫面停住_總覽與設定都能用，重新啟動後才再載入', async ({ page }) => {
+  test('讓畫面停住後_總覽與設定都能用，說明是哪個插件，重新啟動或再試一次後才再載入', async ({ page }) => {
     await page.evaluate(async () => {
       await window.fakeCore.request('plugin.add', {})
       await window.fakeCore.request('plugin.enable', { id: 'external' })
       window.fakeCore.setStuck('external')
       window.useLayout('external/stack')
     })
+    await expect(page.getByText('先不載入外部的排法與樣式')).toBeVisible()
     expect(await findProblems(page)).toEqual([])
     await openSettings(page)
     await page.getByRole('tab', { name: 'Studio' }).click()
     const pane = page.getByRole('tabpanel')
-    await expect(pane).toContainText('沒有再回應')
+    await expect(pane).toContainText('畫面沒有回應')
     await pane.getByRole('button', { name: '重新啟動' }).click()
-    await expect(pane).not.toContainText('沒有再回應')
+    await expect(pane).not.toContainText('畫面沒有回應')
     await page.keyboard.press('Escape')
     await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
+
+    await page.evaluate(() => window.fakeCore.setStuck('external'))
+    await expect.poll(() => lefts(page)).not.toEqual([0, 0, 0, 0])
+    await page.getByRole('button', { name: '全部再試一次' }).click()
+    await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
+    await expect(page.getByText('先不載入外部的排法與樣式')).toHaveCount(0)
   })
 })
 

@@ -50,3 +50,12 @@ test('主程式要結束_操作都送達後才回報', async () => {
   finish()
   await vi.waitFor(() => expect(app.commands).toEqual(['page_flushed']))
 })
+
+test('主程式確認畫面有沒有停住_馬上回覆，不影響其他操作', async () => {
+  const flush = vi.fn(async () => {})
+  new WindowState({} as Window, { moved: () => {}, wallpaper: () => {}, flush })
+  app.commands = []
+  app.notify({ type: 'check' })
+  expect(app.commands).toEqual(['page_alive'])
+  expect(flush).not.toHaveBeenCalled()
+})

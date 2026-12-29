@@ -27,8 +27,10 @@ pub enum ModuleProblem {
     Unreadable,
     /// 檔案不能執行，或內容不符合接口
     Invalid,
-    /// 上次執行時畫面沒有再回應，等使用者重新啟動
+    /// 使用時畫面沒有回應，等使用者再試一次
     Stuck,
+    /// 使用者選擇先不使用
+    Skipped,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
