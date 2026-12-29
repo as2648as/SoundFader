@@ -129,6 +129,8 @@ export interface Fader {
   color: string
   icon: ApiIcon | null
   title: 'text' | 'icon' | 'both' | null
+  /** 單獨指定的樣式；null 是跟著全部推桿。 */
+  style: string | null
   db: Db | null
   /** 軟體自己怎麼顯示這個音量；插件沒有提供時是 null。 */
   display: Say | null
@@ -409,6 +411,8 @@ export interface FaderChange {
   /** 內建圖示的名稱。 */
   icon?: string | null
   title?: Fader['title']
+  /** 單獨指定的樣式。 */
+  style?: string | null
   hidden?: boolean
   locked?: boolean
   routes?: Route[]

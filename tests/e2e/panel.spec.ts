@@ -265,7 +265,7 @@ test.describe('右鍵選單', () => {
     await expect(page.getByRole('menu')).toHaveCount(0)
   })
 
-  test('插件離線_選單只能隱藏與編輯', async ({ panel, page }) => {
+  test('插件離線_選單只能改樣式、隱藏與編輯', async ({ panel, page }) => {
     await page.evaluate(() => {
       window.fakeCore.setWindows(true)
       window.fakeCore.setPluginState('windows', 'offline')
@@ -274,9 +274,10 @@ test.describe('右鍵選單', () => {
     await panel.channel('w1').getByRole('button', { name: 'Chrome', exact: true }).click()
     for (const name of ['靜音', '獨奏']) await expect(page.getByRole('menuitemcheckbox', { name })).toBeDisabled()
     await expect(page.getByRole('menuitemradio', { name: '耳機' })).toBeDisabled()
-    await expect(page.getByRole('menuitemcheckbox', { name: '隱藏' })).toBeFocused()
-    await page.keyboard.press('ArrowDown')
-    await expect(page.getByRole('menuitem', { name: '編輯…' })).toBeFocused()
+    // 樣式只影響畫面，離線時也可以改
+    await expect(page.getByRole('menuitemradio', { name: '跟著全部推桿' })).toBeFocused()
+    await expect(page.getByRole('menuitemcheckbox', { name: '隱藏' })).toBeEnabled()
+    await expect(page.getByRole('menuitem', { name: '編輯…' })).toBeEnabled()
   })
 
   test('在分頁按右鍵_可以隱藏群組', async ({ page }) => {

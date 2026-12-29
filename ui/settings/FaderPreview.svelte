@@ -63,10 +63,6 @@
   const masterId = $derived(channels[1].id)
   const masterChannels = $derived(Math.max(...channels[1].lanes) + 1)
 
-  $effect(() => {
-    if (settings.previewOpen && panel.stylePending) panel.prepareStyles()
-  })
-
   /** 過載的電平是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
   $effect(() => {
@@ -105,7 +101,7 @@
       />
     {/if}
   </div>
-  {#if settings.previewOpen && !panel.stylePending}
+  {#if settings.previewOpen}
     {#key overloaded}
       <PreviewCard {panel} board={overloaded ? demo : panel.meters} {channels} showMasterRow={overloaded} />
     {/key}

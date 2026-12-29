@@ -133,6 +133,8 @@ pub struct FaderView {
     pub color: String,
     pub icon: Option<IconView>,
     pub title: Option<Title>,
+    /// 單獨指定的樣式；`None` 是跟著全部推桿
+    pub style: Option<String>,
     pub db: Option<Db>,
     pub display: Option<Say>,
     pub range: Option<RangeView>,
@@ -384,6 +386,7 @@ impl Snapshot {
                         .unwrap_or_else(|| "#dfe6f2".to_owned()),
                     icon,
                     title: group.look.title,
+                    style: group.look.style.clone(),
                     slot: group.slot,
                     ..strip_view(from, id, id, &group.plugin)
                 };
@@ -670,6 +673,7 @@ fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
         color: String::new(),
         icon: None,
         title: None,
+        style: None,
         db: state.db,
         display: state.display.map(|text| Say::label(plugin, &text)),
         range: state.range.map(Into::into),
@@ -705,6 +709,7 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         icon: builtin_icon(fader.look.icon.as_ref())
             .or_else(|| plugin_icon(&fader.plugin, offered)),
         title: fader.look.title,
+        style: fader.look.style.clone(),
         slot: fader.slot,
         identity: fader.identity().map(|key| key.to_string()),
         removable: matches!(fader.origin, Origin::Routes { .. }),

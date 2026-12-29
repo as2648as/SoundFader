@@ -869,3 +869,41 @@ fn 替總推桿選圖示_群組跟著換_取消後都用插件的圖示() {
     rig.run("fader.update", json!({ "id": group, "icon": null }));
     assert_eq!(icons(&mut rig), [offered.clone(), offered]);
 }
+
+#[test]
+fn 單獨指定推桿的樣式_改全部推桿時不變_重新開啟後維持_不正確的拒絕() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let knob = "soundfader.styles/knob";
+    let master = rig.state()["faders"][&music]["group"].clone();
+    for id in [&json!(music), &master] {
+        rig.run("fader.update", json!({ "id": id, "style": knob }));
+    }
+    rig.run(
+        "settings.update",
+        json!({ "style": "soundfader.styles/meter" }),
+    );
+    let mut rig = rig.reopen();
+    let master = master.as_str().unwrap();
+    for id in [music.as_str(), master] {
+        assert_eq!(rig.state()["faders"][id]["style"], knob);
+    }
+
+    // 插件不在時也保留；格式不對的不能存
+    let missing = "com.example.gone/neon";
+    rig.run("fader.update", json!({ "id": music, "style": missing }));
+    let window = rig.window;
+    for style in ["knob", "", "soundfader.styles/Knob!"] {
+        let error = rig.call(
+            window,
+            "fader.update",
+            json!({ "id": music, "style": style }),
+        );
+        assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams, "{style}");
+    }
+    assert_eq!(rig.state()["faders"][&music]["style"], missing);
+    rig.run("fader.update", json!({ "id": music, "style": null }));
+    assert_eq!(rig.state()["faders"][&music]["style"], Json::Null);
+    assert_eq!(rig.state()["faders"][master]["style"], knob);
+}

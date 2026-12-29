@@ -145,6 +145,17 @@ export interface MessageView {
   time: number
 }
 
+/** 樣式放到畫面上的經過。 */
+export interface StyleEvents {
+  /** 可以放到畫面上了；外部的樣式第一次使用前要先 `prepare`。 */
+  isReady: (style: ReadyStyle) => boolean
+  prepare: (style: ReadyStyle) => void
+  /** 已經放到畫面上，沒有讓畫面停住。 */
+  shown: (style: ReadyStyle) => void
+  /** 不能使用，要換成別的。 */
+  failed: (style: ReadyStyle, reason: unknown) => void
+}
+
 /** 每支推桿都相同、不屬於樣式的設定。 */
 export type FaderLook = Pick<Settings, 'soloButton' | 'step' | 'fineStep'>
 
@@ -172,10 +183,7 @@ export interface ChannelEvents {
   mute: (id: string, mute: boolean) => void
   solo: (id: string, solo: boolean) => void
   menu: (id: string, x: number, y: number) => void
-  /** 樣式不能使用，要換成別的。 */
-  styleFailed: (style: ReadyStyle, reason: unknown) => void
-  /** 樣式已經放到畫面上，沒有讓畫面停住。 */
-  styleShown: (style: ReadyStyle) => void
+  styles: StyleEvents
   /** 編輯版面時才有。 */
   edit?: ChannelEditing
 }

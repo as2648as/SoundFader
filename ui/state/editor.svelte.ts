@@ -44,6 +44,8 @@ export interface EditorHost {
   say: (say: Say) => string
   icons: Icons
   channelName: (fader: Fader) => string
+  /** 可以單獨指定的樣式；`own` 是目前指定的。 */
+  styleChoices: (own: string | null) => { value: string; label: string; note: string }[]
   groupName: (group: Group) => string
   /** 單一輸出目前顯示的群組；沒有任何群組時是 null。 */
   shownGroup: () => string | null

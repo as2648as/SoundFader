@@ -50,6 +50,7 @@ import type {
   MenuView,
   MessageView,
   PadView,
+  StyleEvents,
   TitleStyle,
 } from './view.ts'
 
@@ -66,6 +67,7 @@ const MENU = {
   option: 'option',
   find: 'find',
   act: 'act',
+  style: 'style',
 } as const
 
 const fromDb = (db: Db) => (db === '-inf' ? -Infinity : db)
@@ -134,6 +136,7 @@ export class Panel {
       say: this.#texts.say,
       icons: this.#icons,
       channelName: this.#channelName,
+      styleChoices: (own) => this.styleChoices(own),
       groupName: this.#groupName,
       shownGroup: () => this.selectedGroup?.id ?? null,
       showGroup: (id) => this.selectGroup(id),
@@ -296,7 +299,27 @@ export class Panel {
 
   /** 全部推桿目前的樣式；選的不能用時改用預設的，再來是備用的。設定維持原樣。 */
   get style(): ReadyStyle {
-    return this.#styles.pick([this.settings.style])
+    return this.#styleFor(null)
+  }
+
+  /** 依序要用哪一種；`own` 是單獨指定的。 */
+  #wantedStyles = (own: string | null) => [...(own === null ? [] : [own]), this.settings.style]
+
+  #styleFor = (own: string | null) => this.#styles.pick(this.#wantedStyles(own))
+
+  /** 目前用到的指定；null 是跟著全部推桿。 */
+  #ownStyles = $derived(new Set([null, ...Object.values(this.#snapshot?.faders ?? {}).map(({ style }) => style)]))
+
+  /** 一支推桿可以選的樣式；空的是跟著全部推桿。指定的目前找不到時也列出來，才看得出原因。 */
+  styleChoices(own: string | null): { value: string; label: string; note: string }[] {
+    const say = ({ name }: ReadyStyle) => textOf(name, locale.current)
+    const choices = this.styles.map((style) => ({ value: style.id, label: say(style), note: '' }))
+    const isMissing = own !== null && !choices.some(({ value }) => value === own)
+    return [
+      { value: '', label: t('followStyle'), note: say(this.style) },
+      ...choices,
+      ...(isMissing ? [{ value: own, label: own, note: t('styleMissing') }] : []),
+    ]
   }
 
   /** 每種樣式的選項各記一份，使用同一種樣式的推桿都相同。 */
@@ -308,29 +331,25 @@ export class Panel {
 
   styleOptionsOf = (style: ReadyStyle) => this.#styleOptions(style)
 
-  /** 選的樣式還在載入，或還不能執行；這時先不要顯示推桿。 */
+  /** 選的樣式還在載入，這時先不要顯示推桿。 */
   get stylePending(): boolean {
-    const { style } = this
-    if (this.#isExternal(style) && !this.#trials.isReady(style)) return true
-    const wanted = [this.settings.style, DEFAULT_STYLE]
-    const better = wanted.includes(style.id) ? wanted.slice(0, wanted.indexOf(style.id)) : wanted
-    return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
+    return [...this.#ownStyles].some((own) => {
+      const wanted = [...this.#wantedStyles(own), DEFAULT_STYLE]
+      const found = wanted.indexOf(this.#styleFor(own).id)
+      return (found < 0 ? wanted : wanted.slice(0, found)).some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
+    })
   }
 
-  /** 要顯示推桿時呼叫：外部的樣式第一次放到畫面前要先準備。 */
-  prepareStyles() {
-    const { style } = this
-    if (this.#isExternal(style)) untrack(() => void this.#trials.prepare(ownerOf(style.id), style))
+  readonly styleEvents: StyleEvents = {
+    isReady: (style) => !this.#isExternal(style) || this.#trials.isReady(style),
+    prepare: (style) => untrack(() => void this.#trials.prepare(ownerOf(style.id), style)),
+    shown: (style) => this.#trials.ran(ownerOf(style.id), style),
+    // 全部推桿都不再用它，並提示一次
+    failed: (style, reason) => {
+      this.styleEvents.shown(style)
+      if (this.#styles.fail(style, reason)) this.failedStyle = style
+    },
   }
-
-  /** 樣式不合格或拋出錯誤：全部推桿都不再用它，並提示一次。 */
-  styleFailed = (style: ReadyStyle, reason: unknown) => {
-    this.styleShown(style)
-    if (this.#styles.fail(style, reason)) this.failedStyle = style
-  }
-
-  /** 樣式已經放到畫面上，畫面沒有停住。 */
-  styleShown = (style: ReadyStyle) => this.#trials.ran(ownerOf(style.id), style)
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
   get layoutShared(): Json {
@@ -470,7 +489,7 @@ export class Panel {
 
   #channelView(fader: Fader): ChannelView {
     const adjusting = this.#levels.get(fader.id)
-    const { style } = this
+    const style = this.#styleFor(fader.style)
     const db = adjusting ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
@@ -787,6 +806,16 @@ export class Panel {
       const concealed = this.#concealedItems(id)
       if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
+    // 有總推桿的群組，識別碼和總推桿相同
+    if (fader && this.styles.length > 0) {
+      sections.push({
+        heading: { text: t(isGroup ? 'masterStyle' : 'faderStyle'), source: '' },
+        items: this.styleChoices(fader.style).map(({ value, label, note }) => ({
+          ...item('radio', `${MENU.style}\n${value}`, label, value === (fader.style ?? ''), true),
+          note,
+        })),
+      })
+    }
     const { hidden } = isGroup ? group : fader
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
     const hideNote = hidden ? '' : t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
@@ -820,6 +849,7 @@ export class Panel {
     if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
     else if (kind === MENU.act) this.actOnLayout?.({ kind: 'action', key: option, id })
+    else if (kind === MENU.style) void this.editor.updateFader(id, { style: option || null })
     else if (kind === MENU.fold) this.toggleFolded(id)
     else if (kind === MENU.foldOthers || kind === MENU.unfoldAll) {
       const shown = this.#visibleGroups.map((group) => group.id)

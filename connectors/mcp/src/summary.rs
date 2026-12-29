@@ -140,10 +140,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
             let fader = &state["faders"][id.as_str()?];
             if fader["master"] == true {
                 level(&mut output, fader);
+                set(&mut output, "master_style", &fader["style"], &Json::Null);
                 continue;
             }
             let mut entry = json!({ "id": id, "name": fader_name(fader, texts) });
             level(&mut entry, fader);
+            set(&mut entry, "style", &fader["style"], &Json::Null);
             set(&mut entry, "hidden", &fader["hidden"], &json!(false));
             set(&mut entry, "removable", &fader["removable"], &json!(false));
             set(&mut entry, "identity", &fader["identity"], &Json::Null);

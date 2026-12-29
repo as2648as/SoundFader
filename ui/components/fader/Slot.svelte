@@ -54,6 +54,11 @@
     return min[1] === natural[1]
   })
 
+  const isReady = $derived(events.styles.isReady(style))
+  $effect(() => {
+    if (!isReady) events.styles.prepare(style)
+  })
+
   let body: HTMLElement
 
   const controls = new StyleControls(() => ({ channel, horizontal, step: look.step, fineStep: look.fineStep, events }), {
@@ -66,7 +71,8 @@
   let last: { channel: Channel; options: ChannelView['styleOptions'] } | null = null
   $effect(() => {
     const [current, target] = [style, id]
-    const fail = (reason: unknown) => events.styleFailed(current, reason)
+    if (!isReady) return
+    const fail = (reason: unknown) => events.styles.failed(current, reason)
     // 樣式的程式會讀取推桿的狀態，不能因此變成這裡的依賴
     untrack(() => {
       const meter = createMeter({ board, id: target, isHorizontal: () => horizontal, onerror: fail })
@@ -96,7 +102,7 @@
         try {
           mounted?.update(next)
         } catch (error) {
-          events.styleFailed(style, error)
+          events.styles.failed(style, error)
         }
       }
     })
@@ -110,14 +116,15 @@
   $effect(() => {
     void [horizontal, place]
     const current = style
+    if (!isReady) return
     const frame = requestAnimationFrame(() => {
       const width = body.offsetWidth
       // 看不到時沒有大小，例如收起來的預覽
       if (width === 0) return
       const { hasMute, hasSolo } = shown
       const problem = problemOf(controls.placed, body, { horizontal, place, hasMute, hasSolo, width })
-      if (problem === null) events.styleShown(current)
-      else events.styleFailed(current, problem)
+      if (problem === null) events.styles.shown(current)
+      else events.styles.failed(current, problem)
     })
     return () => cancelAnimationFrame(frame)
   })

@@ -44,8 +44,7 @@
     mute: panel.setMute,
     solo: panel.setSolo,
     menu: onchannelmenu,
-    styleFailed: panel.styleFailed,
-    styleShown: panel.styleShown,
+    styles: panel.styleEvents,
     edit: editor.active
       ? {
           selected: editor.selection?.kind === 'channel' ? editor.selection.id : null,
@@ -94,9 +93,6 @@
 
   $effect(() => {
     if (!single && panel.layoutPending) panel.prepareLayout()
-  })
-  $effect(() => {
-    if (panel.stylePending) panel.prepareStyles()
   })
 
   function oncontextmenu(event: MouseEvent) {

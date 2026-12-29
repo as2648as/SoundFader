@@ -7,6 +7,7 @@
   import LockField from './LockField.svelte'
   import NameField from './NameField.svelte'
   import Section from './Section.svelte'
+  import StyleField from './StyleField.svelte'
   import TitleFields from './TitleFields.svelte'
 
   let { editor, group }: { editor: Editor; group: Group } = $props()
@@ -25,7 +26,10 @@
 <Section title={t('outputName')}>
   <TextInput label={t('outputName')} value={group.name ?? original} placeholder={original} oninput={rename} />
 </Section>
-{#if master}<TitleFields {editor} fader={master} />{/if}
+{#if master}
+  <TitleFields {editor} fader={master} />
+  <StyleField {editor} fader={master} />
+{/if}
 <Section title={t('visibility')}>
   <SwitchRow
     label={t('showGroupOnMain')}

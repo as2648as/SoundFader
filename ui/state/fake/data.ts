@@ -309,6 +309,7 @@ export const fader = (
   color: SOURCES[source].color,
   icon: { builtin: SOURCES[source].icon },
   title: null,
+  style: null,
   db,
   display: null,
   range: { min: '-inf', max: MAX_DB[plugin] },

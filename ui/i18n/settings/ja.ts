@@ -30,7 +30,7 @@ export const settingsJa = {
   accent: 'アクセントカラー',
   customColor: 'カスタム',
   faderTitle: 'フェーダーの見出し',
-  faderStyle: 'フェーダーの形',
+  faderStyle: 'フェーダーのスタイル',
   noStyles: '使えるスタイルがないため、予備のスタイルで表示しています。「設定」のプラグインで有効にできます。',
   showSolo: 'ソロボタンを表示 (S)',
   preview: 'プレビュー',

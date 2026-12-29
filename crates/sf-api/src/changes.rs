@@ -574,6 +574,9 @@ fn look_changes(
     if old.title != new.title {
         body.push(Say::key("field.title"));
     }
+    if old.style != new.style {
+        body.push(Say::key("field.faderStyle"));
+    }
     if old_slot.is_some() != new_slot.is_some() {
         body.push(Say::key(if new_slot.is_some() {
             "field.locked"

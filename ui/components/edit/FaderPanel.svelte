@@ -8,6 +8,7 @@
   import NameField from './NameField.svelte'
   import RouteFields from './RouteFields.svelte'
   import Section from './Section.svelte'
+  import StyleField from './StyleField.svelte'
   import TitleFields from './TitleFields.svelte'
 
   let { editor, fader }: { editor: Editor; fader: Fader } = $props()
@@ -15,6 +16,7 @@
 
 <NameField {editor} {fader} title={t('nameAndColor')} />
 <TitleFields {editor} {fader} />
+<StyleField {editor} {fader} />
 {#if fader.removable}<RouteFields {editor} {fader} />{/if}
 <Section title={t('signalPath')}>
   <Segmented

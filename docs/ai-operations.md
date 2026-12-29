@@ -28,7 +28,8 @@
 - `fader.mute`：`{"id", "mute": true}`
 - `fader.add`：`{"group": 輸出, "routes": [{"source": 來源}], "name"?, "color"?: "#rrggbb"}`
   - 新增推桿。路由還不存在時會建立，並先保持靜音。
-- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "hidden"?, "locked"?, "routes"?}`
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "routes"?}`
+  - `style` 單獨指定這一支的樣式，`null` 是跟著全部推桿。可以用的樣式見 `settings.update`。
 - `fader.remove`：`{"id"}`
   - 只限 `removable` 的推桿，其他的改用 `hidden`。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`
@@ -72,6 +73,8 @@
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
   - `layout` 是總覽的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。
     - 排法由插件提供，識別碼像 `soundfader.layouts/fill`。`get_state` 帶 `settings: true` 時，`layouts` 列出目前可以選的排法、選項與可以填的值。
+  - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式和排法相同。
+    - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
   - `summaries` 是各插件的摘要 (例如取樣率) 顯示在哪裡：`{"<插件代號>":"off|lamp|group"}`。
     - `off` 不顯示，`lamp` 在指示燈旁，`group` 在群組標題。
 

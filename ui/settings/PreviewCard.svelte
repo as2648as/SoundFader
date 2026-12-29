@@ -38,8 +38,7 @@
     mute: ignore,
     solo: ignore,
     menu: ignore,
-    styleFailed: panel.styleFailed,
-    styleShown: panel.styleShown,
+    styles: panel.styleEvents,
   })
   const twoLines = $derived(channels.some(({ titleStyle }) => titleStyle === 'both'))
 </script>

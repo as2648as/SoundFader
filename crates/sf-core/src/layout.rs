@@ -52,6 +52,9 @@ pub struct Look {
     pub color: Option<String>,
     pub icon: Option<String>,
     pub title: Option<Title>,
+    /// 單獨指定的推桿樣式；沒有時跟著全部推桿。不認得的可能來自別的版本，原樣保留
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

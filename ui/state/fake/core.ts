@@ -985,7 +985,7 @@ export class FakeCore implements Connection {
       this.#joinGroup(group, id)
       return { id }
     },
-    'fader.update': ({ id, hidden, locked, routes, name, color, icon, title }) => {
+    'fader.update': ({ id, hidden, locked, routes, name, color, icon, title, style }) => {
       const { faders } = this.#state
       const fader = faders[id]
       if (!fader) throw new ApiError('notFound', id)
@@ -1003,6 +1003,7 @@ export class FakeCore implements Connection {
       if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
       if (icon !== undefined) fader.icon = icon === null ? this.#originalIcon(fader) : { builtin: icon }
       if (title !== undefined) fader.title = title
+      if (style !== undefined) fader.style = style
       if (locked !== undefined) {
         const { faders: shown } = this.#state.groups[fader.group]
         // 先存下畫面上的順序，鎖定後其他推桿才不會移動

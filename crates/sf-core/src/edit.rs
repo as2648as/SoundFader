@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_protocol::{Availability, ChannelPair, Value};
 
+use crate::arrange::is_item_id;
 use crate::catalog::RouteRequest;
 use crate::core::Core;
 use crate::layout::{
@@ -50,6 +51,8 @@ pub struct FaderPatch {
     pub icon: Option<Option<String>>,
     #[serde(deserialize_with = "written")]
     pub title: Option<Option<Title>>,
+    #[serde(deserialize_with = "written")]
+    pub style: Option<Option<String>>,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
     pub routes: Option<Vec<RouteSpec>>,
@@ -90,6 +93,7 @@ impl Core {
             color: new.color,
             icon: new.icon,
             title: None,
+            style: None,
         };
         check_look(&look)?;
         let routes = self.check_routes(&new.group, &new.routes, None)?;
@@ -214,6 +218,12 @@ impl Core {
         }
         if let Some(title) = patch.title {
             look.title = title;
+        }
+        if let Some(style) = patch.style {
+            if style.as_ref().is_some_and(|style| !is_item_id(style)) {
+                return Err(Error::Invalid("樣式要寫成 插件識別碼/代號"));
+            }
+            look.style = style;
         }
         check_look(&look)?;
 

@@ -115,7 +115,7 @@ fn 復原AI的改動_保留使用者之後的修改() {
     let music = rig.add("music", "main");
     let ai = rig.ai();
     let changes = json!({ "ops": [
-        { "method": "fader.update", "params": { "id": music, "name": "AI 取的名字", "color": "#112233" } },
+        { "method": "fader.update", "params": { "id": music, "name": "AI 取的名字", "color": "#112233", "style": "soundfader.styles/knob" } },
         { "method": "fader.set", "params": { "id": music, "db": -20 } },
         { "method": "fader.mute", "params": { "id": music, "mute": true } },
         { "method": "settings.update", "params": { "step": 3, "soloButton": false } },
@@ -135,6 +135,7 @@ fn 復原AI的改動_保留使用者之後的修改() {
     let fader = &state["faders"][&music];
     assert_eq!(fader["name"], "音樂");
     assert_ne!(fader["color"], "#112233");
+    assert_eq!(fader["style"], Json::Null);
     assert_eq!(fader["db"], -8.0);
     assert_eq!(fader["mute"], false);
     assert_eq!(state["settings"]["step"], 2.0);
