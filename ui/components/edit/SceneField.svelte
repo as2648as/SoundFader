@@ -53,6 +53,7 @@
     oninput={(name) => void editor.updateScene(scene, { name })}
   />
   <button type="button" onclick={capture}>{saved ? t('sceneSaved') : t('updateScene')}</button>
+  <button type="button" onclick={() => void editor.removeScene(scene)}>{t('removeScene')}</button>
 {/if}
 <button type="button" onclick={add}>{t('saveScene')}</button>
 <small>{t('sceneHint')}</small>

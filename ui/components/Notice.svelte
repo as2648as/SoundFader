@@ -1,12 +1,10 @@
 <script lang="ts">
   interface Props {
     text: string
-    /** 可以直接做的事，例如復原。 */
-    action?: { label: string; run: () => void }
     onclose: () => void
   }
 
-  let { text, action, onclose }: Props = $props()
+  let { text, onclose }: Props = $props()
 
   const SHOWN_MS = 6000
 
@@ -27,16 +25,7 @@
   onpointerenter={() => (held = true)}
   onpointerleave={() => (held = false)}
 >
-  <span>{text}</span>
-  {#if action}
-    <button
-      type="button"
-      onclick={() => {
-        action.run()
-        onclose()
-      }}>{action.label}</button
-    >
-  {/if}
+  {text}
 </div>
 
 <style>
@@ -45,9 +34,6 @@
     right: 10px;
     bottom: 49px;
     z-index: 15;
-    display: flex;
-    align-items: center;
-    gap: 12px;
     width: max-content;
     max-width: calc(100% - 20px);
     padding: 8px 14px;
@@ -57,10 +43,6 @@
     box-shadow: var(--popup-shadow);
     font-size: 13px;
     animation: appear 0.2s ease-out;
-  }
-
-  button {
-    flex: none;
   }
 
   @keyframes appear {

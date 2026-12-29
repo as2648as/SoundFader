@@ -1323,8 +1323,13 @@ export class FakeCore implements Connection {
     },
     'scene.remove': ({ id }) => {
       const { scenes } = this.#state
+      const plan = this.#scenes.get(id)!
       this.#state.scenes = scenes.filter((scene) => scene.id !== id)
-      return this.#undoable(() => (this.#state.scenes = scenes))
+      this.#scenes.delete(id)
+      return this.#undoable(() => {
+        this.#state.scenes = scenes
+        this.#scenes.set(id, plan)
+      })
     },
     'plugin.enable': ({ id }) => {
       const plugin = this.#state.plugins[id]

@@ -390,7 +390,7 @@ fn 視窗的步驟很多_AI還沒決定的改動仍可復原_彼此不會復原�
 }
 
 #[test]
-fn AI還沒決定的改動超過20筆_設定頁刪除的場景仍可復原() {
+fn AI還沒決定的改動超過20筆_沒有在編輯時刪除的場景仍可復原() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let music = rig.add("music", "main");

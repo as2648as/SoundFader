@@ -62,7 +62,7 @@
 ## 場景、選項與設定
 
 - `scene.add`：`{"name"}`
-  - 存下目前的音量與靜音。
+  - 存下目前的音量、靜音與插件的選項。
 - `scene.update`：`{"id", "name"?, "capture"?: true}`
   - `capture` 改存目前的狀態。
 - `scene.remove`：`{"id"}`

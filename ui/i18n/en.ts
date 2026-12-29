@@ -177,6 +177,7 @@ export const en: Messages = {
   saveScene: '＋ Save current state as a scene',
   updateScene: 'Update to current',
   sceneSaved: 'Updated',
+  removeScene: 'Delete scene',
   fontSize: 'Text size',
   bold: 'Bold',
   italic: 'Italic',

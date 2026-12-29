@@ -177,6 +177,7 @@ export const ja: Messages = {
   saveScene: '＋ 現在の状態をシーンに保存',
   updateScene: '現在の状態で更新',
   sceneSaved: '更新しました',
+  removeScene: 'シーンを削除',
   fontSize: '文字サイズ',
   bold: '太字',
   italic: '斜体',

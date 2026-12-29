@@ -177,6 +177,7 @@ export const zhTW = {
   saveScene: '＋ 把目前狀態存成場景',
   updateScene: '更新成目前狀態',
   sceneSaved: '已更新',
+  removeScene: '刪除場景',
   fontSize: '文字大小',
   bold: '粗體',
   italic: '斜體',

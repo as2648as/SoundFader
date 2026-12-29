@@ -14,7 +14,6 @@
   import General from './General.svelte'
   import Operation from './Operation.svelte'
   import PluginPage from './PluginPage.svelte'
-  import Scenes from './Scenes.svelte'
 
   interface Props {
     panel: Panel
@@ -31,12 +30,11 @@
     general: General as PageComponent,
     appearance: Appearance as PageComponent,
     operation: Operation as PageComponent,
-    scenes: Scenes as PageComponent,
     aiPage: AiAccess as PageComponent,
     about: About as PageComponent,
   } satisfies Partial<Record<MessageKey, PageComponent>>
   type Fixed = keyof typeof PAGES
-  const ABOVE: Fixed[] = ['general', 'appearance', 'operation', 'scenes']
+  const ABOVE: Fixed[] = ['general', 'appearance', 'operation']
   const BELOW: Fixed[] = ['aiPage', 'about']
   const ADD = 'addPlugin'
   /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */

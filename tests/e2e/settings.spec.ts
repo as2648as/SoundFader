@@ -161,43 +161,6 @@ test.describe('外觀預覽', () => {
   })
 })
 
-test.describe('場景', () => {
-  test('套用場景_恢復當時的音量與靜音', async ({ page, panel }) => {
-    await page.evaluate(() => void window.fakeCore.request('scene.add', { name: '日常' }))
-    await panel.slider('f1').press('Home')
-    await panel.channel('f2').getByRole('button', { name: '靜音' }).click()
-    await openSettings(page, '場景')
-    await page.getByRole('button', { name: '套用' }).click()
-    await page.keyboard.press('Escape')
-    await expect(panel.level('f1')).toHaveValue('-12.0')
-    await expect(panel.channel('f2').getByRole('button', { name: '靜音' })).toHaveAttribute('aria-pressed', 'false')
-  })
-
-  test('改名與刪除場景_刪除後可以復原', async ({ page }) => {
-    await page.evaluate(() => void window.fakeCore.request('scene.add', { name: '日常' }))
-    await openSettings(page, '場景')
-    const name = page.getByLabel('場景名稱')
-    await name.fill('夜間')
-    await name.press('Enter')
-    await name.fill('  ')
-    await name.press('Enter')
-    await expect(name).toHaveValue('夜間')
-    await page.getByRole('button', { name: '刪除 夜間' }).click()
-    await expect(page.getByText('還沒有場景。')).toBeVisible()
-    await page.getByRole('button', { name: '復原' }).click()
-    await expect(name).toHaveValue('夜間')
-  })
-
-  test('軟體離線_不能套用', async ({ page }) => {
-    await page.evaluate(() => {
-      void window.fakeCore.request('scene.add', { name: '日常' })
-      window.fakeCore.setOffline(true)
-    })
-    await openSettings(page, '場景')
-    await expect(page.getByRole('button', { name: '套用' })).toBeDisabled()
-  })
-})
-
 test.describe('插件', () => {
   test('停用插件_狀態列與面板不再顯示，重新啟用後恢復', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setWindows(true))
@@ -480,7 +443,7 @@ test.describe('插件', () => {
 })
 
 const PAGES = [
-  ...['general', 'appearance', 'operation', 'scenes', 'aiPage', 'about', 'addPlugin'],
+  ...['general', 'appearance', 'operation', 'aiPage', 'about', 'addPlugin'],
   ...['matrix', 'windows', 'soundfader.layouts', 'external'].map((plugin) => `plugin:${plugin}`),
 ]
 
@@ -489,7 +452,6 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
     await page.evaluate((to) => {
       window.panel.updateSettings({ language: to })
       window.fakeCore.setWindows(true)
-      void window.fakeCore.request('scene.add', { name: '日常' })
       window.fakeCore.setPluginState('windows', 'failed')
       Object.assign(window.fakeCore, { chosenPlugin: 'Mixer', chosenAbilities: ['device', 'layouts'] })
       void window.fakeCore.request('plugin.add', {})

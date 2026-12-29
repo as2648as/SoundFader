@@ -316,6 +316,25 @@ test.describe('場景', () => {
     await expect.poll(values).toEqual(saved)
   })
 
+  test('刪除場景_按鈕標示找不到目標，可以復原上一步；沒有按鈕使用的場景仍可選', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.request('scene.add', { name: '以前存的' }))
+    await panel.startEditing()
+    const id = await newPad(panel, '空白按鈕')
+    await add(panel, '套用場景')
+    const scene = card(panel, '套用場景')
+    const chosen = scene.getByRole('combobox').locator('option:checked')
+    await expect(chosen).toHaveText('以前存的')
+    await scene.getByRole('button', { name: '把目前狀態存成場景' }).click()
+    await expect(chosen).toHaveText('場景 2')
+    await scene.getByRole('button', { name: '刪除場景' }).click()
+    await expect(chosen).toHaveText('找不到目標')
+    await expect(scene.getByRole('combobox').locator('option')).toHaveText(['找不到目標', '以前存的'])
+    await expect(panel.pad(id)).toHaveCSS('border-style', 'dashed')
+    await page.getByRole('button', { name: '復原上一步 (Ctrl+Z)' }).click()
+    await expect(chosen).toHaveText('場景 2')
+    await expect(panel.pad(id)).toHaveCSS('border-style', 'solid')
+  })
+
   test('更新場景_改存目前的狀態；另存與改名', async ({ panel }) => {
     await panel.startEditing()
     const id = await newPad(panel, '套用場景')

@@ -177,6 +177,7 @@ export const zhCN: Messages = {
   saveScene: '＋ 把当前状态存成场景',
   updateScene: '更新成当前状态',
   sceneSaved: '已更新',
+  removeScene: '删除场景',
   fontSize: '文字大小',
   bold: '粗体',
   italic: '斜体',

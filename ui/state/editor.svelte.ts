@@ -415,4 +415,9 @@ export class Editor {
   updateScene(id: string, change: { name?: string; capture?: true }) {
     return this.run(this.host.request('scene.update', { id, ...change }))
   }
+
+  /** 使用它的按鈕留著，標示找不到目標；可以復原上一步。 */
+  removeScene(id: string) {
+    return this.run(this.host.request('scene.remove', { id }))
+  }
 }
