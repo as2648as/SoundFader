@@ -204,9 +204,9 @@ export function resultProblem(plugin: LayoutPlugin, input: Input, result: Result
   return problemOf(input, result) ?? (plugin.edit?.move === 'free' ? null : orderProblem(input, result))
 }
 
-/** 傳入凍結的內容，改到就會拋出錯誤。 */
+/** 傳入凍結的內容，改到就會拋出錯誤。已經凍結的裡面也凍結過了，不必再看。 */
 function frozen<T>(value: T): T {
-  if (value !== null && typeof value === 'object') {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.values(value).forEach(frozen)
     Object.freeze(value)
   }
@@ -241,10 +241,11 @@ function problems(cases: Case[], check: (input: Input) => string | null): string
 
 const arrange = (plugin: LayoutPlugin, input: Input) => resultProblem(plugin, input, plugin.arrange(input))
 
-function actionProblem(plugin: LayoutPlugin, input: Input, action: Action): string | null {
+/** `copy` 和 `input` 內容相同，但不是同一個物件。 */
+function actionProblem(plugin: LayoutPlugin, input: Input, copy: Input, action: Action): string | null {
   try {
     const change = runChange(plugin, input, action)
-    if (!isSame(plugin.change!(json(input), action), plugin.change!(input, action))) return '再執行一次的結果不同'
+    if (!isSame(plugin.change!(copy, action), plugin.change!(input, action))) return '再執行一次的結果不同'
     return arrange(plugin, frozen(applied(plugin, input, change)))
   } catch (error) {
     return String(error)
@@ -305,8 +306,9 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
       if (!plugin.change) return []
       const few = fewCases(plugin)
       return problems([...few, ...few.slice(0, 20).flatMap((one) => brokenCases(plugin, one))], (input) => {
+        const copy = frozen(json(input))
         for (const action of actionsFor(plugin, input)) {
-          const problem = actionProblem(plugin, input, frozen(action))
+          const problem = actionProblem(plugin, input, copy, frozen(action))
           if (problem) return `${JSON.stringify(action)} ${problem}`
         }
         return null

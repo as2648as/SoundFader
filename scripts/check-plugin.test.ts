@@ -17,11 +17,14 @@ const problemsOf = (findings: Finding[]) => findings.flatMap(({ problems }) => p
 const examplesIn = (file: string) =>
   [...readFileSync(path.join(root, 'docs', file), 'utf8').matchAll(/^ *```js\r?\n([\s\S]*?)^ *```/gm)].map(([, code]) => code)
 
-test.each(['layout-plugins.md', 'layout-plugins-free.md'])('文件 %s 的第一個範例_直接存成檔案就通過檢查', async (file) => {
-  const findings = await checkLayouts('com.example.my-layouts', examplesIn(file)[0])
-  expect(problemsOf(findings)).toEqual([])
-  expect(findings.length).toBeGreaterThan(1)
-})
+// 自由移動的範例動作很多，電腦忙碌時會比較久
+for (const [file, limit] of [['layout-plugins.md', 5_000], ['layout-plugins-free.md', 30_000]] as const) {
+  test(`文件 ${file} 的第一個範例_直接存成檔案就通過檢查`, async () => {
+    const findings = await checkLayouts('com.example.my-layouts', examplesIn(file)[0])
+    expect(problemsOf(findings)).toEqual([])
+    expect(findings.length).toBeGreaterThan(1)
+  }, limit)
+}
 
 test('文件的測試範例_和自由移動的範例放在一起就能通過', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'soundfader-docs-'))

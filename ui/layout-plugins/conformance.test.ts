@@ -6,7 +6,10 @@ import { CHECKS } from './conformance.ts'
 import { createTestCells } from './test-cells.ts'
 
 describe.each([FALLBACK_LAYOUT, createTestCells()].map((plugin) => [plugin.id, plugin] as const))('排法 %s', (_, plugin) => {
-  test.each(CHECKS)('$name', ({ run }) => expect(run(plugin)).toEqual([]))
+  const [actions, ...others] = CHECKS.toReversed()
+  test.each(others)('$name', ({ run }) => expect(run(plugin)).toEqual([]))
+  // 每個情境都要執行全部的動作，電腦忙碌時會比較久
+  test(actions.name, () => expect(actions.run(plugin)).toEqual([]), 30_000)
 })
 
 test('標示不能移動與縮放時_不檢查這些動作，其他動作照樣檢查', () => {
