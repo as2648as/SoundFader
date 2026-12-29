@@ -87,7 +87,7 @@
         settings.align,
         settings.soloButton,
         editor.active,
-        group && [group.id, group.name, group.hidden, group.titleOptions, group.channels.map((c) => [c.title, c.titleStyle, c.missing, c.style.id, c.styleOptions])],
+        group && [group.id, group.name, group.hidden, group.titleOptions, group.channels.map((c) => [c.title, c.titleStyle, c.missing, c.style.id, c.styleOptions, panel.styleEvents.isReady(c.style)])],
       ]),
   )
 

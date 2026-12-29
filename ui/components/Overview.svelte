@@ -144,7 +144,14 @@
         group.name,
         group.titleOptions,
         steadyFaders(group),
-        group.channels.map(({ title, titleStyle, missing, style, styleOptions }) => [title, titleStyle, missing, style.id, styleOptions]),
+        group.channels.map(({ title, titleStyle, missing, style, styleOptions }) => [
+          title,
+          titleStyle,
+          missing,
+          style.id,
+          styleOptions,
+          panel.styleEvents.isReady(style),
+        ]),
       ]),
     ]),
   )

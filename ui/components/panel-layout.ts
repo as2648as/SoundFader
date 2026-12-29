@@ -54,10 +54,11 @@ export function fitTitles(view: HTMLElement) {
 function measureRow(row: HTMLElement) {
   const middle = (element: HTMLElement) => element.getBoundingClientRect().top + element.offsetHeight / 2
   const title = row.querySelector<HTMLElement>('[data-title]')
-  const fader = row.querySelector<HTMLElement>('[role=slider]')!
+  // 外部的樣式第一次使用前要先準備，這時還沒有內容
+  const fader = row.querySelector<HTMLElement>('[role=slider]')
   return {
     oneLine: !title || Math.abs(middle(title) - middle(row)) < 4,
-    faderWidth: getComputedStyle(fader).getPropertyValue('--drag-length') ? Infinity : fader.offsetWidth,
+    faderWidth: !fader || getComputedStyle(fader).getPropertyValue('--drag-length') ? Infinity : fader.offsetWidth,
     rowWidth: row.offsetWidth,
   }
 }
