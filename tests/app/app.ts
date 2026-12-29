@@ -32,6 +32,12 @@ function freePort(): Promise<number> {
   })
 }
 
+/**
+ * 視窗縮在系統匣時，WebView2 每秒只更新一次畫面，每次點擊都要等一兩秒，整個測試容易超過時限。
+ * 不限制更新率，操作就和視窗開著時一樣快。
+ */
+const BROWSER_ARGS = '--disable-frame-rate-limit --disable-gpu-vsync'
+
 /** 一份設定與一組插件；可以重複開啟。 */
 export class World {
   readonly data: string
@@ -91,7 +97,7 @@ export class World {
     const child = spawn(
       program,
       ['--tray', '--data', this.data, '--plugins', this.#plugins, '--matrix-port', String(this.#port)],
-      { stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debug}` } },
+      { stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${debug} ${BROWSER_ARGS}` } },
     )
     const browser = await until(
       () => chromium.connectOverCDP(`http://127.0.0.1:${debug}`).catch(() => null),
