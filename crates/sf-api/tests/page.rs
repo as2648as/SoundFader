@@ -202,15 +202,10 @@ fn 舊存檔的摘要位置_轉成要不要顯示小工具() {
     let shown = json!({ (format!("{MIXER}/summary")): false });
     let both = json!({ "summaries": { (MIXER): "lamp" }, "widgets": shown });
     assert_eq!(widgets(both), shown);
-    // 更早沒有分插件，只有 Matrix 有摘要
-    for (place, on) in [("statusBar", true), ("group", true), ("off", false)] {
-        let expected = json!({ "soundfader.matrix/summary": on });
-        assert_eq!(widgets(json!({ "engineInfo": place })), expected, "{place}");
-    }
     // 沒有選過，或內容壞掉
     for broken in [
         json!({}),
-        json!({ "summaries": 3, "engineInfo": null }),
+        json!({ "summaries": 3 }),
         json!({ "summaries": { "Bad Id": "lamp" } }),
     ] {
         assert_eq!(widgets(broken), json!({}));

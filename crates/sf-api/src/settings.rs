@@ -59,8 +59,6 @@ const BARS: [&str; 3] = [
 
 /// 插件回報的摘要也是小工具，代號固定是這個
 const SUMMARY_WIDGET: &str = "summary";
-/// 舊存檔的摘要沒有分插件，那時只有它提供
-const MATRIX: &str = "soundfader.matrix";
 const MAX_WIDGETS: usize = 256;
 
 /// 排法、樣式或小工具的選項寫成 JSON 的長度，各自全部加起來
@@ -99,11 +97,9 @@ pub struct Settings {
     /// 狀態列的小工具要不要顯示；沒有選過的都顯示
     pub widgets: BTreeMap<String, bool>,
     pub widget_options: Options,
-    /// 舊存檔的摘要位置：每個插件各一個，以及更早沒有分插件的。開啟時轉成小工具後就移除
+    /// 舊存檔的摘要位置，每個插件各一個。開啟時轉成小工具後就移除
     #[serde(skip_serializing)]
     summaries: Json,
-    #[serde(skip_serializing)]
-    engine_info: Json,
 
     pub background: Background,
     pub mica_blur: u8,
@@ -180,7 +176,6 @@ impl Default for Settings {
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
             summaries: Json::Null,
-            engine_info: Json::Null,
             background: Background::Mica,
             mica_blur: 60,
             acrylic_transparency: 35,
@@ -384,11 +379,7 @@ impl Settings {
     /// 摘要以前分成不顯示、指示燈旁與輸出標題，現在是小工具，只分顯示與不顯示。
     fn convert_summaries(&mut self) {
         let summaries = std::mem::take(&mut self.summaries);
-        let engine_info = std::mem::take(&mut self.engine_info);
-        let old = summaries.as_object().into_iter().flatten();
-        let old = old.map(|(plugin, place)| (plugin.as_str(), place));
-        let oldest = (!engine_info.is_null()).then_some((MATRIX, &engine_info));
-        for (plugin, place) in old.chain(oldest) {
+        for (plugin, place) in summaries.as_object().into_iter().flatten() {
             let id = format!("{plugin}/{SUMMARY_WIDGET}");
             if is_item_id(&id) {
                 self.widgets.entry(id).or_insert(place != "off");
