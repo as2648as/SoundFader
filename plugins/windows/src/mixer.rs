@@ -579,10 +579,13 @@ impl<A: Audio> Mixer<A> {
             self.refresh_sessions(&id);
         }
         self.refresh_defaults();
-        for state in old {
-            for removed in state.sessions {
-                self.strand(removed.session);
-            }
+        self.strand_all(old);
+    }
+
+    /// 裝置不再列出時，記下仍被指定到它的程式。
+    fn strand_all(&mut self, removed: Vec<DeviceState>) {
+        for state in removed.into_iter().flat_map(|device| device.sessions) {
+            self.strand(state.session);
         }
     }
 
@@ -691,9 +694,16 @@ impl<A: Audio> Mixer<A> {
     /// 到期限還沒重新連線的程式不再等；之後才連線的會收到通知。
     fn finish_rebuild(&mut self, id: &str) {
         self.rebuilding.remove(id);
+        if self.audio.device_status(id).is_none() {
+            // 繼續列出的話，會一直顯示重建前的音量
+            eprintln!("裝置 {id} 一直讀不到，不再列出，等下一次通知再試");
+            let is_gone = |state: &mut DeviceState| state.device.id == id;
+            let removed = self.devices.extract_if(.., is_gone).collect();
+            self.strand_all(removed);
+            return;
+        }
         self.refresh_spatial(id);
         let Some(state) = self.device_mut(id) else {
-            eprintln!("裝置 {id} 一直讀不到，等下一次通知再試");
             return;
         };
         let ended: Vec<SessionState> = state

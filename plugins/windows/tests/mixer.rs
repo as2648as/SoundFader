@@ -1221,6 +1221,37 @@ fn 裝置一直讀不到_試幾次後只等通知且重建的通知到時恢復(
     assert_eq!(world.list().groups.len(), 2);
 }
 
+/// 例如音訊服務停止：繼續列出的話，會一直顯示停止前的音量。
+#[test]
+fn 使用中的裝置一直讀不到_重試期間保留而試完就不列出_恢復後再出現() {
+    let mut world = World::new(FakeWindows::default());
+    let before = world.list();
+    world.rebuild(SPEAKERS, 100, Some(Event::DeviceReset(SPEAKERS.into())));
+    world.messages();
+    world.run(5000);
+    assert_eq!(world.list().groups.len(), 2);
+    assert_eq!(world.places().len(), 2);
+    world.run(5000);
+    assert_eq!(world.list().groups.len(), 1);
+    assert_eq!(world.places(), []);
+    assert_eq!(world.notifications("changed").len(), 1);
+    assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))).len(), 1);
+    assert_eq!(world.mixer.next_deadline(), None);
+
+    world.windows().stale.clear();
+    world.signal(Event::DeviceReset(SPEAKERS.into()));
+    world.reconnect(SPEAKERS, 10, "browser.exe", false);
+    world.reconnect(SPEAKERS, 20, "chat.exe", false);
+    let after = world.list();
+    let ids = |catalog: &Catalog| {
+        let faders = catalog.faders.iter();
+        faders.map(|fader| fader.id.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(after.groups.len(), 2);
+    assert_eq!(ids(&after), ids(&before));
+    assert_eq!(world.windows().writes, [""; 0]);
+}
+
 #[test]
 fn 程式很久才重新連線_期限後先移除且連線時補上() {
     let mut world = World::new(FakeWindows::default());
