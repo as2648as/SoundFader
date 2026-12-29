@@ -44,10 +44,10 @@ export const painted = (page: Page) =>
   page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
 /** 排法面板。 */
-export const layoutsPopup = (page: Page) => page.getByRole('group', { name: '排法', exact: true })
+export const layoutsPopup = (page: Page) => page.getByRole('group', { name: '排法與推桿樣式' })
 
 export async function openLayouts(page: Page) {
-  await page.getByRole('button', { name: '排法與選項' }).click()
+  await page.getByRole('button', { name: '排法與推桿樣式' }).click()
   return layoutsPopup(page)
 }
 

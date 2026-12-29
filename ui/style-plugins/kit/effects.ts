@@ -1,5 +1,13 @@
 import type { Attachment } from 'svelte/attachments'
-import type { Meter, Option } from '../api.ts'
+import type { Meter, Preview, StyleOption } from '../api.ts'
+
+/** 看得出特效差別的狀態；用了 {@link EFFECTS} 時放進 `previews`。 */
+export const ALERTS: Preview = {
+  key: 'alerts',
+  name: { en: 'Muted + clipping', 'zh-TW': '靜音與過載', 'zh-CN': '静音与过载', ja: 'ミュートと過大' },
+  fader: { muted: true },
+  master: { sound: 3 },
+}
 
 /** 狀態特效的選項，每種樣式共用同樣的三級。不論選哪一級，過載與靜音都要看得出來。 */
 export const EFFECTS = {
@@ -7,6 +15,7 @@ export const EFFECTS = {
   label: { en: 'Status effects', 'zh-TW': '狀態特效', 'zh-CN': '状态特效', ja: '状態エフェクト' },
   type: 'choice',
   default: 'full',
+  preview: ALERTS.key,
   choices: [
     {
       value: 'full',
@@ -39,7 +48,7 @@ export const EFFECTS = {
       },
     },
   ],
-} satisfies Option
+} satisfies StyleOption
 
 const BREATHE_MS = 1800
 

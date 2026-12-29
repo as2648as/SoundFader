@@ -36,12 +36,17 @@ function readLayout(plugin: string, value: unknown): Layout {
   return { ...own, ...readView(where, value) }
 }
 
-function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'folds'> {
-  const { mount, folds } = value
+function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'folds' | 'faders'> {
+  const { mount, folds, faders } = value
   if (typeof mount !== 'function') fail(`${where}的 mount 要是函式`)
   if (folds !== undefined && folds !== true) fail(`${where}的 folds 只能是 true`)
+  if (faders !== undefined && faders !== 'own') fail(`${where}的 faders 只能是 own`)
   const view = value as unknown as ReadyView
-  return { ...(folds === true && { folds }), mount: (target, props, onerror) => view.mount(target, props, onerror) }
+  return {
+    ...(folds === true && { folds }),
+    ...(faders === 'own' && { faders }),
+    mount: (target, props, onerror) => view.mount(target, props, onerror),
+  }
 }
 
 type Arranged = Pick<LayoutPlugin, 'edit' | 'look' | 'select' | 'arrange' | 'change'>

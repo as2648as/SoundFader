@@ -10,7 +10,7 @@
   import HiddenList from './HiddenList.svelte'
   import InfoRows from './InfoRows.svelte'
   import PluginOptions from './PluginOptions.svelte'
-  import StyleChoices from './StyleChoices.svelte'
+  import StyleSection from './StyleSection.svelte'
 
   let { panel, plugin }: { panel: Panel; plugin: Plugin } = $props()
 
@@ -130,7 +130,7 @@
         onoption={panel.setLayoutOption}
       />
     {/if}
-    {#if styles.length > 0}<StyleChoices {panel} {styles} />{/if}
+    {#if styles.length > 0}<StyleSection {panel} {styles} />{/if}
   {/if}
   <HiddenList items={hiddenItems(panel, plugin.id)} />
   {#if plugin.enabled}

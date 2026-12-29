@@ -61,6 +61,8 @@
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
+  /** 設定要停在哪個插件的頁面；從齒輪開啟時沒有。 */
+  let settingsPlugin = $state<string>()
   /** 排不出來、已經改用備援的排法。 */
   let failedLayout = $state.raw<Layout | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
@@ -221,7 +223,14 @@
   /** 編輯到一半也可以開設定，回來時照原本的樣子繼續。 */
   function toggleSettings() {
     close()
+    settingsPlugin = undefined
     inSettings = !inSettings
+  }
+
+  function openPluginPage(plugin: string) {
+    close()
+    settingsPlugin = plugin
+    inSettings = true
   }
 
   /** 展開折疊的群組後會重新排列，排好才知道要捲到哪裡。 */
@@ -299,7 +308,7 @@
     {#if settings.firstRun}
       <SetupView {panel} />
     {:else if inSettings}
-      <SettingsView {panel} {scenery} onback={toggleSettings} ontour={startTour} />
+      <SettingsView {panel} {scenery} plugin={settingsPlugin} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
     {/if}
@@ -364,6 +373,7 @@
         }}
       />
     {:else if popup?.kind === 'layout'}
+      {const styleSource = $derived(panel.styleSource)}
       <LayoutPopover
         layouts={panel.layouts}
         layout={panel.layout}
@@ -376,6 +386,10 @@
         onoption={panel.setLayoutOption}
         onaction={(action) => panel.actOnLayout?.(action)}
         editing={panel.editor.active}
+        styles={panel.usesStyles ? panel.styles : undefined}
+        style={panel.style.id}
+        onstyle={panel.chooseStyle}
+        onstyleoptions={styleSource === null ? undefined : () => openPluginPage(styleSource)}
       />
     {:else if popup?.kind === 'messages'}
       <MessageCenter

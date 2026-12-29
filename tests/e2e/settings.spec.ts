@@ -120,9 +120,17 @@ test('在插件頁更改輸出位置_回到面板就換了擺法', async ({ page
   await expect(page.getByRole('tablist', { name: '選擇輸出' })).not.toHaveAttribute('aria-orientation', 'vertical')
 })
 
-test.describe('外觀預覽', () => {
+test('外觀頁_只有視窗背景、輔助色、標題與獨奏按鈕', async ({ page }) => {
+  await openSettings(page, '外觀')
+  const pane = page.getByRole('tabpanel')
+  await expect(pane.getByRole('heading', { level: 3 })).toHaveText(['視窗背景', '輔助色', '標題'])
+  await expect(pane.getByRole('checkbox')).toHaveCount(1)
+  await expect(pane.getByRole('button', { name: '預覽' })).toHaveCount(0)
+})
+
+test.describe('樣式的預覽', () => {
   test('更改推桿帽與刻度_預覽立即跟著變', async ({ page, panel }) => {
-    await openSettings(page, '外觀')
+    await openSettings(page, '基本樣式')
     const cap = panel.slider('f1').first().locator('.cap')
     const before = await cap.evaluate((element) => getComputedStyle(element).height)
     await page.getByRole('button', { name: '細光線' }).click()
@@ -135,7 +143,7 @@ test.describe('外觀預覽', () => {
   })
 
   test('更改狀態特效_預覽切到靜音與過載，實際的推桿不變', async ({ page, panel }) => {
-    await openSettings(page, '外觀')
+    await openSettings(page, '基本樣式')
     const master = panel.channel('dac').first()
     await expect(master).not.toHaveAttribute('data-overload')
     await page.getByRole('button', { name: '簡約' }).click()
@@ -152,7 +160,7 @@ test.describe('外觀預覽', () => {
 
   test('窄視窗捲到最下面_預覽仍在上方且只有橫向推桿', async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 640 })
-    await openSettings(page, '外觀')
+    await openSettings(page, '基本樣式')
     await page.getByRole('button', { name: '簡約' }).scrollIntoViewIfNeeded()
     await expect(page.getByRole('button', { name: '預覽' })).toBeInViewport()
     await expect(page.locator('.strips')).toBeHidden()
@@ -316,7 +324,7 @@ test.describe('插件', () => {
     await expect(pane.locator('.layouts')).toHaveCount(0)
   })
 
-  test('插件頁的樣式_列出它提供的並標示使用中，選項和外觀頁改的是同一份設定', async ({ page, panel }) => {
+  test('插件頁的樣式_列出它提供的並標示使用中，選項與預覽跟著換', async ({ page, panel }) => {
     await openSettings(page, '基本樣式')
     const pane = page.getByRole('tabpanel')
     await expect(pane).toContainText('內建 · 樣式')
@@ -329,15 +337,13 @@ test.describe('插件', () => {
     await pane.getByRole('group', { name: '狀態特效' }).getByRole('button', { name: '關' }).click()
     await expect(pane).toContainText('過載時只有音量表變紅。')
     await page.getByRole('tab', { name: '外觀' }).click()
+    await page.getByRole('tab', { name: '基本樣式' }).click()
     await expect(pane.getByRole('button', { name: '旋鈕' })).toHaveAttribute('aria-pressed', 'true')
     await expect(pane.getByRole('group', { name: '狀態特效' }).getByRole('button', { name: '關' })).toHaveAttribute('aria-pressed', 'true')
 
     // 停用後推桿改用備用的樣式，仍然可以操作；設定保留
-    await page.getByRole('tab', { name: '基本樣式' }).click()
     await pane.getByLabel('啟用').click()
     await expect(styles).toHaveCount(0)
-    await page.getByRole('tab', { name: '外觀' }).click()
-    await expect(pane).toContainText('目前沒有可用的樣式')
     await page.keyboard.press('Escape')
     await panel.slider('f1').press('ArrowUp')
     await expect.poll(() => panel.coreLevel('f1')).toBe(-11)

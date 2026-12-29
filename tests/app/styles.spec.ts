@@ -18,8 +18,9 @@ const sheets = (page: Page, name: string) =>
     `.${name}`,
   )
 
+/** 外部插件的名稱和它提供的樣式相同。 */
 async function chooseStyle(page: Page, name: string) {
-  await page.getByRole('tab', { name: '外觀' }).click()
+  await page.getByRole('tab', { name }).click()
   await page.getByRole('group', { name: '推桿樣式' }).getByRole('button', { name }).click()
 }
 
@@ -30,7 +31,7 @@ test('內建樣式_從插件資料夾載入並沿用舊版的設定，樣式表�
   await app.page.locator('[data-channel] .body > .row').first().waitFor()
   expect(await sheets(app.page, 'row')).toBe(1)
   await expect(app.page.locator('[data-channel] .ticks')).toHaveCount(0)
-  await openPlugin(app.page, '外觀')
+  await openPlugin(app.page, '基本樣式')
   const styles = app.page.getByRole('group', { name: '推桿樣式' })
   await expect(styles.getByRole('button', { name: '分開' })).toHaveAttribute('aria-pressed', 'true')
   await expect(app.page.getByLabel('顯示刻度')).not.toBeChecked()

@@ -147,7 +147,7 @@
    - 檢查用電腦已有的 Edge 或 WebView2 實際畫出來，內容見「檢查的項目」。
    - 完成後的結果：顯示「結果：樣式可以使用」。
 
-5. 在 SoundFader 的「設定 → 加入插件」選擇這個資料夾並啟用，再從插件的頁面或「外觀」選用。單獨替一支推桿指定時，從推桿的右鍵選單選擇。
+5. 在 SoundFader 的「設定 → 加入插件」選擇這個資料夾並啟用，再從插件的頁面或右下角的排法面板選用。單獨替一支推桿指定時，在編輯版面的側欄選擇。
    - 修改後要重新打包、停用插件，再重新加入。
 
 同一個插件可以同時提供裝置、排法與樣式，例如 `plugins/demo/`。其中一種失敗時，另外的照常使用。
@@ -158,13 +158,33 @@
 |---|---|
 | `id` | 小寫英數與連字號，最多 32 個字，在同一個插件裡不重複。存檔用「插件的 `id`/樣式的 `id`」找回樣式與選項，兩者發布後都不可更改 |
 | `name` | 至少要有英文，其他語言沒寫時改用英文 |
-| `options` | 選項，格式和[排法](layout-plugins.md)的「排法的欄位」相同。沒有選項時不寫 |
+| `options` | 選項，格式和[排法](layout-plugins.md) 的「排法的欄位」相同，另外可以寫 `preview`。沒有選項時不寫 |
+| `previews` | 插件頁的預覽可以切換的狀態，見「預覽的狀態」。沒寫時只有「正常」 |
 | `size` | 需要多大，見「大小」 |
 | `component` | Svelte 元件 |
 
 - 每個選擇可以加上 `note`，選中時顯示在下方。
-- 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，外觀頁的預覽會切換到靜音與過載。
+- 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，預覽要切換到靜音與過載，所以同時把 `ALERTS` 放進 `previews`。
 - 選項由使用同一種樣式的推桿共用，每種樣式各記一份。
+
+### 預覽的狀態
+
+插件頁用一支推桿和一支總輸出預覽目前的樣式。除了「正常」以外要能看哪些狀態，由樣式宣告：
+
+```ts
+previews: [
+  { key: 'loud', name: { en: 'Clipping', 'zh-TW': '過載' }, master: { sound: 3 } },
+],
+options: [
+  { key: 'glow', label: { en: 'Glow' }, type: 'toggle', default: true, preview: 'loud' },
+],
+```
+
+- `fader` 與 `master` 只寫要改變的部分：`muted`、`soloed`、`disabled`、`idle`、`absent`、`db` 與 `sound`。
+- `db` 是推桿的位置，`sound` 是音量表的高度，單位都是 dB。
+- `sound` 超過 0 就是過載，沒寫時沒有聲音。
+- 選項的 `preview` 是改變它時要切換到哪個狀態，內容是 `previews` 的 `key`。
+- 預覽不會改變真的音量。
 
 ## 元件收到的內容
 
@@ -280,7 +300,7 @@
 |---|---|
 | `Title.svelte` | 名稱與圖示，包含標題設定、空間不足時只留圖示與兩行高 |
 | `Meter.svelte` | 綠、黃、紅漸層的音量表，可以分成各聲道 |
-| `effects.ts` | 狀態特效的選項 `EFFECTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
+| `effects.ts` | 狀態特效的選項 `EFFECTS` 與它的預覽狀態 `ALERTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
 | `bar-size.ts` | 內建直條的 `size` |
 
 不使用 `Title.svelte` 時，要自己依 `channel.titleStyle` 與 `channel.icon` 決定顯示圖示或名稱。
@@ -301,4 +321,4 @@
 
 1. 建立 `plugins/styles/<代號>/`，寫好元件與大小，並加到 `plugins/styles/styles.ts` 的清單。
 2. 執行 `pnpm check`。內建的每一種樣式都會做合格測試，並比對每一種操作的結果。
-3. 外觀頁多一個選擇，基準圖要重新產生，做法見[開發說明](development.md)的「介面」。
+3. 排法面板與插件頁多一個選擇，基準圖要重新產生，做法見[開發說明](development.md)的「介面」。

@@ -93,8 +93,8 @@
     class="more"
     data-opens="layout"
     aria-expanded={open}
-    title={t('layoutsAndOptions')}
-    aria-label={t('layoutsAndOptions')}
+    title={t('layoutsAndStyles')}
+    aria-label={t('layoutsAndStyles')}
     onclick={onopen}
   >
     <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>

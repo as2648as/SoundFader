@@ -93,21 +93,64 @@ test('停用外部樣式_換回預設樣式並移除樣式表，重新啟用後�
   expect(await sheets()).toBe(1)
 })
 
-test('在外觀頁選外部樣式與它的選項_預覽跟著變，選項各樣式分開記住', async ({ page, panel }) => {
+test('在各自的插件頁選外部樣式與它的選項_預覽跟著變，選項各樣式分開記住', async ({ page, panel }) => {
   await use(page, await buildNeon(), 'neon')
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
-  await page.getByRole('tab', { name: '外觀' }).click()
+  await page.getByRole('tab', { name: 'Demo' }).click()
   const styles = page.getByRole('group', { name: '推桿樣式' })
+  await expect(styles.getByRole('button')).toHaveText(['Neon'])
   await expect(styles.getByRole('button', { name: 'Neon' })).toHaveAttribute('aria-pressed', 'true')
   await expect(panel.frame('f1').first()).toHaveCSS('border-color', NEON)
-  await expect(page.getByRole('heading', { name: '推桿帽' })).toHaveCount(0)
+  // 沒有宣告預覽的狀態，只有「正常」，不必切換
+  await expect(page.getByRole('group', { name: '預覽' })).toHaveCount(0)
   await page.getByLabel('Breaks').check()
+  await page.getByRole('tab', { name: '基本樣式' }).click()
+  await expect(styles.locator('[aria-pressed=true]')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '預覽' })).toHaveCount(0)
   await styles.getByRole('button', { name: '音量表在內' }).click()
   await expect(panel.channel('f1').locator('.cap').first()).toBeVisible()
   await expect(page.getByRole('heading', { name: '推桿帽' })).toBeVisible()
   const { style, styleOptions } = (await panel.core()).settings
   expect(style).toBe(INSIDE)
   expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
+})
+
+test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自己切換，不影響真的音量', async ({ page, panel }) => {
+  const label = (name: string) => `{ en: '${name}' }`
+  const style = plainStyle().replace(
+    'size:',
+    `options: [
+      { key: 'lit', label: ${label('Lit')}, type: 'toggle', default: false, preview: 'loud' },
+      { key: 'calm', label: ${label('Calm')}, type: 'toggle', default: false },
+    ],
+    previews: [
+      { key: 'loud', name: ${label('Loud')}, fader: { sound: 3, db: -20 }, master: { muted: true } },
+      { key: 'gone', name: ${label('Gone')}, fader: { absent: true } },
+    ],
+    size:`,
+  )
+  await use(page, styleModule(style), 'plain')
+  const before = (await panel.core()).faders
+  await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  await page.getByRole('tab', { name: 'Demo' }).click()
+  const states = page.getByRole('group', { name: '預覽' })
+  await expect(states.getByRole('button')).toHaveText(['正常', 'Loud', 'Gone'])
+  await page.getByLabel('Calm').check()
+  await expect(states.getByRole('button', { name: '正常' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByLabel('Lit').check()
+  await expect(states.getByRole('button', { name: 'Loud' })).toHaveAttribute('aria-pressed', 'true')
+  const [fader, master] = [panel.channel('f1').first(), panel.channel('dac').first()]
+  await expect(fader).toHaveAttribute('data-overload')
+  await expect(master).not.toHaveAttribute('data-overload')
+  await expect(fader.locator('[data-level-input]')).toHaveValue('-20.0')
+  const mute = (of: typeof fader) => of.getByRole('button', { name: '靜音', includeHidden: true })
+  await expect(mute(fader)).toHaveAttribute('aria-pressed', 'false')
+  await expect(mute(master)).toHaveAttribute('aria-pressed', 'true')
+  await states.getByRole('button', { name: 'Gone' }).press('Enter')
+  await expect(fader).not.toHaveAttribute('data-overload')
+  expect((await panel.core()).faders).toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect(panel.channel('f1')).not.toHaveAttribute('data-overload')
 })
 
 test('編輯版面時_外部樣式的無障礙資訊也標示不能操作，離開後恢復', async ({ page, panel }) => {

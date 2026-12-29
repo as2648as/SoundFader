@@ -26,6 +26,8 @@ export interface ViewLayout {
   actions?: ActionItem[]
   /** `own`：自訂按鈕區由排法用 `pads` 零件放；沒寫時主程式放在下方。 */
   pads?: 'own'
+  /** `own`：推桿的外觀由排法自己畫，不用使用者選的推桿樣式；寫了排法面板就不列出推桿樣式。 */
+  faders?: 'own'
   /** 會依 `folded` 顯示輸出；寫了右鍵選單才有折疊與展開，跳到折疊的輸出時也會先展開。 */
   folds?: true
   /** 也可以匯出 `reveal` 與 `act`，見 {@link MountedView}。 */

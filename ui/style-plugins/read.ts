@@ -1,6 +1,6 @@
 /** 讀取插件的樣式檔案：先檢查宣告的內容與大小，主程式之後就不必再判斷。 */
 import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject } from '../layout-plugins/declared.ts'
-import type { Place, ReadyStyle, Shape, SizeRange } from './api.ts'
+import type { Place, Preview, ReadyStyle, Shape, SizeRange, StyleOption } from './api.ts'
 
 const MAX_STYLES = 32
 /** 按鈕不小於這個值，整支推桿也不可能更小；太大時一支就佔滿畫面。 */
@@ -27,21 +27,49 @@ function checkSize(where: string, shape: Shape, size: unknown): asserts size is 
   if (natural[0] < min[0] || natural[1] < min[1]) fail(`${name}的 natural 不能比 min 小`)
 }
 
+const FLAGS = ['muted', 'soloed', 'disabled', 'idle', 'absent']
+const NUMBERS = ['db', 'sound']
+
+function checkPreviewState(where: string, state: unknown) {
+  if (!isObject(state)) fail(`${where}要是物件`)
+  for (const [name, value] of Object.entries(state)) {
+    if (FLAGS.includes(name) ? typeof value !== 'boolean' : !(NUMBERS.includes(name) && Number.isFinite(value))) {
+      fail(`${where}的 ${name} 不正確；可以寫 ${FLAGS.join('、')} (true 或 false) 與 ${NUMBERS.join('、')} (數字)`)
+    }
+  }
+}
+
+function checkPreviews(where: string, previews: unknown, options: StyleOption[]) {
+  if (!Array.isArray(previews)) fail(`${where}的 previews 要是陣列`)
+  for (const preview of previews as unknown[]) {
+    if (!isObject(preview) || typeof preview.key !== 'string' || !CODE.test(preview.key)) fail(`${where}的 previews 的 key ${CODE_RULE}`)
+    const name = `${where}的預覽 ${preview.key} `
+    checkText(`${name}的 name `, preview.name)
+    for (const one of ['fader', 'master']) if (preview[one] !== undefined) checkPreviewState(`${name}的 ${one} `, preview[one])
+  }
+  const keys = new Set((previews as Preview[]).map(({ key }) => key))
+  if (keys.size !== previews.length) fail(`${where}的預覽 key 重複`)
+  for (const { key, preview } of options) {
+    if (preview !== undefined && !keys.has(preview)) fail(`${where}的選項 ${key} 的 preview 沒有宣告在 previews`)
+  }
+}
+
 function readStyle(plugin: string, value: unknown): ReadyStyle {
   if (!isObject(value)) fail('匯出的陣列裡有不是樣式的內容')
-  const { api, id, name, options = [], size, mount } = value
+  const { api, id, name, options = [], previews = [], size, mount } = value
   if (typeof id !== 'string' || !CODE.test(id)) fail(`代號「${String(id)}」${CODE_RULE}`)
   const where = `樣式 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
   checkOptions(where, options)
+  checkPreviews(where, previews, options)
   if (typeof size !== 'function') fail(`${where}沒有 size`)
   if (typeof mount !== 'function') fail(`${where}沒有 mount，要用 pnpm build:styles 建置`)
   const style = value as unknown as ReadyStyle
   for (const shape of SHAPES) checkSize(where, shape, style.size(shape))
   return {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name, options })) as ReadyStyle),
+    ...(JSON.parse(JSON.stringify({ api, name, options, previews })) as ReadyStyle),
     id: `${plugin}/${id}`,
     size: (shape) => style.size(shape),
     mount: (target, props, onerror) => style.mount(target, props, onerror),

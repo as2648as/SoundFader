@@ -33,7 +33,7 @@ export const settingsEn = {
   showSolo: 'Show solo button (S)',
   preview: 'Preview',
   previewNormal: 'Normal',
-  previewOverload: 'Muted + clipping',
+  optionsAndPreview: 'Options and preview',
   chooseImage: 'Choose image…',
   imageFit: 'Fit',
   fitFill: 'Fill',

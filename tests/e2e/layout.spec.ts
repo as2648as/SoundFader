@@ -255,7 +255,7 @@ test('只用鍵盤_能走到每一種操作', async ({ page }) => {
     )
   }
   const channel = ['slider', '麥克風', '麥克風 dB', '麥克風 靜音', '麥克風 獨奏']
-  const others = ['tab', '所有輸出靜音', '填滿空間', '橫向', '排法與選項', '編輯版面', '設定', '訊息']
+  const others = ['tab', '所有輸出靜音', '填滿空間', '橫向', '排法與推桿樣式', '編輯版面', '設定', '訊息']
   for (const target of [...channel, ...others]) expect([...reached]).toContain(target)
 })
 

@@ -33,7 +33,7 @@ export const settingsZhCN = {
   showSolo: '显示独奏按钮 (S)',
   preview: '预览',
   previewNormal: '正常',
-  previewOverload: '静音与过载',
+  optionsAndPreview: '选项与预览',
   chooseImage: '选择图片…',
   imageFit: '显示方式',
   fitFill: '填满窗口',

@@ -34,7 +34,7 @@ export const settingsZhTW = {
   showSolo: '顯示獨奏按鈕 (S)',
   preview: '預覽',
   previewNormal: '正常',
-  previewOverload: '靜音與過載',
+  optionsAndPreview: '選項與預覽',
   chooseImage: '選擇圖片…',
   imageFit: '顯示方式',
   fitFill: '填滿視窗',

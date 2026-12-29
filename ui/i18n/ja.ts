@@ -25,7 +25,7 @@ export const ja: Messages = {
   checklistHint: 'チェックした項目がメニューに表示されます。すべてのデバイスに適用されます',
   customOption: 'カスタム',
   switchLayout: '配置を切り替え',
-  layoutsAndOptions: '配置とオプション',
+  layoutsAndStyles: '配置とフェーダーのスタイル',
   pinHint: '星：下のバーに固定',
   pinLayout: '下のバーに固定',
   pinLayoutNamed: '{name}：下のバーに固定',

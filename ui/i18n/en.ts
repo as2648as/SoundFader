@@ -25,7 +25,7 @@ export const en: Messages = {
   checklistHint: 'Checked items appear in the menu, on every device',
   customOption: 'Custom',
   switchLayout: 'Switch layout',
-  layoutsAndOptions: 'Layouts and options',
+  layoutsAndStyles: 'Layouts and fader styles',
   pinHint: 'Star: pin to the bar below',
   pinLayout: 'Pin to the bar below',
   pinLayoutNamed: '{name}: pin to the bar below',

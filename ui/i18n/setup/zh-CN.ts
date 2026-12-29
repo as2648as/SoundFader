@@ -33,7 +33,7 @@ export const setupZhCN = {
   'tour.outputs': '切换输出',
   'tour.outputs.body': '每个扬声器、耳机各有一组推子，从这里切换。',
   'tour.view': '一次看全部',
-  'tour.view.body': '切换主画面的排法，例如一次看一个输出或全部一起看。旁边的箭头有完整的排法与选项。',
+  'tour.view.body': '切换主画面的排法，例如一次看一个输出或全部一起看。旁边的箭头有完整的排法、选项与推子样式。',
   'tour.edit': '编辑布局',
   'tour.edit.body': '添加推子与按钮、改名、换顺序，都从这里开始。',
   'tour.edit.empty': '面板还是空的，从这里添加推子与按钮。',

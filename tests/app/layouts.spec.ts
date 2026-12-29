@@ -8,8 +8,8 @@ test.afterEach(() => world.close())
 
 /** 排法面板裡，每一種排法的按鈕。 */
 async function openLayouts(page: Page) {
-  await page.getByRole('button', { name: '排法與選項' }).click()
-  return page.getByRole('group', { name: '排法', exact: true }).locator('.layouts .layout')
+  await page.getByRole('button', { name: '排法與推桿樣式' }).click()
+  return page.getByRole('group', { name: '排法與推桿樣式' }).locator('.layouts .layout')
 }
 
 /** 用名稱選，等它出現在清單裡：剛啟用的插件還在載入時，清單裡只有內建的。 */

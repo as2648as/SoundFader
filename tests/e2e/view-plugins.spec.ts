@@ -445,6 +445,16 @@ test.describe('從別的地方叫出來', () => {
     await expect(page.locator('body')).toHaveAttribute('data-acted', 'tidy undefined')
     await expect(panel.channel('f1')).toBeVisible()
   })
+
+  test('排法宣告推桿自己畫_面板不列推桿樣式；沒有宣告的照樣列出', async ({ page }) => {
+    await openWithViews(page, plainView({ more: "faders: 'own'," }), plainView({ id: 'shared', name: 'Shared' }))
+    const popup = await openLayouts(page)
+    const styles = popup.getByRole('group', { name: '推桿樣式' })
+    await expect(popup.getByRole('button', { name: 'Shared', exact: true })).toBeVisible()
+    await expect(styles).toHaveCount(0)
+    await popup.getByRole('button', { name: 'Shared', exact: true }).click()
+    await expect(styles).toBeVisible()
+  })
 })
 
 test.describe('排法出錯', () => {

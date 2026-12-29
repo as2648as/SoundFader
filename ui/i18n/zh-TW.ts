@@ -25,7 +25,7 @@ export const zhTW = {
   checklistHint: '勾選的會出現在選單，所有裝置都套用',
   customOption: '自訂',
   switchLayout: '切換排法',
-  layoutsAndOptions: '排法與選項',
+  layoutsAndStyles: '排法與推桿樣式',
   pinHint: '星號：釘選到下方',
   pinLayout: '釘選到下方',
   pinLayoutNamed: '{name}：釘選到下方',

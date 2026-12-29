@@ -33,7 +33,7 @@ export const settingsJa = {
   showSolo: 'ソロボタンを表示 (S)',
   preview: 'プレビュー',
   previewNormal: '通常',
-  previewOverload: 'ミュートと過大',
+  optionsAndPreview: 'オプションとプレビュー',
   chooseImage: '画像を選択…',
   imageFit: '表示方法',
   fitFill: '全体に広げる',

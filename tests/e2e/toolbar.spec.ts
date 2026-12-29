@@ -42,7 +42,7 @@ async function problems(page: Page) {
 
 test('第一次使用_方向、兩個釘選的排法、排法面板、編輯、設定與訊息依序排列', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 })
-  expect(await labels(page)).toEqual(['直向', '橫向', '單一輸出', '填滿空間', '排法與選項', '編輯版面', '設定', '訊息'])
+  expect(await labels(page)).toEqual(['直向', '橫向', '單一輸出', '填滿空間', '排法與推桿樣式', '編輯版面', '設定', '訊息'])
   await expect(pin(page, '單一輸出')).toHaveAttribute('aria-pressed', 'true')
   await expect(pin(page, '填滿空間')).toHaveAttribute('aria-pressed', 'false')
   await expect(direction(page, '直向')).toHaveAttribute('aria-pressed', 'true')
@@ -91,9 +91,9 @@ test('每種內建排法各自記住方向、高度與對齊_切換後與重新�
 
 test('用鍵盤釘選與取消_工具列立即改變並存檔；目前的排法取消釘選後仍看得到，切走才消失', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 })
-  await page.getByRole('button', { name: '排法與選項' }).focus()
+  await page.getByRole('button', { name: '排法與推桿樣式' }).focus()
   await page.keyboard.press('Enter')
-  const popup = page.getByRole('group', { name: '排法', exact: true })
+  const popup = page.getByRole('group', { name: '排法與推桿樣式' })
   await expect(popup.locator('.layout')).toHaveText(NAMES)
   const star = (name: string) => popup.getByRole('button', { name: `${name}：釘選到下方` })
   await expect(star('單一輸出')).toHaveAttribute('aria-pressed', 'true')
@@ -126,6 +126,32 @@ test('排法面板_顯示提供的插件，選項只列出目前有作用的', a
   await expect(popup.getByRole('slider', { name: '推桿高度' })).toHaveAttribute('max', '110')
   await popup.getByRole('button', { name: '自由網格', exact: true }).click()
   await expect(popup.getByRole('slider', { name: '推桿高度' })).toHaveCount(0)
+})
+
+test('在排法面板換推桿樣式_立即套用而且面板不關，「選項與預覽」開到提供它的插件頁', async ({ panel, page }) => {
+  await page.setViewportSize({ width: 1180, height: 800 })
+  const popup = await openLayouts(page)
+  const styles = popup.getByRole('group', { name: '推桿樣式' })
+  await expect(styles.getByRole('button')).toHaveText(['音量表在內', '分開', '音量表為主', '旋鈕'])
+  await expect(styles.getByRole('button', { name: '音量表在內' })).toHaveAttribute('aria-pressed', 'true')
+  await styles.getByRole('button', { name: '旋鈕' }).press('Enter')
+  await expect(panel.channel('f1').locator('.dial')).toBeVisible()
+  await expect(styles.getByRole('button', { name: '旋鈕' })).toHaveAttribute('aria-pressed', 'true')
+  expect((await settings(page)).style).toBe('soundfader.styles/knob')
+  await popup.getByRole('button', { name: '選項與預覽' }).press('Enter')
+  await expect(page.getByRole('heading', { name: '基本樣式', level: 2 })).toBeVisible()
+  await expect(page.getByRole('group', { name: '預覽' })).toBeVisible()
+  // 從齒輪開啟時仍是「一般」
+  await page.keyboard.press('Escape')
+  await page.locator('footer').getByRole('button', { name: '設定' }).click()
+  await expect(page.getByRole('heading', { name: '一般', level: 2 })).toBeVisible()
+})
+
+test('沒有可用的樣式_面板說明原因，也沒有地方可以開', async ({ page }) => {
+  await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.styles' }))
+  const popup = await openLayouts(page)
+  await expect(popup).toContainText('目前沒有可用的樣式')
+  await expect(popup.getByRole('button', { name: '選項與預覽' })).toHaveCount(0)
 })
 
 for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {

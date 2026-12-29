@@ -1,7 +1,7 @@
 /** 內建的推桿樣式，依畫面上的順序。新增一種時寫好元件並加到這裡，寫法見 docs/style-plugins.md。 */
 import type { FaderStyle } from '../../ui/style-plugins/api.ts'
 import { barSize } from '../../ui/style-plugins/kit/bar-size.ts'
-import { EFFECTS } from '../../ui/style-plugins/kit/effects.ts'
+import { ALERTS, EFFECTS } from '../../ui/style-plugins/kit/effects.ts'
 import Beside from './bar/Beside.svelte'
 import Inside from './bar/Inside.svelte'
 import MeterFirst from './bar/MeterFirst.svelte'
@@ -15,6 +15,7 @@ export default [
     id: 'inside',
     name: { en: 'Meter inside', 'zh-TW': '音量表在內', 'zh-CN': '电平表在内', ja: 'メーター内蔵' },
     options: BAR_OPTIONS,
+    previews: [ALERTS],
     size: barSize,
     component: Inside,
   },
@@ -23,6 +24,7 @@ export default [
     id: 'beside',
     name: { en: 'Separate', 'zh-TW': '分開', 'zh-CN': '分开', ja: '分離' },
     options: BAR_OPTIONS,
+    previews: [ALERTS],
     size: barSize,
     component: Beside,
   },
@@ -31,6 +33,7 @@ export default [
     id: 'meter',
     name: { en: 'Meter first', 'zh-TW': '音量表為主', 'zh-CN': '电平表为主', ja: 'メーター主体' },
     options: METER_OPTIONS,
+    previews: [ALERTS],
     size: barSize,
     component: MeterFirst,
   },
@@ -39,6 +42,7 @@ export default [
     id: 'knob',
     name: { en: 'Knob', 'zh-TW': '旋鈕', 'zh-CN': '旋钮', ja: 'ノブ' },
     options: [EFFECTS],
+    previews: [ALERTS],
     size: knobSize,
     component: Knob,
   },

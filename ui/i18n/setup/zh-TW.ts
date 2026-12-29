@@ -34,7 +34,7 @@ export const setupZhTW = {
   'tour.outputs': '切換輸出',
   'tour.outputs.body': '每個喇叭、耳機各有一組推桿，從這裡切換。',
   'tour.view': '一次看全部',
-  'tour.view.body': '切換主畫面的排法，例如一次看一個輸出或全部一起看。旁邊的箭頭有完整的排法與選項。',
+  'tour.view.body': '切換主畫面的排法，例如一次看一個輸出或全部一起看。旁邊的箭頭有完整的排法、選項與推桿樣式。',
   'tour.edit': '編輯版面',
   'tour.edit.body': '新增推桿與按鈕、改名、換順序，都從這裡開始。',
   'tour.edit.empty': '面板還是空的，從這裡新增推桿與按鈕。',

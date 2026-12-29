@@ -31,6 +31,9 @@ test.each<[string, unknown, string]>([
   ['只有橫向的大小不正確', { ...style, size: ({ horizontal }: { horizontal: boolean }) => (horizontal ? { min: [50] } : style.size({} as never)) }, '"horizontal":true'],
   ['預設值不在選項裡', { ...style, ...choice({ default: 'b' }) }, 'default'],
   ['說明不是多語言的文字', { ...style, ...choice({ choices: [{ value: 'a', label: { en: 'A' }, note: 'A' }] }) }, 'note'],
+  ['選項要預覽的狀態沒有宣告', { ...style, ...choice({ preview: 'loud' }) }, 'preview'],
+  ['預覽的狀態寫了不認得的內容', { ...style, previews: [{ key: 'loud', name: { en: 'Loud' }, master: { overload: true } }] }, 'overload'],
+  ['預覽的代號重複', { ...style, previews: [{ key: 'loud', name: { en: 'Loud' } }, { key: 'loud', name: { en: 'Loud' } }] }, '重複'],
 ])('%s_說明原因並且不使用', (_, value, reason) => {
   expect(() => readStyles('com.example.a', { default: [value] })).toThrow(reason)
 })

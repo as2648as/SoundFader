@@ -48,6 +48,7 @@ test.each<[string, unknown, string]>([
   ['同時有 arrange 與 mount', { default: [{ ...cells, ...view }] }, '只能有一個'],
   ['mount 不是函式', { default: [{ ...view, mount: 'x' }] }, 'mount'],
   ['pads 不認得', { default: [{ ...view, pads: 'top' }] }, 'pads'],
+  ['faders 不認得', { default: [{ ...view, faders: true }] }, 'faders'],
   ['自己畫的排法動作的代號重複', { default: [{ ...view, actions: [{ key: 'a', label: { en: 'A' }, scope: 'group' }, { key: 'a', label: { en: 'A' }, scope: 'group' }] }] }, '重複'],
   ['沒有預設匯出', { layouts: [cells] }, 'export default'],
   ['代號有大寫', { default: [{ ...cells, id: 'Grid' }] }, '小寫'],

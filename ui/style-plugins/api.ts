@@ -14,11 +14,37 @@ export interface FaderStyle {
   /** 小寫英數與連字號，存檔用，發布後不可更改。 */
   id: string
   name: Text
-  /** 主程式依宣告畫出選項；格式和排法相同。 */
-  options?: Option[]
+  /** 主程式依宣告畫出選項；格式和排法相同，另外可以寫 `preview`。 */
+  options?: StyleOption[]
+  /** 插件頁的預覽可以切換的狀態，接在「正常」後面；沒寫時只有「正常」。 */
+  previews?: Preview[]
   /** 需要多大。只能依傳入的內容計算，排列群組時會執行很多次。 */
   size(shape: Shape): SizeRange
   component: Component<FaderStyleProps>
+}
+
+/** `preview`：改這個選項時，預覽切到哪一個狀態；內容是 `previews` 的 `key`。 */
+export type StyleOption = Option & { preview?: string }
+
+/** 預覽是一支推桿和一支總輸出。這裡只寫要改變的部分，不影響實際的音量。 */
+export interface Preview {
+  /** 小寫英數與連字號，在同一種樣式裡不重複。 */
+  key: string
+  name: Text
+  fader?: PreviewState
+  master?: PreviewState
+}
+
+export interface PreviewState {
+  muted?: boolean
+  soloed?: boolean
+  disabled?: boolean
+  idle?: boolean
+  absent?: boolean
+  /** 推桿設在幾 dB。 */
+  db?: number
+  /** 音量表固定在幾 dB，超過 0 就是過載；沒寫時沒有聲音。 */
+  sound?: number
 }
 
 /**

@@ -17,12 +17,14 @@
   interface Props {
     panel: Panel
     scenery: Scenery
+    /** 開啟時停在這個插件的頁面；沒有時是「一般」。 */
+    plugin?: string
     onback: () => void
     /** 重看使用教學。 */
     ontour: () => void
   }
 
-  let { panel, scenery, onback, ontour }: Props = $props()
+  let { panel, scenery, plugin: opened, onback, ontour }: Props = $props()
 
   type PageComponent = Component<{ panel: Panel; scenery: Scenery; ontour: () => void }>
   const PAGES = {
@@ -48,7 +50,9 @@
   )
   const names = $derived([...ABOVE, ...plugins.map(({ id }) => pageOf(id)), ADD, ...BELOW])
 
-  let chosen = $state<string>('general')
+  // 只決定一開始在哪一頁
+  // svelte-ignore state_referenced_locally
+  let chosen = $state<string>(opened === undefined ? 'general' : pageOf(opened))
   // 正在看的插件被移除時，停在「加入插件」
   const page = $derived(names.includes(chosen) ? chosen : ADD)
   const plugin = $derived(plugins.find(({ id }) => pageOf(id) === page))
@@ -109,7 +113,7 @@
   </nav>
   {#key page}
     <div class="pane scroll" role="tabpanel" aria-label={title}>
-      <div class={['content', { wide: page === 'appearance' }]}>
+      <div class="content">
         <h2>{title}</h2>
         {#if plugin}
           <PluginPage {panel} {plugin} />
@@ -210,7 +214,7 @@
   .content {
     max-width: 560px;
 
-    &.wide {
+    &:has(:global([data-wide])) {
       max-width: 720px;
     }
 

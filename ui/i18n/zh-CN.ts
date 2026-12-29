@@ -25,7 +25,7 @@ export const zhCN: Messages = {
   checklistHint: '勾选的会出现在菜单，所有设备都适用',
   customOption: '自定义',
   switchLayout: '切换排法',
-  layoutsAndOptions: '排法与选项',
+  layoutsAndStyles: '排法与推子样式',
   pinHint: '星号：固定到下方',
   pinLayout: '固定到下方',
   pinLayoutNamed: '{name}：固定到下方',
