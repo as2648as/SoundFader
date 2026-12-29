@@ -21,6 +21,7 @@ export const ja: Messages = {
   notPlaying: '再生していません',
   levelHint: '−60～+12 dB を入力',
   pressAgain: 'もう一度押して確定',
+  pressAgainFor: 'もう一度押すと「{name}」を確定します',
   checklistHint: 'チェックした項目がメニューに表示されます。すべてのデバイスに適用されます',
   customOption: 'カスタム',
   switchLayout: '配置を切り替え',

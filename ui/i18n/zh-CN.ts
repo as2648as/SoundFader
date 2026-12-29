@@ -21,6 +21,7 @@ export const zhCN: Messages = {
   notPlaying: '当前没有播放',
   levelHint: '输入 −60 到 +12 dB',
   pressAgain: '再按一次确认',
+  pressAgainFor: '再按一次确认“{name}”',
   checklistHint: '勾选的会出现在菜单，所有设备都适用',
   customOption: '自定义',
   switchLayout: '切换排法',

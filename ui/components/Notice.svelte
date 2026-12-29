@@ -1,19 +1,19 @@
 <script lang="ts">
   interface Props {
     text: string
+    /** 顯示多久 (毫秒)。 */
+    lasts?: number
     onclose: () => void
   }
 
-  let { text, onclose }: Props = $props()
-
-  const SHOWN_MS = 6000
+  let { text, lasts = 6000, onclose }: Props = $props()
 
   /** 滑鼠指著時不收起。 */
   let held = $state(false)
 
   $effect(() => {
     if (held) return
-    const timer = setTimeout(onclose, SHOWN_MS)
+    const timer = setTimeout(onclose, lasts)
     return () => clearTimeout(timer)
   })
 </script>

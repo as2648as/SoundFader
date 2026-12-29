@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import Backdrop from './components/Backdrop.svelte'
+  import { CONFIRM_MS } from './components/confirming.svelte.ts'
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
   import { dialogs } from './components/base/dialogs.svelte.ts'
@@ -391,6 +392,12 @@
 
     {#if panel.quiet}
       <!-- 等結束後再說明 -->
+    {:else if panel.waitingAgain !== null}
+      <Notice
+        text={t('pressAgainFor', { name: panel.waitingAgain })}
+        lasts={CONFIRM_MS}
+        onclose={() => (panel.waitingAgain = null)}
+      />
     {:else if panel.editor.undoProblem}
       <Notice
         text={t(`undoStep.${panel.editor.undoProblem}`)}

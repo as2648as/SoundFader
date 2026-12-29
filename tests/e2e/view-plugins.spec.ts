@@ -121,6 +121,38 @@ test.describe('不用 Svelte 寫的排法', () => {
     expect([settings.layoutOptions['external/plain'], layoutShared['external/plain']]).toEqual([{ wide: false }, { pinned: ['f1'] }])
   })
 
+  test('選項、指令與場景_列出可以操作的項目，執行後畫面跟著變', async ({ panel, page }) => {
+    await page.evaluate(async () => {
+      window.fakeCore.setWindows(true)
+      await window.fakeCore.request('scene.add', { name: '會議' })
+    })
+    const option = async (id: string) => (await read(page, 'options')).find((one) => one.id === id)!
+    const groups = await read(page, 'groups')
+    const ws = groups.find(({ id }) => id === 'ws')!
+    expect([ws.badges, ws.options]).toEqual([['windows/default'], ['windows/spatial-ws']])
+    expect(await option('windows/default')).toMatchObject({ shortName: '預設', value: 'ws', disabled: false, targets: [], source: { name: 'Windows' } })
+    expect((await option('windows/spatial-ws')).items[0]).toMatchObject({ id: 'off', off: true })
+
+    await page.evaluate(() => window.viewHost.run({ type: 'option', option: 'windows/default', item: 'ws2' }))
+    await expect.poll(async () => (await option('windows/default')).value).toBe('ws2')
+    await panel.level('f1').fill('-30')
+    await panel.level('f1').press('Enter')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-30)
+    const [scene] = await read(page, 'scenes')
+    expect(scene.name).toBe('會議')
+    await page.evaluate((id) => window.viewHost.run({ type: 'scene', scene: id }), scene.id)
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-12)
+
+    const [command] = await read(page, 'commands')
+    const restart = () => page.evaluate((id) => window.viewHost.run({ type: 'command', command: id }), command.id)
+    await restart()
+    await expect(page.getByRole('status').filter({ hasText: `再按一次確認「${command.name}」` })).toBeVisible()
+    expect(await page.evaluate(() => window.fakeCore.commands)).toEqual([])
+    await restart()
+    expect(await page.evaluate(() => window.fakeCore.commands)).toEqual([command.id])
+    await expect(page.getByRole('status').filter({ hasText: '再按一次' })).toHaveCount(0)
+  })
+
   test('編輯版面時折疊、換順序與存資料_都可以逐步復原', async ({ panel, page }) => {
     const step = async (run: () => void) => {
       await page.evaluate(() => window.panel.editor.startStep())

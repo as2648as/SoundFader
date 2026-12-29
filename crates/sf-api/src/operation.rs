@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
-use sf_core::{Id, Key, NewFader, Pad, PadPlace, RouteRequest};
+use sf_core::{Action, Id, Key, NewFader, Pad, PadPlace, RouteRequest};
 use sf_protocol::{Ability, Db, SettingValues};
 
 use crate::meters::MeterFormat;
@@ -154,6 +154,8 @@ operations! {
     }
     "message.dismiss" Window MessageDismiss { id: String }
     "message.clear" Window MessageClear {}
+    // 排法等在畫面裡執行的插件要做的事，格式和按鈕的動作相同
+    "action.run" Window ActionRun { action: Action }
     "plugin.restart" Window PluginRestart { id: String }
     "plugin.add" Window PluginAdd {}
     "plugin.remove" Window PluginRemove { id: String }

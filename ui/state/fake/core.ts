@@ -1289,6 +1289,26 @@ export class FakeCore implements Connection {
       this.commands.push(id)
       return { status: 'done' }
     },
+    'action.run': ({ action }) => {
+      const { options, commands } = this.#state
+      if (action.type === 'option') {
+        if (!options[action.option]?.items.some(({ id }) => id === action.item)) throw new ApiError('notFound', action.item)
+        return this.#methods['option.set']({ id: action.option, item: action.item })
+      }
+      if (action.type === 'command') {
+        const command = commands[action.command]
+        if (!command) throw new ApiError('notFound', action.command)
+        if (command.risky && this.#armed !== command.id) {
+          this.#arm(command.id)
+          return { status: 'confirm' }
+        }
+        this.#armed = null
+        return this.#methods['command.run']({ id: command.id })
+      }
+      if (this.#isBroken(action)) throw new ApiError('notFound', '')
+      this.#assign(this.#plan([action]))
+      return { status: 'done' }
+    },
     'message.read': ({ ids }) => {
       for (const message of Object.values(this.#state.messages)) {
         if (!ids || ids.includes(message.id)) message.read = true

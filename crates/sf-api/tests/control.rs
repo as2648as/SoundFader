@@ -188,6 +188,10 @@ fn 只能在視窗操作的項目_外部連線一律拒絕() {
         ("plugin.enable", json!({ "id": "test.external" })),
         ("plugin.restart", json!({ "id": MIXER })),
         ("command.run", json!({ "id": format!("{MIXER}/restart") })),
+        (
+            "action.run",
+            json!({ "action": { "type": "mute", "target": { "type": "masters" }, "value": "on" } }),
+        ),
     ] {
         let error = rig.call(ai, method, params).unwrap_err();
         assert_eq!(error.code, ErrorCode::LocalOnly, "{method}");
@@ -203,6 +207,113 @@ fn 有風險的指令_再按一次才執行() {
     assert!(rig.software[MIXER].log.is_empty());
     assert_eq!(rig.run("command.run", command)["status"], "done");
     assert_eq!(rig.software[MIXER].log, ["restart"]);
+}
+
+#[test]
+fn 執行一個動作_格式和按鈕相同_結果也和按鈕相同() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    rig.start(APPS);
+    let mic = rig.add("mic", "main");
+    let night = format!("{APPS}/night");
+    let effect = format!("{APPS}/effect");
+    let target = json!({ "type": "faders", "ids": [mic] });
+    let scene = rig.run("scene.add", json!({ "name": "原本" }))["id"].clone();
+    for action in [
+        json!({ "type": "volume", "target": target, "db": -20 }),
+        json!({ "type": "adjust", "target": target, "by": 3 }),
+        json!({ "type": "mute", "target": target, "value": "toggle" }),
+        json!({ "type": "switch", "switch": night, "value": "toggle" }),
+        json!({ "type": "option", "option": effect, "item": "hall" }),
+    ] {
+        let result = rig.run("action.run", json!({ "action": action }));
+        assert_eq!(result, json!({ "status": "done" }), "{action}");
+    }
+    let state = rig.state();
+    let fader = &state["faders"][&mic];
+    assert_eq!(
+        (&fader["db"], &fader["mute"]),
+        (&json!(-17.0), &json!(true))
+    );
+    assert_eq!(state["switches"][&night]["on"], true);
+    assert_eq!(state["options"][&effect]["value"], "hall");
+
+    rig.run(
+        "action.run",
+        json!({ "action": { "type": "scene", "scene": scene } }),
+    );
+    let state = rig.state();
+    assert_eq!(state["faders"][&mic]["db"], -12.0);
+    assert_eq!(state["faders"][&mic]["mute"], false);
+    assert_eq!(state["options"][&effect]["value"], "off");
+}
+
+#[test]
+fn 執行有風險的動作_再執行一次才算確認() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let run = |command: &str| {
+        let command = format!("{MIXER}/{command}");
+        json!({ "action": { "type": "command", "command": command } })
+    };
+    assert_eq!(rig.run("action.run", run("restart"))["status"], "confirm");
+    // 中間執行了別的，要重新確認
+    assert_eq!(rig.run("action.run", run("tap"))["status"], "done");
+    rig.time.ticks += 3_000;
+    assert_eq!(rig.run("action.run", run("restart"))["status"], "confirm");
+    assert_eq!(rig.software[MIXER].log, ["tap"]);
+    assert_eq!(rig.run("action.run", run("restart"))["status"], "done");
+    assert_eq!(rig.software[MIXER].log, ["tap", "restart"]);
+}
+
+#[test]
+fn 執行做不到的動作_回報原因_什麼都不改變() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let before = rig.state();
+    let faders = |ids: Json| json!({ "type": "faders", "ids": ids });
+    for (action, code) in [
+        (
+            json!({ "type": "scene", "scene": "s9" }),
+            ErrorCode::NotFound,
+        ),
+        (
+            json!({ "type": "command", "command": format!("{MIXER}/nothing") }),
+            ErrorCode::NotFound,
+        ),
+        (
+            json!({ "type": "volume", "target": faders(json!(["f99"])), "db": 0 }),
+            ErrorCode::NotFound,
+        ),
+        (
+            json!({ "type": "adjust", "target": faders(json!([mic])), "by": 99 }),
+            ErrorCode::InvalidParams,
+        ),
+        (
+            json!({ "type": "press", "pad": "p1" }),
+            ErrorCode::InvalidParams,
+        ),
+    ] {
+        let error = rig.call(rig.window, "action.run", json!({ "action": action }));
+        assert_eq!(error.unwrap_err().code, code, "{action}");
+    }
+    assert_eq!(rig.state(), before);
+
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.refused.insert("mic>main.mute".to_owned());
+    rig.run(
+        "action.run",
+        json!({ "action": { "type": "mute", "target": faders(json!([mic])), "value": "on" } }),
+    );
+    assert_eq!(rig.messages("fader.failed").len(), 1);
+    rig.status(MIXER, sf_protocol::Connection::Offline);
+    let error = rig.call(
+        rig.window,
+        "action.run",
+        json!({ "action": { "type": "mute", "target": { "type": "masters" }, "value": "on" } }),
+    );
+    assert_eq!(error.unwrap_err().code, ErrorCode::Offline);
 }
 
 #[test]

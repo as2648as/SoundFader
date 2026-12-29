@@ -5,7 +5,9 @@ import { createSheet } from '../plugin-modules/sheet.ts'
 import type { Layout, LayoutPlugin } from './api.ts'
 import type { Host, HostState, ReadyView, ViewLayout } from './view.ts'
 
-const STATES = ['language', 'groups', 'selected', 'faders', 'pads', 'editing', 'data'] as const satisfies (keyof HostState)[]
+const STATES = [
+  'language', 'groups', 'selected', 'faders', 'pads', 'options', 'switches', 'commands', 'scenes', 'editing', 'data',
+] as const satisfies (keyof HostState)[]
 
 /** 會改變的一個值；每一項分開，改變時只更新用到它的地方。 */
 function changing<T>(initial: T) {

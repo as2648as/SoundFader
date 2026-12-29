@@ -1,5 +1,5 @@
 /** 和核心相同：超過這段時間沒有再按，就要重新開始。 */
-const CONFIRM_MS = 3000
+export const CONFIRM_MS = 3000
 
 /** 記住哪個項目正在等待再按一次確認，時間到自動取消。 */
 export class Confirming {

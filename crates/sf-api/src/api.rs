@@ -875,6 +875,9 @@ impl Api {
                 json!({})
             }
             Operation::CommandRun { id } => press_result(core.run_command(by, &id, time.ticks)?),
+            Operation::ActionRun { action } => {
+                press_result(core.run_action(by, &action, time.ticks)?)
+            }
 
             Operation::MessageRead { ids } => {
                 self.messages.read(ids.as_deref());

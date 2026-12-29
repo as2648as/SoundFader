@@ -15,6 +15,7 @@ import type { ReadyStyle } from '../style-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
 import {
   hasDevice,
+  type Action as PadAction,
   type ApiIcon,
   type Changed,
   type Collections,
@@ -870,6 +871,25 @@ export class Panel {
     this.#send(this.#request('pad.choose', { id, option }))
   }
 
+  /** 有風險的動作在等使用者再按一次；內容是它的名稱。 */
+  waitingAgain = $state<string | null>(null)
+
+  /** 執行排法要求的動作，格式和按鈕的動作相同；不正確的不執行。 */
+  async runAction(action: PadAction) {
+    let copy: PadAction
+    try {
+      // 和其他操作一起送出，不能因為它不能轉成 JSON 就全部失敗
+      copy = JSON.parse(JSON.stringify(action)) as PadAction
+    } catch (error) {
+      console.warn('動作的格式不正確', error)
+      return
+    }
+    const status = await this.#confirmable('action.run', { action: copy })
+    const { options, commands } = this.#data
+    const risky = copy.type === 'option' ? options[copy.option] : copy.type === 'command' ? commands[copy.command] : undefined
+    this.waitingAgain = status === 'confirm' && risky ? this.#texts.say(risky.name) : null
+  }
+
   // ---- 右鍵選單 ----
 
   #optionsOf(id: string): Option[] {
@@ -1230,7 +1250,7 @@ export class Panel {
   }
 
   /** 送出可能要再按一次確認的操作。失敗時核心會用訊息說明。 */
-  async #confirmable<M extends 'option.set' | 'command.run' | 'message.act'>(
+  async #confirmable<M extends 'option.set' | 'command.run' | 'action.run' | 'message.act'>(
     method: M,
     params: Params<M>,
   ): Promise<Pressed['status']> {

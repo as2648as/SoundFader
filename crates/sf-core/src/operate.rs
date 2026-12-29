@@ -4,7 +4,7 @@ use sf_protocol::{Db, Value};
 
 use crate::core::{Arm, Core, Engaged, Kept, SETTLE_OPTION_MS};
 use crate::level::{add, from_user};
-use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift};
+use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, check_step};
 use crate::plugin::Cause;
 use crate::{Change, Error, Key};
 
@@ -249,6 +249,42 @@ impl Core {
             return Ok(Pressed::Confirm);
         }
         self.push_command(key, None);
+        Ok(Pressed::Done)
+    }
+
+    /// 執行一個動作，格式和按鈕相同。
+    ///
+    /// 選項、開關、指令與場景走各自的操作，權限與再按一次確認才會相同。
+    pub fn run_action(&mut self, by: By, action: &Action, now: u64) -> Result<Pressed, Error> {
+        match action {
+            Action::Scene { scene } => self.apply_scene(by, scene, now)?,
+            Action::Option { option, item } => return self.set_option(by, option, item, now),
+            Action::Switch { switch, value } => {
+                let is_on = self.tuning(switch).value == Some(Value::Switch(true));
+                self.set_switch(by, switch, value.resolve(is_on))?;
+            }
+            Action::Command { command } => return self.run_command(by, command, now),
+            Action::Mute { .. } | Action::Volume { .. } | Action::Adjust { .. } => {
+                if let Action::Adjust { by, .. } = action {
+                    check_step(*by)?;
+                }
+                let hits = self.hits(std::slice::from_ref(action));
+                let first = hits
+                    .first()
+                    .ok_or_else(|| Error::NotFound("找不到對象".to_owned()))?;
+                self.guard(by, &hits)?;
+                // 有一支可以操作就執行，其他的略過
+                let is_operable = |hit: &Hit| self.operable(&hit.prop, by).is_ok();
+                if !hits.iter().any(is_operable) {
+                    self.operable(&first.prop, by)?;
+                }
+                for Hit { prop, shift } in hits {
+                    if self.operable(&prop, by).is_ok() {
+                        self.adjust(&prop, &shift);
+                    }
+                }
+            }
+        }
         Ok(Pressed::Done)
     }
 

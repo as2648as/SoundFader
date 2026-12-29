@@ -203,9 +203,7 @@ impl Pad {
                         if self.mode == Mode::Multi {
                             return Err(Error::Invalid("增減音量不能放在「多選項」"));
                         }
-                        if !(-60.0..=60.0).contains(by) {
-                            return Err(Error::Invalid("增減音量要在 −60 到 60 dB 之間"));
-                        }
+                        check_step(*by)?;
                     }
                     _ => {}
                 }
@@ -219,6 +217,15 @@ impl Pad {
             && other.x < self.x + self.w
             && self.y < other.y + other.h
             && other.y < self.y + self.h
+    }
+}
+
+/// 一次增減多少音量。
+pub(crate) fn check_step(by: f64) -> Result<(), Error> {
+    if (-60.0..=60.0).contains(&by) {
+        Ok(())
+    } else {
+        Err(Error::Invalid("增減音量要在 −60 到 60 dB 之間"))
     }
 }
 

@@ -8,7 +8,7 @@
   import { channelIds } from '../output.ts'
   import type { Popups, ViewEvents } from './events.svelte.ts'
   import { createHost } from './host.svelte.ts'
-  import { reuse, stateOf } from './state.ts'
+  import { reuse, runnableOf, stateOf } from './state.ts'
 
   interface Props {
     panel: Panel
@@ -54,6 +54,7 @@
           groups: panel.groups,
           selected: panel.selectedGroup?.id ?? null,
           pads: panel.pads,
+          runnable: runnableOf(panel.snapshot, panel.say),
           editing: { active: panel.editor.active, selected: selection },
           data: panel.sharedOf(view.id),
           soloButton: panel.settings.soloButton,

@@ -112,6 +112,18 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     get pads() {
       return state().pads
     },
+    get options() {
+      return state().options
+    },
+    get switches() {
+      return state().switches
+    },
+    get commands() {
+      return state().commands
+    },
+    get scenes() {
+      return state().scenes
+    },
     get editing() {
       return state().editing
     },
@@ -146,6 +158,10 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     choose: act((id, option) => {
       const pad = padOf(id)
       if (pad?.mode === 'multi' && option in pad.options) panel.choosePad(id, option)
+    }),
+
+    run: act((action) => {
+      if (!panel.editor.active) void panel.runAction(action)
     }),
 
     select: act((id) => hasGroup(id) && panel.selectGroup(id)),

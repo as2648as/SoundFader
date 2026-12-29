@@ -21,6 +21,7 @@ export const zhTW = {
   notPlaying: '目前沒有播放',
   levelHint: '輸入 −60 到 +12 dB',
   pressAgain: '再按一次確認',
+  pressAgainFor: '再按一次確認「{name}」',
   checklistHint: '勾選的會出現在選單，所有裝置都套用',
   customOption: '自訂',
   switchLayout: '切換排法',

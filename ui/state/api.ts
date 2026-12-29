@@ -486,6 +486,8 @@ export interface Methods {
   'option.item.update': [params: ById & { item: string; hidden: boolean }, result: Nothing]
   'option.set': [params: ById & { item: string }, result: Pressed]
   'command.run': [params: ById, result: Pressed]
+  /** 執行一個動作，格式和按鈕的動作相同。 */
+  'action.run': [params: { action: Action }, result: Pressed]
   'message.read': [params: { ids?: string[] }, result: Nothing]
   'message.dismiss': [params: ById, result: Nothing]
   'message.clear': [params: Nothing, result: Nothing]

@@ -1,7 +1,8 @@
 /** 把面板的狀態整理成自己畫的排法看到的內容。 */
 import type { Json, Text } from '../../layout-plugins/api.ts'
-import type { FaderState, GroupState, HostState, LabelState, PadState } from '../../layout-plugins/view.ts'
+import type { FaderState, GroupState, HostState, PadState } from '../../layout-plugins/view.ts'
 import { positionOf } from '../../layout/fader.ts'
+import type { Say, Snapshot } from '../../state/api.ts'
 import type { ChannelView, GroupView, PadView } from '../../state/view.ts'
 import { iconOf, isLocked, levelText } from '../fader/channel.ts'
 
@@ -10,13 +11,43 @@ export interface Shown {
   groups: readonly GroupView[]
   selected: string | null
   pads: readonly PadView[]
+  runnable: Runnable
   editing: HostState['editing']
   data: Json
   soloButton: boolean
   overloaded: ReadonlySet<string>
 }
 
-const labelOf = ({ id, label, note }: LabelState): LabelState => ({ id, label, note })
+/** 可以用 `run` 操作的項目。 */
+type Runnable = Pick<HostState, 'options' | 'switches' | 'commands' | 'scenes'>
+
+export function runnableOf(
+  { options, switches, commands, scenes, plugins }: Pick<Snapshot, 'options' | 'switches' | 'commands' | 'scenes' | 'plugins'>,
+  say: (say: Say) => string,
+): Runnable {
+  const provided = ({ id, name, plugin, enabled }: { id: string; name: Say; plugin: string; enabled: boolean }) => ({
+    id,
+    name: say(name),
+    source: { id: plugin, name: say(plugins[plugin]?.name ?? '') },
+    disabled: !enabled,
+  })
+  return {
+    options: Object.values(options).map((option) => ({
+      ...provided(option),
+      shortName: say(option.shortName ?? option.name),
+      targets: option.targets,
+      items: option.items
+        .filter(({ hidden }) => !hidden)
+        .map(({ id, name, shortName, off }) => ({ id, name: say(name), shortName: say(shortName ?? name), off })),
+      value: option.value,
+      pending: option.pending,
+      risky: option.risky,
+    })),
+    switches: Object.values(switches).map((one) => ({ ...provided(one), on: one.on })),
+    commands: Object.values(commands).map((one) => ({ ...provided(one), risky: one.risky })),
+    scenes: scenes.map(({ id, name }) => ({ id, name })),
+  }
+}
 
 const groupOf = (group: GroupView): GroupState => ({
   id: group.id,
@@ -30,8 +61,8 @@ const groupOf = (group: GroupView): GroupState => ({
   offline: !group.online || group.absent,
   faders: group.channels.map(({ id }) => id),
   master: group.channels.find(({ isMaster }) => isMaster)?.id ?? null,
-  badges: group.badges.map(labelOf),
-  options: group.titleOptions.map(labelOf),
+  badges: group.badges.map(({ id }) => id),
+  options: group.titleOptions.map(({ id }) => id),
 })
 
 const faderOf = (group: string, view: ChannelView, soloButton: boolean, overload: boolean): FaderState => ({
@@ -76,7 +107,7 @@ const padOf = (pad: PadView): PadState => ({
   opensMenu: pad.opensMenu,
 })
 
-export const stateOf = ({ language, groups, selected, pads, editing, data, soloButton, overloaded }: Shown): HostState => ({
+export const stateOf = ({ language, groups, selected, pads, runnable, editing, data, soloButton, overloaded }: Shown): HostState => ({
   language,
   groups: groups.map(groupOf),
   selected,
@@ -86,6 +117,7 @@ export const stateOf = ({ language, groups, selected, pads, editing, data, soloB
     ),
   ),
   pads: pads.map(padOf),
+  ...runnable,
   editing,
   data,
 })

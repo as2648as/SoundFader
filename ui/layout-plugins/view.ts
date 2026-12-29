@@ -5,8 +5,12 @@
  * 之後的資料、操作與零件都從 `host` 取得。
  */
 import type { Component } from 'svelte'
+import type { Action } from '../state/api.ts'
 import type { Meter } from '../style-plugins/api.ts'
 import type { ActionItem, Direction, Json, Option, OptionValue, Text } from './api.ts'
+
+/** `run` 執行的動作，和自訂按鈕的「動作」是同一種格式。 */
+export type { Action, Target } from '../state/api.ts'
 
 /** 用 Svelte 寫的排法；打包時會包成 {@link ReadyView}。 */
 export interface ViewLayout {
@@ -61,6 +65,11 @@ export interface HostState {
   readonly selected: string | null
   readonly faders: Readonly<Record<string, FaderState>>
   readonly pads: readonly PadState[]
+  /** 可以用 `run` 操作的項目，和自訂按鈕能用的相同。 */
+  readonly options: readonly OptionState[]
+  readonly switches: readonly SwitchState[]
+  readonly commands: readonly CommandState[]
+  readonly scenes: readonly SceneState[]
   readonly editing: {
     readonly active: boolean
     /** 側欄正在編輯的推桿、輸出或按鈕。 */
@@ -89,17 +98,62 @@ export interface GroupState {
   readonly faders: readonly string[]
   /** 總輸出的推桿；有些輸出沒有。 */
   readonly master: string | null
-  /** 目前符合的系統裝置，例如預設輸出。 */
-  readonly badges: readonly LabelState[]
-  /** 直接顯示在標題的選項；用 `openMenu` 開啟選單來改。 */
-  readonly options: readonly LabelState[]
+  /** 目前選到這個裝置的選項，例如預設輸出；是 `HostState.options` 的代號。 */
+  readonly badges: readonly string[]
+  /** 內建畫面直接顯示在標題的選項；是 `HostState.options` 的代號。 */
+  readonly options: readonly string[]
 }
 
-export interface LabelState {
+/** 插件提供的一個項目。 */
+interface Provided {
   readonly id: string
-  readonly label: string
-  /** 完整的說明，適合放在滑鼠提示。 */
-  readonly note: string
+  readonly name: string
+  /** 提供它的插件。 */
+  readonly source: { readonly id: string; readonly name: string }
+  /** 目前不能操作。 */
+  readonly disabled: boolean
+}
+
+/** 從幾個項目選一個：`run({ type: 'option', option: id, item })`。 */
+export interface OptionState extends Provided {
+  /** 給空間小的地方使用；沒有另外提供時和 `name` 相同。 */
+  readonly shortName: string
+  /** 屬於哪些輸出或推桿；空的是整個插件共用。 */
+  readonly targets: readonly string[]
+  /** 不含使用者隱藏的，但一定有目前使用的。 */
+  readonly items: readonly OptionItemState[]
+  /** 目前是哪一個項目；null 是還沒讀到。剛改變、還沒確認時是新的。 */
+  readonly value: string | null
+  /** 軟體還在切換。 */
+  readonly pending: boolean
+  /** 要再執行一次才會確認。 */
+  readonly risky: boolean
+}
+
+export interface OptionItemState {
+  readonly id: string
+  readonly name: string
+  readonly shortName: string
+  /** 代表關閉。 */
+  readonly off: boolean
+}
+
+/** 開關：`run({ type: 'switch', switch: id, value: 'toggle' })`。 */
+export interface SwitchState extends Provided {
+  /** null 是還沒讀到。 */
+  readonly on: boolean | null
+}
+
+/** 執行一次的指令：`run({ type: 'command', command: id })`。 */
+export interface CommandState extends Provided {
+  /** 要再執行一次才會確認。 */
+  readonly risky: boolean
+}
+
+/** 使用者存的場景：`run({ type: 'scene', scene: id })`。 */
+export interface SceneState {
+  readonly id: string
+  readonly name: string
 }
 
 /** 24 x 24 的 SVG path，或圖片的網址。 */
@@ -168,7 +222,7 @@ export interface PadState {
 
 /**
  * 核心接口。操作和內建畫面走同一條路：相同的音量上限、檢查與復原；不能做的操作不會執行，也不會拋出錯誤。
- * 編輯版面時 (`editing.active`)，音量、靜音、獨奏與自訂按鈕都沒有作用；`disabled` 不變。
+ * 編輯版面時 (`editing.active`)，音量、靜音、獨奏、自訂按鈕與 `run` 都沒有作用；`disabled` 不變。
  * 排法移除之後，所有操作都沒有作用。
  */
 export interface Host extends HostState {
@@ -183,6 +237,12 @@ export interface Host extends HostState {
   /** 放開 `hold` 的按鈕。 */
   release(id: string): void
   choose(id: string, option: number): void
+
+  /**
+   * 執行一個動作。插件能做的事和自訂按鈕相同，格式也是同一種。
+   * 有風險的選項與指令，第一次只會由主程式提示使用者，3 秒內再執行同一個才算確認。
+   */
+  run(action: Action): void
 
   /** 選一個輸出。 */
   select(group: string): void

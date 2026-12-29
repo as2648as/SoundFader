@@ -1,7 +1,7 @@
 /** 核心接口裡和畫面無關的部分；零件要在瀏覽器裡測，見 tests/e2e/view-plugins.spec.ts。 */
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Host, HostState } from '../../layout-plugins/view.ts'
-import type { Method } from '../../state/api.ts'
+import type { Action, Method } from '../../state/api.ts'
 import { FakeCore } from '../../state/fake/core.ts'
 import { fakeModules } from '../../state/fake/modules.ts'
 import { Panel } from '../../state/panel.svelte.ts'
@@ -100,6 +100,33 @@ test('從選單選的按鈕_按下不送出，指定選項才執行', async () =
   expect(core.sent).toEqual([])
   host.choose('listen', 1)
   expect(core.sent).toEqual([['pad.choose', { id: 'listen', option: 1 }]])
+})
+
+test('執行動作_格式和按鈕相同，送到核心；編輯版面時與格式不正確時不送出', async () => {
+  const action: Action = { type: 'mute', target: { type: 'faders', ids: ['f1'] }, value: 'toggle' }
+  host.run(action)
+  const circle: Record<string, unknown> = {}
+  circle.self = circle
+  host.run(circle as never)
+  host.run(undefined as never)
+  expect(core.sent).toEqual([['action.run', { action }]])
+  await settle()
+  expect(panel.groups[0].channels[0].muted).toBe(true)
+  host.edit()
+  core.sent.length = 0
+  host.run(action)
+  expect(core.sent).toEqual([])
+})
+
+test('有風險的指令_第一次只提示，再執行一次才會執行', async () => {
+  const { id, name } = Object.values(panel.snapshot.commands).find(({ risky }) => risky)!
+  const action: Action = { type: 'command', command: id }
+  host.run(action)
+  await settle()
+  expect([core.commands, panel.waitingAgain]).toEqual([[], panel.say(name)])
+  host.run(action)
+  await settle()
+  expect([core.commands, panel.waitingAgain]).toEqual([[id], null])
 })
 
 test('使用者關掉獨奏按鈕_不能獨奏', async () => {
