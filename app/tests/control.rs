@@ -359,3 +359,67 @@ fn 選擇背景圖片_複製一份並還原調整() {
     assert_eq!(fs::read(&copy).unwrap(), BITMAP);
     app.close();
 }
+
+/// 等 Matrix 插件把結果都回報完：之後送出的調整有結果時，先前的一定也有了。
+fn settled(world: &World, app: &mut App, fader: &str) {
+    app.run("fader.set", json!({ "id": fader, "db": -20 }));
+    app.until(|_| point(world, "VAIO1", 1).0 == -20.0);
+    app.run("state.get", json!({}));
+}
+
+#[test]
+fn Matrix限制增益時調到0以上_只有Matrix的提醒_不另外說明失敗() {
+    for (test, is_dragged) in [("limited", false), ("limited-drag", true)] {
+        let world = World::with(
+            test,
+            Matrix {
+                limited: true,
+                ..Matrix::default()
+            },
+        );
+        let mut app = world.open();
+        app.until_ready(ROUTES);
+        let system = app.fader("VAIO1.IN", DAC);
+        if is_dragged {
+            app.run("fader.hold", json!({ "id": system, "held": true }));
+        }
+        app.run("fader.set", json!({ "id": system, "db": 6 }));
+        app.until(|state| !entries(state, "messages").is_empty());
+        if is_dragged {
+            app.run("fader.hold", json!({ "id": system, "held": false }));
+        }
+        app.until(|state| state["faders"][&system]["db"] == 0.0);
+        std::thread::sleep(Duration::from_millis(600));
+        settled(&world, &mut app, &system);
+        let kinds: Vec<_> = entries(&app.state, "messages")
+            .iter()
+            .map(|message| message["kind"].clone())
+            .collect();
+        assert_eq!(kinds, ["plugin.notice"], "{test}");
+        app.close();
+    }
+}
+
+#[test]
+fn 調整總推桿時Matrix剛好重新啟動_最多說明一次() {
+    let world = World::new("restart-while-adjusting");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let master = app.group(DAC);
+    // 有風險，要再按一次才執行
+    for _ in 0..2 {
+        app.send("command.run", json!({ "id": format!("{MATRIX}/restart") }));
+    }
+    // 總推桿會連帶改變兩支推桿的四條路由
+    for db in [-10, -11, -12] {
+        app.send("fader.set", json!({ "id": master, "db": db }));
+    }
+    app.until(|state| state["plugins"][MATRIX]["state"] != "connected");
+    app.until_ready(ROUTES);
+    let failed = entries(&app.state, "messages")
+        .into_iter()
+        .filter(|message| message["kind"] == "fader.failed")
+        .count();
+    assert!(failed <= 1, "{failed}");
+    app.close();
+}

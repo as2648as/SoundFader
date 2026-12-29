@@ -5,6 +5,7 @@ use sf_protocol::{Db, Value};
 use crate::core::{Arm, Core, Engaged, Kept, SETTLE_OPTION_MS};
 use crate::level::{add, from_user};
 use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift};
+use crate::plugin::Cause;
 use crate::{Change, Error, Key};
 
 /// 再按一次確認的時限。
@@ -46,7 +47,7 @@ impl Core {
         let prop = Prop::volume(id);
         self.operable(&prop, by)?;
         let db = from_user(db, range);
-        self.apply(&prop, &Shift::Level(db));
+        self.adjust(&prop, &Shift::Level(db));
         Ok(db)
     }
 
@@ -61,8 +62,21 @@ impl Core {
         };
         self.operable(&hit.prop, by)?;
         self.guard(by, std::slice::from_ref(&hit))?;
-        self.apply(&hit.prop, &hit.shift);
+        self.adjust(&hit.prop, &hit.shift);
         Ok(())
+    }
+
+    /// 直接調整一支推桿；失敗時說明的是它，總推桿連帶改變的推桿不另外說明。
+    fn adjust(&mut self, prop: &Prop, shift: &Shift) {
+        self.apply(prop, shift);
+        self.refresh_for(Cause::Strip(prop.id.clone()));
+    }
+
+    /// 馬上重算，之後失敗時才知道是這個操作造成的。
+    pub(crate) fn refresh_for(&mut self, cause: Cause) {
+        self.cause = Some(cause);
+        self.refresh();
+        self.cause = None;
     }
 
     pub fn set_solo(&mut self, id: &str, on: bool) -> Result<(), Error> {
@@ -546,7 +560,7 @@ impl Core {
     /// 由上到下執行；指令前的設定先排入，順序才不會顛倒。
     fn run_actions(&mut self, by: By, id: &str, actions: &[Action], now: u64) -> Result<(), Error> {
         self.guard(by, &self.hits(actions))?;
-        self.cause = Some(id.to_owned());
+        self.cause = Some(Cause::Pad(id.to_owned()));
         let is_command = |action: &Action| matches!(action, Action::Command { .. });
         for part in actions.split_inclusive(is_command) {
             self.apply_all(by, self.hits(part), now);
@@ -601,12 +615,10 @@ impl Core {
                 .filter(|hit| self.ready_prop(&hit.prop))
                 .collect();
             self.guard(by, &hits)?;
-            self.cause = Some(id.to_owned());
             for hit in hits {
                 self.apply(&hit.prop, &hit.shift);
             }
-            self.refresh();
-            self.cause = None;
+            self.refresh_for(Cause::Pad(id.to_owned()));
         } else {
             self.engage(by, id, pad, false)?;
         }
@@ -644,11 +656,9 @@ impl Core {
     }
 
     fn refresh_stack(&mut self, pad: &str) {
-        self.cause = Some(pad.to_owned());
         self.stacking = true;
-        self.refresh();
+        self.refresh_for(Cause::Pad(pad.to_owned()));
         self.stacking = false;
-        self.cause = None;
     }
 
     /// 重試時把失敗的項目加回按鈕。

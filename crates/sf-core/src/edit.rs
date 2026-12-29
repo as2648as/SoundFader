@@ -371,7 +371,7 @@ impl Core {
                     value: value.clone(),
                     batch: None,
                     deadline: None,
-                    pad: None,
+                    cause: None,
                 });
                 item.latest = None;
                 item.target = Some(value);

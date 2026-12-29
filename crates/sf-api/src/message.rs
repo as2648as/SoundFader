@@ -208,6 +208,21 @@ impl Messages {
         id
     }
 
+    /// 同一個對象的同一種訊息只留最新的一則。沿用原本的編號，連續失敗時畫面才不會一直重新跳出。
+    pub fn renew(&mut self, mut message: Message, now: u64) {
+        let is_same = |old: &&Message| {
+            old.kind == message.kind && old.target.is_some() && old.target == message.target
+        };
+        let Some(old) = self.entries.values().find(is_same) else {
+            self.post(message, now);
+            return;
+        };
+        message.id.clone_from(&old.id);
+        message.time = now;
+        self.entries.insert(message.id.clone(), message);
+        self.changed = true;
+    }
+
     fn prune(&mut self, now: u64) {
         let live: BTreeSet<_> = self.conditions.values().flatten().cloned().collect();
         let keep = |message: &Message| message.undecided() || live.contains(&message.id);

@@ -404,6 +404,81 @@ fn 按鈕再按一次又失敗_只有最新的訊息可以重試() {
     assert_eq!(buttons, [0, 1]);
 }
 
+/// 讓假軟體拒絕這支推桿的音量。
+fn refuse_volume(rig: &mut Rig, source: &str) {
+    let software = rig.software.get_mut(MIXER).unwrap();
+    for side in ["left", "right"] {
+        software.refused.insert(format!("{source}>main.{side}"));
+    }
+}
+
+#[test]
+fn 直接調整失敗_說明原因並可跳到推桿_同一支只留最新一則() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let faders = ["music", "mic"].map(|source| rig.add(source, "main"));
+    for source in ["music", "mic"] {
+        refuse_volume(&mut rig, source);
+    }
+    for db in [-20, -30] {
+        for fader in &faders {
+            rig.time.utc += 1;
+            rig.run("fader.set", json!({ "id": fader, "db": db }));
+            rig.run("message.read", json!({}));
+        }
+    }
+    let mut messages = rig.messages("fader.failed");
+    messages.sort_by_key(|message| message["time"].as_u64());
+    let targets: Vec<_> = messages.iter().map(|it| it["target"].clone()).collect();
+    let expected = faders
+        .clone()
+        .map(|id| json!({ "type": "fader", "id": id }));
+    assert_eq!(targets, expected);
+    let refused = json!({ "key": "error.refused", "plugin": MIXER });
+    assert!(messages.iter().all(|it| it["body"] == refused));
+
+    // 看過以後又失敗，要重新引起注意
+    rig.run("fader.set", json!({ "id": faders[0], "db": -40 }));
+    let unread = rig.messages("fader.failed").into_iter();
+    let unread: Vec<_> = unread.filter(|it| it["read"] == false).collect();
+    assert_eq!(unread.len(), 1);
+    assert_eq!(unread[0]["id"], messages[0]["id"]);
+}
+
+#[test]
+fn 調整總推桿失敗_跳到總推桿() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    rig.add("music", "main");
+    refuse_volume(&mut rig, "music");
+    let main = rig.group("main");
+    rig.run("fader.set", json!({ "id": main, "db": -20 }));
+    let message = rig.messages("fader.failed").remove(0);
+    assert_eq!(message["target"], json!({ "type": "fader", "id": main }));
+}
+
+#[test]
+fn 插件的提醒已經說明同一個原因_不再說一次() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    refuse_volume(&mut rig, "music");
+    let notice = |title: &str| {
+        PluginEvent::Notice(Notice {
+            id: "limited".to_owned(),
+            title: Text::new(title),
+            ..Notice::default()
+        })
+    };
+    rig.event(MIXER, notice("error.refused"));
+    rig.run("fader.set", json!({ "id": music, "db": -20 }));
+    assert!(rig.messages("fader.failed").is_empty());
+
+    rig.event(MIXER, notice("other"));
+    rig.run("fader.set", json!({ "id": music, "db": -20 }));
+    assert_eq!(rig.messages("fader.failed").len(), 1);
+}
+
 #[test]
 fn 重新開啟程式_失敗的訊息只留紀錄且狀況重新判斷() {
     let mut rig = Rig::new();

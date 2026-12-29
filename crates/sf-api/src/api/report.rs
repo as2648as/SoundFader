@@ -222,13 +222,20 @@ impl Api {
                 plugin,
                 reason,
             } => {
+                // 插件的提醒已經說明同一個原因，例如軟體限制了增益
+                let is_noticed =
+                    |reason: &Text| core.notices(&plugin).any(|it| it.title == *reason);
+                if reason.as_ref().is_some_and(is_noticed) {
+                    return;
+                }
                 let reason = explain(Some(&plugin), reason.as_ref(), "reason.notApplied");
                 let name = strip_name(core, &fader);
                 let mut message = failed("fader.failed", "fader", name, reason);
-                if core.layout().faders.contains_key(&fader) {
+                let layout = core.layout();
+                if layout.faders.contains_key(&fader) || layout.groups.contains_key(&fader) {
                     message.target = Some(Jump::new(JumpKind::Fader, &fader));
                 }
-                self.messages.post(message, time.utc);
+                self.messages.renew(message, time.utc);
             }
         }
     }

@@ -3,8 +3,10 @@
 
 mod support;
 
-use sf_core::{Error, FaderPatch};
-use sf_protocol::{Availability, AvailabilityItem, Db, OnReturn, State, Value, WhenAbsent};
+use sf_core::{Error, Event, FaderPatch};
+use sf_protocol::{
+    Availability, AvailabilityItem, Db, OnReturn, State, StateItem, Text, Value, WhenAbsent,
+};
 use support::*;
 
 #[test]
@@ -590,4 +592,170 @@ fn 不存在的推桿_依插件指定決定是否列出() {
     let shown = desk.core.strip_order(&group);
     assert!(shown.contains(&browser));
     assert!(!shown.contains(&game));
+}
+
+// ---- 直接調整失敗時的說明 ----
+
+/// 讓假軟體拒絕這些項目。
+fn refuse(desk: &mut Desk, ids: &[&str]) {
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software.refused = ids.iter().map(|id| (*id).to_owned()).collect();
+}
+
+fn failed(fader: &str, reason: Option<&str>) -> Event {
+    Event::FaderFailed {
+        fader: fader.to_owned(),
+        plugin: MIXER.to_owned(),
+        reason: reason.map(Text::new),
+    }
+}
+
+#[test]
+fn 插件拒絕音量或靜音_說明是哪一支推桿與原因_左右聲道只說一次() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    refuse(
+        &mut desk,
+        &["mic>main.left", "mic>main.right", "mic>main.mute"],
+    );
+    desk.volume(&mic, -3.0);
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+    assert_eq!(desk.events, [failed(&mic, Some("error.refused"))]);
+
+    desk.events.clear();
+    desk.mute(&mic, true);
+    assert!(!desk.muted(&mic));
+    assert_eq!(desk.events, [failed(&mic, Some("error.refused"))]);
+}
+
+#[test]
+fn 軟體沒有照設定改變也沒有原因_等候後說明一次() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let software = desk.software.get_mut(MIXER).unwrap();
+    for id in ["mic>main.left", "mic>main.right", "mic>main.mute"] {
+        software.stuck.insert(id.to_owned());
+    }
+    desk.volume(&mic, -3.0);
+    assert!(desk.events.is_empty());
+    desk.wait(500);
+    assert_eq!(desk.events, [failed(&mic, None)]);
+
+    desk.events.clear();
+    desk.mute(&mic, true);
+    desk.wait(500);
+    assert_eq!(desk.events, [failed(&mic, None)]);
+}
+
+#[test]
+fn 軟體只能停在自己的刻度_採用讀回的值_不算失敗() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let software = desk.software.get_mut(MIXER).unwrap();
+    for id in ["mic>main.left", "mic>main.right"] {
+        software.stuck.insert(id.to_owned());
+    }
+    // 刻度是 1 dB，差不到一格時停在原位
+    desk.volume(&mic, -11.6);
+    desk.wait(500);
+    // 刻度更粗，但軟體有跟著改變
+    desk.volume(&mic, -3.0);
+    desk.change_all(MIXER, &["mic>main.left", "mic>main.right"], db(-5.0));
+    desk.wait(500);
+    assert_eq!(desk.shown(&mic), Some(-5.0));
+    assert!(desk.events.is_empty(), "{:?}", desk.events);
+}
+
+#[test]
+fn 調整總推桿時各推桿都失敗_只說明總推桿() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    desk.add("mic", "main");
+    desk.add("music", "main");
+    let main = desk.group(MIXER, "main");
+    refuse(
+        &mut desk,
+        &[
+            "mic>main.left",
+            "mic>main.right",
+            "music>main.left",
+            "music>main.right",
+        ],
+    );
+    desk.volume(&main, -10.0);
+    assert_eq!(desk.events, [failed(&main, Some("error.refused"))]);
+}
+
+#[test]
+fn 拖曳期間一直被拒絕_放開後才說明一次_最後調得到就不說明() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let sides = ["mic>main.left", "mic>main.right"];
+    for last_refused in [true, false] {
+        desk.events.clear();
+        refuse(&mut desk, &sides);
+        desk.core.hold_fader(ME, &mic, true, desk.now).unwrap();
+        for value in [-9.0, -8.0, -7.0] {
+            desk.volume(&mic, value);
+        }
+        if !last_refused {
+            refuse(&mut desk, &[]);
+            desk.volume(&mic, -6.0);
+        }
+        assert!(desk.events.is_empty());
+        desk.core.hold_fader(ME, &mic, false, desk.now).unwrap();
+        desk.run();
+        let expected = last_refused.then(|| failed(&mic, Some("error.refused")));
+        assert_eq!(desk.events, Vec::from_iter(expected));
+    }
+}
+
+#[test]
+fn 拖曳期間軟體附上原因_放開後說明同一個原因() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let software = desk.software.get_mut(MIXER).unwrap();
+    for id in ["mic>main.left", "mic>main.right"] {
+        software.stuck.insert(id.to_owned());
+    }
+    desk.core.hold_fader(ME, &mic, true, desk.now).unwrap();
+    desk.volume(&mic, 6.0);
+    let items = ["mic>main.left", "mic>main.right"].map(|id| StateItem {
+        id: id.to_owned(),
+        value: db(0.0),
+        display: None,
+        reason: Some(Text::new("error.limited")),
+    });
+    let state = State {
+        items: items.to_vec(),
+        ..State::default()
+    };
+    desk.event(MIXER, sf_core::PluginEvent::State(state));
+    desk.core.hold_fader(ME, &mic, false, desk.now).unwrap();
+    desk.run();
+    desk.wait(500);
+    assert_eq!(desk.shown(&mic), Some(0.0));
+    assert_eq!(desk.events, [failed(&mic, Some("error.limited"))]);
+}
+
+#[test]
+fn 調整還沒有結果時插件重新啟動_不說明_恢復後也不補說() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let faders = ["mic", "music"].map(|source| desk.add(source, "main"));
+    refuse(&mut desk, &["mic>main.left", "music>main.left"]);
+    desk.pause(MIXER);
+    for fader in &faders {
+        desk.volume(fader, -1.0);
+    }
+    desk.event(MIXER, sf_core::PluginEvent::Restarting);
+    desk.software.get_mut(MIXER).unwrap().paused = false;
+    desk.connect(MIXER);
+    desk.wait(1000);
+    assert!(desk.events.is_empty(), "{:?}", desk.events);
 }

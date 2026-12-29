@@ -1251,9 +1251,10 @@ function mergeOptions(options: SavedOptions, change: Partial<SavedOptions> = {})
   return { ...options, ...Object.fromEntries(changed) }
 }
 
-/** 新的訊息，或等待同意的期間內容有變的提案。 */
+/** 新的訊息、同一件事又發生一次，或等待同意的期間內容有變的提案。 */
 function isNews(message: Message, before: Message | undefined): boolean {
   if (!before) return true
+  if (message.attention && message.time > before.time) return true
   return message.kind === 'change.proposal' && JSON.stringify(message.items) !== JSON.stringify(before.items)
 }
 

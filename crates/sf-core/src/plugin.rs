@@ -127,6 +127,8 @@ pub(crate) struct Item {
     pub pending: Option<Pending>,
     /// 等待確認時收到的其他值，可能是較舊的讀回值
     pub latest: Option<Value>,
+    /// 插件對 `latest` 的說明；拖曳期間先記著，放開後才判斷有沒有失敗
+    pub latest_reason: Option<Text>,
     /// 選項與開關的基本值
     pub base: Option<Value>,
     /// 軟體裡還不存在，設定時要求建立
@@ -157,7 +159,25 @@ pub(crate) struct Pending {
     pub batch: Option<u64>,
     /// 過了這個時間還不相符，就以實際狀態為準
     pub deadline: Option<u64>,
-    pub pad: Option<Id>,
+    /// 失敗時要通知誰；沒有時是獨奏、還原等連帶的改變
+    pub cause: Option<Cause>,
+}
+
+/// 使用者操作了什麼，才會改變這個項目。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    Pad(Id),
+    /// 直接調整推桿或總推桿；總推桿會連帶改變其他推桿的項目
+    Strip(Id),
+}
+
+impl Cause {
+    pub fn pad(&self) -> Option<&Id> {
+        match self {
+            Self::Pad(id) => Some(id),
+            Self::Strip(_) => None,
+        }
+    }
 }
 
 impl Item {
@@ -170,6 +190,7 @@ impl Item {
             target: None,
             pending: None,
             latest: None,
+            latest_reason: None,
             base: None,
             create: false,
             news: None,
@@ -183,6 +204,7 @@ impl Item {
         self.target = None;
         self.pending = None;
         self.latest = None;
+        self.latest_reason = None;
         self.create = false;
     }
 

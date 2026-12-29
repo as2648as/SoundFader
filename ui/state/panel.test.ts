@@ -486,6 +486,24 @@ test('等待同意的提案內容改變_再次跳出', async () => {
   expect(panel.toast).toMatchObject({ id, body: '面板改變了' })
 })
 
+test('同一支推桿又無法調整_訊息沿用原本的編號，收起後再次跳出', async () => {
+  const fail = async (time: number) => {
+    const message = {
+      id: 'm9', time, kind: 'fader.failed', level: 'warning', title: '無法調整', body: null, items: [], buttons: [],
+      target: { type: 'fader', id: 'f1' }, read: false, attention: true, outcome: null,
+    } as const
+    connection.handlers.changed({ rev: panel.snapshot.rev + 1, state: { messages: { m9: { ...message, items: [], buttons: [] } } } })
+    await settle()
+  }
+  await fail(1)
+  expect(panel.toast?.id).toBe('m9')
+  panel.hideToast()
+  await fail(1)
+  expect(panel.toast).toBeNull()
+  await fail(2)
+  expect(panel.toast?.id).toBe('m9')
+})
+
 test('總覽連續調整不同的群組_核心確認前後都看得到兩次的結果', async () => {
   await useFill()
   const { editor } = panel

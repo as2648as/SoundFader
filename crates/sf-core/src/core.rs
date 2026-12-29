@@ -11,7 +11,7 @@ use crate::catalog::{Lacking, Resolving};
 use crate::layout::{FaderLayout, Id, Layout, Level, Origin};
 use crate::level::same_value;
 use crate::pad::{Change, Prop, PropKind, Shift};
-use crate::plugin::{InFlight, Item, Kind, Outgoing, Pending, Plugin};
+use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin};
 
 /// 音量與靜音送出後，等這麼久仍不相符就以實際狀態為準。
 const SETTLE_MS: u64 = 500;
@@ -67,7 +67,7 @@ pub enum Event {
         command: Key,
         reason: Option<Text>,
     },
-    /// 新增的路由無法建立或取得
+    /// 直接調整的音量或靜音沒有生效，或新增的路由無法建立或取得
     FaderFailed {
         fader: Id,
         plugin: String,
@@ -216,8 +216,10 @@ pub struct Core {
     pub(crate) restore: BTreeMap<Key, Written>,
     /// 使用者或按鈕剛指定的項目；即使目標值沒變，實際值不同時也要再送一次
     pub(crate) touched: Vec<Prop>,
-    /// 正在執行的按鈕，失敗時才知道要通知誰
-    pub(crate) cause: Option<Id>,
+    /// 正在執行的操作，失敗時才知道要通知誰
+    pub(crate) cause: Option<Cause>,
+    /// 拖曳中的推桿最後一次失敗，放開後才說明；之後又調得到就拿掉
+    pub(crate) held_failures: BTreeMap<Id, Event>,
     /// 正在疊加或解除按鈕的效果，送出前要記下還原紀錄
     pub(crate) stacking: bool,
     pub(crate) meters: BTreeSet<Key>,
@@ -353,11 +355,12 @@ impl Core {
                         value: value.clone(),
                         batch: None,
                         deadline: None,
-                        pad: self.cause.clone(),
+                        cause: self.cause.clone(),
                     });
                     queue.push(id.clone());
                 }
                 item.latest = None;
+                item.latest_reason = None;
                 item.target = Some(value);
             }
             for id in queue {
@@ -712,7 +715,7 @@ impl Core {
             }
         }
         for (name, ids) in late {
-            self.give_up(&name, ids.into_iter().map(|id| (id, None)));
+            self.give_up(&name, ids.into_iter().map(|id| (id, None)), false);
         }
     }
 
@@ -769,6 +772,7 @@ impl Core {
     pub(crate) fn release_strip(&mut self, strip: &str) {
         self.solo.remove(strip);
         self.held.remove(strip);
+        self.held_failures.remove(strip);
         self.returning.remove(strip);
         self.drop_temporary(|prop| prop.kind != PropKind::Value && prop.id == strip);
     }

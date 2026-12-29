@@ -13,7 +13,10 @@ use crate::layout::Id;
 use crate::level::{add, same, same_value, subtract};
 use crate::operate::By;
 use crate::pad::{Change, Mode, Prop, PropKind, Shift};
-use crate::plugin::{Item, Kind, News, NewsFrom, Phase, PluginEvent};
+use crate::plugin::{Cause, Item, Kind, News, NewsFrom, Phase, PluginEvent};
+
+/// 沒有說明原因時，差不到這麼多就視為軟體自己的刻度，不算失敗。
+const STEP_DB: f64 = 1.0;
 
 /// 一筆讀回值；`last` 代表不再等待，直接以它或最後讀到的值為準。
 struct Reading {
@@ -22,10 +25,12 @@ struct Reading {
     display: Option<Label>,
     reason: Option<Text>,
     last: bool,
+    /// 插件回覆做不到
+    refused: bool,
 }
 
 struct Missed {
-    pad: Option<Id>,
+    cause: Option<Cause>,
     change: Option<Change>,
     /// 建立新路由時失敗
     creating: Option<Id>,
@@ -260,6 +265,7 @@ impl Core {
                 display: item.display,
                 reason: item.reason,
                 last: false,
+                refused: false,
             }),
             &state.unusable,
         );
@@ -295,11 +301,12 @@ impl Core {
         true
     }
 
-    /// 不再等待：以最後讀到的值為準。
+    /// 不再等待：以最後讀到的值為準。`refused` 是插件回覆做不到，否則是等不到。
     pub(crate) fn give_up(
         &mut self,
         name: &str,
         ids: impl Iterator<Item = (String, Option<Text>)>,
+        refused: bool,
     ) {
         self.read(
             name,
@@ -309,6 +316,7 @@ impl Core {
                 display: None,
                 reason,
                 last: true,
+                refused,
             }),
             &[],
         );
@@ -361,8 +369,13 @@ impl Core {
                     }
                     item.actual = reading.value;
                     item.latest = None;
+                    item.latest_reason = None;
+                    if let Some(strip) = &item.strip {
+                        self.held_failures.remove(strip);
+                    }
                 } else {
                     item.latest = reading.value;
+                    item.latest_reason = reading.reason;
                 }
                 continue;
             }
@@ -402,9 +415,17 @@ impl Core {
                 let shift = self.intended(item, &pending.value);
                 let prop = item.prop(name, &id);
                 let stacked = prop.clone().filter(|prop| self.is_stacked(prop));
-                let pad = pending.pad.clone();
+                let cause = pending.cause.clone();
+                let pad = cause.as_ref().and_then(Cause::pad).cloned();
+                let reason = reading.reason.or(item.latest_reason.take());
+                let now = reading.value.as_ref().or(item.latest.as_ref());
+                // 軟體的刻度比較粗時，停在接近的值不算失敗
+                let has_failed = reading.refused
+                    || reason.is_some()
+                    || now.is_none_or(|now| Some(now) == item.actual.as_ref())
+                        && !is_near(item.actual.as_ref(), &pending.value);
                 missed.push(Missed {
-                    pad: pad.clone(),
+                    cause: cause.filter(|cause| has_failed || cause.pad().is_some()),
                     change: prop.zip(shift).map(|(prop, shift)| Change {
                         prop,
                         shift,
@@ -412,7 +433,7 @@ impl Core {
                     }),
                     creating: item.create.then(|| item.strip.clone()).flatten(),
                     option: (item.kind == Kind::Free).then(|| Key::new(name, &id)),
-                    reason: reading.reason,
+                    reason,
                     hidden,
                 });
                 item.pending = None;
@@ -428,6 +449,7 @@ impl Core {
                 }
             }
             let latest = item.latest.take();
+            item.latest_reason = None;
             let Some(value) = reading.value.or(latest).or_else(|| item.actual.clone()) else {
                 item.target = None;
                 continue;
@@ -641,7 +663,7 @@ impl Core {
                     reason: missed.reason,
                 };
                 self.push_once(event);
-            } else if let Some(pad) = missed.pad {
+            } else if let Some(Cause::Pad(pad)) = missed.cause {
                 if let Some(change) = missed.change {
                     self.pad_failed(pad, Failed::Change(change), missed.reason, missed.hidden);
                 }
@@ -651,6 +673,18 @@ impl Core {
                     reason: missed.reason,
                     hidden: missed.hidden,
                 });
+            } else if let Some(Cause::Strip(fader)) = missed.cause {
+                let event = Event::FaderFailed {
+                    fader: fader.clone(),
+                    plugin: name.to_owned(),
+                    reason: missed.reason,
+                };
+                // 拖曳中每一次都可能失敗，放開後才說明一次
+                if self.held.contains_key(&fader) {
+                    self.held_failures.insert(fader, event);
+                } else {
+                    self.push_once(event);
+                }
             }
         }
     }
@@ -728,7 +762,7 @@ impl Core {
                 None => pending.deadline = Some(now + Self::settle_time(item.kind)),
             }
         }
-        self.give_up(name, failed.into_iter());
+        self.give_up(name, failed.into_iter(), true);
     }
 
     fn run_done(&mut self, name: &str, batch: u64, result: Result<(), Option<Text>>) {
@@ -767,17 +801,18 @@ impl Core {
         if mode == Some(Mode::Toggle) {
             self.attach(pad, changes);
         } else {
-            self.cause = Some(pad.to_owned());
             for (prop, shift) in changes {
                 self.apply(&prop, &shift);
             }
-            self.refresh();
-            self.cause = None;
+            self.refresh_for(Cause::Pad(pad.to_owned()));
         }
     }
 
-    /// 放開拖曳後，恢復接受讀回值。
+    /// 放開拖曳後，恢復接受讀回值，並說明最後一次失敗。
     pub(crate) fn settle_held(&mut self, strip: &str, now: u64) {
+        if let Some(event) = self.held_failures.remove(strip) {
+            self.push_once(event);
+        }
         let Some(name) = self.plugin_of(strip).map(str::to_owned) else {
             return;
         };
@@ -799,6 +834,14 @@ impl Core {
                 None => {}
             }
         }
-        self.give_up(&name, settled.into_iter());
+        self.give_up(&name, settled.into_iter(), false);
+    }
+}
+
+/// 兩個音量差不到 [`STEP_DB`]。
+fn is_near(a: Option<&Value>, b: &Value) -> bool {
+    match (a, b) {
+        (Some(Value::Level(a)), Value::Level(b)) => (a.0 - b.0).abs() < STEP_DB,
+        _ => false,
     }
 }
