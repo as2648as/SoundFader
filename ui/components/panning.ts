@@ -1,6 +1,9 @@
 /** 捲動停下這麼久之後，滾輪才會調整推桿。 */
 const PAUSE_MS = 250
 
+/** 可能會捲動的區域；第二種是自己畫的排法用零件標示的。 */
+const AREAS = '.scroll, [data-scroll]'
+
 let pannedAt = -Infinity
 
 /** 記下在推桿以外滾動的時間。 */
@@ -22,7 +25,7 @@ export function isPanning(event: WheelEvent & { currentTarget: HTMLElement }): b
 }
 
 function canScroll(element: HTMLElement): boolean {
-  for (let area = element.closest('.scroll'); area; area = area.parentElement!.closest('.scroll')) {
+  for (let area = element.closest(AREAS); area; area = area.parentElement!.closest(AREAS)) {
     if (area.scrollHeight > area.clientHeight + 1) return true
   }
   return false

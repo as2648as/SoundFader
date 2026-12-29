@@ -41,7 +41,6 @@ export const zhCN: Messages = {
   chooseOutput: '选择输出',
   previousOutput: '上一个输出',
   nextOutput: '下一个输出',
-  resizeList: '拖动调整列表宽度，双击还原',
   otherOverload: '其他输出过载',
   hideFader: '隐藏',
   hideGroup: '隐藏群组',

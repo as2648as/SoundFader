@@ -1,184 +1,112 @@
 <script lang="ts">
-  import { tick } from 'svelte'
-  import { locale, t } from '../i18n/index.svelte.ts'
-  import type { LayoutPlugin } from '../layout-plugins/api.ts'
+  import { t } from '../i18n/index.svelte.ts'
+  import type { Layout } from '../layout-plugins/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import type { ChannelEvents, OutputEvents } from '../state/view.ts'
   import EditPanel from './edit/EditPanel.svelte'
-  import { FaderDrag } from './edit/fader-drag.svelte.ts'
-  import HiddenGroup from './edit/HiddenGroup.svelte'
-  import { OutputDrag } from './edit/output-drag.svelte.ts'
-  import PadEditor from './edit/PadEditor.svelte'
-  import GroupOptions from './GroupOptions.svelte'
-  import OutputGroup from './OutputGroup.svelte'
-  import OutputNav from './OutputNav.svelte'
   import Overview from './Overview.svelte'
-  import PadArea from './PadArea.svelte'
-  import { fadeEdges, layOutSingle } from './panel-layout.ts'
+  import { fadeEdges } from './panel-layout.ts'
   import { watchPanning } from './panning.ts'
+  import { menuFromEvent, ViewEvents, type Popups } from './view/events.svelte.ts'
+  import PadsPart from './view/parts/PadsPart.svelte'
+  import ViewStage from './view/ViewStage.svelte'
 
   interface Props {
     panel: Panel
-    menuPad: string | null
-    /** 選擇列是否展開全部輸出。 */
-    outputsOpen: boolean
-    onoutputs: (open: boolean) => void
-    onchannelmenu: (channelId: string, x: number, y: number) => void
-    onpadmenu: (padId: string, anchor: HTMLElement) => void
-    onlayoutproblem: (layout: LayoutPlugin) => void
+    popups: Popups
+    onlayoutproblem: (layout: Layout) => void
   }
 
-  let { panel, menuPad, outputsOpen, onoutputs, onchannelmenu, onpadmenu, onlayoutproblem }: Props = $props()
+  let { panel, popups, onlayoutproblem }: Props = $props()
 
   const { editor } = $derived(panel)
-  const drag = new FaderDrag(() => editor)
-  const outputDrag = new OutputDrag(() => editor)
-
   const settings = $derived(panel.settings)
-  const single = $derived(settings.view === 'single')
-  const direction = $derived(settings.directions[settings.view])
-  const group = $derived(panel.selectedGroup)
-  const events: ChannelEvents = $derived({
-    hold: panel.hold,
-    level: panel.setLevel,
-    mute: panel.setMute,
-    solo: panel.setSolo,
-    menu: onchannelmenu,
-    styles: panel.styleEvents,
-    edit: editor.active
-      ? {
-          selected: editor.selection?.kind === 'channel' ? editor.selection.id : null,
-          dragging: drag.dragging,
-          select: (id) => editor.toggleChannel(id),
-          show: (id) => void editor.setHidden(id, false),
-          grab: drag.grab,
-          nudge: drag.nudge,
-        }
-      : undefined,
-  })
-  const outputEvents: OutputEvents = $derived({
-    select: (id) => panel.selectGroup(id),
-    menu: onchannelmenu,
-    edit: editor.active
-      ? { dragging: outputDrag.dragging, grab: outputDrag.grab, nudge: outputDrag.nudge }
-      : undefined,
-  })
-  const fills = $derived(single && direction === 'vertical')
-
-  /** 單一輸出的內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
-  function arrange(view: HTMLElement) {
-    void [shape, locale.current]
-    if (!single || !group || panel.stylePending) return
-    const update = () => {
-      layOutSingle(view)
-      fadeEdges(view)
-    }
-    const observer = new ResizeObserver(update)
-    observer.observe(view)
-    tick().then(update)
-    return () => observer.disconnect()
-  }
-
-  /** 會影響版面的內容，轉成文字比較；音量改變時不需要重新量測。 */
-  const shape = $derived(
-    single &&
-      JSON.stringify([
-        direction,
-        settings.align,
-        settings.soloButton,
-        editor.active,
-        group && [group.id, group.name, group.hidden, group.titleOptions, group.channels.map((c) => [c.title, c.titleStyle, c.missing, c.style.id, c.styleOptions, panel.styleEvents.isReady(c.style)])],
-      ]),
-  )
+  const layout = $derived(panel.mainLayout)
+  // 面板與浮動視窗在開啟時就決定，之後不會更換
+  // svelte-ignore state_referenced_locally
+  const events = new ViewEvents(panel, popups)
 
   $effect(() => {
-    if (!single && panel.layoutPending) panel.prepareLayout()
+    if (panel.layoutPending) panel.prepareLayout()
   })
 
-  function oncontextmenu(event: MouseEvent) {
-    const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group]')
-    if (!channel) return
-    event.preventDefault()
-    const box = channel.getBoundingClientRect()
-    // 用鍵盤開啟時沒有滑鼠位置
-    onchannelmenu(
-      channel.dataset.channel ?? channel.dataset.group!,
-      event.clientX || box.left + 20,
-      event.clientY || box.top + 40,
-    )
+  let region: HTMLElement
+  let inspector: HTMLElement
+
+  /** 側欄只有一個，跟著排法移到它指定的地方；換排法時正在填的內容不會不見。 */
+  function placeInspector(element: HTMLElement) {
+    element.append(inspector)
+    return () => {
+      if (inspector.parentElement === element || !inspector.isConnected) region.append(inspector)
+    }
   }
 </script>
 
-<OutputNav
-  groups={panel.groups}
-  selected={single && group ? group.id : null}
-  position={settings.outputPosition}
-  wantedWidth={settings.outputListWidth}
-  events={outputEvents}
-  onresize={(outputListWidth) => panel.updateSettings({ outputListWidth })}
-  open={outputsOpen}
-  onopen={onoutputs}
->
-  <div class="content">
-    <main class={['scroll', { open: editor.selection }]} {@attach watchPanning}>
-      {#if single && group?.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
-      {#if single && group}<GroupOptions {group} onmenu={(x, y) => onchannelmenu(group.id, x, y)} />{/if}
-      <div class={['frame', { fills }]}>
+{#snippet pads()}<PadsPart ui={{ panel, popups }} />{/snippet}
+
+<div class="region" data-region data-workspace bind:this={region}>
+  {#if 'mount' in layout}
+    <!-- 還沒準備好時馬上就會完成，先不要閃過別種排法 -->
+    {#if !panel.layoutPending}
+      {#key layout}
+        <ViewStage {panel} view={layout} {events} {popups} {placeInspector} onproblem={onlayoutproblem} />
+      {/key}
+      {#if layout.pads !== 'own'}<div class="pads">{@render pads()}</div>{/if}
+    {/if}
+  {:else}
+    <main class="scroll" {@attach watchPanning}>
+      <div class="frame">
         <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="view scroll"
           style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[settings.align]}
           data-mode={settings.view}
-          {oncontextmenu}
+          data-fades
+          oncontextmenu={menuFromEvent(popups.openChannelMenu)}
           onscroll={(event) => fadeEdges(event.currentTarget)}
-          {@attach arrange}
         >
-          {#if !group}
+          {#if panel.groups.length === 0}
             <div class="empty">
               <span>{t('allHidden')}</span>
               <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
             </div>
-          {:else if panel.stylePending}
-            <!-- 馬上就會載入完成，先不要閃過別種樣式 -->
-          {:else if single}
-            <OutputGroup {group} {direction} look={settings} {events} place="single" />
-          {:else if !panel.layoutPending}
-            <Overview {panel} {events} onmenu={onchannelmenu} onproblem={onlayoutproblem} />
+          {:else if !panel.stylePending && !panel.layoutPending}
+            <Overview {panel} {layout} events={events.channels} onmenu={popups.openChannelMenu} onproblem={onlayoutproblem} />
           {/if}
         </div>
       </div>
-      {#if panel.pads.length > 0 || editor.active}
-        {#snippet padEditor()}<PadEditor {editor} pads={panel.pads} />{/snippet}
-        <PadArea
-          pads={panel.pads}
-          open={settings.padsOpen}
-          {menuPad}
-          ontoggle={() => {
-            if (settings.padsOpen) editor.padsClosed()
-            panel.updateSettings({ padsOpen: !settings.padsOpen })
-          }}
-          onpress={(id) => panel.pressPad(id)}
-          onrelease={(id) => panel.releasePad(id)}
-          onmenu={onpadmenu}
-          editor={editor.active ? padEditor : undefined}
-        />
-      {/if}
+      {@render pads()}
     </main>
+  {/if}
+  <div class="inspector" data-inspector bind:this={inspector}>
     {#if editor.selection}<EditPanel {editor} selection={editor.selection} />{/if}
   </div>
-</OutputNav>
+</div>
 
 <style>
-  /* 裡面的元件只看這裡的寬度，不看整個面板，旁邊才放得下其他東西 */
-  .content {
+  .region {
+    flex: 1;
+    min-height: 0;
+  }
+
+  /* 主畫面，或自己畫的排法指定的元素。裡面的元件只看這裡的寬度，旁邊才放得下其他東西 */
+  :global([data-workspace]) {
     container: content / inline-size;
     position: relative;
     display: flex;
-    flex: 1;
     flex-direction: column;
     min-width: 0;
-    min-height: 0;
+  }
+
+  /* 側欄的外框由 Inspector 決定；窄視窗時排在最下面，寬視窗時其他內容讓出它的寬度 */
+  .inspector {
+    display: contents;
+  }
+
+  @container content (min-width: 640.01px) {
+    :global([data-workspace]:has(> [data-inspector] > aside) > :not([data-inspector])) {
+      margin-right: 250px;
+    }
   }
 
   main {
@@ -189,6 +117,15 @@
     min-height: 0;
     padding: 10px;
     overflow: hidden auto;
+  }
+
+  .pads {
+    flex: none;
+    padding: 0 10px 10px;
+
+    &:not(:has(> *)) {
+      display: none;
+    }
   }
 
   .frame {
@@ -202,25 +139,10 @@
     border-radius: 9px;
     background: rgb(0 0 0 / 0.18);
     overflow: hidden;
-
-    &.fills {
-      min-height: 288px;
-    }
-  }
-
-  /* 標題有選項時多佔一行，推桿讓出同樣的高度，最小的視窗才不用捲動 */
-  main:has(> :global(.options)) .fills {
-    --fader-flex: 1 1 68px;
-    --fader-min: 68px;
-
-    min-height: 255px;
   }
 
   /* 捲軸放進外框右側的內距；空間固定保留，出現與否都不會讓推桿左右跳動 */
   .view {
-    --fade-top: 0px;
-    --fade-bottom: 0px;
-
     display: flex;
     flex: 1 1 0;
     flex-direction: column;
@@ -228,30 +150,12 @@
     margin-right: -8px;
     overflow: hidden auto;
     scrollbar-gutter: stable;
-    mask-image: linear-gradient(
-      transparent,
-      #000 var(--fade-top),
-      #000 calc(100% - var(--fade-bottom)),
-      transparent
-    );
-
-    &:global([data-more-above]) {
-      --fade-top: 18px;
-    }
-
-    &:global([data-more-below]) {
-      --fade-bottom: 18px;
-    }
 
     > :global(*) {
       flex: none;
       width: 100%;
       margin-block: auto;
     }
-  }
-
-  .fills .view > :global(*) {
-    height: 100%;
   }
 
   .empty {
@@ -269,36 +173,15 @@
     }
   }
 
-  /* 矮視窗：只縮小上下的間距，讓推桿與一列按鈕不用捲動。推桿最矮 56px，再放不下才捲動 */
+  /* 矮視窗：只縮小上下的間距，讓推桿與一列按鈕不用捲動 */
   @container panel (height < 520px) {
     main {
-      --options-margin: 0 0 4px;
-
       padding-block: 6px;
     }
 
     .frame {
       min-height: 180px;
       padding-block: 4px;
-    }
-
-    /* 高度由推桿的內容決定，標題有兩行或多一行選項時都不會重疊 */
-    main .frame.fills {
-      --fader-flex: 1 1 56px;
-      --fader-min: 56px;
-
-      min-height: min-content;
-
-      .view {
-        flex-basis: auto;
-      }
-    }
-  }
-
-  /* 側欄的寬度 */
-  @container content (min-width: 640.01px) {
-    .open {
-      margin-right: 250px;
     }
   }
 </style>

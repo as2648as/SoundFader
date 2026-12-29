@@ -41,7 +41,6 @@ export const zhTW = {
   chooseOutput: '選擇輸出',
   previousOutput: '上一個輸出',
   nextOutput: '下一個輸出',
-  resizeList: '拖曳調整清單寬度，雙擊還原',
   otherOverload: '其他輸出過載',
   hideFader: '隱藏',
   hideGroup: '隱藏群組',

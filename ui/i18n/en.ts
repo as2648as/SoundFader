@@ -41,7 +41,6 @@ export const en: Messages = {
   chooseOutput: 'Choose output',
   previousOutput: 'Previous output',
   nextOutput: 'Next output',
-  resizeList: 'Drag to resize, double-click to reset',
   otherOverload: 'Another output is clipping',
   hideFader: 'Hide',
   hideGroup: 'Hide group',

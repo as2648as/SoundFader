@@ -1,9 +1,10 @@
 import { untrack } from 'svelte'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
-import type { Action, Json, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
+import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
+import type { ReadyView } from '../layout-plugins/view.ts'
 import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
-import { optionsOf, textOf, type Picked } from '../layout/arranging.ts'
+import { accepts, checkShared, optionsOf, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
@@ -39,6 +40,7 @@ import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
+import { isListed, SINGLE_LAYOUT, singleChange, singleOptions } from './single.ts'
 import { DEFAULT_STYLE, Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import { Trials } from './trials.svelte.ts'
@@ -104,8 +106,12 @@ export class Panel {
   readonly editor: Editor
   /** 總覽的排法挑選的推桿；沒有列出的群組用預設的。 */
   picked = $state.raw<Picked>({})
-  /** 由總覽執行排法的動作；排法不處理時回傳 false。沒有顯示總覽時是 null。 */
+  /** 由主畫面執行排法的動作；排法不處理時回傳 false。沒有顯示主畫面時是 null。 */
   actOnLayout: ((action: Action) => boolean) | null = null
+  /** 請自己畫的排法讓這支推桿出現在畫面上；做不到時回傳 false。沒有顯示這種排法時是 null。 */
+  revealOnLayout: ((id: string) => boolean) | null = null
+  /** 自己畫的排法出錯了，先用備用的代替；使用者再選一次排法時重試。 */
+  #broken = $state.raw<ReadyView | null>(null)
   /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
   failedStyle = $state.raw<ReadyStyle | null>(null)
   #options: PanelOptions
@@ -194,8 +200,8 @@ export class Panel {
 
   #replace(snapshot: Snapshot) {
     this.#snapshot = snapshot
-    const { language, layout, style } = snapshot.settings
-    this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(layout), ownerOf(style)])
+    const { language, style } = snapshot.settings
+    this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(this.#wantedLayouts[0]), ownerOf(style)])
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
       // 停用的插件只有名稱會顯示
@@ -276,37 +282,69 @@ export class Panel {
     )
   })
 
+  #allLayouts: Layout[] = $derived(this.plugins.flatMap(({ id }) => this.#modules.items(id, 'layouts')))
+
   /** 總覽可以選的排法，依插件的順序。 */
-  layouts: LayoutPlugin[] = $derived(this.plugins.flatMap(({ id }) => this.layoutsOf(id)))
+  layouts: Layout[] = $derived(this.#allLayouts.filter(isListed))
 
   /** 一個插件提供的排法；沒有啟用或還沒載入時是空的。 */
-  layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts')
+  layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts').filter(isListed)
 
   /** 總覽目前的排法；選的排法找不到時用預設的，都沒有時用備用的。設定維持原樣。 */
-  get layout(): LayoutPlugin {
+  get layout(): Layout {
     const find = (wanted: string) => this.layouts.find(({ id }) => id === wanted)
     return find(this.settings.layout) ?? find(DEFAULT_LAYOUT) ?? FALLBACK_LAYOUT
   }
 
-  /** 選的排法還在載入，或還不能執行；這時先不要顯示總覽。 */
+  get #isSingle() {
+    return this.settings.view === 'single'
+  }
+
+  /** 主畫面依序要用哪一種排法。 */
+  get #wantedLayouts(): string[] {
+    return this.#isSingle ? [SINGLE_LAYOUT] : [this.settings.layout, DEFAULT_LAYOUT]
+  }
+
+  /** 主畫面實際使用的排法；出錯的先用備用的代替。 */
+  get mainLayout(): Layout {
+    const layout = this.#isSingle ? (this.#allLayouts.find(({ id }) => id === SINGLE_LAYOUT) ?? FALLBACK_LAYOUT) : this.layout
+    return layout === this.#broken ? FALLBACK_LAYOUT : layout
+  }
+
+  /** 主畫面的排法目前的選項。 */
+  get mainOptions(): Record<string, OptionValue> {
+    const { settings, mainLayout } = this
+    return this.#isSingle ? singleOptions(settings) : optionsOf(mainLayout, settings.layoutOptions[mainLayout.id])
+  }
+
+  /** 自己畫的排法不能用了，改用備用的；第一次回傳 true，要告訴使用者。 */
+  viewFailed(view: ReadyView, reason: unknown): boolean {
+    console.warn(`排法 ${view.id} 發生錯誤`, reason)
+    this.layoutRan(view)
+    if (this.#broken === view) return false
+    this.#broken = view
+    return true
+  }
+
+  /** 主畫面的排法還在載入，或還不能執行；這時先不要顯示。 */
   get layoutPending(): boolean {
-    const { layout } = this
+    const layout = this.mainLayout
     if (this.#isExternal(layout) && !this.#trials.isReady(layout)) return true
-    const wanted = [this.settings.layout, DEFAULT_LAYOUT]
+    const wanted = this.#wantedLayouts
     const better = wanted.includes(layout.id) ? wanted.slice(0, wanted.indexOf(layout.id)) : wanted
     return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'layouts'))
   }
 
-  #isExternal = ({ id }: LayoutPlugin | ReadyStyle) => this.#data.plugins[ownerOf(id)]?.builtin === false
+  #isExternal = ({ id }: Layout | ReadyStyle) => this.#data.plugins[ownerOf(id)]?.builtin === false
 
-  /** 總覽要顯示時呼叫：外部的排法第一次執行前要先準備。 */
+  /** 主畫面要顯示時呼叫：外部的排法第一次執行前要先準備。 */
   prepareLayout() {
-    const { layout } = this
+    const layout = this.mainLayout
     if (this.#isExternal(layout)) untrack(() => void this.#trials.prepare(ownerOf(layout.id), layout))
   }
 
   /** 排法執行過一次，畫面沒有停住。 */
-  layoutRan = (layout: LayoutPlugin) => this.#trials.ran(ownerOf(layout.id), layout)
+  layoutRan = (layout: Layout) => this.#trials.ran(ownerOf(layout.id), layout)
 
   /** 可以選的推桿樣式，依插件的順序。 */
   styles: ReadyStyle[] = $derived(this.plugins.flatMap(({ id }) => this.stylesOf(id)))
@@ -370,8 +408,12 @@ export class Panel {
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
   get layoutShared(): Json {
+    return this.sharedOf(this.layout.id)
+  }
+
+  /** 一種排法存的共用內容。 */
+  sharedOf(layout: string): Json {
     const { arrangement } = this.editor
-    const layout = this.layout.id
     const changed = arrangement?.layout === layout ? arrangement.shared : undefined
     return (changed === undefined ? this.#data.layoutShared[layout] : changed) ?? null
   }
@@ -616,6 +658,7 @@ export class Panel {
   updateSettings(change: SettingsChange) {
     const { settings } = this.#data
     if (change.view !== undefined) this.#view = null
+    if (change.view !== undefined || change.layout !== undefined) this.#broken = null
     // 先套用再送出，拖動高度拉桿時畫面才跟得上
     this.#snapshot = {
       ...this.#data,
@@ -669,6 +712,30 @@ export class Panel {
   /** 改目前這種排法的選項；每種排法各記一份。 */
   setLayoutOption = (key: string, value: OptionValue) =>
     this.updateSettings({ layoutOptions: { [this.layout.id]: { [key]: value } } })
+
+  /** 主畫面的排法改自己的選項；沒有宣告或值不對時不改。 */
+  setMainOption(key: string, value: OptionValue) {
+    const layout = this.mainLayout
+    const option = layout.options?.find((one) => one.key === key)
+    if (!option || !accepts(option, value)) {
+      console.warn(`排法 ${layout.id} 的選項 ${key} 不能設成`, value)
+      return
+    }
+    this.updateSettings(this.#isSingle ? singleChange(key, value) : { layoutOptions: { [layout.id]: { [key]: value } } })
+  }
+
+  /** 排法存自己的共用內容；不能存檔時不改。 */
+  saveShared(layout: string, data: Json) {
+    try {
+      checkShared(data)
+    } catch (error) {
+      console.warn(`排法 ${layout} 的內容不能存檔`, error)
+      return
+    }
+    // 沒寫的欄位存檔後會不見，先去掉才和重新開啟後相同
+    this.editor.arrange(layout, { shared: JSON.parse(JSON.stringify(data)) as Json }, this.editor.arrangement)
+    void this.editor.commitArrangement()
+  }
 
   chooseStyle = (style: string) => this.updateSettings({ style })
 

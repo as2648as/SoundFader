@@ -26,7 +26,8 @@ export function optionsOf(
   ) as Record<string, OptionValue>
 }
 
-function accepts(option: Option, value: unknown): boolean {
+/** 這個值符合選項的宣告。 */
+export function accepts(option: Option, value: unknown): boolean {
   if (option.type === 'choice') return option.choices.some((choice) => choice.value === value)
   if (option.type === 'toggle') return typeof value === 'boolean'
   return Number.isFinite(value) && (value as number) >= option.min && (value as number) <= option.max
@@ -197,7 +198,7 @@ export function runChange(plugin: LayoutPlugin, input: Input, action: Action): C
     if (!ids.includes(id)) throw new Error(`沒有 ${id}`)
     checkSaved(id, value, MAX_DATA)
   }
-  if (shared !== undefined) checkSaved('共用', shared, MAX_SHARED)
+  if (shared !== undefined) checkShared(shared)
   if (folded && !plugin.edit?.toggle) throw new Error('沒有宣告 edit.toggle，不能折疊或展開群組')
   for (const [id, value] of Object.entries(folded ?? {})) {
     if (!ids.includes(id)) throw new Error(`沒有 ${id}`)
@@ -206,6 +207,9 @@ export function runChange(plugin: LayoutPlugin, input: Input, action: Action): C
   // 沒寫的欄位與 undefined 在存檔後都會不見，先去掉才和重新開啟後相同
   return JSON.parse(JSON.stringify({ data, shared, order, folded })) as Change
 }
+
+/** 整個排法共用的內容能不能存檔；不行時拋出原因。 */
+export const checkShared = (value: Json) => checkSaved('共用', value, MAX_SHARED)
 
 function checkSaved(name: string, value: Json, limit: number) {
   if (depthOf(value) > MAX_DEPTH) throw new Error(`${name}的內容太多層`)

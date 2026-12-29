@@ -1,0 +1,491 @@
+/** 自己畫整個主畫面的排法：資料、操作、零件、出錯與移除。內建的「單一輸出」由其他既有的測試涵蓋。 */
+import type { Page } from '@playwright/test'
+import type { HostState, Parts } from '../../ui/layout-plugins/view.ts'
+import { plainView } from '../fixtures/plain-view.ts'
+import { openWithViews, stage } from './fake-views.ts'
+import { arranged, expect, painted, recordRequests, test } from './fixtures.ts'
+
+const bar = (page: Page, id: string) => page.locator(`[data-bar=${id}]`)
+const mute = (page: Page, id: string) => page.locator(`[data-mute=${id}]`)
+const notice = (page: Page, name: string) => page.getByRole('status').filter({ hasText: `「${name}」` })
+const read = <K extends keyof HostState>(page: Page, key: K) =>
+  page.evaluate((name) => structuredClone(window.viewHost[name]), key) as Promise<HostState[K]>
+
+test.use({ viewport: { width: 1180, height: 800 } })
+
+test.describe('不用 Svelte 寫的排法', () => {
+  test.beforeEach(({ page }) => openWithViews(page, plainView()))
+
+  test('調整音量與靜音_送到核心並更新自己畫的內容', async ({ panel, page }) => {
+    await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
+    await expect(bar(page, 'f1')).toBeVisible()
+    await bar(page, 'f1').click({ position: { x: 150, y: 10 } })
+    // 0.75 是 0 dB 的位置
+    await expect.poll(() => panel.coreLevel('f1')).toBeCloseTo(0, 0)
+    await expect.poll(async () => (await read(page, 'faders')).f1.position).toBeCloseTo(0.75, 1)
+    await mute(page, 'f1').click()
+    await expect(mute(page, 'f1')).toHaveAttribute('aria-pressed', 'true')
+    expect((await panel.core()).faders.f1.mute).toBe(true)
+    await panel.level('f1').fill('-20')
+    await panel.level('f1').press('Enter')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-20)
+  })
+
+  test('超過上限、不能操作或不存在_和內建畫面一樣不照做', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.setWindows(true))
+    const id = await page.evaluate(() => Object.values(window.viewHost.faders).find(({ maxDb, master }) => maxDb === 0 && !master)!.id)
+    await page.evaluate((fader) => window.viewHost.setLevel(fader, 99), id)
+    await expect.poll(() => panel.coreLevel(id)).toBe(0)
+    const sent = await recordRequests(page)
+    await page.evaluate(() => {
+      const { viewHost: host } = window
+      host.setLevel('f1', NaN)
+      host.setLevel('nobody', -3)
+      host.setMute('nobody', true)
+      host.setSolo('dac', true)
+      host.press('nobody')
+      host.select('nobody')
+      host.reorder('fader', 'f1', null)
+      host.setOption('nothing', true)
+      host.setOption('wide', 'yes')
+      host.save('x'.repeat(20_000))
+    })
+    await painted(page)
+    expect((await sent.jsonValue()).map(({ method }) => method)).toEqual([])
+    await page.evaluate(() => window.fakeCore.setOffline(true))
+    await page.evaluate(() => window.viewHost.setLevel('f1', -3))
+    await painted(page)
+    expect((await sent.jsonValue()).filter(({ method }) => method === 'fader.set')).toEqual([])
+    expect((await read(page, 'faders')).f1.disabled).toBe(true)
+  })
+
+  test('音量表更新_不通知排法重畫，直接改元素', async ({ page }) => {
+    await page.evaluate(() => window.fakeCore.holdLevels(null))
+    await painted(page)
+    const cover = bar(page, 'f1').locator('i')
+    const before = await cover.evaluate((one) => one.style.transform)
+    const updates = await page.evaluate(() => window.viewUpdates)
+    await expect.poll(() => cover.evaluate((one) => one.style.transform)).not.toBe(before)
+    await page.waitForTimeout(300)
+    expect(await page.evaluate(() => window.viewUpdates)).toBe(updates)
+  })
+
+  test('開始與停止過載_只通知一次，其他推桿不變', async ({ page }) => {
+    const overload = async () => Object.values(await read(page, 'faders')).filter((one) => one.overload).map(({ id }) => id)
+    const updates = await page.evaluate(() => window.viewUpdates)
+    await page.evaluate(() => window.fakeCore.holdLevels({ f1: [3, -20] }))
+    await expect.poll(overload).toEqual(['f1'])
+    await expect(page.locator('.plain [data-channel=f1] > span').first()).toHaveCSS('color', 'rgb(255, 0, 0)')
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => window.viewUpdates)).toBe(updates + 1)
+    await page.evaluate(() => window.fakeCore.holdLevels({}))
+    await expect.poll(overload).toEqual([])
+  })
+
+  test('只改一支推桿的音量_其他資料仍是同一個物件', async ({ page }) => {
+    const same = await page.evaluate(async () => {
+      const { viewHost: host, fakeCore } = window
+      const [groups, pads, editing, faders] = [host.groups, host.pads, host.editing, host.faders]
+      await fakeCore.request('fader.set', { id: 'f1', db: -33 })
+      await new Promise(requestAnimationFrame)
+      return [host.groups === groups, host.pads === pads, host.editing === editing, host.faders.f2 === faders.f2, host.faders.f1 === faders.f1]
+    })
+    expect(same).toEqual([true, true, true, true, false])
+  })
+
+  test('自己的選項與資料_存檔後收到新的內容', async ({ panel, page }) => {
+    await page.evaluate(() => {
+      window.viewHost.setOption('wide', false)
+      window.viewHost.save({ pinned: ['f1'] })
+    })
+    await expect(page.locator('.plain')).toHaveAttribute('data-wide', 'false')
+    await expect.poll(() => read(page, 'data')).toEqual({ pinned: ['f1'] })
+    const { settings, layoutShared } = await panel.core()
+    expect([settings.layoutOptions['external/plain'], layoutShared['external/plain']]).toEqual([{ wide: false }, { pinned: ['f1'] }])
+  })
+
+  test('編輯版面時折疊、換順序與存資料_都可以逐步復原', async ({ panel, page }) => {
+    const step = async (run: () => void) => {
+      await page.evaluate(() => window.panel.editor.startStep())
+      await page.evaluate(run)
+      await painted(page)
+    }
+    const order = async () => (await read(page, 'groups')).find(({ id }) => id === 'dac')!.faders
+    const before = [await order(), (await read(page, 'groups')).map(({ id }) => id)]
+    await page.evaluate(() => window.viewHost.edit())
+    expect(await read(page, 'editing')).toEqual({ active: true, selected: null })
+    await step(() => window.viewHost.reorder('fader', 'f3', 'f1'))
+    await step(() => window.viewHost.reorder('group', 'win', 'dac'))
+    await step(() => window.viewHost.fold('dac', true))
+    await step(() => window.viewHost.save('mine'))
+    await expect.poll(order).toEqual(['f3', 'f1', 'f2', 'f4', 'dac'])
+    expect((await read(page, 'groups')).map(({ id, folded }) => [id, folded]).slice(0, 2)).toEqual([['win', false], ['dac', true]])
+    expect(await read(page, 'data')).toBe('mine')
+    await page.locator('[data-undo]').click()
+    await expect.poll(() => read(page, 'data')).toBeNull()
+    await page.locator('[data-undo]').click()
+    await expect.poll(async () => (await read(page, 'groups'))[1].folded).toBe(false)
+    for (let left = 2; left > 0; left--) await page.locator('[data-undo]').click()
+    await expect.poll(async () => [await order(), (await read(page, 'groups')).map(({ id }) => id)]).toEqual(before)
+    await expect(page.locator('[data-undo]')).toBeDisabled()
+    await panel.channel('f1').click({ button: 'right' })
+    await expect(page.getByRole('menu')).toBeVisible()
+  })
+
+  test('沒有自己放按鈕區與側欄_主程式放在下方與右邊', async ({ panel, page }) => {
+    const boxOf = async (selector: string) => (await page.locator(selector).boundingBox())!
+    await expect(panel.pad('listen')).toBeVisible()
+    const [own, pads] = [await boxOf('.plain'), await boxOf('.area')]
+    expect(own.y + own.height).toBeLessThanOrEqual(pads.y)
+    await page.evaluate(() => window.viewHost.edit('f2'))
+    await expect(panel.inspector()).toBeVisible()
+    const [narrow, side] = [await boxOf('.plain'), await boxOf('aside')]
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(side.x)
+    expect(await read(page, 'editing')).toEqual({ active: true, selected: 'f2' })
+  })
+})
+
+/** 每種零件放進自己的元素；`window.part` 記住控制它的物件。 */
+const withPart = (part: keyof Parts, props: string, css = "width: '300px', height: '360px'", more = '') =>
+  plainView({
+    more,
+    before: `
+      const holder = document.createElement('div')
+      holder.className = 'holder'
+      Object.assign(holder.style, { ${css} })
+      target.append(holder)
+      window.part = host.parts.${part}(holder, ${props})`,
+  })
+
+declare global {
+  interface Window {
+    part: { update: (props: unknown) => void; destroy: () => void }
+  }
+}
+
+test.describe('零件', () => {
+  const holder = (page: Page) => page.locator('.holder')
+
+  test('fader_完整的一支推桿，可以換方向與換成別支，移除後元素是空的', async ({ panel, page }) => {
+    await openWithViews(page, withPart('fader', "{ id: 'f1' }"))
+    const slider = holder(page).getByRole('slider')
+    await slider.press('ArrowUp')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+    await expect(slider).toHaveAttribute('aria-orientation', 'vertical')
+    const { height } = (await holder(page).locator('.body').boundingBox())!
+    expect(height).toBeCloseTo(360, 0)
+    await page.evaluate(() => window.part.update({ id: 'f2', direction: 'horizontal' }))
+    await expect(holder(page).locator('[data-channel=f2]')).toBeVisible()
+    await expect(slider).toHaveAttribute('aria-orientation', 'horizontal')
+    await page.evaluate(() => window.part.destroy())
+    await expect(holder(page).locator('*')).toHaveCount(0)
+  })
+
+  test('group_加上外框與標題時依使用者的折疊，可以挑選推桿與固定高度', async ({ page }) => {
+    await openWithViews(page, withPart('group', "{ id: 'dac', framed: true }", "width: '700px', height: '400px'"))
+    const channels = holder(page).locator('[data-channel]')
+    await expect(channels).toHaveCount(5)
+    await holder(page).getByRole('button', { name: /折疊/ }).click()
+    await expect(channels).toHaveCount(1)
+    await holder(page).getByRole('button', { name: /展開/ }).click()
+    await expect(channels).toHaveCount(5)
+    await page.evaluate(() => window.part.update({ id: 'dac', faders: ['f3', 'f1'], faderHeight: 120 }))
+    await expect(channels).toHaveCount(2)
+    expect(await channels.evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.channel))).toEqual(['f3', 'f1'])
+    await expect(holder(page).locator('h3')).toHaveCount(0)
+    await expect.poll(async () => (await holder(page).getByRole('slider').first().boundingBox())!.height).toBe(120)
+  })
+
+  test('title_名稱與折疊，只要選項時沒有名稱', async ({ page }) => {
+    await openWithViews(page, withPart('title', "{ id: 'dac' }"))
+    await holder(page).getByRole('heading', { name: 'Topping DAC' }).click()
+    await expect.poll(async () => (await read(page, 'groups'))[0].folded).toBe(true)
+    await page.evaluate(() => window.part.update({ id: 'dac', only: 'options' }))
+    await expect(holder(page)).toHaveText('')
+  })
+
+  test('outputs_四種擺法都能換輸出，換掉展開的選擇列後不會留著', async ({ page }) => {
+    await openWithViews(page, withPart('outputs', "{ shape: 'tabs' }", "width: '400px'"))
+    const selected = () => read(page, 'selected')
+    await holder(page).getByRole('tab', { name: '手機' }).click()
+    await expect.poll(selected).toBe('phone')
+    for (const [shape, name, id] of [['list', '螢幕', 'win'], ['icons', '虛擬麥克風', 'vmic']] as const) {
+      await page.evaluate((to) => window.part.update({ shape: to }), shape)
+      await holder(page).getByRole('tab', { name }).click()
+      await expect.poll(selected).toBe(id)
+    }
+    await page.evaluate(() => window.part.update({ shape: 'picker' }))
+    await holder(page).getByRole('button', { name: /虛擬麥克風/ }).click()
+    await expect(page.locator('[data-popup]')).toBeVisible()
+    await page.evaluate(() => window.part.update({ shape: 'list' }))
+    await page.evaluate(() => window.part.update({ shape: 'picker' }))
+    await painted(page)
+    await expect(page.locator('[data-popup]')).toHaveCount(0)
+  })
+
+  test('pads_宣告自己放時主程式不再放一份；pad 是單獨一顆', async ({ panel, page }) => {
+    await openWithViews(page, withPart('pads', 'undefined', "width: '500px'", "pads: 'own',"))
+    await expect(page.locator('.area')).toHaveCount(1)
+    await expect(holder(page).locator('[data-pad=listen]')).toBeVisible()
+    await page.reload()
+    await openWithViews(page, withPart('pad', "{ id: 'micall' }", "width: '120px', height: '50px'", "pads: 'own',"))
+    const pad = holder(page).locator('[data-pad]')
+    await expect(pad).toHaveCount(1)
+    expect(await pad.evaluate((one: HTMLElement) => [one.offsetWidth, one.offsetHeight])).toEqual([120, 50])
+    await pad.click()
+    await expect.poll(async () => Object.values((await panel.core()).faders).some(({ mute }) => mute)).toBe(true)
+  })
+
+  test('grip_編輯版面時才出現，拖曳與方向鍵都能換順序', async ({ panel, page }) => {
+    await openWithViews(
+      page,
+      plainView({
+        each: `
+          const grip = document.createElement('div')
+          Object.assign(grip.style, { position: 'relative', width: '20px', height: '34px' })
+          row.prepend(grip)
+          stops.push(host.parts.grip(grip, { id, direction: 'horizontal' }).destroy)`,
+        // 依順序重新放
+        update: 'for (const id of ids) root.append(cells.get(id).row)',
+      }),
+    )
+    const grips = page.locator('.plain [data-grip]')
+    await expect(grips).toHaveCount(0)
+    await panel.startEditing()
+    const order = async () => (await panel.core()).groups.dac.faders
+    const grip = panel.channel('f1').locator('[data-grip]')
+    await grip.press('ArrowDown')
+    await expect.poll(order).toEqual(['f2', 'f1', 'f3', 'f4', 'dac'])
+    const [from, to] = [(await grip.boundingBox())!, (await panel.channel('f4').boundingBox())!]
+    await page.mouse.move(from.x + 5, from.y + 5)
+    await page.mouse.down()
+    await page.mouse.move(from.x + 5, to.y + to.height - 4, { steps: 4 })
+    await page.mouse.up()
+    await expect.poll(order).toEqual(['f2', 'f3', 'f4', 'f1', 'dac'])
+  })
+
+  test('controls_拖曳時標示，拖曳中不被讀回的音量拉走', async ({ panel, page }) => {
+    await openWithViews(
+      page,
+      plainView({ each: "stops.push(host.parts.controls(bar, { id, kind: 'fader', direction: 'horizontal' }).destroy); bar.onclick = null" }),
+    )
+    const box = (await bar(page, 'f1').boundingBox())!
+    await page.mouse.move(box.x + 100, box.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 130, box.y + 10, { steps: 3 })
+    await expect(bar(page, 'f1')).toHaveAttribute('data-dragging', '')
+    await page.mouse.up()
+    await expect(bar(page, 'f1')).not.toHaveAttribute('data-dragging')
+    expect(await panel.coreLevel('f1')).toBeGreaterThan(-12)
+    await expect(bar(page, 'f1')).toHaveAttribute('role', 'slider')
+  })
+
+  test('workspace_側欄開在指定的元素裡', async ({ panel, page }) => {
+    await openWithViews(page, withPart('workspace', 'undefined', "width: '700px', height: '300px', flex: 'none'"))
+    await page.evaluate(() => window.viewHost.edit('f2'))
+    await expect(holder(page).locator('aside')).toBeVisible()
+    const [outer, side] = [(await holder(page).boundingBox())!, (await panel.inspector().boundingBox())!]
+    expect(side.x + side.width).toBeCloseTo(outer.x + outer.width, 0)
+    expect(side.y).toBeCloseTo(outer.y, 0)
+  })
+})
+
+test('編輯到一半換排法_側欄正在填的內容還在', async ({ panel, page }) => {
+  await openWithViews(page, plainView())
+  await panel.startEditing()
+  await page.getByRole('button', { name: '新增推桿' }).click()
+  const name = panel.inspector().getByRole('textbox').last()
+  await name.fill('Draft')
+  for (const view of ['single', 'overview'] as const) {
+    await page.evaluate((to) => window.panel.updateSettings({ view: to }), view)
+    await painted(page)
+    await expect(name).toHaveValue('Draft')
+  }
+})
+
+test.describe('從別的地方叫出來', () => {
+  test('從訊息跳到推桿_先請排法顯示；做不到時改用單一輸出', async ({ panel, page }) => {
+    await page.addInitScript(() => {
+      window.viewHooks = {
+        reveal: (id) => {
+          const { dataset } = document.querySelector<HTMLElement>('.plain')!
+          dataset.revealed = id
+          return dataset.able !== 'false'
+        },
+      }
+    })
+    // 只畫自己的內容，沒有標示哪裡是推桿
+    await openWithViews(page, plainView({ update: "for (const { row } of cells.values()) row.removeAttribute('data-channel')" }))
+    await page.evaluate(() => window.fakeCore.propose())
+    await page.getByRole('button', { name: '同意並套用' }).click()
+    const item = page.getByRole('button', { name: '新增推桿「Chat → 虛擬麥克風」' })
+    await item.click()
+    await expect(page.locator('.plain')).toHaveAttribute('data-revealed', 'ai')
+    await painted(page)
+    await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
+    await page.locator('.plain').evaluate((one: HTMLElement) => (one.dataset.able = 'false'))
+    await page.getByRole('button', { name: '訊息 (1)' }).click()
+    await item.click()
+    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+    await expect(panel.channel('ai')).toBeInViewport({ ratio: 1 })
+  })
+
+  test('排法自己的動作_群組的在右鍵選單，整體的在總覽排法', async ({ panel, page }) => {
+    await page.addInitScript(() => {
+      window.viewHooks = { act: (key, id) => (document.body.dataset.acted = `${key} ${id}`) }
+    })
+    const actions = `actions: [{ key: 'mark', label: { en: 'Mark' }, scope: 'group' }, { key: 'tidy', label: { en: 'Tidy' }, scope: 'overview' }],`
+    await openWithViews(page, plainView({ more: actions }))
+    await page.evaluate(() => window.viewHost.openMenu('win', 200, 200))
+    await page.getByRole('menuitem', { name: 'Mark' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-acted', 'mark win')
+    await page.getByRole('button', { name: '總覽排法' }).click()
+    const popup = page.getByRole('group', { name: '總覽排法' })
+    // 推桿高度是只算位置的排法才有的
+    await expect(popup.getByRole('slider', { name: '推桿高度' })).toHaveCount(0)
+    await popup.getByRole('button', { name: 'Tidy' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-acted', 'tidy undefined')
+    await expect(panel.channel('f1')).toBeVisible()
+  })
+})
+
+test.describe('排法出錯', () => {
+  const BROKEN: [when: string, view: string, trigger?: () => void][] = [
+    ['放上時拋出錯誤', plainView({ id: 'broken', name: 'Broken', before: "throw new Error('測試')" })],
+    ['更新時拋出錯誤', plainView({ id: 'broken', name: 'Broken', update: "if (window.viewUpdates > 0) throw new Error('測試')" }), () => void window.fakeCore.request('fader.mute', { id: 'f1', mute: true })],
+    ['音量表的程式拋出錯誤', plainView({ id: 'broken', name: 'Broken', each: "stops.push(host.meter(id).watch(() => { if (window.viewBreaks) throw new Error('測試') })(bar))" }), () => {
+      Object.assign(window, { viewBreaks: true })
+      window.fakeCore.holdLevels(null)
+    }],
+    ['自己回報錯誤', plainView({ id: 'broken', name: 'Broken', before: "window.viewFails = () => onerror(new Error('測試'))" }), () => (window as unknown as { viewFails: () => void }).viewFails()],
+  ]
+  for (const [when, view, trigger] of BROKEN) {
+    test(`${when}_提示一次並改用備用的畫面，仍能調音量與換排法`, async ({ panel, page }) => {
+      await openWithViews(page, view, plainView())
+      if (trigger) await page.evaluate(trigger)
+      await expect(notice(page, 'Broken')).toBeVisible()
+      await expect(stage(page)).toHaveCount(0)
+      await arranged(page)
+      await panel.slider('f1').press('ArrowUp')
+      await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+      expect((await panel.core()).settings.layout).toBe('external/broken')
+      expect(await page.evaluate(() => window.fakeCore.trials.size)).toBe(0)
+      await page.getByRole('button', { name: '總覽排法' }).click()
+      await page.getByRole('group', { name: '總覽排法' }).getByRole('button', { name: 'Plain' }).click()
+      await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
+      await expect(bar(page, 'f1')).toBeVisible()
+    })
+  }
+
+  test('移除時拋出錯誤_照樣換掉，不留下東西', async ({ page }) => {
+    await page.addInitScript(() => {
+      window.viewHooks = { unmount: () => { throw new Error('測試') } } as object
+    })
+    await openWithViews(page, plainView())
+    await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/fill' }))
+    await expect(page.locator('.card').first()).toBeVisible()
+    await expect(page.locator('.plain')).toHaveCount(0)
+  })
+
+  test('內建排法停用時的單一輸出_用備用的畫面，仍能調音量與切換總覽', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.layouts' }))
+    await arranged(page)
+    await expect(stage(page)).toHaveCount(0)
+    await panel.slider('f1').press('ArrowUp')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+    await page.getByRole('button', { name: '橫向' }).click()
+    await expect(panel.slider('f1')).toHaveAttribute('aria-orientation', 'horizontal')
+    await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'soundfader.layouts' }))
+    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+  })
+
+  test('外部排法第一次執行前_先請核心留下記號，畫過一次後清除', async ({ page }) => {
+    await openWithViews(page, plainView({ before: 'window.viewMarked = window.fakeCore.trials.has("external")' }))
+    expect(await page.evaluate(() => (window as unknown as { viewMarked: boolean }).viewMarked)).toBe(true)
+    await expect.poll(() => page.evaluate(() => window.fakeCore.trials.size)).toBe(0)
+  })
+})
+
+test.describe('移除之後', () => {
+  test('按住的推桿與按鈕_換排法時放開，之後的操作沒有作用', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.addTalkPad())
+    await openWithViews(page, plainView())
+    await page.evaluate(() => window.fakeCore.addTalkPad())
+    const sent = await recordRequests(page)
+    await page.evaluate(() => {
+      window.viewHost.hold('f1', true)
+      window.viewHost.press('talk')
+      window.panel.updateSettings({ view: 'single' })
+    })
+    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+    const relevant = async () =>
+      (await sent.jsonValue()).filter(({ method }) => /^(fader|pad)\./.test(method)).map(({ method, params }) => [method, params])
+    expect(await relevant()).toEqual([
+      ['fader.hold', { id: 'f1', held: true }],
+      ['pad.press', { id: 'talk' }],
+      ['fader.hold', { id: 'f1', held: false }],
+      ['pad.release', { id: 'talk' }],
+    ])
+    await page.evaluate(() => {
+      window.viewHost.setLevel('f1', 0)
+      window.viewHost.setMute('f1', true)
+    })
+    await painted(page)
+    expect(await relevant()).toHaveLength(4)
+    expect(await panel.coreLevel('f1')).toBe(-12)
+  })
+
+  test('用觸控按住按鈕時換排法_按鈕會放開', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.addTalkPad())
+    const sent = await recordRequests(page)
+    const box = (await panel.pad('talk').boundingBox())!
+    // 觸控不會取得焦點，所以移除時沒有失去焦點的事件
+    const touch = await page.context().newCDPSession(page)
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + 5, y: box.y + 5 }] })
+    const pads = async () => (await sent.jsonValue()).map(({ method }) => method).filter((method) => method.startsWith('pad.'))
+    await expect.poll(pads).toEqual(['pad.press'])
+    await page.evaluate(() => window.panel.updateSettings({ view: 'overview' }))
+    await expect.poll(pads).toEqual(['pad.press', 'pad.release'])
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  })
+
+  test('反覆切換 100 次_監聽、元素與音量表的數量都不增加', async ({ page }) => {
+    test.setTimeout(120_000)
+    // 移除時什麼都不清除的排法，由主程式收尾
+    await openWithViews(page, plainView({ careless: true, each: "host.parts.fader(row, { id }); host.meter(id).animate(() => {})(bar)" }))
+    const session = await page.context().newCDPSession(page)
+    await session.send('Performance.enable')
+    const switches = (times: number) =>
+      page.evaluate(async (count) => {
+        const settled = async () => {
+          for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
+        }
+        for (let index = 0; index < count; index++) {
+          for (const change of [{ view: 'single' }, { view: 'overview' }] as const) {
+            window.panel.updateSettings(change)
+            await settled()
+          }
+        }
+      }, times)
+    const counts = async () => {
+      // 記憶體回收後才看得出有沒有留下
+      for (let round = 0; round < 3; round++) await session.send('HeapProfiler.collectGarbage')
+      const { metrics } = await session.send('Performance.getMetrics')
+      const metric = (name: string) => metrics.find((one) => one.name === name)!.value
+      return {
+        meters: await page.evaluate(() => window.panel.meters.watching),
+        listeners: metric('JSEventListeners'),
+        nodes: metric('Nodes'),
+        sheets: await page.evaluate(() => document.adoptedStyleSheets.length),
+      }
+    }
+    await switches(5)
+    const before = await counts()
+    await switches(100)
+    const after = await counts()
+    expect(after.meters).toBe(before.meters)
+    expect(after.sheets).toBe(before.sheets)
+    expect(after.listeners).toBeLessThanOrEqual(before.listeners)
+    expect(after.nodes).toBeLessThanOrEqual(before.nodes + 20)
+  })
+})

@@ -1,6 +1,6 @@
 <script lang="ts">
+  import { onDestroy, type Snippet } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
-  import type { Snippet } from 'svelte'
   import { padTextColor, shownFontSize } from '../layout/pads.ts'
   import type { PadView } from '../state/view.ts'
   import AiMark from './AiMark.svelte'
@@ -29,6 +29,8 @@
   )
 
   let holding = false
+  // 按住時按鈕可能因為換排法而移除，這時不會收到放開
+  onDestroy(letGo)
 
   function hold() {
     if (holding || !pad.enabled || edit) return

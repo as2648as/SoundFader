@@ -113,6 +113,11 @@ export class MeterBoard {
     for (const paint of this.#painters) paint(now)
   }
 
+  /** 正在更新的音量表與效果有幾個；換畫面後要回到原本的數量。 */
+  get watching(): number {
+    return this.#painters.size
+  }
+
   isOverloaded(id: string): boolean {
     return (this.#levels.get(id)?.peak ?? SILENCE) >= OVERLOAD_DB
   }
@@ -181,6 +186,17 @@ export class MeterBoard {
       if (overloaded === shown) return
       shown = overloaded
       change(overloaded)
+    })
+  }
+
+  /** 過載的推桿改變時呼叫，傳入目前過載的。 */
+  watchOverloaded(ids: () => readonly string[], change: (overloaded: ReadonlySet<string>) => void): () => void {
+    let shown: ReadonlySet<string> = new Set()
+    return this.#register(() => {
+      const overloaded = ids().filter((id) => this.isOverloaded(id))
+      if (overloaded.length === shown.size && overloaded.every((id) => shown.has(id))) return
+      shown = new Set(overloaded)
+      change(shown)
     })
   }
 

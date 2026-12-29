@@ -17,21 +17,21 @@
 
   interface Props {
     panel: Panel
+    layout: LayoutPlugin
     events: ChannelEvents
     onmenu: (groupId: string, x: number, y: number) => void
     /** 這種排法第一次排不出來，已經改用備援。 */
     onproblem: (layout: LayoutPlugin) => void
   }
 
-  let { panel, events, onmenu, onproblem }: Props = $props()
+  let { panel, layout: plugin, events, onmenu, onproblem }: Props = $props()
 
   /** 操作推桿時，每隔這麼久看一次停下來了沒有。 */
   const STILL_MS = 300
 
   const { editor } = $derived(panel)
   const settings = $derived(panel.settings)
-  const plugin = $derived(panel.layout)
-  const direction = $derived(settings.directions.overview)
+  const direction = $derived(settings.directions[settings.view])
   /** 使用者固定的推桿高度，只適用狀態列選的方向；null 是自動。 */
   const height = $derived(plugin.usesFaderHeight ? settings.heights[direction] : null)
 

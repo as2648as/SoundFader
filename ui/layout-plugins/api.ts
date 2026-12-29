@@ -1,8 +1,14 @@
 /**
- * 總覽的排列插件接口，第 1 版。說明與範例見 docs/layout-plugins.md 與 docs/layout-plugins-free.md。
+ * 只算位置的排法的接口，第 1 版。說明與範例見 docs/layout-plugins.md 與 docs/layout-plugins-free.md。
+ * 自己畫整個主畫面的排法見 view.ts。
  *
  * 插件只從這裡匯入型別。傳入與傳回的內容都能轉成 JSON，所以插件也能放在 Web Worker 執行。
  */
+
+import type { ReadyView } from './view.ts'
+
+/** 一種排法：只算位置，或自己畫整個主畫面。 */
+export type Layout = LayoutPlugin | ReadyView
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json }
 

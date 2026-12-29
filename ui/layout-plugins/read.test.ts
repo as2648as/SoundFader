@@ -7,8 +7,9 @@ const cells = createTestCells()
 
 test('兩個插件有相同的排法代號_識別碼不同，各自執行自己的', () => {
   const placed = (height: number): LayoutPlugin => ({ ...cells, id: 'grid', arrange: () => ({ height, boxes: {} }) })
-  const [a] = readLayouts('com.example.a', { default: [placed(1)] })
-  const [b] = readLayouts('com.example.b', { default: [placed(2)] })
+  const [a, b] = [readLayouts('com.example.a', { default: [placed(1)] }), readLayouts('com.example.b', { default: [placed(2)] })]
+    .flat()
+    .filter((one) => 'arrange' in one)
   expect([a.id, b.id]).toEqual(['com.example.a/grid', 'com.example.b/grid'])
   const input = { area: { width: 1, height: 1 }, gap: 0, direction: 'vertical', fixedHeight: false, options: {}, groups: [], shared: null } as const
   expect([a, b].map((one) => one.arrange({ ...input, groups: [] }).height)).toEqual([1, 2])
@@ -17,7 +18,37 @@ test('兩個插件有相同的排法代號_識別碼不同，各自執行自己�
 const action = (change: object) => ({ actions: [{ key: 'pin', label: { en: 'Pin' }, scope: 'group', ...change }] })
 const option = (change: object) => ({ options: [{ key: 'a', label: { en: 'A' }, type: 'choice', choices: [{ value: '1', label: { en: '1' } }], default: '1', ...change }] })
 
+const view = { api: 1, id: 'mine', name: { en: 'Mine' }, icon: '', mount: () => ({ update() {}, unmount() {} }) }
+
+test('同一個插件有兩種排法_各自保留自己的宣告，自己畫的不必有 arrange', () => {
+  const layouts = readLayouts('com.example.a', { default: [cells, { ...view, pads: 'own' }] })
+  expect(layouts.map((one) => ['arrange' in one, 'mount' in one, 'pads' in one])).toEqual([[true, false, false], [false, true, true]])
+  expect(layouts[1]).toMatchObject({ id: 'com.example.a/mine', options: [], actions: [] })
+})
+
+test('插件用 class 寫自己畫的排法_mount 仍讀得到自己的內容', () => {
+  class Mine {
+    api = 1
+    id = 'mine'
+    name = { en: 'Mine' }
+    icon = ''
+    text = 'drawn'
+    mount(target: { text: string }) {
+      target.text = this.text
+    }
+  }
+  const [layout] = readLayouts('com.example.a', { default: [new Mine()] })
+  const target = { text: '' }
+  if ('mount' in layout) layout.mount(target as never, {} as never, () => {})
+  expect(target.text).toBe('drawn')
+})
+
 test.each<[string, unknown, string]>([
+  ['自己畫的排法沒有打包', { default: [{ ...view, mount: undefined, component: () => {} }] }, '打包'],
+  ['同時有 arrange 與 mount', { default: [{ ...cells, ...view }] }, '只能有一個'],
+  ['mount 不是函式', { default: [{ ...view, mount: 'x' }] }, 'mount'],
+  ['pads 不認得', { default: [{ ...view, pads: 'top' }] }, 'pads'],
+  ['自己畫的排法動作的代號重複', { default: [{ ...view, actions: [{ key: 'a', label: { en: 'A' }, scope: 'group' }, { key: 'a', label: { en: 'A' }, scope: 'group' }] }] }, '重複'],
   ['沒有預設匯出', { layouts: [cells] }, 'export default'],
   ['代號有大寫', { default: [{ ...cells, id: 'Grid' }] }, '小寫'],
   ['代號重複', { default: [cells, cells] }, '重複'],

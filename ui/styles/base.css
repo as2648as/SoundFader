@@ -85,13 +85,30 @@ svg {
   initial-value: 0.14;
 }
 
-.scroll {
+.scroll,
+[data-scroll] {
   --scrollbar: 0.14;
   transition: --scrollbar 0.2s;
 }
 
-.scroll:is(:hover, [data-scrolling]) {
+:is(.scroll, [data-scroll]):is(:hover, [data-scrolling]) {
   --scrollbar: 0.4;
+}
+
+/* 捲動的區域，還有內容的那一側淡出，見 panel-layout.ts 的 fadeEdges */
+[data-fades] {
+  --fade-top: 0px;
+  --fade-bottom: 0px;
+
+  mask-image: linear-gradient(transparent, #000 var(--fade-top), #000 calc(100% - var(--fade-bottom)), transparent);
+}
+
+[data-fades][data-more-above] {
+  --fade-top: 18px;
+}
+
+[data-fades][data-more-below] {
+  --fade-bottom: 18px;
 }
 
 ::-webkit-scrollbar {

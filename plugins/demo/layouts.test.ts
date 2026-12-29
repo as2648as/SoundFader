@@ -3,7 +3,7 @@ import { applied, casesFor, CHECKS } from '../../ui/layout-plugins/conformance.t
 import { readLayouts } from '../../ui/layout-plugins/read.ts'
 import manifest from './plugin.json'
 
-const layouts = readLayouts(manifest.id, await import('./layouts.ts'))
+const layouts = readLayouts(manifest.id, await import('./layouts.ts')).filter((one) => 'arrange' in one)
 
 test('範例插件同時宣告裝置與排法', () => {
   expect(manifest).toMatchObject({ run: [expect.any(String)], layouts: 'layouts.js' })

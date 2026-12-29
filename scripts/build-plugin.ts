@@ -40,38 +40,53 @@ async function bundle(entry: string, plugins: Plugin[][] = []) {
   const [code, ...others] = output.filter((file) => file.type === 'chunk').map((file) => file.code)
   if (others.length > 0) throw new Error(`${path.basename(entry)} 應該打包成一個檔案，實際有 ${others.length + 1} 個`)
   const css = output.flatMap((file) => (file.type === 'asset' && file.fileName.endsWith('.css') ? [String(file.source)] : []))
-  return { code, css: css.join('\n') }
+  const files = output.flatMap((file) => (file.type === 'chunk' ? Object.keys(file.modules) : []))
+  return { code, css: css.join('\n'), files }
 }
 
 const sourceOf = (source: string, file: string) => path.join(source, file.replace(/\.js$/, '.ts'))
 
-const buildLayouts = async (source: string, file: string) => (await bundle(sourceOf(source, file))).code
-
-const READY = path.join(root, 'ui/style-plugins/ready.svelte.ts')
 /** 打包後換成 CSS 的內容。 */
 const CSS_PLACE = '__SOUNDFADER_CSS__'
 
+/** 把用 Svelte 寫的匯出內容包成主程式使用的樣子。 */
+interface Wrapper {
+  /** 包裝的程式與它匯出的函式。 */
+  file: string
+  name: string
+}
+
 /**
- * 樣式：元件連同它的 Svelte 包成 `mount`，元件的 CSS 改用 adoptedStyleSheets 加入。
+ * 元件連同它的 Svelte 包成 `mount`，元件的 CSS 改用 adoptedStyleSheets 加入。
  * 主程式的內容安全政策會擋下執行時加入的 `<style>`。
  */
-export async function buildStyles(source: string, file: string): Promise<string> {
-  const entry = sourceOf(source, file)
+async function bundleSvelte(entry: string, { file, name }: Wrapper): Promise<string> {
   const wrapper: Plugin = {
-    name: 'soundfader-styles',
+    name: 'soundfader-components',
     enforce: 'pre',
     // 從原本的檔案進入時換成包好的樣子；包好的裡面再匯入一次，才是真正的內容
     load: (id) =>
       path.normalize(id) === path.normalize(entry)
-        ? `import styles from ${JSON.stringify(`${entry}?source`)}
-import { readyStyles } from ${JSON.stringify(READY)}
-export default Array.isArray(styles) ? readyStyles(styles, '${CSS_PLACE}') : styles`
+        ? `import items from ${JSON.stringify(`${entry}?source`)}
+import { ${name} } from ${JSON.stringify(path.join(root, file))}
+export default Array.isArray(items) ? ${name}(items, '${CSS_PLACE}') : items`
         : null,
   }
   const { code, css } = await bundle(entry, [[wrapper], svelte({ configFile: false }) as Plugin[]])
   const place = new RegExp(`(["'\`])${CSS_PLACE}\\1`)
   if (!place.test(code)) throw new Error('沒有地方可以放 CSS')
   return code.replace(place, () => JSON.stringify(css))
+}
+
+export const buildStyles = (source: string, file: string) =>
+  bundleSvelte(sourceOf(source, file), { file: 'ui/style-plugins/ready.svelte.ts', name: 'readyStyles' })
+
+/** 沒有用到 Svelte 元件的排法直接打包，不必帶著 Svelte。 */
+export async function buildLayouts(source: string, file: string): Promise<string> {
+  const entry = sourceOf(source, file)
+  const { code, files } = await bundle(entry, [svelte({ configFile: false }) as Plugin[]])
+  if (!files.some((one) => one.endsWith('.svelte'))) return code
+  return bundleSvelte(entry, { file: 'ui/layout-plugins/ready.svelte.ts', name: 'readyLayouts' })
 }
 
 const MODULES = { layouts: buildLayouts, styles: buildStyles }

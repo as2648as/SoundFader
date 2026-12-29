@@ -1,0 +1,295 @@
+/**
+ * 自己畫整個主畫面的排法，以及它和核心溝通的接口，第 1 版。只算位置的排法見 api.ts。
+ *
+ * 只有型別，插件用 `import type` 匯入。排法可以用任何框架寫：主程式只呼叫 `mount`，
+ * 之後的資料、操作與零件都從 `host` 取得。
+ */
+import type { Component } from 'svelte'
+import type { Meter } from '../style-plugins/api.ts'
+import type { ActionItem, Direction, Json, Option, OptionValue, Text } from './api.ts'
+
+/** 用 Svelte 寫的排法；打包時會包成 {@link ReadyView}。 */
+export interface ViewLayout {
+  api: 1
+  /** 小寫英數與連字號，存檔用，發布後不可更改。 */
+  id: string
+  name: Text
+  /** 34 x 22 的 SVG path，用填滿的方式畫。 */
+  icon: string
+  /** 主程式依宣告畫出選項，不認得它們的意思。 */
+  options?: Option[]
+  /** 排法自己的動作；觸發時呼叫 `act`。 */
+  actions?: ActionItem[]
+  /** `own`：自訂按鈕區由排法用 `pads` 零件放；沒寫時主程式放在下方。 */
+  pads?: 'own'
+  /** 也可以匯出 `reveal` 與 `act`，見 {@link MountedView}。 */
+  component: Component<ViewProps>
+}
+
+/** 主程式認得的樣子。不使用 Svelte 時直接寫成這樣。 */
+export interface ReadyView extends Omit<ViewLayout, 'component'> {
+  /** 畫進 `target`，它佔滿標題列與狀態列之間。返回時畫面要已經出現。 */
+  mount(target: HTMLElement, props: ViewProps, onerror: (error: unknown) => void): MountedView
+}
+
+export interface ViewProps {
+  host: Host
+  /** 目前的選項，已經補上預設值並檢查過。 */
+  options: Record<string, OptionValue>
+}
+
+export interface MountedView {
+  /** `host` 的資料或選項改變時呼叫。沒有改變的部分和上一次是同一個物件，可以用 `===` 比較。 */
+  update(props: ViewProps): void
+  /** 移除時呼叫。零件與音量表由主程式清除，自己加的計時器與監聽要自己清除。 */
+  unmount(): void
+  /** 從訊息跳到這支推桿：讓它出現在畫面上，做不到時傳回 false。 */
+  reveal?(id: string): boolean
+  /** 使用者執行了 `actions` 宣告的動作；`group` 範圍的才有 `id`。 */
+  act?(key: string, id?: string): void
+}
+
+/** 只能讀取，不可修改；每次讀取都是目前的內容。 */
+export interface HostState {
+  /** 目前的介面語言；自己的文字要依它顯示。 */
+  readonly language: keyof Text
+  /** 輸出，依使用者的順序。編輯版面時也列出隱藏的，排在最後。 */
+  readonly groups: readonly GroupState[]
+  /** 目前選到的輸出；沒有任何輸出時是 null。 */
+  readonly selected: string | null
+  readonly faders: Readonly<Record<string, FaderState>>
+  readonly pads: readonly PadState[]
+  readonly editing: {
+    readonly active: boolean
+    /** 側欄正在編輯的推桿、輸出或按鈕。 */
+    readonly selected: string | null
+  }
+  /** 這種排法用 `save` 存的內容；沒有時是 null。看不懂時要自行補上合理的結果。 */
+  readonly data: Json
+}
+
+export interface GroupState {
+  readonly id: string
+  readonly name: string
+  /** 省略結尾的括號，給空間小的地方使用。 */
+  readonly shortName: string
+  readonly icon: IconState
+  /** 提供這個輸出的插件。 */
+  readonly source: { readonly id: string; readonly name: string }
+  readonly folded: boolean
+  /** 使用者隱藏了；只有編輯版面時會列出。 */
+  readonly hidden: boolean
+  /** 裝置停止、已移除，或插件沒有連線。 */
+  readonly offline: boolean
+  /** 有哪些推桿，依使用者的順序，包含總輸出。 */
+  readonly faders: readonly string[]
+  /** 總輸出的推桿；有些輸出沒有。 */
+  readonly master: string | null
+  /** 目前符合的系統裝置，例如預設輸出。 */
+  readonly badges: readonly LabelState[]
+  /** 直接顯示在標題的選項；用 `openMenu` 開啟選單來改。 */
+  readonly options: readonly LabelState[]
+}
+
+export interface LabelState {
+  readonly id: string
+  readonly label: string
+  /** 完整的說明，適合放在滑鼠提示。 */
+  readonly note: string
+}
+
+/** 24 x 24 的 SVG path，或圖片的網址。 */
+export type IconState = { readonly path: string } | { readonly image: string }
+
+export interface FaderState {
+  readonly id: string
+  readonly group: string
+  /** 輸出的總輸出。 */
+  readonly master: boolean
+  readonly name: string
+  readonly icon: IconState
+  readonly color: string
+  /** 音量。最底是 -Infinity；null 是還沒讀到，或沒有綁定來源。 */
+  readonly db: number | null
+  readonly maxDb: number
+  /** 推桿的位置，0 (最底) 到 1 (最頂)，已套用推桿的曲線。 */
+  readonly position: number
+  /** 已格式化的 dB；沒有綁定來源時是說明文字。 */
+  readonly level: string
+  /** null 是沒有靜音功能。 */
+  readonly muted: boolean | null
+  /** 有沒有獨奏；總輸出沒有，使用者也可以在設定關掉。 */
+  readonly hasSolo: boolean
+  readonly soloed: boolean
+  /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */
+  readonly silent: boolean
+  /** 任一個聲道過載。 */
+  readonly overload: boolean
+  /** 目前不能操作。 */
+  readonly disabled: boolean
+  /** 程式目前沒有執行。 */
+  readonly idle: boolean
+  /** 裝置或來源不在。 */
+  readonly missing: boolean
+  readonly hidden: boolean
+  /** 固定在這一格，不能換順序。 */
+  readonly locked: boolean
+}
+
+/** 自訂按鈕，位置與大小的單位是格，一列 8 格。 */
+export interface PadState {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly w: number
+  readonly h: number
+  readonly text: string
+  /** null 是沒有自訂顏色。 */
+  readonly color: string | null
+  readonly background: string | null
+  /** `hold` 要在放開時呼叫 `release`；`multi` 是從 `options` 選一個。 */
+  readonly mode: 'tap' | 'toggle' | 'hold' | 'multi'
+  readonly lamp: 'none' | 'off' | 'half' | 'on'
+  /** 啟用後是靜音，燈號用紅色。 */
+  readonly mutes: boolean
+  /** 等待再按一次才執行。 */
+  readonly armed: boolean
+  readonly disabled: boolean
+  readonly options: readonly string[]
+  /** `options` 目前是第幾個；null 是都不符合。 */
+  readonly current: number | null
+  /** 要讓使用者從 `options` 選，再呼叫 `choose`；否則按一下就換成下一個。 */
+  readonly opensMenu: boolean
+}
+
+/**
+ * 核心接口。操作和內建畫面走同一條路：相同的音量上限、檢查與復原；不能做的操作不會執行，也不會拋出錯誤。
+ * 排法移除之後，所有操作都沒有作用。
+ */
+export interface Host extends HostState {
+  setLevel(id: string, db: number): void
+  /** 拖曳開始與結束；拖曳中不會被軟體回報的音量拉走。 */
+  hold(id: string, held: boolean): void
+  setMute(id: string, mute: boolean): void
+  setSolo(id: string, solo: boolean): void
+
+  /** 按下自訂按鈕。`opensMenu` 的按鈕不會有作用，要用 `choose`。 */
+  press(id: string): void
+  /** 放開 `hold` 的按鈕。 */
+  release(id: string): void
+  choose(id: string, option: number): void
+
+  /** 選一個輸出。 */
+  select(group: string): void
+  fold(group: string, folded: boolean): void
+  /** 移到同一種的另一個前面，null 是最後。只有編輯版面時可以換順序。 */
+  reorder(kind: 'group' | 'fader', id: string, before: string | null): void
+
+  /** 改自己宣告的選項。 */
+  setOption(key: string, value: OptionValue): void
+  /** 存自己的資料，最多 16 KB；null 是清掉。 */
+  save(data: Json): void
+
+  /** 開啟推桿或輸出的選單，位置是視窗座標。 */
+  openMenu(id: string, x: number, y: number): void
+  /** 進入編輯版面；有寫 `id` 時選取那支推桿或輸出。 */
+  edit(id?: string): void
+
+  /** 推桿的位置 (0 到 1) 換成 dB，和內建的推桿用同一條曲線。 */
+  dbAt(position: number): number
+  /** 即時的音量，用法和推桿樣式相同：直接改元素，每秒最多 30 次。 */
+  meter(id: string, direction?: Direction): Meter
+
+  readonly parts: Parts
+}
+
+/**
+ * 現成零件：主程式畫進插件的元素裡，之後自己更新。
+ *
+ * 元素出現後呼叫，內容改變時呼叫 `update`，移除時呼叫 `destroy`，所以不限定框架。
+ * Svelte 用內建的轉換：`{@attach fromAction(host.parts.fader, () => ({ id, direction }))}`。
+ */
+export type Part<Props> = (element: HTMLElement, props: Props) => { update(props: Props): void; destroy(): void }
+
+export interface Parts {
+  /** 完整的一支推桿，使用使用者選的樣式，填滿元素。 */
+  fader: Part<FaderPart>
+  /** 只有操作與無障礙資訊，外觀自己畫。 */
+  controls: Part<ControlsPart>
+  /** 一個輸出的推桿。元素比內容高時，橫向的每一列會平均拉高。 */
+  group: Part<GroupPart>
+  /** 輸出的標題。沒有內容可以顯示時，元素是空的。 */
+  title: Part<TitlePart>
+  /** 選輸出的清單，填滿元素的寬度。 */
+  outputs: Part<OutputsPart>
+  /** 整個自訂按鈕區；沒有按鈕時，元素是空的。 */
+  pads: Part<void>
+  /** 單獨一顆自訂按鈕，填滿元素。 */
+  pad: Part<{ id: string }>
+  /** 編輯版面時用來拖曳換順序的把手；沒有在編輯時，元素是空的。 */
+  grip: Part<GripPart>
+  /** 會捲動的區域：和推桿的滾輪操作分開，捲軸也和主程式相同。捲動本身由元素的 CSS 決定。 */
+  scroll: Part<ScrollPart>
+  /**
+   * 編輯版面的側欄開在這個元素裡，其他內容會讓出空間：寬的時候在右邊，窄的時候在下面。
+   * 元素會變成由上往下排的 flex，也是名稱為 `content` 的容器。沒有放時，開在整個主畫面。
+   */
+  workspace: Part<void>
+}
+
+/** 推桿放在哪裡，樣式會依它調整大小：`single` 空間最大，`group` 是好幾個群組放在一起。 */
+export type PartPlace = 'single' | 'group'
+
+export interface FaderPart {
+  id: string
+  /** 預設是直向。 */
+  direction?: Direction
+  /** 預設是 `group`。 */
+  place?: PartPlace
+}
+
+export interface ControlsPart {
+  id: string
+  direction?: Direction
+  /**
+   * `channel` 放在整支推桿的外框：右鍵選單、從訊息跳過來，以及換順序時的位置都看它。
+   * 其他的和推桿樣式的 `controls` 相同；拖曳中的 `fader` 有 `data-dragging` 屬性。
+   */
+  kind: 'channel' | 'title' | 'level' | 'fader' | 'mute' | 'solo'
+}
+
+export interface GroupPart {
+  id: string
+  direction?: Direction
+  place?: PartPlace
+  /** 加上外框與標題，並依使用者的折疊只顯示總輸出。 */
+  framed?: boolean
+  /** 只顯示這些推桿，依這個順序；預設是全部。 */
+  faders?: readonly string[]
+  /** 直向推桿的對齊，預設置中。 */
+  align?: 'left' | 'center' | 'right'
+  /** 固定推桿高度 (px)：直向是操作區，橫向是整列。null 是依空間調整。 */
+  faderHeight?: number | null
+}
+
+export interface TitlePart {
+  id: string
+  /** `options`：不要名稱與折疊的箭頭，只要裝置標籤與選項。 */
+  only?: 'options'
+}
+
+export interface OutputsPart {
+  /** `tabs` 是橫的分頁；`list` 是直的清單，`icons` 是只留圖示的窄清單；`picker` 只顯示目前的一個，按下展開全部。 */
+  shape: 'tabs' | 'list' | 'icons' | 'picker'
+}
+
+export interface GripPart {
+  id: string
+  /** 推桿的方向；預設是直向。 */
+  direction?: Direction
+}
+
+export interface ScrollPart {
+  /** 還有內容的那一側淡出。 */
+  fade?: boolean
+}

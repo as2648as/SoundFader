@@ -7,6 +7,7 @@ import type { ChannelEvents, ChannelView } from '../../state/view.ts'
 import type { Controls } from '../../style-plugins/api.ts'
 import { arrowStep } from '../edit/drag.ts'
 import { isPanning } from '../panning.ts'
+import { isLocked } from './channel.ts'
 
 export type ControlName = keyof Controls
 
@@ -298,8 +299,6 @@ export class StyleControls {
     }
   }
 }
-
-const isLocked = ({ enabled, db }: ChannelView) => !enabled || db === null
 
 /** 沒有改變就不寫，避免每次調整音量都更新整組推桿的元素。 */
 function set(element: HTMLElement, name: string, value: string | null) {

@@ -37,8 +37,8 @@ mount(Main, { target: document.getElementById('app')!, props: { panel, scenery, 
 /** 背景算得太慢時先顯示面板，背景之後再補上。 */
 const BACKDROP_LIMIT = 3000
 
-/** 要等目前的樣式與總覽的排法載入，否則會先閃過備用的。 */
-const isWaiting = () => !panel.ready || panel.stylePending || (panel.settings.view === 'overview' && panel.layoutPending)
+/** 要等目前的樣式與排法載入，否則會先閃過備用的。 */
+const isWaiting = () => !panel.ready || panel.stylePending || panel.layoutPending
 
 /** 視窗要等面板與背景都畫好才顯示，才不會先閃過空白。 */
 async function reportReady() {

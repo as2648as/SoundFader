@@ -1,8 +1,9 @@
+<!-- 清單的邊線，拖曳或用方向鍵調整寬度 -->
 <script lang="ts">
-  import { t } from '../i18n/index.svelte.ts'
-  import { LIST_WIDTH, stepListWidth } from '../layout/outputs.ts'
+  import { LIST_WIDTH, stepListWidth } from './outputs.ts'
 
   interface Props {
+    label: string
     /** 清單實際的寬度。 */
     width: number
     /** 清單在哪一側。 */
@@ -14,7 +15,7 @@
     onchange: (width: number) => void
   }
 
-  let { width, side, fit, onpreview, onchange }: Props = $props()
+  let { label, width, side, fit, onpreview, onchange }: Props = $props()
 
   const KEY_STEP = 10
 
@@ -63,8 +64,8 @@
   aria-valuemin={LIST_WIDTH.icons}
   aria-valuemax={LIST_WIDTH.max}
   aria-valuenow={width}
-  title={t('resizeList')}
-  aria-label={t('resizeList')}
+  title={label}
+  aria-label={label}
   onpointerdown={start}
   onpointermove={move}
   onpointerup={end}

@@ -1,16 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import type { Action, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
+  import type { Action, Layout, OptionValue } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
   import { HEIGHT_RANGE } from '../layout/overview.ts'
   import type { Direction } from '../state/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
 
   interface Props {
-    layouts: readonly LayoutPlugin[]
+    layouts: readonly Layout[]
     /** 目前的排法。 */
-    layout: LayoutPlugin
+    layout: Layout
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
     direction: Direction
@@ -40,7 +40,9 @@
 
   const range = $derived(HEIGHT_RANGE[direction])
   const actions = $derived((layout.actions ?? []).filter(({ scope }) => scope === 'overview'))
-  const canReset = $derived(editing && layout.edit?.reset)
+  /** 自己畫的排法不使用全域的推桿高度，也沒有主程式的編輯動作。 */
+  const arranged = $derived('arrange' in layout ? layout : null)
+  const canReset = $derived(editing && arranged?.edit?.reset)
   const shown = $derived(height ?? Math.min(range[1], Math.max(range[0], Math.round(measured))))
 </script>
 
@@ -52,7 +54,7 @@
     <LayoutChoices {layouts} {layout} {options} {onlayout} {onoption} />
   {/if}
 
-  {#if layout.usesFaderHeight}
+  {#if arranged?.usesFaderHeight}
     <div class="header"><span>{t('faderHeight')}</span><span>{shown} px</span></div>
     <input
       type="range"

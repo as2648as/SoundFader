@@ -3,7 +3,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { build, type Rolldown } from 'vite'
-import { basicStyles } from './basic-styles.ts'
+import { basicModules } from './basic-modules.ts'
 import { readVersion } from './version.ts'
 
 const root = path.dirname(import.meta.dirname)
@@ -25,7 +25,7 @@ async function buildPage(source: string, title: string, target: string) {
     configFile: false,
     root: path.join(root, 'ui'),
     logLevel: 'warn',
-    plugins: [svelte({ configFile: false }), basicStyles()],
+    plugins: [svelte({ configFile: false }), basicModules()],
     define: { __APP_VERSION__: JSON.stringify(readVersion()) },
     build: {
       write: false,

@@ -85,15 +85,15 @@
   function targetsOf(step: Step): HTMLElement[] {
     switch (step) {
       case 'fader': {
-        const shown = findAll('.view [data-channel]').filter((one) => one.offsetWidth > 0)
+        const shown = findAll('[data-region] [data-channel]').filter((one) => one.offsetWidth > 0)
         const usable = shown.filter((one) => one.querySelector('[role=slider]:not([aria-disabled=true])'))
         // 總輸出沒有獨奏，排在最前面時也先教其他推桿
         const source = usable.find((one) => sources.has(one.dataset.channel!))
         return [source ?? usable[0] ?? shown[0]].filter(Boolean)
       }
       case 'apps': {
-        const own = findAll('.view [data-channel]').filter((one) => listed.includes(one.dataset.channel!))
-        return own.length > 0 ? own : findAll('.view > *').slice(0, 1)
+        const own = findAll('[data-region] [data-channel]').filter((one) => listed.includes(one.dataset.channel!))
+        return own.length > 0 ? own : findAll('[data-region] .group').slice(0, 1)
       }
       // 展開的清單在外框以外
       case 'outputs':

@@ -9,8 +9,8 @@ const isCut = (channel: Element) => {
   return text !== null && text.scrollWidth > text.clientWidth + 1
 }
 
-/** 量出實際大小，決定橫向名稱欄的寬度，以及空間不足時是否只留圖示。 */
-export function fitTitles(view: HTMLElement) {
+/** 量出實際大小，決定橫向名稱欄的寬度，以及空間不足時是否只留圖示。`roomy` 是空間較大，名稱欄可以比較寬。 */
+export function fitTitles(view: HTMLElement, roomy = false) {
   view.removeAttribute('data-icons-only')
   const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
 
@@ -20,7 +20,7 @@ export function fitTitles(view: HTMLElement) {
       return { hasIcon: !!icon?.getBoundingClientRect().width, textWidth: textIn(row)?.scrollWidth ?? 0 }
     })
     if (titles.length > 0) {
-      view.style.setProperty('--title-column', `${titleColumnWidth(titles, view.dataset.mode === 'single')}px`)
+      view.style.setProperty('--title-column', `${titleColumnWidth(titles, roomy)}px`)
     }
   }
 
@@ -63,9 +63,9 @@ function measureRow(row: HTMLElement) {
   }
 }
 
-/** 單一輸出：決定名稱欄；橫向時每一列平均分到剩下的空間。 */
-export function layOutSingle(view: HTMLElement) {
-  fitTitles(view)
+/** 一個輸出：決定名稱欄；橫向時每一列平均分到剩下的空間。 */
+export function layOutGroup(view: HTMLElement, roomy: boolean) {
+  fitTitles(view, roomy)
   const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
   for (const row of rows) row.style.removeProperty('--row-height')
   const extra = extraRowHeight(view.clientHeight - (view.firstElementChild as HTMLElement).offsetHeight, rows.length)

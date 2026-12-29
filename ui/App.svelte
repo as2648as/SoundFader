@@ -17,7 +17,8 @@
   import TitleBar from './components/TitleBar.svelte'
   import { locale, t } from './i18n/index.svelte.ts'
   import Tour from './tour/Tour.svelte'
-  import type { LayoutPlugin } from './layout-plugins/api.ts'
+  import type { Popups } from './components/view/events.svelte.ts'
+  import type { Layout } from './layout-plugins/api.ts'
   import { optionsOf, textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import SetupView from './setup/SetupView.svelte'
@@ -61,7 +62,7 @@
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
   /** 排不出來、已經改用備援的排法。 */
-  let failedLayout = $state.raw<LayoutPlugin | null>(null)
+  let failedLayout = $state.raw<Layout | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
   let opener: HTMLElement | null = null
 
@@ -128,6 +129,18 @@
     if (popup?.kind === 'channel' && popup.id === id) return close()
     const box = root.getBoundingClientRect()
     open({ kind: 'channel', id, x: clientX - box.left, y: clientY - box.top })
+  }
+
+  const popups: Popups = {
+    get menuPad() {
+      return padPopup?.id ?? null
+    },
+    get outputsOpen() {
+      return popup?.kind === 'outputs'
+    },
+    openOutputs: (show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true)),
+    openChannelMenu,
+    openPadMenu,
   }
 
   function openPadMenu(id: string, pad: HTMLElement) {
@@ -210,9 +223,11 @@
     inSettings = false
     panel?.hideToast()
     panel?.reveal(target)
+    // 自己畫的排法可能要先換頁
+    const isRevealed = target.type === 'fader' && panel?.revealOnLayout?.(target.id)
     await arranged()
-    if (show(target, 'nearest') || target.type !== 'fader' || settings?.view !== 'overview') return
-    // 被總覽的排法藏起來的推桿，單一輸出一定看得到
+    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || settings?.view !== 'overview') return
+    // 被排法藏起來的推桿，單一輸出一定看得到
     panel?.updateSettings({ view: 'single' })
     await arranged()
     show(target, 'nearest')
@@ -230,9 +245,9 @@
   function show({ type, id }: Jump, position: 'nearest' | 'center'): boolean {
     const name = CSS.escape(id)
     const element = root.querySelector<HTMLElement>(type === 'pad' ? `[data-pad=${name}]` : `[data-channel=${name}]`)
-    if (!element) return false
+    if (!element?.checkVisibility()) return false
     // 底部面板打開時，主畫面可能比推桿矮，這時先露出名稱
-    const isTall = element.offsetHeight > element.closest('main')!.clientHeight
+    const isTall = element.offsetHeight > (element.closest('main, [data-region]')?.clientHeight ?? Infinity)
     element.scrollIntoView({ block: position === 'center' && isTall ? 'start' : position, inline: position })
     flash(element)
     return true
@@ -273,15 +288,7 @@
     {:else if inSettings}
       <SettingsView {panel} {scenery} onback={toggleSettings} ontour={startTour} />
     {:else}
-      <MainView
-        {panel}
-        menuPad={padPopup?.id ?? null}
-        outputsOpen={popup?.kind === 'outputs'}
-        onoutputs={(show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true))}
-        onchannelmenu={openChannelMenu}
-        onpadmenu={openPadMenu}
-        onlayoutproblem={(layout) => (failedLayout = layout)}
-      />
+      <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
     {/if}
     {#snippet editTools()}
       <EditTools

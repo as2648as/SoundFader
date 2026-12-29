@@ -1,0 +1,107 @@
+/** 把面板的狀態整理成自己畫的排法看到的內容。 */
+import type { Json, Text } from '../../layout-plugins/api.ts'
+import type { FaderState, GroupState, HostState, LabelState, PadState } from '../../layout-plugins/view.ts'
+import { positionOf } from '../../layout/fader.ts'
+import type { ChannelView, GroupView, PadView } from '../../state/view.ts'
+import { iconOf, isLocked, levelText } from '../fader/channel.ts'
+
+export interface Shown {
+  language: keyof Text
+  groups: readonly GroupView[]
+  selected: string | null
+  pads: readonly PadView[]
+  editing: HostState['editing']
+  data: Json
+  soloButton: boolean
+  overloaded: ReadonlySet<string>
+}
+
+const labelOf = ({ id, label, note }: LabelState): LabelState => ({ id, label, note })
+
+const groupOf = (group: GroupView): GroupState => ({
+  id: group.id,
+  name: group.name,
+  shortName: group.shortName,
+  icon: iconOf(group.icon),
+  source: group.source,
+  folded: group.folded,
+  hidden: group.hidden,
+  offline: !group.online || group.absent,
+  faders: group.channels.map(({ id }) => id),
+  master: group.channels.find(({ isMaster }) => isMaster)?.id ?? null,
+  badges: group.badges.map(labelOf),
+  options: group.titleOptions.map(labelOf),
+})
+
+const faderOf = (group: string, view: ChannelView, soloButton: boolean, overload: boolean): FaderState => ({
+  id: view.id,
+  group,
+  master: view.isMaster,
+  name: view.title,
+  icon: iconOf(view.icon),
+  color: view.color,
+  db: view.db,
+  maxDb: view.maxDb,
+  position: positionOf(view.db ?? -Infinity),
+  level: levelText(view),
+  muted: view.muted,
+  hasSolo: soloButton && !view.isMaster,
+  soloed: view.soloed,
+  silent: view.silent,
+  overload,
+  disabled: isLocked(view),
+  idle: view.idle,
+  missing: view.missing !== null,
+  hidden: view.hidden,
+  locked: view.locked,
+})
+
+const padOf = (pad: PadView): PadState => ({
+  id: pad.id,
+  x: pad.x,
+  y: pad.y,
+  w: pad.w,
+  h: pad.h,
+  text: pad.text,
+  color: pad.color,
+  background: pad.background,
+  mode: pad.mode,
+  lamp: pad.lamp,
+  mutes: pad.mutes,
+  armed: pad.armed,
+  disabled: !pad.enabled,
+  options: pad.options,
+  current: pad.current,
+  opensMenu: pad.opensMenu,
+})
+
+export const stateOf = ({ language, groups, selected, pads, editing, data, soloButton, overloaded }: Shown): HostState => ({
+  language,
+  groups: groups.map(groupOf),
+  selected,
+  faders: Object.fromEntries(
+    groups.flatMap((group) =>
+      group.channels.map((view) => [view.id, faderOf(group.id, view, soloButton, overloaded.has(view.id))]),
+    ),
+  ),
+  pads: pads.map(padOf),
+  editing,
+  data,
+})
+
+export const channelIn = ({ groups }: { groups: readonly GroupView[] }, id: string) =>
+  groups.flatMap(({ channels }) => channels).find((channel) => channel.id === id)
+
+/** 內容相同的部分沿用上一次的物件，插件才只需要更新有改變的地方。 */
+export function reuse<T>(before: unknown, next: T): T {
+  if (Object.is(before, next)) return next
+  if (typeof before !== 'object' || typeof next !== 'object' || before === null || next === null) return next
+  if (Array.isArray(before) !== Array.isArray(next)) return next
+  const [was, now] = [before as Record<string, unknown>, next as Record<string, unknown>]
+  const names = Object.keys(now)
+  const merged = names.map((name) => [name, Object.hasOwn(was, name) ? reuse(was[name], now[name]) : now[name]] as const)
+  if (Object.keys(was).length === names.length && merged.every(([name, value]) => Object.hasOwn(was, name) && Object.is(was[name], value))) {
+    return before as T
+  }
+  return (Array.isArray(next) ? merged.map(([, value]) => value) : Object.fromEntries(merged)) as T
+}

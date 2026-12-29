@@ -67,7 +67,7 @@
   const selectedCell = $derived(editor.selection?.kind === 'newPad' ? editor.selection : null)
 
   function measure(grid: HTMLElement) {
-    const content = grid.closest('main')!.parentElement!
+    const content = grid.closest('[data-workspace]')!
     const update = () => (available = content.clientHeight)
     // 觀察器下一個畫面才會通知，先量一次，剛進入編輯時按鈕區才不會跳動
     update()

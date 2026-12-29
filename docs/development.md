@@ -76,7 +76,7 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 插件是一個資料夾，可以提供裝置、總覽的排法與推桿的樣式，一種以上，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
-- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種總覽排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
+- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種總覽排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「單一輸出」(`plugins/layouts/single/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 - 樣式是打包後的 Svelte 元件，寫法見[寫一種推桿樣式](style-plugins.md)。內建的在 `plugins/styles/`，載入方式和排法相同，主程式自己也只有一種備用樣式。
 
 ```sh
@@ -169,7 +169,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
 | `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
 | `plugins/demo/` | 範例插件，同時提供裝置、排法與樣式，也是測試用的假軟體 |
-| `plugins/layouts/` | 內建的總覽排法 |
+| `plugins/layouts/` | 內建的排法：「單一輸出」與總覽的各種排法 |
 | `plugins/styles/` | 內建的推桿樣式 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |

@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Group, Input, LayoutPlugin, OptionValue, Sizes } from '../../ui/layout-plugins/api.ts'
 import { CHECKS } from '../../ui/layout-plugins/conformance.ts'
-import layouts from './layouts.ts'
+import layouts from './arranged.ts'
 import { fill } from './fill/index.ts'
 import { pack } from './pack/index.ts'
 import { rail } from './rail/index.ts'

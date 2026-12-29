@@ -1,4 +1,4 @@
-import type { LayoutPlugin, OptionValue } from '../../layout-plugins/api.ts'
+import type { Layout, OptionValue } from '../../layout-plugins/api.ts'
 import type { ReadyStyle } from '../../style-plugins/api.ts'
 import type { Panel } from '../panel.svelte.ts'
 import type { FakeCore, StillLevels } from './core.ts'
@@ -12,9 +12,9 @@ declare global {
     panel: Panel
     stillLevels?: StillLevels
     /** 測試用的排法，接在內建的後面；要在頁面開啟前設定。 */
-    extraLayouts?: LayoutPlugin[]
+    extraLayouts?: Layout[]
     /** 外部插件提供的排法。 */
-    externalLayouts?: LayoutPlugin[]
+    externalLayouts?: Layout[]
     /** 外部插件提供的樣式。 */
     externalStyles?: ReadyStyle[]
     /** 全部推桿改用內建的一種樣式，並改它的選項。 */

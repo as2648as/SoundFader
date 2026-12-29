@@ -29,7 +29,7 @@
   class={['grip', { horizontal, hidden: channel.hidden, movable }]}
   title={label}
   aria-label="{channel.title}: {label}"
-  data-grip
+  data-grip={horizontal ? 'rows' : 'strips'}
   disabled={channel.locked && !channel.hidden}
   onclick={() => channel.hidden && edit.show(channel.id)}
   onpointerdown={(event) => movable && edit.grab(channel.id, event)}

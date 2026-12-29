@@ -1,9 +1,7 @@
-/** 內建的排法，依畫面上的順序。新增一種時寫好資料夾並加到這裡，寫法見 docs/layout-plugins.md。 */
+/** 內建的排法。新增一種時寫好資料夾並加到清單：只算位置的加到 arranged.ts，自己畫主畫面的加到這裡。 */
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
-import { fill } from './fill/index.ts'
-import { grid } from './grid/index.ts'
-import { pack } from './pack/index.ts'
-import { rail } from './rail/index.ts'
-import { side } from './side/index.ts'
+import type { ViewLayout } from '../../ui/layout-plugins/view.ts'
+import arranged from './arranged.ts'
+import { single } from './single/index.ts'
 
-export default [pack, fill, side, rail, grid] satisfies LayoutPlugin[]
+export default [single, ...arranged] satisfies (LayoutPlugin | ViewLayout)[]

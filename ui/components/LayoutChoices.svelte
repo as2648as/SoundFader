@@ -1,14 +1,14 @@
 <!-- 選排法與改它的選項；工具列的「總覽排法」與設定的插件頁共用 -->
 <script lang="ts">
   import { locale } from '../i18n/index.svelte.ts'
-  import type { LayoutPlugin, OptionValue, Text } from '../layout-plugins/api.ts'
+  import type { Layout, OptionValue, Text } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
   import Segmented from './base/Segmented.svelte'
 
   interface Props {
-    layouts: readonly LayoutPlugin[]
+    layouts: readonly Layout[]
     /** 目前使用的排法，不一定在 `layouts` 裡。 */
-    layout: LayoutPlugin
+    layout: Layout
     /** 目前的排法的選項，已經補上預設值。 */
     options: Record<string, OptionValue>
     onlayout: (id: string) => void

@@ -1,6 +1,7 @@
 /** 讀取插件的排法檔案：先檢查宣告的內容，主程式之後就不必再判斷。 */
-import type { ActionItem, Edit, LayoutPlugin } from './api.ts'
+import type { ActionItem, Edit, Layout, LayoutPlugin } from './api.ts'
 import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject } from './declared.ts'
+import type { ReadyView } from './view.ts'
 
 const MAX_LAYOUTS = 32
 
@@ -11,31 +12,51 @@ function checkAction(where: string, action: unknown): asserts action is ActionIt
   if (action.scope !== 'group' && action.scope !== 'overview') fail(`${name} 的 scope 要是 group 或 overview`)
 }
 
-function readLayout(plugin: string, value: unknown): LayoutPlugin {
+/** 兩種排法共同的欄位。 */
+function readLayout(plugin: string, value: unknown): Layout {
   if (!isObject(value)) fail('匯出的陣列裡有不是排法的內容')
-  const { api, id, name, icon, options = [], edit = {}, actions = [], usesFaderHeight, select, arrange, change } = value
+  const { api, id, name, icon, options = [], actions = [] } = value
   if (typeof id !== 'string' || !CODE.test(id)) fail(`代號「${String(id)}」${CODE_RULE}`)
   const where = `排法 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
   if (typeof icon !== 'string') fail(`${where}的 icon 要是 SVG path`)
-  if (typeof usesFaderHeight !== 'boolean') fail(`${where}的 usesFaderHeight 要是 true 或 false`)
   checkOptions(where, options)
+  if (!Array.isArray(actions)) fail(`${where}的 actions 要是陣列`)
+  for (const action of actions as unknown[]) checkAction(where, action)
+  if (new Set((actions as ActionItem[]).map(({ key }) => key)).size !== actions.length) fail(`${where}的動作 key 重複`)
+  // 複製一份，插件之後改自己的物件時，畫面不會跟著變
+  const declared = JSON.parse(JSON.stringify({ api, name, icon, options, actions })) as Pick<LayoutPlugin, 'api' | 'name' | 'icon' | 'options' | 'actions'>
+  const own = { ...declared, id: `${plugin}/${id}` }
+  if (value.component !== undefined) fail(`${where}的 component 要先打包成 mount`)
+  if (value.mount === undefined) return { ...own, ...readArranged(where, value) }
+  if (value.arrange !== undefined) fail(`${where}的 arrange 和 mount 只能有一個`)
+  return { ...own, ...readView(where, value) }
+}
+
+function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'pads'> {
+  const { mount, pads } = value
+  if (typeof mount !== 'function') fail(`${where}的 mount 要是函式`)
+  if (pads !== undefined && pads !== 'own') fail(`${where}的 pads 只能是 own`)
+  const view = value as unknown as ReadyView
+  return { ...(pads === 'own' && { pads }), mount: (target, props, onerror) => view.mount(target, props, onerror) }
+}
+
+type Arranged = Pick<LayoutPlugin, 'edit' | 'usesFaderHeight' | 'select' | 'arrange' | 'change'>
+
+function readArranged(where: string, value: Record<string, unknown>): Arranged {
+  const { edit = {}, actions = [], usesFaderHeight, select, arrange, change } = value
+  if (typeof usesFaderHeight !== 'boolean') fail(`${where}的 usesFaderHeight 要是 true 或 false`)
   if (typeof arrange !== 'function') fail(`${where}沒有 arrange`)
   if (select !== undefined && typeof select !== 'function') fail(`${where}的 select 要是函式`)
   if (!isObject(edit)) fail(`${where}的 edit 要是物件`)
   const { move, resize, direction, reset, toggle } = edit as Edit
   if (move !== undefined && move !== 'order' && move !== 'free') fail(`${where}的 edit.move 要是 order 或 free`)
   if ((move === 'free' || resize || direction || reset || toggle) && typeof change !== 'function') fail(`${where}的 edit 需要 change`)
-  if (!Array.isArray(actions)) fail(`${where}的 actions 要是陣列`)
-  for (const action of actions as unknown[]) checkAction(where, action)
-  if (new Set((actions as ActionItem[]).map(({ key }) => key)).size !== actions.length) fail(`${where}的動作 key 重複`)
-  if (actions.length > 0 && typeof change !== 'function') fail(`${where}的 actions 需要 change`)
+  if ((actions as unknown[]).length > 0 && typeof change !== 'function') fail(`${where}的 actions 需要 change`)
   const layout = value as unknown as LayoutPlugin
   return {
-    // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name, icon, options, edit, actions, usesFaderHeight })) as LayoutPlugin),
-    id: `${plugin}/${id}`,
+    ...(JSON.parse(JSON.stringify({ edit, usesFaderHeight })) as Pick<Arranged, 'edit' | 'usesFaderHeight'>),
     ...(select !== undefined && { select: (input) => layout.select!(input) }),
     arrange: (input) => layout.arrange(input),
     ...(typeof change === 'function' && { change: (input, action) => layout.change!(input, action) }),
@@ -46,7 +67,7 @@ function readLayout(plugin: string, value: unknown): LayoutPlugin {
  * 模組預設匯出的排法。傳回的 `id` 是「插件識別碼/排法代號」，不同插件才不會互相影響。
  * 不正確時拋出原因。
  */
-export function readLayouts(plugin: string, module: unknown): LayoutPlugin[] {
+export function readLayouts(plugin: string, module: unknown): Layout[] {
   const exported = (module as { default?: unknown } | null)?.default
   if (!Array.isArray(exported)) fail('要用 export default 匯出排法的陣列')
   if (exported.length > MAX_LAYOUTS) fail(`最多 ${MAX_LAYOUTS} 種排法`)

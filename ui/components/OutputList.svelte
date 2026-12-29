@@ -10,12 +10,10 @@
     selected: string
     /** `row` 有圖示與名稱，`rail` 只留圖示加小字，`option` 是選擇列展開的清單。 */
     shape: 'row' | 'rail' | 'option'
-    /** 展開的清單由選擇列決定寬度。 */
-    width?: number
     events: OutputEvents
   }
 
-  let { groups, selected, shape, width, events }: Props = $props()
+  let { groups, selected, shape, events }: Props = $props()
 
   const sections = $derived(sectionsOf(groups))
 </script>
@@ -26,7 +24,6 @@
   data-tour={shape === 'option' ? undefined : 'outputs'}
   aria-orientation="vertical"
   aria-label={t('chooseOutput')}
-  style:width={width === undefined ? undefined : `${width}px`}
   {@attach (list) => keepSelectedVisible(list, selected)}
 >
   {#each sections as section (section.id)}
@@ -40,8 +37,10 @@
 </div>
 
 <style>
+  /* 填滿放它的元素 */
   .list {
-    flex: none;
+    flex: 1;
+    min-width: 0;
     padding: 8px 6px;
     overflow: hidden auto;
   }

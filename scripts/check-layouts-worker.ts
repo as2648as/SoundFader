@@ -1,10 +1,11 @@
 /** 執行外部排法的合格測試；由 check-plugin.ts 啟動，太久沒有動靜時會被結束。 */
 import { parentPort, workerData } from 'node:worker_threads'
-import type { LayoutPlugin } from '../ui/layout-plugins/api.ts'
+import type { Layout, LayoutPlugin } from '../ui/layout-plugins/api.ts'
 import { CHECKS } from '../ui/layout-plugins/conformance.ts'
 import { readLayouts } from '../ui/layout-plugins/read.ts'
 import { timed } from '../ui/layout/arranging.ts'
 import type { Finding } from './check-styles.ts'
+import { importModule } from './import-module.ts'
 
 export interface Start {
   plugin: string
@@ -33,16 +34,17 @@ const watch = (layout: LayoutPlugin): LayoutPlugin => ({
 
 /** 從文字載入，匯入其他檔案時會失敗，和在 SoundFader 裡一樣。 */
 const load = async () =>
-  readLayouts(plugin, await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`))
+  readLayouts(plugin, await importModule(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`))
 
-let layouts: LayoutPlugin[] = []
+let layouts: Layout[] = []
 try {
   layouts = await load()
   send({ name: '載入排法', problems: [] })
 } catch (error) {
   send({ name: '載入排法', problems: [String(error)] })
 }
-for (const layout of layouts.map(watch)) {
+// 自己畫的排法沒有固定的規則，這裡只檢查宣告的內容
+for (const layout of layouts.filter((one) => 'arrange' in one).map(watch)) {
   for (const { name, run } of CHECKS) {
     const title = `${layout.name['zh-TW'] ?? layout.name.en}：${name}`
     send({ running: title })

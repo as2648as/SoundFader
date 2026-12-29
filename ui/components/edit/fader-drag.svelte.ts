@@ -19,17 +19,17 @@ export class FaderDrag {
     event.preventDefault()
     const grip = event.currentTarget as HTMLElement
     grip.focus({ preventScroll: true })
-    const list = grip.closest('[data-channel]')!.parentElement!
-    const byRows = grip.closest('[data-row]') !== null
+    const byRows = grip.dataset.grip === 'rows'
     const editor = this.#editor()
+    const { group } = editor.host.data().faders[id]
     this.dragging = id
 
     /** 第一支中線在滑鼠之後的推桿；鎖定的不會移動，不能當作位置。 */
     const move = ({ clientX, clientY }: PointerEvent) => {
       const { faders } = editor.host.data()
-      const next = [...list.querySelectorAll<HTMLElement>(':scope > [data-channel]')].find((channel) => {
+      const next = [...document.querySelectorAll<HTMLElement>('[data-channel]')].find((channel) => {
         const other = faders[channel.dataset.channel!]
-        if (!other || other.id === id || other.slot !== null || (other.hidden && !other.master)) return false
+        if (other?.group !== group || other.id === id || other.slot !== null || (other.hidden && !other.master)) return false
         const box = channel.getBoundingClientRect()
         return byRows ? clientY < box.top + box.height / 2 : clientX < box.left + box.width / 2
       })

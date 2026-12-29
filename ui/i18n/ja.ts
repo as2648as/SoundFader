@@ -41,7 +41,6 @@ export const ja: Messages = {
   chooseOutput: '出力を選択',
   previousOutput: '前の出力',
   nextOutput: '次の出力',
-  resizeList: 'ドラッグで幅を変更、ダブルクリックで戻す',
   otherOverload: 'ほかの出力が過大です',
   hideFader: '隠す',
   hideGroup: 'グループを隠す',

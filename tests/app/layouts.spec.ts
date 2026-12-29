@@ -1,5 +1,6 @@
 /** 正式版從插件資料夾載入排法。預覽頁不經過主程式，也沒有相同的內容安全政策，所以要另外測。 */
 import { expect, test, type Page } from '@playwright/test'
+import { plainView } from '../fixtures/plain-view.ts'
 import { enable, openPlugin, World } from './app.ts'
 
 let world: World
@@ -138,6 +139,68 @@ test('自由網格_拖曳與縮放可以逐步復原，重新開啟後位置與�
   const again = await world.open()
   await expect.poll(() => boxes(again.page)).toEqual(before)
   expect(app.errors).toEqual([])
+})
+
+test('單一輸出與自己畫的外部排法_從插件資料夾載入並可以操作，沒有被內容安全政策擋下', async () => {
+  world = new World('view')
+  world.addPlugin('com.example.view', 'View', 'layouts', `export default [${plainView()}]`)
+  const app = await world.open()
+  await app.reload()
+  await app.page.locator('.card').first().waitFor()
+  const stage = (page: Page) => page.locator('[data-stage]')
+  await app.page.getByRole('button', { name: '單一輸出' }).click()
+  await expect(stage(app.page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+  await app.page.locator('[data-tour=outputs]').waitFor()
+  await app.page.locator('[data-channel] .body > *').first().waitFor()
+  // 樣式表沒有被擋下
+  await expect(app.page.locator('main .frame')).toHaveCSS('border-top-left-radius', '9px')
+
+  await enable(app.page, 'View')
+  await app.page.keyboard.press('Escape')
+  await app.page.getByRole('button', { name: '總覽', exact: true }).click()
+  await (await openLayouts(app.page)).last().click()
+  await app.page.keyboard.press('Escape')
+  await expect(stage(app.page)).toHaveAttribute('data-stage', 'com.example.view/plain')
+  const row = app.page.locator('.plain [data-channel]').first()
+  await row.locator('[data-bar]').click({ position: { x: 40, y: 10 } })
+  const level = row.getByRole('textbox')
+  const lowered = await level.inputValue()
+  expect(Number(lowered)).toBeLessThan(-20)
+  expect(app.errors).toEqual([])
+  await world.saved('settings.json', 'com.example.view/plain')
+  await app.quit()
+
+  const again = await world.open()
+  await expect(stage(again.page)).toHaveAttribute('data-stage', 'com.example.view/plain')
+  await expect(again.page.locator('.plain [data-channel]').first().getByRole('textbox')).toHaveValue(lowered)
+})
+
+test('自己畫的外部排法放上時無窮迴圈_重新開啟後仍能調音量與換排法', async () => {
+  world = new World('loop-mount')
+  world.addPlugin('com.example.loop', 'Loop', 'layouts', `export default [${plainView({ before: 'for (;;);' })}]`)
+  const app = await world.open()
+  await app.page.locator('.card').first().waitFor()
+  // 畫面會停住，所以不等這些操作完成
+  void enable(app.page, 'Loop')
+    .then(() => app.page.keyboard.press('Escape'))
+    .then(() => openLayouts(app.page))
+    .then((layouts) => layouts.last().click())
+    .catch(() => {})
+  await world.saved('settings.json', 'com.example.loop/plain')
+  await world.saved('session.json', 'com.example.loop')
+  await app.kill()
+
+  const again = await world.open()
+  await again.page.locator('.card').first().waitFor()
+  await expect(again.page.locator('[data-stage]')).toHaveCount(0)
+  const level = again.page.locator('[data-channel]').first().getByRole('textbox')
+  const before = await level.inputValue()
+  await again.page.getByRole('slider').first().press('ArrowDown')
+  await expect(level).not.toHaveValue(before)
+  await (await openLayouts(again.page)).first().click()
+  await expect(again.page.locator('.card').first()).toBeVisible()
+  await openPlugin(again.page, 'Loop')
+  await expect(again.page.getByRole('tabpanel')).toContainText('沒有再回應')
 })
 
 for (const [when, script] of [

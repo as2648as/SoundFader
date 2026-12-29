@@ -19,8 +19,15 @@ export interface Situation {
   dragging: boolean
 }
 
-const iconOf = (icon: Icon): Channel['icon'] =>
+export const iconOf = (icon: Icon): Channel['icon'] =>
   icon.kind === 'image' ? { image: icon.url } : { path: ICONS[icon.name in ICONS ? (icon.name as IconName) : DEFAULT_ICON] }
+
+/** 已格式化的 dB；沒有綁定來源時是說明文字。 */
+export const levelText = ({ db, missing }: Pick<ChannelView, 'db' | 'missing'>) =>
+  missing === 'unbound' ? t('unbound') : db === null ? '—' : formatDb(db)
+
+/** 不能調整音量：軟體離線，或還沒有音量。 */
+export const isLocked = ({ enabled, db }: Pick<ChannelView, 'enabled' | 'db'>) => !enabled || db === null
 
 export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situation): Channel => {
   const { db, missing, isMaster } = view
@@ -35,7 +42,7 @@ export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situa
     zero: ZERO,
     reach: positionOf(view.maxDb),
     ticks: TICK_POSITIONS,
-    level: missing === 'unbound' ? t('unbound') : db === null ? '—' : formatDb(db),
+    level: levelText(view),
     lanes: view.lanes,
     hasMute: view.muted !== null,
     hasSolo: soloButton && !isMaster,
@@ -43,7 +50,7 @@ export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situa
     muted: view.muted === true,
     soloed: view.soloed,
     silent: view.silent,
-    disabled: !view.enabled || db === null,
+    disabled: isLocked(view),
     idle: view.idle,
     absent: missing !== null || view.hidden,
   }
