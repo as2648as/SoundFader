@@ -15,11 +15,16 @@
     border: 1px solid var(--hot);
     border-radius: inherit;
     background: rgb(255 93 119 / 0.22);
+    /* 只是透明時每次更新音量仍會合成，推桿很多時看得出 CPU 變高 */
+    visibility: hidden;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.7s ease-in-out;
+    transition:
+      opacity 0.7s ease-in-out,
+      visibility 0.7s;
 
     &.on {
+      visibility: visible;
       opacity: 1;
       transition-duration: 0.4s;
     }
