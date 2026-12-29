@@ -177,6 +177,16 @@ test('編輯版面時_外部樣式的無障礙資訊也標示不能操作，離�
   await expect.poll(states).toEqual(['false', 'false', false])
 })
 
+test('外部樣式載入後調整音量與靜音_無障礙資訊跟著更新', async ({ page, panel }) => {
+  await use(page, styleModule(plainStyle()), 'plain')
+  const mute = panel.channel('f1').getByRole('button', { name: '靜音' })
+  await expect(mute).toHaveAttribute('aria-pressed', 'false')
+  await mute.click()
+  await expect(mute).toHaveAttribute('aria-pressed', 'true')
+  await page.evaluate(() => window.fakeCore.request('fader.set', { id: 'f1', db: -20 }))
+  await expect(panel.slider('f1')).toHaveAttribute('aria-valuenow', '-20')
+})
+
 test('靜音不是按鈕元素_按住 Enter 或空白鍵只切換一次', async ({ page, panel }) => {
   const before = "const mute = document.createElement('div'); mute.style.cssText = parts.mute.style.cssText; parts.mute.replaceWith(mute); parts.mute = mute"
   await use(page, styleModule(plainStyle({ before })), 'plain')
