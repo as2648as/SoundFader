@@ -38,7 +38,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 1. Get one of the following from the [download page](https://github.com/as2648as/SoundFader/releases/latest):
    - `setup.exe`: installer with automatic updates; no administrator rights required
    - `portable.zip`: portable version; extract it and run `SoundFader.exe`. Updates are manual
-2. Start SoundFader. Faders are listed automatically. Matrix routes appear only while Matrix is running.
+2. Start SoundFader. On first launch, choose the software to control, then confirm which faders to show. Matrix routes appear only while Matrix is running.
 3. Click the pencil icon in the bottom-right corner to edit the layout: add buttons, hide faders or change their order.
 
 > [!WARNING]
@@ -69,7 +69,7 @@ Grant access in Settings > AI tools, click "Copy connection setup", and paste th
 
 ### Updates
 
-The installed version checks for updates once a day and asks before installing by default. Automatic updates can be enabled, or checks turned off, in Settings > About.
+The installed version checks for updates once a day. By default it only notifies you, and downloads and installs after you click "Update". Automatic updates can be enabled, or checks turned off, in Settings > About.
 
 The network is used only to check for and download updates from GitHub. SoundFader does not collect usage data.
 
@@ -79,6 +79,20 @@ The network is used only to check for and download updates from GitHub. SoundFad
 - Portable version: turn off "Start with Windows", then delete the folder.
 
 Settings are kept in `%APPDATA%/SoundFader/` by default. Delete the folder manually, or select the option to delete app data when uninstalling the installed version.
+
+## Memory and CPU usage
+
+| Scenario | Memory | CPU |
+|---|---|---|
+| Just opened, 44 faders, meters moving | About 185 MB | About 1.7% |
+| Just opened, 44 faders, no sound | About 190 MB | About 0.3% |
+| After heavy use, 26 faders, meters moving | About 285 MB | About 1.6% |
+| Minimized or in the system tray for 1 minute | About 40 to 75 MB | Below 0.1% |
+
+- Includes the main app, plugins and the WebView2 runtime that displays the window. The main app and plugins use about 22 MB; the rest is WebView2.
+- Memory is the private working set. CPU is the share of the whole computer.
+- Each scenario was measured three times for 30 seconds, using a build after 0.1.0 (`a688846`), the overview, a 1180 × 800 window and a simulated Matrix.
+- Test computer: Intel Core i5-12600K, 32 GB of memory, Windows 11. Actual usage varies with the number of faders and the computer.
 
 ## Development
 
