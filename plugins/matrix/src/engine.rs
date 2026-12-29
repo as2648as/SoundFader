@@ -15,6 +15,7 @@ use sf_protocol::{
 
 use crate::devices::{ActiveSide, Devices, Features, SILENT_GAIN, slot_names};
 use crate::page;
+use crate::recover::Recovery;
 use crate::system::System;
 use crate::vban::{
     self, Channel, Command, EngineInfo, MAX_POINTS, Packets, Point, Query, Side, batches,
@@ -57,6 +58,7 @@ pub struct Engine<S> {
     misses: u32,
     next_probe: Duration,
     restart: Option<Restart>,
+    recovery: Recovery,
     engine: EngineInfo,
     status: Option<Status>,
     /// 軟體名稱與版本
@@ -267,6 +269,7 @@ impl<S: System> Engine<S> {
             misses: 0,
             next_probe: Duration::ZERO,
             restart: None,
+            recovery: Recovery::default(),
             engine: EngineInfo::default(),
             status: None,
             software: None,
@@ -302,6 +305,11 @@ impl<S: System> Engine<S> {
 
     pub fn list(&self) -> Catalog {
         self.devices.catalog(self.features)
+    }
+
+    /// 裝置回到 Windows 後沒有在 Matrix 執行時，要不要自動重啟音訊。
+    pub fn set_recovery(&mut self, enabled: bool) {
+        self.recovery.set_enabled(enabled, &self.notifier);
     }
 
     /// 回傳是否需要送出電平。
@@ -419,13 +427,7 @@ impl<S: System> Engine<S> {
                 if self.link != Link::Up {
                     return Err(self.offline_error());
                 }
-                self.send(&[Command::RestartEngine]);
-                self.restart = Some(Restart {
-                    since: now,
-                    seen_stopped: false,
-                });
-                self.next_scan = now;
-                self.report_status(now);
+                self.restart_engine(now, false);
                 Ok(())
             }
             "recheckLimit" => {
@@ -437,6 +439,17 @@ impl<S: System> Engine<S> {
                 "unknown command {command}"
             ))),
         }
+    }
+
+    fn restart_engine(&mut self, now: Duration, is_automatic: bool) {
+        self.recovery.restarted(is_automatic);
+        self.send(&[Command::RestartEngine]);
+        self.restart = Some(Restart {
+            since: now,
+            seen_stopped: false,
+        });
+        self.next_scan = now;
+        self.report_status(now);
     }
 
     // ---- 時間與封包 ----
@@ -764,6 +777,7 @@ impl<S: System> Engine<S> {
         self.scan.clear();
         self.poll.clear();
         self.level_queue.clear();
+        self.recovery.pause();
         // 還沒確認的操作全部放棄，恢復後不補送
         for state in self.points.values_mut() {
             *state = PointState::default();
@@ -901,6 +915,7 @@ impl<S: System> Engine<S> {
 
     fn finish_scan(&mut self, now: Duration) {
         let mut changed = false;
+        let mut running = BTreeMap::new();
         if !self.scanned.info.is_empty() {
             let sides = self.scanned_sides();
             if sides != self.devices.sides {
@@ -913,7 +928,7 @@ impl<S: System> Engine<S> {
                 }
             }
             self.scanned.info.clear();
-            self.scanned.running.clear();
+            running = std::mem::take(&mut self.scanned.running);
             self.scanned.devices.clear();
         }
         for (channel, name) in std::mem::take(&mut self.scanned.names) {
@@ -936,6 +951,24 @@ impl<S: System> Engine<S> {
         if changed {
             self.notifier.send(&Changed {});
             self.report_availability();
+        }
+        if !running.is_empty() {
+            self.recover(now, &running);
+        }
+    }
+
+    /// `running` 是這一次收到的裝置執行狀態。
+    fn recover(&mut self, now: Duration, running: &BTreeMap<String, bool>) {
+        // 引擎停止或正在重啟時，所有裝置都沒有執行
+        if self.restart.is_some() || !self.engine.running {
+            self.recovery.pause();
+            return;
+        }
+        let is_due = self
+            .recovery
+            .check(now, &self.devices, running, &self.system, &self.notifier);
+        if is_due {
+            self.restart_engine(now, true);
         }
     }
 

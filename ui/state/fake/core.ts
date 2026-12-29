@@ -361,7 +361,7 @@ export class FakeCore implements Connection {
     const slots: Record<string, string> = { dac: 'ASIO32 · Topping USB Audio Device', win: 'WIN1', vmic: 'VAIO1', phone: 'VBAN1' }
     return matrixPage(
       state === 'connected',
-      (values.port as number | undefined) ?? 6980,
+      values,
       outputs.map((group) => ({
         name: nameOf(group),
         slot: slots[group] ?? 'ASIO64B',

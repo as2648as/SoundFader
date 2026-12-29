@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use sf_plugin_matrix::engine::Engine;
+use sf_plugin_matrix::page::Settings;
 use sf_plugin_matrix::system::Windows;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
@@ -40,8 +41,7 @@ enum Event {
     Packet(Vec<u8>),
     MeterTick,
     Call(Call),
-    /// 連到這個連接埠
-    Connect(u16),
+    Configure(Settings),
 }
 
 struct MatrixPlugin {
@@ -107,15 +107,18 @@ impl Plugin for MatrixPlugin {
     }
 
     fn configure(&mut self, values: SettingValues) -> plugin::Result<()> {
-        let port = page::port(self.target, &values);
+        let settings = page::settings(self.target, &values);
         // 第一次就不能接受時用預設值，否則會一直沒有連線
-        let first = (!self.is_configured).then_some(self.target.port);
+        let first = (!self.is_configured).then_some(Settings {
+            port: self.target.port,
+            recovers: false,
+        });
         self.is_configured = true;
-        if let Some(port) = port.as_ref().ok().copied().or(first) {
+        if let Some(settings) = settings.as_ref().ok().copied().or(first) {
             // 工作執行緒只會和整個插件一起結束
-            let _ = self.events.send(Event::Connect(port));
+            let _ = self.events.send(Event::Configure(settings));
         }
-        port.map(drop)
+        settings.map(drop)
     }
 
     fn resolve(&mut self, route: Resolve) -> plugin::Result<Resolved> {
@@ -159,12 +162,15 @@ fn connect(socket: &UdpSocket, port: u16) -> Option<u16> {
 
 fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
     let started = Instant::now();
-    let mut engine = Engine::new(Windows, notifier);
+    let mut engine = Engine::new(Windows::open(), notifier);
     // 收到設定才知道要連到哪裡，在那之前不送出任何封包
     let mut current = None;
     while current.is_none() {
         match events.recv() {
-            Ok(Event::Connect(port)) => current = connect(socket, port),
+            Ok(Event::Configure(settings)) => {
+                engine.set_recovery(settings.recovers);
+                current = connect(socket, settings.port);
+            }
             Ok(Event::Call(call)) => call(&mut engine, started.elapsed()),
             Ok(Event::Packet(_) | Event::MeterTick) => {}
             Err(_) => return,
@@ -181,7 +187,8 @@ fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
             Ok(Event::Packet(packet)) => engine.receive(started.elapsed(), &packet),
             Ok(Event::MeterTick) => engine.tick_meters(started.elapsed()),
             Ok(Event::Call(call)) => call(&mut engine, started.elapsed()),
-            Ok(Event::Connect(port)) => {
+            Ok(Event::Configure(Settings { port, recovers })) => {
+                engine.set_recovery(recovers);
                 if current != Some(port) {
                     current = connect(socket, port).or(current);
                     engine.reconnect(started.elapsed());

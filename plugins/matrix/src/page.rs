@@ -13,27 +13,64 @@ use crate::vban::{EngineInfo, Side};
 use crate::{MATRIX_PORT, Target};
 
 const PORT: &str = "port";
+const RECOVER: &str = "restartOnReturn";
+
+/// 使用者的設定。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settings {
+    pub port: u16,
+    /// 裝置恢復時自動重啟音訊
+    pub recovers: bool,
+}
 
 pub fn form(target: Target) -> Form {
     Form {
-        groups: vec![FieldGroup {
-            title: Some(text("settings.connection.title")),
-            button: Some(text("settings.connection")),
-            fields: vec![Field {
-                id: PORT.into(),
-                name: text("settings.port"),
-                note: Some(text("settings.port.note")),
-                kind: FieldKind::Number {
-                    default: target.port.into(),
-                    min: 1.0,
-                    max: u16::MAX.into(),
-                    step: 1.0,
-                    unit: None,
-                },
-            }],
-        }],
+        groups: vec![
+            FieldGroup {
+                fields: vec![Field {
+                    id: RECOVER.into(),
+                    name: text("settings.restartOnReturn"),
+                    note: Some(text("settings.restartOnReturn.note")),
+                    // 直播或通話時不能自行中斷聲音，由使用者決定
+                    kind: FieldKind::Switch { default: false },
+                }],
+                ..FieldGroup::default()
+            },
+            FieldGroup {
+                title: Some(text("settings.connection.title")),
+                button: Some(text("settings.connection")),
+                fields: vec![Field {
+                    id: PORT.into(),
+                    name: text("settings.port"),
+                    note: Some(text("settings.port.note")),
+                    kind: FieldKind::Number {
+                        default: target.port.into(),
+                        min: 1.0,
+                        max: u16::MAX.into(),
+                        step: 1.0,
+                        unit: None,
+                    },
+                }],
+            },
+        ],
         window: None,
     }
+}
+
+/// 有一項不能接受時全部不套用。
+pub fn settings(target: Target, values: &SettingValues) -> Result<Settings> {
+    Ok(Settings {
+        port: port(target, values)?,
+        recovers: match values.get(RECOVER) {
+            None => false,
+            Some(SettingValue::Switch(on)) => *on,
+            Some(_) => {
+                return Err(RpcError::invalid_params(format!(
+                    "{RECOVER} must be true or false"
+                )));
+            }
+        },
+    })
 }
 
 /// 要連到哪個連接埠。

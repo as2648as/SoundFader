@@ -71,6 +71,18 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     stopped: ['未連線', '未连接', '未接続', 'Offline'],
     delay: ['附加延遲 0 ms', '附加延迟 0 ms', '追加遅延 0 ms', 'Added delay 0 ms'],
     summary: ['取樣率與延遲', '采样率与延迟', 'サンプルレートと遅延', 'sample rate and latency'],
+    restartOnReturn: [
+      '裝置恢復時自動重啟 Matrix 音訊',
+      '设备恢复时自动重启 Matrix 音频',
+      'デバイスの復帰時に Matrix のオーディオを自動で再起動',
+      'Restart Matrix audio when a device returns',
+    ],
+    restartOnReturnNote: [
+      '裝置重新可用，但 Matrix 沒有恢復使用它時，自動重啟一次，例如螢幕關閉後重新亮起。重啟時所有聲音會短暫中斷。',
+      '设备重新可用，但 Matrix 没有恢复使用它时，自动重启一次，例如屏幕关闭后重新亮起。重启时所有声音会短暂中断。',
+      '画面の再点灯後など、デバイスが再び使用可能になっても Matrix が使用を再開しない場合に、1 回だけ再起動します。再起動中はすべての音声が一時的に途切れます。',
+      'Restarts once if a device is available again but Matrix has not resumed using it, for example after the display turns back on. All audio is briefly interrupted during the restart.',
+    ],
     connection: ['連線設定…', '连接设置…', '接続設定…', 'Connection settings…'],
     connectionTitle: ['Matrix 連線設定', 'Matrix 连接设置', 'Matrix の接続設定', 'Matrix connection settings'],
     port: ['連接埠', '端口', 'ポート', 'Port'],
@@ -215,7 +227,11 @@ export const NO_MODULE: Module = { state: 'disabled', load: null, problem: null,
 export const NO_PAGE = { software: null, summary: null, info: [], settings: [], window: false, refused: null }
 
 /** 離線時不顯示舊的數字，但設定仍可以更改。 */
-export function matrixPage(online: boolean, port: number, outputs: { name: string; slot: string; running: boolean }[]) {
+export function matrixPage(
+  online: boolean,
+  values: Record<string, SettingValue>,
+  outputs: { name: string; slot: string; running: boolean }[],
+) {
   const text = (key: string) => say('matrix', key)
   const row = (name: string, value: Say) => ({ name: text(name), note: null, value: online ? value : '—', detail: null })
   const info: InfoSection[] = [
@@ -242,6 +258,19 @@ export function matrixPage(online: boolean, port: number, outputs: { name: strin
   ]
   const settings: FieldGroup[] = [
     {
+      title: null,
+      button: null,
+      fields: [
+        {
+          id: 'restartOnReturn',
+          name: text('restartOnReturn'),
+          note: text('restartOnReturnNote'),
+          type: 'switch',
+          value: (values.restartOnReturn as boolean | undefined) ?? false,
+        },
+      ],
+    },
+    {
       title: text('connectionTitle'),
       button: text('connection'),
       fields: [
@@ -250,7 +279,7 @@ export function matrixPage(online: boolean, port: number, outputs: { name: strin
           name: text('port'),
           note: text('portNote'),
           type: 'number',
-          value: port,
+          value: (values.port as number | undefined) ?? 6980,
           min: 1,
           max: 65535,
           step: 1,

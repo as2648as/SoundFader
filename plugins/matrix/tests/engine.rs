@@ -1,7 +1,7 @@
 //! 用虛擬時間把引擎接上假的 Matrix，檢查送給 Matrix 的指令與送給 SoundFader 的訊息。
 #![allow(non_snake_case)]
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::rc::Rc;
 use std::sync::mpsc;
@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value as Json, json};
-use sf_matrix_sim::{Matrix, Slot};
+use sf_matrix_sim::{Device, Matrix, Slot};
 use sf_plugin_matrix::engine::Engine;
+use sf_plugin_matrix::page::Settings;
 use sf_plugin_matrix::system::System;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::Notifier;
@@ -23,14 +24,29 @@ const GAIN: &str = "g:VAIO1.IN/1>ASIO32.OUT/1";
 const MUTE: &str = "m:VAIO1.IN/1>ASIO32.OUT/1";
 const NEW_GAIN: &str = "g:VAIO3.IN/1>ASIO32.OUT/1";
 
+/// 假的 Matrix 裡 `WIN1.OUT` 的裝置。
+const SCREEN: &str = "Monitor (Display Audio)";
+const RESTART: &str = "Command.Restart = 1;";
+
 #[derive(Default, Clone)]
 struct FakeWindows {
     matrix_running: Rc<Cell<bool>>,
+    /// 啟用中的裝置，內容是「是不是輸入」與名稱
+    devices: Rc<RefCell<Vec<(bool, String)>>>,
+    device_queries: Rc<Cell<usize>>,
+    fails_queries: Rc<Cell<bool>>,
 }
 
 impl System for FakeWindows {
     fn is_matrix_running(&self) -> bool {
         self.matrix_running.get()
+    }
+
+    fn active_devices(&self, is_input: bool) -> Option<Vec<String>> {
+        self.device_queries.set(self.device_queries.get() + 1);
+        let devices = self.devices.borrow();
+        let devices = devices.iter().filter(|(input, _)| *input == is_input);
+        (!self.fails_queries.get()).then(|| devices.map(|(_, name)| name.clone()).collect())
     }
 }
 
@@ -59,6 +75,8 @@ struct World {
     sent: Vec<String>,
     /// 新路由的靜音沒有生效
     ignores_new_mute: bool,
+    /// 重啟音訊後，停止的裝置仍無法使用
+    restart_is_useless: bool,
 }
 
 impl World {
@@ -77,6 +95,7 @@ impl World {
             has_meters: false,
             sent: Vec::new(),
             ignores_new_mute: false,
+            restart_is_useless: false,
         }
     }
 
@@ -106,6 +125,9 @@ impl World {
             self.sent
                 .push(String::from_utf8_lossy(&packet[28..]).into_owned());
             self.matrix.receive(self.now, &packet);
+            if !self.restart_is_useless && self.sent.last().is_some_and(|text| text == RESTART) {
+                self.reopen_devices();
+            }
             if self.ignores_new_mute {
                 let (gain, _) = self.matrix.point("VAIO3.IN[1]", "ASIO32.OUT[1]");
                 self.matrix
@@ -235,6 +257,43 @@ impl World {
             .find(|group| group.id == id)
             .unwrap()
             .name
+    }
+
+    /// 裝置從 Windows 消失，Matrix 也停止使用。
+    fn remove_device(&mut self, slot: &str, name: &str) {
+        self.windows
+            .devices
+            .borrow_mut()
+            .retain(|(_, device)| device != name);
+        self.matrix.stopped.insert(slot.to_owned());
+    }
+
+    /// 裝置回到 Windows；Matrix 要重啟音訊才會使用它。
+    fn return_device(&mut self, slot: &str, name: &str) {
+        let device = (slot.ends_with(".IN"), name.to_owned());
+        self.windows.devices.borrow_mut().push(device);
+    }
+
+    /// 重啟音訊時，Matrix 重新使用 Windows 裡有的裝置。
+    fn reopen_devices(&mut self) {
+        let windows = self.windows.devices.borrow();
+        let slots = &self.matrix.slots;
+        self.matrix.stopped.retain(|slot| {
+            !windows.iter().any(|(_, name)| {
+                matches!(&slots[slot].device, Device::Selected { name: selected, .. } if name.starts_with(selected))
+            })
+        });
+    }
+
+    /// 前進到送出重啟為止。
+    fn run_until_restart(&mut self) {
+        for _ in 0..10_000 {
+            self.run(1);
+            if self.matrix.take_commands() == [RESTART] {
+                return;
+            }
+        }
+        panic!("一直沒有重啟");
     }
 }
 
@@ -1062,4 +1121,267 @@ fn 聲道名稱_沒有取名時顯示左右或編號() {
         channels[2].name,
         Text::new("channel.number").arg("number", 3.0).into()
     );
+}
+
+// ---- 裝置恢復時自動重啟 ----
+
+#[test]
+fn 螢幕關閉後重新亮起_穩定後重啟一次並恢復使用() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    assert_eq!(world.list().groups[2].availability, Availability::Absent);
+
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(2900);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    world.run(4000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+    world.run(60_000);
+    assert_eq!(world.connections(), ["restarting", "connected"]);
+    assert_eq!(world.list().groups[2].availability, Availability::Active);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 自動重啟期間Matrix沒有回應_不顯示離線也不再次重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run_until_restart();
+    world.matrix.lose_replies = 2;
+    world.run(60_000);
+    assert_eq!(world.connections(), ["restarting", "connected"]);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 裝置斷續出現_穩定後才重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    for _ in 0..5 {
+        world.remove_device("WIN1.OUT", SCREEN);
+        world.run(2500);
+        world.return_device("WIN1.OUT", SCREEN);
+        world.run(2500);
+    }
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+}
+
+#[test]
+fn 輸出與輸入先後回來_只重啟一次() {
+    const MICROPHONE: &str = "Microphone (Display Audio)";
+    let mut matrix = Matrix::default();
+    let slot = Slot {
+        inputs: 1,
+        ..Slot::windows_output(0, MICROPHONE)
+    };
+    matrix.slots.insert("WIN2.IN".into(), slot);
+    let mut world = World::connected(matrix);
+    world.engine.set_recovery(true);
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.remove_device("WIN2.IN", MICROPHONE);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(2500);
+    world.return_device("WIN2.IN", MICROPHONE);
+    world.run(2900);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+    assert_eq!(world.matrix.stopped.len(), 0);
+}
+
+#[test]
+fn 重啟後仍沒有執行_說明一次_再次消失又回來才重試() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.restart_is_useless = true;
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(120_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+    let notices = world.notifications("notice");
+    assert_eq!(notices.len(), 1);
+    assert_eq!(
+        notices[0]["title"],
+        json!({"key":"notice.notRecovered.title","args":{"device":SCREEN}})
+    );
+
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    assert_eq!(
+        world.notifications("withdraw"),
+        [json!({"id": notices[0]["id"]})]
+    );
+    world.restart_is_useless = false;
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+    assert_eq!(world.notifications("notice"), [Json::Null; 0]);
+}
+
+#[test]
+fn 名稱對不到或對到兩個裝置_不重啟() {
+    for returned in [&["Monitor (Other Audio)"][..], &[SCREEN, SCREEN]] {
+        let mut world = World::connected(Matrix::default());
+        world.engine.set_recovery(true);
+        world.remove_device("WIN1.OUT", SCREEN);
+        world.run(5000);
+        for name in returned {
+            world.return_device("WIN1.OUT", name);
+        }
+        world.run(60_000);
+        assert_eq!(world.matrix.take_commands(), [""; 0], "{returned:?}");
+    }
+}
+
+/// 用 MME 開啟的裝置，Matrix 只有名稱的開頭。
+#[test]
+fn 名稱被截斷_只對應一個裝置時才重啟() {
+    const DEVICE: &str = "Speakers (High Definition Audio Device)";
+    const OTHER: &str = "Speakers (High Definition Audio Controller)";
+    for (returned, expected) in [(&[DEVICE][..], &[RESTART][..]), (&[DEVICE, OTHER], &[])] {
+        let mut matrix = Matrix::default();
+        let slot = Slot::windows_output(2, "Speakers (High Definition Audio");
+        matrix.slots.insert("WIN1.OUT".into(), slot);
+        let mut world = World::connected(matrix);
+        world.engine.set_recovery(true);
+        world.remove_device("WIN1.OUT", DEVICE);
+        world.run(5000);
+        for name in returned {
+            world.return_device("WIN1.OUT", name);
+        }
+        world.run(60_000);
+        assert_eq!(world.matrix.take_commands(), expected, "{returned:?}");
+    }
+}
+
+#[test]
+fn 沒有開啟自動重啟_不重啟也不查詢Windows裝置() {
+    let mut world = World::connected(Matrix::default());
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    assert_eq!(world.windows.device_queries.get(), 0);
+}
+
+#[test]
+fn 等待穩定時關閉自動重啟_不重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(2100);
+    world.engine.set_recovery(false);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 裝置都在執行_不查詢Windows裝置() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.run(60_000);
+    assert_eq!(world.windows.device_queries.get(), 0);
+}
+
+#[test]
+fn 裝置回來時使用者手動重啟_不再自動重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.restart_is_useless = true;
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(2100);
+    world.engine.run(world.now, "restart").unwrap();
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+}
+
+#[test]
+fn 裝置回來時Matrix離線_恢復連線並穩定後才重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(2100);
+    world.matrix.offline = true;
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    world.matrix.offline = false;
+    world.run(3000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+}
+
+#[test]
+fn 使用者停止音訊引擎_不重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.remove_device("WIN1.OUT", SCREEN);
+    world.run(5000);
+    world.matrix.running = false;
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 剛開啟時裝置在Windows但沒有執行_重啟一次() {
+    let mut world = World::new(Matrix::default());
+    world.engine.set_recovery(true);
+    world.restart_is_useless = true;
+    world.matrix.stopped.insert("WIN1.OUT".into());
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+}
+
+/// 沒有消失過，例如使用者在 Matrix 選了無法使用的裝置；查詢失敗也不能當成消失。
+#[test]
+fn 裝置一直在Windows但停止執行_不重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.engine.set_recovery(true);
+    world.run(5000);
+    world.return_device("WIN1.OUT", SCREEN);
+    world.matrix.stopped.insert("WIN1.OUT".into());
+    world.run(10_000);
+    world.windows.fails_queries.set(true);
+    world.run(10_000);
+    world.windows.fails_queries.set(false);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 自動重啟的設定_預設關閉_類型不對時拒絕() {
+    let real = Target {
+        port: 6980,
+        is_real: true,
+    };
+    let read = |value: Option<SettingValue>| {
+        let values = value.map(|value| ("restartOnReturn".to_owned(), value));
+        page::settings(real, &values.into_iter().collect()).ok()
+    };
+    let settings = |recovers| {
+        let port = 6980;
+        Some(Settings { port, recovers })
+    };
+    assert_eq!(read(None), settings(false));
+    assert_eq!(read(Some(SettingValue::Switch(true))), settings(true));
+    assert_eq!(read(Some(SettingValue::Number(1.0))), None);
 }
