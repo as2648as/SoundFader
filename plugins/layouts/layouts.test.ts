@@ -5,7 +5,6 @@ import { CHECKS } from '../../ui/layout-plugins/conformance.ts'
 import layouts from './arranged.ts'
 import { fill } from './fill/index.ts'
 import { pack } from './pack/index.ts'
-import { rail } from './rail/index.ts'
 import { side } from './side/index.ts'
 
 describe.each(layouts.map((layout) => [layout.id, layout] as const))('排法 %s', (_, layout) => {
@@ -205,9 +204,18 @@ test('收合側欄視窗太窄_折疊的改放在上面', () => {
     [255, 0, 245],
   ])
 })
-test('收合側欄_全部群組折疊時填滿可用空間', () => {
-  const groups = [group('a', { folded: true }), group('b', { folded: true }), group('c', { folded: true })]
-  expect(places(side, groups)).toEqual(places(fill, groups))
+
+test('收合側欄打開「全部收合時填滿空間」_全部折疊才填滿，展開任何一組就回到側欄', () => {
+  const options = { fillWhenFolded: true }
+  const groups = [shut('a'), shut('b'), shut('c')]
+  for (const value of ['left', 'right']) {
+    for (const direction of ['vertical', 'horizontal'] as const) {
+      const change = { direction, options: { ...options, side: value } }
+      expect(arrange(side, groups, change)).toEqual(arrange(fill, groups, { direction }))
+      const some = [shut('a'), group('b'), shut('c')]
+      expect(arrange(side, some, change)).toEqual(arrange(side, some, { direction, options: { side: value } }))
+    }
+  }
 })
 
 const shut = (id: string, line = 80) => {
@@ -216,10 +224,10 @@ const shut = (id: string, line = 80) => {
   return one
 }
 
-test('固定側欄全部折疊_仍在側欄排成一欄，其餘空間說明點哪一側展開', () => {
+test('收合側欄全部折疊_仍在側欄排成一欄，其餘空間說明點哪一側展開', () => {
   const groups = [shut('a'), shut('b'), shut('c')]
-  const left = arrange(rail, groups)
-  expect(places(rail, groups)).toEqual([
+  const left = arrange(side, groups)
+  expect(places(side, groups)).toEqual([
     [0, 0, 230, 80],
     [0, 90, 230, 80],
     [0, 180, 230, 80],
@@ -227,82 +235,74 @@ test('固定側欄全部折疊_仍在側欄排成一欄，其餘空間說明點�
   expect(left.note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點左側的群組，展開到這裡' }), x: 240, y: 0, width: 460, height: 650 })
   expect(left.height).toBe(650)
   const right = { options: { side: 'right' } }
-  expect(places(rail, groups, right).map(([x]) => x)).toEqual([470, 470, 470])
-  expect(arrange(rail, groups, right).note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點右側的群組，展開到這裡' }), x: 0, y: 0, width: 460, height: 650 })
+  expect(places(side, groups, right).map(([x]) => x)).toEqual([470, 470, 470])
+  expect(arrange(side, groups, right).note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點右側的群組，展開到這裡' }), x: 0, y: 0, width: 460, height: 650 })
 })
 
-test('固定側欄只有一組而且視窗太窄_折疊後在上面，說明在下面', () => {
+test('收合側欄只有一組而且視窗太窄_折疊後在上面，說明在下面', () => {
   const change = { area: { width: 500, height: 650 }, options: { side: 'right' } }
-  expect(places(rail, [shut('a')], change)).toEqual([[0, 0, 245, 80]])
-  const { height, note } = arrange(rail, [shut('a')], change)
+  expect(places(side, [shut('a')], change)).toEqual([[0, 0, 245, 80]])
+  const { height, note } = arrange(side, [shut('a')], change)
   expect(note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點上方的群組，展開到這裡' }), x: 0, y: 90, width: 500, height: 560 })
   expect(height).toBe(650)
 })
 
-test('固定側欄視窗太窄_下面放不下兩行說明時不顯示，也不增加整體高度', () => {
+test('收合側欄視窗太窄_下面放不下兩行說明時不顯示，也不增加整體高度', () => {
   const groups = [shut('a'), shut('b'), shut('c')]
   // 兩列各 80，下面從 180 開始
-  const at = (height: number) => arrange(rail, groups, { area: { width: 500, height } })
+  const at = (height: number) => arrange(side, groups, { area: { width: 500, height } })
   expect(at(222).note).toMatchObject({ y: 180, height: 42 })
   expect(at(221)).toEqual({ height: 170, boxes: at(222).boxes })
   expect(at(120)).toEqual({ height: 170, boxes: at(222).boxes })
 })
 
-test('固定側欄的群組比畫面高_說明仍在一開始看得到的高度內', () => {
+test('收合側欄的群組比畫面高_說明仍在一開始看得到的高度內', () => {
   const groups = Array.from({ length: 12 }, (_, index) => shut(`g${index}`))
-  const { height, note } = arrange(rail, groups, { area: { width: 700, height: 450 } })
+  const { height, note } = arrange(side, groups, { area: { width: 700, height: 450 } })
   expect(note).toMatchObject({ y: 0, height: 450 })
   expect(height).toBe(1070)
 })
 
-test('固定側欄的說明_四種語言都有', () => {
-  const texts = [{}, { options: { side: 'right' } }, { area: { width: 500, height: 650 } }].map((change) => arrange(rail, [shut('a')], change).note!.text)
+test('收合側欄的說明_四種語言都有', () => {
+  const texts = [{}, { options: { side: 'right' } }, { area: { width: 500, height: 650 } }].map((change) => arrange(side, [shut('a')], change).note!.text)
   for (const text of texts) expect(Object.keys(text).sort()).toEqual(['en', 'ja', 'zh-CN', 'zh-TW'])
   expect(new Set(texts.flatMap((text) => Object.values(text))).size).toBe(12)
 })
 
-test('固定側欄展開最高的一組_其他的只往上補位，大小不變', () => {
-  expect(places(rail, [shut('a', 80), shut('b', 100), shut('c', 60)])).toEqual([
+test('收合側欄展開最高的一組_其他的只往上補位，大小不變', () => {
+  expect(places(side, [shut('a', 80), shut('b', 100), shut('c', 60)])).toEqual([
     [0, 0, 230, 80],
     [0, 90, 230, 100],
     [0, 200, 230, 60],
   ])
-  expect(places(rail, [shut('a', 80), group('b'), shut('c', 60)])).toEqual([
+  expect(places(side, [shut('a', 80), group('b'), shut('c', 60)])).toEqual([
     [0, 0, 230, 80],
     [240, 0, 290, 560],
     [0, 90, 230, 60],
   ])
 })
 
-test('固定側欄有折疊也有展開或全部展開_和收合側欄相同，沒有說明', () => {
-  const some = [shut('a'), group('b', { width: 400 }), shut('c'), group('d')]
+test('收合側欄有展開的群組_沒有說明，全部展開時填滿空間', () => {
   const open = [group('a'), group('b', { width: 400 })]
-  for (const groups of [some, open, []]) {
-    for (const direction of ['vertical', 'horizontal'] as const) {
-      for (const width of [500, 700]) {
-        for (const value of ['left', 'right']) {
-          const change = { direction, area: { width, height: 650 }, options: { side: value } }
-          expect(arrange(rail, groups, change)).toEqual(arrange(side, groups, change))
-        }
-      }
-    }
-  }
+  expect(arrange(side, [shut('a'), ...open])).not.toHaveProperty('note')
+  expect(arrange(side, open)).toEqual(arrange(fill, open))
+  expect(arrange(side, [])).toEqual({ height: 0, boxes: {} })
 })
 
-test('固定側欄全部折疊但有群組不能縮成一行_放在其餘空間，不顯示說明', () => {
+test('收合側欄全部折疊但有群組不能縮成一行_放在其餘空間，不顯示說明', () => {
   const unlined = (id: string) => {
     const one = shut(id)
     delete one.forms.line
     return one
   }
   const mixed = [shut('a'), unlined('b')]
-  expect(places(rail, mixed)).toEqual([
+  expect(places(side, mixed)).toEqual([
     [0, 0, 230, 80],
     [240, 0, 290, 560],
   ])
-  expect(arrange(rail, mixed)).not.toHaveProperty('note')
+  expect(arrange(side, mixed)).not.toHaveProperty('note')
   const none = [unlined('a'), unlined('b')]
-  expect(arrange(rail, none)).toEqual(arrange(fill, none))
+  expect(arrange(side, none)).toEqual(arrange(fill, none))
 })
 
 test('填滿空間直向_每列獨立放大，達上限後靠左', () => {

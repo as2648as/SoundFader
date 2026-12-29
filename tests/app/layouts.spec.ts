@@ -44,7 +44,7 @@ test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒�
   await app.reload()
   await app.page.locator('.card').first().waitFor()
   const layouts = await openLayouts(app.page)
-  await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格'])
+  await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格'])
   await expect(layouts.nth(1)).toHaveAttribute('aria-pressed', 'true')
   await expect(app.page.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
   expect(app.errors).toEqual([])
@@ -58,7 +58,7 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   await enable(app.page, 'Studio')
   await app.page.keyboard.press('Escape')
   const layouts = await openLayouts(app.page)
-  await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格', 'Stack'])
+  await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格', 'Stack'])
   await layouts.last().click()
   await expect.poll(() => lefts(app.page)).toEqual([7])
   expect(app.errors).toEqual([])
@@ -81,12 +81,12 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   expect(await status(file)).toBe('refused')
 })
 
-test('固定側欄_重新開啟後保留選擇、側欄位置與折疊，說明照樣顯示', async () => {
-  world = new World('rail')
+test('收合側欄_重新開啟後保留選擇、側欄位置與折疊，說明照樣顯示', async () => {
+  world = new World('side')
   const app = await world.open()
   await app.reload()
   await app.page.locator('.card').first().waitFor()
-  await chooseLayout(app.page, '固定側欄')
+  await chooseLayout(app.page, '收合側欄')
   await app.page.getByRole('group', { name: '側欄位置' }).getByRole('button', { name: '右側' }).click()
   await app.page.keyboard.press('Escape')
   for (const title of await app.page.locator('.card h3').all()) await title.click()
@@ -95,7 +95,7 @@ test('固定側欄_重新開啟後保留選擇、側欄位置與折疊，說明�
   const before = await lefts(app.page)
   expect(before).toHaveLength(1)
   expect(app.errors).toEqual([])
-  await world.saved('settings.json', 'soundfader.layouts/rail')
+  await world.saved('settings.json', 'soundfader.layouts/side')
   await world.saved('layout.json', '"folded": true')
   await app.quit()
 

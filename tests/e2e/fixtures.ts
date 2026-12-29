@@ -52,7 +52,7 @@ export async function openLayouts(page: Page) {
 }
 
 /** 換一種群組並列的排法；數字是靠左貼齊每列幾組。 */
-export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'rail' | 'grid' | 1 | 2 | 3 | 4) =>
+export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'grid' | 1 | 2 | 3 | 4) =>
   page.evaluate(
     (to) =>
       window.panel.updateSettings({

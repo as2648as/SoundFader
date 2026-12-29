@@ -314,7 +314,7 @@ fn 舊設定的檢視與方向等_轉成排法與它的選項() {
         settings["layoutOptions"],
         json!({
             SINGLE: { "direction": "horizontal", "faderAlign": "right", "outputs": "top", "listWidth": 240 },
-            FILL: shared, PACK: shared, SIDE: side, "soundfader.layouts/rail": shared,
+            FILL: shared, PACK: shared, SIDE: side,
             "soundfader.layouts/grid": { "direction": "vertical", "faderAlign": "right" },
         })
     );
@@ -342,6 +342,76 @@ fn 舊設定的檢視與方向等_轉成排法與它的選項() {
     assert_eq!(settings["pinnedLayouts"], json!([]));
     assert_eq!(settings["layoutOptions"][SINGLE]["direction"], "vertical");
     assert_eq!(settings["layoutOptions"][FILL]["direction"], "vertical");
+}
+
+/// 「固定側欄」合併到「收合側欄」之前存的設定。
+#[test]
+fn 舊設定的固定側欄_轉成收合側欄_正在用時採用它的選項() {
+    let old = "soundfader.layouts/rail";
+    let (rail, side) = (json!({ "side": "right" }), json!({ "side": "left" }));
+    let convert = |layout: &str, options: Json, pinned: Json| {
+        let settings =
+            json!({ "layout": layout, "layoutOptions": options, "pinnedLayouts": pinned });
+        open_with_settings(settings).state()["settings"].clone()
+    };
+    for (layout, options, now, kept) in [
+        (
+            old,
+            json!({ old: rail, SIDE: side }),
+            SIDE,
+            json!({ SIDE: rail }),
+        ),
+        // 沒有改過選項時是預設值，不能換成另一種的
+        (old, json!({ SIDE: side }), SIDE, json!({})),
+        (
+            FILL,
+            json!({ old: rail, SIDE: side }),
+            FILL,
+            json!({ SIDE: side }),
+        ),
+        (
+            SIDE,
+            json!({ old: rail, SIDE: side }),
+            SIDE,
+            json!({ SIDE: side }),
+        ),
+        (FILL, json!({ old: rail }), FILL, json!({ SIDE: rail })),
+    ] {
+        let settings = convert(layout, options.clone(), json!([]));
+        assert_eq!(settings["layout"], now, "{options}");
+        assert_eq!(settings["layoutOptions"], kept, "{layout} {options}");
+    }
+    for (pinned, kept) in [
+        (json!([old, FILL, SIDE, PACK]), json!([SIDE, FILL, PACK])),
+        (json!([SIDE, FILL, old]), json!([SIDE, FILL])),
+        (json!([FILL, old, PACK]), json!([FILL, SIDE, PACK])),
+    ] {
+        let settings = convert(FILL, json!({}), pinned);
+        assert_eq!(settings["pinnedLayouts"], kept);
+    }
+
+    // 更舊的存檔沒有釘選，也還沒有各自的選項
+    let older =
+        json!({ "view": "overview", "layout": old, "directions": { "overview": "vertical" } });
+    let mut rig = open_with_settings(older);
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["layout"], SIDE);
+    assert_eq!(settings["pinnedLayouts"], json!([SINGLE, SIDE]));
+    assert_eq!(
+        settings["layoutOptions"][SIDE],
+        json!({ "direction": "vertical" })
+    );
+    assert_eq!(settings["layoutOptions"].get(old), None);
+
+    // 之後改的不能在重新開啟時又被轉換蓋掉
+    let change = json!({ "layout": FILL, "layoutOptions": { SIDE: { "side": "right" } } });
+    rig.run("settings.update", change);
+    let settings = rig.reopen().state()["settings"].clone();
+    assert_eq!(settings["layout"], FILL);
+    assert_eq!(
+        settings["layoutOptions"][SIDE],
+        json!({ "direction": "vertical", "side": "right" })
+    );
 }
 
 #[test]

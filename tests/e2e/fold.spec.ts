@@ -279,13 +279,11 @@ for (const language of LANGUAGES) {
         for (const [width, layout] of [
           [400, 'fill'],
           [400, 'side'],
-          [400, 'rail'],
           [400, 4],
           [620, 'side'],
           [620, 4],
           [1180, 3],
           [1180, 'side'],
-          [1180, 'rail'],
           [1400, 'pack'],
         ] as const) {
           await page.setViewportSize({ width, height: 520 })

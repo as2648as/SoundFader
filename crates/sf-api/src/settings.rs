@@ -39,12 +39,14 @@ choices! {
 const SINGLE_LAYOUT: &str = "soundfader.layouts/single";
 const FILL_LAYOUT: &str = "soundfader.layouts/fill";
 const PACK_LAYOUT: &str = "soundfader.layouts/pack";
+const SIDE_LAYOUT: &str = "soundfader.layouts/side";
+/// 合併到 [`SIDE_LAYOUT`] 的排法，只剩舊存檔裡有
+const OLD_SIDE_LAYOUT: &str = "soundfader.layouts/rail";
 /// 舊存檔的總覽可以選的排法，共用方向、對齊與推桿高度；最後一種不使用推桿高度
-const OVERVIEW_LAYOUTS: [&str; 5] = [
+const OVERVIEW_LAYOUTS: [&str; 4] = [
     FILL_LAYOUT,
     PACK_LAYOUT,
-    "soundfader.layouts/side",
-    "soundfader.layouts/rail",
+    SIDE_LAYOUT,
     "soundfader.layouts/grid",
 ];
 const MAX_PINNED: usize = 64;
@@ -267,8 +269,32 @@ impl Settings {
     /// 把舊存檔的設定轉成目前的格式。已經轉換過的不變。
     pub(crate) fn convert(&mut self) {
         self.first_run = self.is_first_run();
+        self.convert_side();
         self.convert_view();
         self.convert_style();
+    }
+
+    /// 兩種側欄的排法合併成一種。正在用舊的那一種時採用它的選項，否則只在另一種沒有選項時沿用。
+    fn convert_side(&mut self) {
+        if self.layout == OLD_SIDE_LAYOUT {
+            SIDE_LAYOUT.clone_into(&mut self.layout);
+            self.layout_options.remove(SIDE_LAYOUT);
+        }
+        if let Some(old) = self.layout_options.remove(OLD_SIDE_LAYOUT) {
+            let options = self.layout_options.entry(SIDE_LAYOUT.to_owned());
+            let options = options.or_default();
+            if options.is_empty() {
+                *options = old;
+            }
+        }
+        if let Some(pinned) = &mut self.pinned_layouts
+            && let Some(old) = pinned.iter().position(|id| id == OLD_SIDE_LAYOUT)
+        {
+            // 兩種都釘選時留前面的那一個
+            SIDE_LAYOUT.clone_into(&mut pinned[old]);
+            let mut seen = BTreeSet::new();
+            pinned.retain(|id| id != SIDE_LAYOUT || seen.insert(id.clone()));
+        }
     }
 
     /// 單一與總覽兩種檢視改成排法，各自的方向等設定改成那些排法的選項。
@@ -292,7 +318,7 @@ impl Settings {
                 self.set_option(layout, "direction", &old.directions["overview"]);
                 self.set_option(layout, "faderAlign", &old.align);
             }
-            for layout in &OVERVIEW_LAYOUTS[..4] {
+            for layout in &OVERVIEW_LAYOUTS[..3] {
                 self.set_option(layout, "verticalHeight", &old.heights["vertical"]);
                 self.set_option(layout, "horizontalHeight", &old.heights["horizontal"]);
             }

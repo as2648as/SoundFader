@@ -287,7 +287,7 @@ sections: [{ id: 'live', title: { en: 'Live', 'zh-TW': '直播' }, x: 0, y: 0, w
 
 ### 說明文字
 
-排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如內建的「固定側欄」 (`plugins/layouts/rail/index.ts`) 把折疊的群組都放在左側，沒有展開的群組時，右邊是空的：
+排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如內建的「收合側欄」 (`plugins/layouts/side/index.ts`) 把折疊的群組都放在左側，沒有展開的群組時，右邊是空的：
 
 ```js
 note: { text: { en: 'Click a group on the left to open it here', 'zh-TW': '點左側的群組，展開到這裡' }, x: 240, y: 0, width: 460, height: 650 }

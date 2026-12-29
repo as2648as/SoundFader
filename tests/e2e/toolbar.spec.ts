@@ -5,8 +5,8 @@ import { enableExternal } from './fake-layouts.ts'
 import { arranged, expect, openLayouts, painted, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
-const BUILTIN = ['single', 'pack', 'fill', 'side', 'rail', 'grid'] as const
-const NAMES = ['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格']
+const BUILTIN = ['single', 'pack', 'fill', 'side', 'grid'] as const
+const NAMES = ['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格']
 const settings = (page: Page) => page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
 const pins = (page: Page) => page.getByRole('group', { name: '切換排法' })
 const pin = (page: Page, name: string) => pins(page).getByRole('button', { name, exact: true })
@@ -69,7 +69,7 @@ test('每種內建排法各自記住方向、高度與對齊_切換後與重新�
   const wanted = Object.fromEntries(BUILTIN.map((id, index) => [id, {
     direction: index % 2 ? 'vertical' : 'horizontal',
     faderAlign: (['left', 'center', 'right'] as const)[index % 3],
-    ...(['pack', 'fill', 'side', 'rail'].includes(id) && { verticalHeight: 200 + index * 10, horizontalHeight: 60 + index }),
+    ...(['pack', 'fill', 'side'].includes(id) && { verticalHeight: 200 + index * 10, horizontalHeight: 60 + index }),
   }]))
   for (const [id, options] of Object.entries(wanted)) await page.evaluate(([to, all]) => window.useLayout(to, all), [id, options] as const)
   const check = async () => {
@@ -176,7 +176,7 @@ test('釘選 20 種外部排法並宣告各種按鈕_放不下的收起來，目
   })
   await openPanel(page)
   await enableExternal(page, 'layouts')
-  await expect.poll(() => page.evaluate(() => window.panel.layouts.length)).toBe(26)
+  await expect.poll(() => page.evaluate(() => window.panel.layouts.length)).toBe(25)
   await page.evaluate(() => window.panel.updateSettings({ pinnedLayouts: window.panel.layouts.map(({ id }) => id), layout: 'external/many-19' }))
   for (const width of [400, 620, 900, 1400]) {
     await page.setViewportSize({ width, height: 520 })
@@ -198,6 +198,6 @@ test('釘選 20 種外部排法並宣告各種按鈕_放不下的收起來，目
   await expect.poll(() => page.evaluate(() => window.panel.layoutShared)).toEqual({ tidied: true })
   const popup = await openLayouts(page)
   await expect(popup).toBeInViewport({ ratio: 1 })
-  await expect(popup.locator('.layout')).toHaveCount(26)
+  await expect(popup.locator('.layout')).toHaveCount(25)
   await expect(popup.getByRole('button', { name: 'Tidy up' })).toBeVisible()
 })

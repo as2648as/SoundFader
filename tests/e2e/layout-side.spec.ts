@@ -1,6 +1,6 @@
-/** 內建的「固定側欄」：逐一折疊、說明、面板與編輯。只看計算的部分在 plugins/layouts/layouts.test.ts。 */
+/** 內建的「收合側欄」：逐一折疊、說明、面板與編輯。只看計算的部分在 plugins/layouts/layouts.test.ts。 */
 import type { Page } from '@playwright/test'
-import { card, chooseLayout, drag, expect, findProblems, grip, layoutsPopup, overview, places, test } from './fixtures.ts'
+import { card, chooseLayout, drag, expect, findProblems, grip, layoutsPopup, openLayouts, overview, places, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -37,7 +37,7 @@ for (const direction of ['vertical', 'horizontal'] as const) {
         await page.setViewportSize({ width, height })
         await overview(page, direction)
         await page.evaluate((to) => window.useStyle(to), style)
-        await chooseLayout(page, 'rail')
+        await chooseLayout(page, 'side')
         const folded: Record<string, { x: number; y: number; width: number; height: number }> = {}
         for (const id of GROUPS) {
           await expect(note(page)).toHaveCount(0)
@@ -74,7 +74,7 @@ for (const direction of ['vertical', 'horizontal'] as const) {
 test('十二組全部折疊_側欄比畫面高時，說明不用捲動就看得到', async ({ page }) => {
   await page.setViewportSize({ width: 620, height: 428 })
   await overview(page, 'vertical')
-  await chooseLayout(page, 'rail')
+  await chooseLayout(page, 'side')
   await page.evaluate(() => {
     window.fakeCore.addManyOutputs()
     window.panel.setFolded(window.panel.groups.map(({ id }) => id), true)
@@ -90,7 +90,7 @@ test('十二組全部折疊_側欄比畫面高時，說明不用捲動就看得�
 })
 
 for (const [width, height] of [[1180, 800], [620, 428], [400, 428]] as const) {
-  test(`${width}×${height} 只用鍵盤選固定側欄並改到右側_面板不超出畫面，說明跟著改`, async ({ page, panel }) => {
+  test(`${width}×${height} 只用鍵盤選收合側欄並改到右側_面板不超出畫面，說明跟著改`, async ({ page, panel }) => {
     await page.setViewportSize({ width, height })
     await overview(page, 'vertical')
     await foldAll(page)
@@ -104,23 +104,42 @@ for (const [width, height] of [[1180, 800], [620, 428], [400, 428]] as const) {
       return button
     }
     await popup.getByRole('button', { name: '靠左貼齊', exact: true }).focus()
-    const choice = await focusTo('固定側欄')
+    const choice = await focusTo('收合側欄')
     await page.keyboard.press('Enter')
     await expect(choice).toHaveAttribute('aria-pressed', 'true')
     await expect(popup).toBeInViewport({ ratio: 1 })
     await focusTo('右側')
     await page.keyboard.press('Space')
     const { layout, layoutOptions } = (await panel.core()).settings
-    expect([layout, layoutOptions['soundfader.layouts/rail']]).toEqual(['soundfader.layouts/rail', { direction: 'vertical', side: 'right' }])
+    expect([layout, layoutOptions['soundfader.layouts/side']]).toEqual(['soundfader.layouts/side', { direction: 'vertical', side: 'right' }])
     // 視窗太窄時側欄在上面，左右沒有差別
     if (width > 400) await expect(note(page)).toHaveText('點右側的群組，展開到這裡')
     expect(await findProblems(page)).toEqual([])
   })
 }
 
+test('在面板打開「全部收合時填滿空間」_全部折疊時改成填滿，展開一組又回到側欄，沒有說明', async ({ page }) => {
+  await overview(page, 'horizontal')
+  await chooseLayout(page, 'side')
+  await foldAll(page)
+  await expect(note(page)).toBeVisible()
+  const beside = await places(page)
+  const popup = await openLayouts(page)
+  await popup.getByRole('checkbox', { name: '全部收合時填滿空間' }).check()
+  await expect(note(page)).toHaveCount(0)
+  const filled = await places(page)
+  expect(filled.win.x).toBeGreaterThan(beside.win.x)
+  expect(filled.dac.width).toBeGreaterThan(beside.dac.width)
+  expect(await findProblems(page)).toEqual([])
+  await page.keyboard.press('Escape')
+  await toggle(page, 'phone')
+  const { dac, win, vmic } = await places(page)
+  expect({ dac, win, vmic }).toEqual({ dac: beside.dac, win: beside.win, vmic: beside.vmic })
+})
+
 test('編輯版面_側欄裡可以拖曳與用方向鍵換順序，逐步復原後回到原位', async ({ page, panel }) => {
   await overview(page, 'horizontal')
-  await chooseLayout(page, 'rail')
+  await chooseLayout(page, 'side')
   await foldAll(page)
   await panel.startEditing()
   const start = await places(page)

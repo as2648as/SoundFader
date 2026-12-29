@@ -38,7 +38,7 @@ for (const [name, prepare] of [
       await overview(page, direction)
       for (const [width, height] of [[620, 428], [620, 520], [1180, 800]]) {
         await page.setViewportSize({ width, height })
-        for (const layout of ['pack', 'fill', 'side', 'rail', 'grid', 2] as const) {
+        for (const layout of ['pack', 'fill', 'side', 'grid', 2] as const) {
           await chooseLayout(page, layout)
           for (const folded of ['none', 'some', 'all']) {
             await page.evaluate((which) => {
@@ -112,7 +112,7 @@ test.describe('排法面板', () => {
       await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
       await page.locator('[data-opens=layout]').click()
       const popup = page.locator('[data-popup]')
-      for (const index of [0, 1, 2, 3, 4, 5]) {
+      for (const index of [0, 1, 2, 3, 4]) {
         await popup.locator('.layouts .layout').nth(index).click()
         await expect(popup).toBeInViewport({ ratio: 1 })
         const cut = await popup.evaluate((element) =>
@@ -600,7 +600,7 @@ test.describe('外部插件的排法', () => {
     await overview(page, 'horizontal')
     await openPopup(page)
     const popup = layoutsPopup(page)
-    await expect(popup.locator('.layouts .layout')).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '固定側欄', '自由網格', 'Stack', 'Fill too'])
+    await expect(popup.locator('.layouts .layout')).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格', 'Stack', 'Fill too'])
     await popup.getByRole('button', { name: 'Fill too', exact: true }).click()
     await expect.poll(() => lefts(page)).toEqual([20, 20, 20, 20])
     await popup.getByRole('button', { name: 'Stack', exact: true }).click()
@@ -617,7 +617,7 @@ test.describe('外部插件的排法', () => {
 
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await arranged(page)
-    await expect(popup.locator('.layouts .layout')).toHaveCount(6)
+    await expect(popup.locator('.layouts .layout')).toHaveCount(5)
     await expect(popup.getByRole('button', { name: '填滿空間', exact: true })).toHaveAttribute('aria-pressed', 'true')
     expect((await panel.core()).settings.layout).toBe('external/stack')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))

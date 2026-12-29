@@ -38,7 +38,7 @@
 - `group.order`：`{"ids": [依順序的輸出]}`
 - `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}}`
   - 一次換好輸出的順序、折疊、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只折疊一個輸出時用 `group.update`。
-  - 內容的格式由排法決定。內建的「單一輸出」「靠左貼齊」「填滿空間」「收合側欄」「固定側欄」沒有內容可以改，「自由網格」見下面。
+  - 內容的格式由排法決定。內建的「單一輸出」「靠左貼齊」「填滿空間」「收合側欄」沒有內容可以改，「自由網格」見下面。
   - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
   - 「自由網格」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，直向與橫向各一份，沒寫的方向會清掉。
     - 排列是 `{"x", "y", "w"?, "h"?, "turn"?, "form"?: "strips|rows", "sizes"?}`。寬度分成 12 欄，一列 48px，`x`、`y` 從 0 開始。

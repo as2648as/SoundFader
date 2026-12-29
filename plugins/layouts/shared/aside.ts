@@ -1,7 +1,7 @@
 /** 折疊的群組排成側欄，展開的填滿其餘的空間。 */
 import type { Group, Input, Option } from '../../../ui/layout-plugins/api.ts'
 import { directionOf, heightOf } from '../../../ui/layout-plugins/kit/options.ts'
-import { itemsOf, type Boxes, type Item } from './flow.ts'
+import { itemsOf, type Boxes } from './flow.ts'
 import { stretch, type Space } from './stretch.ts'
 
 /** 側欄旁邊至少留這麼寬；不夠時側欄改放在上面。 */
@@ -31,9 +31,9 @@ export function fillWith(
 
 /**
  * `aside` 至少要有一個群組，其他的都放在 `rest`；視窗太窄時側欄在上面，`rest.height` 可能是負的。
- * `heightOf` 決定側欄裡每個群組多高。
+ * 側欄的群組各用自己的高度，展開最高的那一組時，其他的才不會跟著變矮。
  */
-export function placeBeside(input: Input, aside: readonly Group[], heightOf: (item: Item, all: readonly Item[]) => number) {
+export function placeBeside(input: Input, aside: readonly Group[]) {
   const { area, gap, options } = input
   const lines = itemsOf(aside, 'line')
   const { natural, min } = lines[0]
@@ -46,11 +46,10 @@ export function placeBeside(input: Input, aside: readonly Group[], heightOf: (it
   let top = 0
   for (let start = 0; start < lines.length; start += columns) {
     const row = lines.slice(start, start + columns)
-    const heights = row.map((item) => heightOf(item, lines))
-    row.forEach(({ id, form }, index) => {
-      boxes[id] = { x: isRight ? area.width - width : index * (width + gap), y: top, width, height: heights[index], form }
+    row.forEach(({ id, natural: { height }, form }, index) => {
+      boxes[id] = { x: isRight ? area.width - width : index * (width + gap), y: top, width, height, form }
     })
-    top += Math.max(...heights) + gap
+    top += Math.max(...row.map(({ natural }) => natural.height)) + gap
   }
   const rest = isNarrow
     ? { x: 0, y: top, width: area.width, height: area.height - top }
