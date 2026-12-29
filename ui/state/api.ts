@@ -540,6 +540,26 @@ export type Method = keyof Methods
 export type Params<M extends Method> = Methods[M][0]
 export type Result<M extends Method> = Methods[M][1]
 
+/** 編輯版面時，核心會記成一步、可以復原的操作。 */
+export const EDITS: ReadonlySet<Method> = new Set<Method>([
+  'fader.add',
+  'fader.update',
+  'fader.remove',
+  'fader.order',
+  'group.order',
+  'group.arrange',
+  'group.update',
+  'option.item.update',
+  'pad.add',
+  'pad.update',
+  'pad.place',
+  'pad.remove',
+  'scene.add',
+  'scene.update',
+  'scene.remove',
+  'settings.update',
+])
+
 export class ApiError extends Error {
   readonly code: ErrorCode
 

@@ -76,6 +76,8 @@ export class Editor {
   #arrangement = $state.raw<Arrangement | null>(null)
   /** 已經送出、還沒確認的那一次。 */
   #sending: Arrangement | null = null
+  /** 已經送出、核心還沒確認的修改有幾個。 */
+  #unconfirmed = $state(0)
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -135,8 +137,16 @@ export class Editor {
 
   // ---- 逐步復原 ----
 
+  /** 剛做的修改馬上就能復原：核心依送出的順序執行，輪到復原時已經記成一步。 */
   get canUndo() {
-    return this.#active && this.host.data().undoSteps > 0
+    return this.#active && (this.host.data().undoSteps > 0 || this.#unconfirmed > 0)
+  }
+
+  /** 送出可以復原的修改時呼叫。核心先更新步數才回覆，所以中間不會變成不能復原。 */
+  follow(work: Promise<unknown>) {
+    this.#unconfirmed++
+    const done = () => void this.#unconfirmed--
+    work.then(done, done)
   }
 
   /** 使用者開始另一個動作；一次拖曳或一段輸入期間送出的修改，合併成同一步。 */
@@ -152,7 +162,8 @@ export class Editor {
     try {
       const { status } = await this.host.request('edit.undo', {})
       if (!this.#active) return
-      if (status === 'nothing') this.undoProblem = 'nothing'
+      // 原本就沒有步驟時，是剛才的修改沒有實際改變，不必說明
+      if (status === 'nothing' && before.undoSteps > 0) this.undoProblem = 'nothing'
     } catch (error) {
       console.warn('復原沒有完成', error)
       if (this.#active) this.undoProblem = error instanceof ApiError && error.code === 'conflict' ? 'conflict' : 'failed'

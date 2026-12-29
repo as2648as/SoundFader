@@ -13,6 +13,7 @@ import { rearrange } from '../layout/order.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
 import {
+  EDITS,
   hasDevice,
   type Action as PadAction,
   type ApiIcon,
@@ -251,7 +252,11 @@ export class Panel {
     work.catch((error) => console.warn('操作沒有完成', error))
   }
 
-  #request: Connection['request'] = (method, params) => this.#options.connection.request(method, params)
+  #request: Connection['request'] = (method, params) => {
+    const work = this.#options.connection.request(method, params)
+    if (EDITS.has(method)) this.editor.follow(work)
+    return work
+  }
 
   // ---- 顯示 ----
 

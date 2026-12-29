@@ -5,6 +5,7 @@ import { isFree } from '../../layout/pads.ts'
 import { allPairs, overlap } from '../../layout/routes.ts'
 import {
   ApiError,
+  EDITS,
   type Ability,
   type Action,
   type Changed,
@@ -76,26 +77,6 @@ const HOT_BOOST = 20
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
 const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update', 'undoSteps'] as const
-
-/** 編輯版面時，改變版面的操作。 */
-const EDITS: ReadonlySet<Method> = new Set<Method>([
-  'fader.add',
-  'fader.update',
-  'fader.remove',
-  'fader.order',
-  'group.order',
-  'group.arrange',
-  'group.update',
-  'option.item.update',
-  'pad.add',
-  'pad.update',
-  'pad.place',
-  'pad.remove',
-  'scene.add',
-  'scene.update',
-  'scene.remove',
-  'settings.update',
-])
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 

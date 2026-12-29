@@ -17,12 +17,12 @@ class Recorder implements Connection {
   core = new FakeCore(['zh-TW'])
   sent: [Method, unknown][] = []
   handlers!: ConnectionHandlers
-  /** 設定後，每次設定音量與調整排列都等測試依序放行才執行。 */
+  /** 設定後，設定音量、調整排列與逐步復原都等測試依序放行才執行。 */
   waiting: (() => void)[] | null = null
 
   async request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
     this.sent.push([method, params])
-    if ((method === 'fader.set' || method === 'group.arrange') && this.waiting) {
+    if (['fader.set', 'group.arrange', 'edit.step', 'edit.undo'].includes(method) && this.waiting) {
       const { waiting } = this
       await new Promise<void>((resolve) => waiting.push(resolve))
     }
@@ -579,6 +579,61 @@ test('總覽拖曳到一半取消_留下上一次還沒確認的調整', async (
   expect(panel.layoutShared).toBeNull()
   editor.cancelArrangement()
   expect(panel.layoutShared).toBe(1)
+})
+
+test('調整後核心還沒確認就復原_退回剛才的調整', async () => {
+  await useFill()
+  const { editor } = panel
+  const adjust = (shared: number) => {
+    editor.arrange('soundfader.layouts/fill', { shared }, editor.arrangement)
+    void editor.commitArrangement()
+    editor.startStep()
+  }
+  editor.enter()
+  await settle()
+  expect(editor.canUndo).toBe(false)
+  const waiting: (() => void)[] = (connection.waiting = [])
+  const confirmAll = async () => {
+    for (const confirm of waiting.splice(0)) {
+      confirm()
+      await settle()
+    }
+  }
+  adjust(1)
+  expect(editor.canUndo).toBe(true)
+  void editor.undoStep()
+  await confirmAll()
+  expect(panel.layoutShared).toBeNull()
+  expect(editor.canUndo).toBe(false)
+
+  // 連續調整兩次只退回最後一次；多按的一次沒有東西可以退回，不必說明
+  adjust(1)
+  adjust(2)
+  void editor.undoStep()
+  await confirmAll()
+  expect(panel.layoutShared).toBe(1)
+  for (let times = 0; times < 2; times++) void editor.undoStep()
+  await confirmAll()
+  expect(panel.layoutShared).toBeNull()
+  expect(editor.canUndo).toBe(false)
+})
+
+test('修改沒有實際改變_還沒確認就復原時不說明沒有內容可以復原', async () => {
+  await useFill()
+  const { editor } = panel
+  editor.enter()
+  await settle()
+  const waiting: (() => void)[] = (connection.waiting = [])
+  editor.arrange('soundfader.layouts/fill', { shared: null }, null)
+  void editor.commitArrangement()
+  void editor.undoStep()
+  for (const confirm of waiting) {
+    confirm()
+    await settle()
+  }
+  expect(connection.sent.filter(([method]) => method === 'edit.undo')).toHaveLength(1)
+  expect(editor.undoProblem).toBeNull()
+  expect(editor.canUndo).toBe(false)
 })
 
 test('排法還沒載入_先標示等待，太久改用備用的，載入後換上', async () => {
