@@ -117,14 +117,22 @@
     void [horizontal, place]
     const current = style
     if (!isReady) return
-    const frame = requestAnimationFrame(() => {
-      const width = body.offsetWidth
+    let last = ''
+    let frame = requestAnimationFrame(function check() {
+      const { offsetWidth: width, offsetHeight: height } = body
       // 看不到時沒有大小，例如收起來的預覽
       if (width === 0) return
+      // 畫面沒有停住，合不合格另外判斷
+      events.styles.shown(current)
       const { hasMute, hasSolo } = shown
       const problem = problemOf(controls.placed, body, { horizontal, place, hasMute, hasSolo, width })
-      if (problem === null) events.styles.shown(current)
-      else events.styles.failed(current, problem)
+      if (problem === null) return
+      // 視窗剛改變大小時，清單、排法與名稱欄要在這之後才跟著改，推桿可能暫時比樣式要求的還小。
+      // 下一次更新時大小沒有再改變，才是樣式自己的問題
+      const measured = [width, height, innerWidth, innerHeight].join()
+      if (measured === last) return events.styles.failed(current, problem)
+      last = measured
+      frame = requestAnimationFrame(check)
     })
     return () => cancelAnimationFrame(frame)
   })

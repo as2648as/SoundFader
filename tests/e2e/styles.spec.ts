@@ -46,6 +46,33 @@ for (const [name, style] of [
   })
 }
 
+/**
+ * 換樣式的同時把視窗縮窄：左側的清單要等下一次才會換成上方的選擇列，推桿暫時只有 167px 寬。
+ * 在同一段程式裡執行，每次都會在這個時候量到大小。
+ */
+const chooseWhileShrinking = (page: Page, style: string) =>
+  page.evaluate(async (to) => {
+    window.panel.updateSettings({ style: to })
+    document.getElementById('app')!.style.width = '400px'
+    const widths: number[] = []
+    for (let frame = 0; frame < 6; frame++) {
+      await new Promise(requestAnimationFrame)
+      widths.push(document.querySelector<HTMLElement>('[data-channel=f1] .body')!.offsetWidth)
+    }
+    return widths
+  }, style)
+
+test('換樣式時視窗正在縮窄_暫時放不下但排好後沒有問題，繼續使用且不提示', async ({ page, panel }) => {
+  await page.evaluate(() => window.panel.updateSettings({ directions: { single: 'horizontal' } }))
+  const widths = await chooseWhileShrinking(page, 'soundfader.styles/knob')
+  // 確認真的遇到比樣式要求 (240px) 還窄的時候
+  expect(widths[0]).toBeLessThan(200)
+  expect(widths.at(-1)).toBeGreaterThan(240)
+  expect(await current(page)).toBe('soundfader.styles/knob')
+  await expect(panel.channel('f1').locator('.dial')).toBeVisible()
+  await expect(page.locator('.notice')).toHaveCount(0)
+})
+
 test('Svelte 元件更新時拋出錯誤_全部推桿改用預設樣式，剛才的操作有效', async ({ page, panel }) => {
   await use(page, await buildNeon(), 'neon')
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)

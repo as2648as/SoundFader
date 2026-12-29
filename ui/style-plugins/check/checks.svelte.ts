@@ -88,6 +88,10 @@ function optionSets(options: Option[] = []): { name: string; values: FaderStyleP
 }
 
 const nextFrame = () => new Promise((done) => requestAnimationFrame(done))
+/** 主程式連續兩次量到相同的問題才回報。 */
+async function judged() {
+  for (let frame = 0; frame < 3; frame++) await nextFrame()
+}
 
 type Wanted = Pick<Scene, 'name'> &
   Partial<Scene> & { change?: Partial<ChannelView>; options?: FaderStyleProps['options']; size?: 'min' | 'natural' }
@@ -133,8 +137,7 @@ export class StyleChecks {
     this.board.setTable({ version: ++this.#version, columns })
     flushSync()
     this.move(0)
-    await nextFrame()
-    await nextFrame()
+    await judged()
   }
 
   /** 更新一次音量；`change` 是和平常差多少 dB。 */
@@ -262,8 +265,7 @@ export class StyleChecks {
       this.scenes = [{ ...scene, horizontal, width, height }]
       flushSync()
       this.move(0)
-      await nextFrame()
-      await nextFrame()
+      await judged()
       problems.push(...this.#problems(horizontal ? '改成橫向' : '改回直向', ['換方向']))
     }
     return problems
