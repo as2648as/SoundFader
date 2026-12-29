@@ -901,6 +901,34 @@ fn 音量表_每秒更新約30次_取消後不再查詢() {
     assert!(!world.sent.iter().any(|text| text.contains("Level")));
 }
 
+/// 音量表每 33 毫秒查一次；回覆比這更慢時，其他查詢也要輪得到。
+#[test]
+fn 回覆比音量表更新的間隔慢_仍讀到Matrix改的音量與裝置變化() {
+    for delay in [34, 60, 150] {
+        let mut world = World::connected(Matrix::default());
+        world.watch(&[GAIN], &["o:ASIO32.OUT/1", "i:VAIO1.IN/1"]);
+        world.run(100);
+        world.matrix.delay = Duration::from_millis(delay);
+        world.run(1000);
+        world.messages();
+
+        world
+            .matrix
+            .set_point("VAIO1.IN[1]", "ASIO32.OUT[1]", -12.5, false);
+        world.run(1000);
+        assert_eq!(world.reported(GAIN), [json!(-12.5)], "{delay}");
+
+        world.matrix.levels.insert("ASIO32.OUT[1]".into(), -3.5);
+        world.run(1000);
+        assert_ne!(world.notifications("meter"), [Json::Null; 0], "{delay}");
+
+        let removed = Slot::virtual_device(0);
+        world.matrix.slots.insert("ASIO32".into(), removed);
+        world.run(8000);
+        assert_ne!(world.notifications("changed"), [Json::Null; 0], "{delay}");
+    }
+}
+
 // ---- 啟動參數 ----
 
 #[test]

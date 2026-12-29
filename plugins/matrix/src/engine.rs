@@ -84,6 +84,8 @@ pub struct Engine<S> {
     next_poll: Duration,
     levels: BTreeMap<Channel, Option<f64>>,
     level_queue: VecDeque<Vec<Query>>,
+    /// 電平、推桿與裝置輪流查詢，上一次輪到哪一種
+    turn: usize,
     /// 問過的推桿，以及最後一次回報的狀態
     faders: BTreeMap<String, (Vec<Point>, Availability)>,
 
@@ -288,6 +290,7 @@ impl<S: System> Engine<S> {
             next_poll: Duration::ZERO,
             levels: BTreeMap::new(),
             level_queue: VecDeque::new(),
+            turn: 0,
             faders: BTreeMap::new(),
             pending_routes: Vec::new(),
             pending_sets: Vec::new(),
@@ -459,7 +462,13 @@ impl<S: System> Engine<S> {
 
     /// 開始查一次電平；上一次還沒查完時略過。
     pub fn tick_meters(&mut self, now: Duration) {
-        if self.link == Link::Up && self.level_queue.is_empty() {
+        let is_level = |query: &Query| matches!(query, Query::Levels(..));
+        let is_reading = !self.level_queue.is_empty()
+            || self
+                .flight
+                .as_ref()
+                .is_some_and(|flight| flight.waiting.values().any(is_level));
+        if self.link == Link::Up && !is_reading {
             self.level_queue = self.level_queries().into();
         }
         self.advance(now);
@@ -496,42 +505,53 @@ impl<S: System> Engine<S> {
         self.flush_state();
     }
 
-    /// 依優先順序選出下一個查詢。操作在收到時就已經送出，不在這裡排隊。
+    /// 選出下一個查詢。操作在收到時就已經送出，不在這裡排隊。
     fn next_queries(&mut self, now: Duration) -> Option<(Vec<Query>, Option<u32>)> {
-        if self.link == Link::Down {
-            return (now >= self.next_probe).then(|| (vec![Query::Version], None));
+        match self.link {
+            Link::Down => {
+                return (now >= self.next_probe).then(|| (vec![Query::Version], None));
+            }
+            // 還不能操作，先讀完裝置
+            Link::Reading => return self.next_scan_batch(now),
+            Link::Up => {}
         }
-        if self.link == Link::Up {
-            // 剛改過的項目，以及等著回覆的要求
-            let urgent: Vec<Point> = self
-                .points
-                .iter()
-                .filter(|(_, state)| state.read_after.is_some_and(|at| at <= now))
-                .map(|(point, _)| point.clone())
-                .take(MAX_POINTS)
-                .collect();
-            if !urgent.is_empty() {
-                return Some((point_queries(urgent), None));
-            }
-            if let Some(levels) = self.level_queue.pop_front() {
-                return Some((levels, None));
-            }
+        // 剛改過的項目，以及等著回覆的要求
+        let urgent: Vec<Point> = self
+            .points
+            .iter()
+            .filter(|(_, state)| state.read_after.is_some_and(|at| at <= now))
+            .map(|(point, _)| point.clone())
+            .take(MAX_POINTS)
+            .collect();
+        if !urgent.is_empty() {
+            return Some((point_queries(urgent), None));
         }
-        if self.poll.is_empty() {
-            if self.scan.is_empty() && now >= self.next_scan {
-                self.start_scan(now);
+        // 其餘的輪流：回覆較慢時，任何一種都可能多到查不完，不能讓其他的一直輪不到
+        (0..3).find_map(|_| {
+            self.turn = (self.turn + 1) % 3;
+            match self.turn {
+                0 => self.level_queue.pop_front().map(|levels| (levels, None)),
+                1 => self.next_poll_batch(now),
+                _ => self.next_scan_batch(now),
             }
-            // 排在兩輪推桿查詢之間，推桿很多時裝置查詢才不會一直輪不到
-            if let Some(batch) = self.scan.pop_front() {
-                return Some((batch.queries, Some(batch.attempt)));
-            }
-            if now >= self.next_poll {
-                self.next_poll = now + POLL_INTERVAL;
-                self.poll = self.polled_points().into_iter().collect();
-            }
+        })
+    }
+
+    fn next_poll_batch(&mut self, now: Duration) -> Option<(Vec<Query>, Option<u32>)> {
+        if self.poll.is_empty() && now >= self.next_poll {
+            self.next_poll = now + POLL_INTERVAL;
+            self.poll = self.polled_points().into_iter().collect();
         }
         let count = self.poll.len().min(MAX_POINTS);
         (count > 0).then(|| (point_queries(self.poll.drain(..count)), None))
+    }
+
+    fn next_scan_batch(&mut self, now: Duration) -> Option<(Vec<Query>, Option<u32>)> {
+        if self.scan.is_empty() && now >= self.next_scan {
+            self.start_scan(now);
+        }
+        let batch = self.scan.pop_front()?;
+        Some((batch.queries, Some(batch.attempt)))
     }
 
     /// 要定時查詢的路由；沒有顯示的不查。
