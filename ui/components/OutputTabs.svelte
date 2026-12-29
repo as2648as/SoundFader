@@ -34,6 +34,7 @@
 <div
   class="tabs"
   role="tablist"
+  data-tour="outputs"
   aria-label={t('chooseOutput')}
   onscroll={(event) => fadeSides(event.currentTarget)}
   {@attach scroll}

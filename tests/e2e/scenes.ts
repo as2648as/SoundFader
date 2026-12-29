@@ -874,4 +874,141 @@ export const SCENES: Scene[] = [
     ours: nothing,
     click: { mockup: '[data-np]', ours: '[data-opens=position]' },
   },
+  // 使用教學的每一步；數字是按幾次「下一步」
+  {
+    name: 'tour-fader',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(0)
+    },
+  },
+  {
+    name: 'tour-fader-horizontal',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.state.dirs.focus = 'h'
+      window.mockup.actions.tour()
+      window.mockup.render()
+    },
+    ours: async () => {
+      window.panel.updateSettings({ directions: { single: 'horizontal' } })
+      window.fakeCore.startTour()
+      await window.tourStep(0)
+    },
+  },
+  {
+    name: 'tour-fader-smallest',
+    width: 400,
+    height: 520,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(0)
+    },
+  },
+  {
+    name: 'tour-apps',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      window.mockup.actions.tour()
+      window.mockup.render()
+      for (let step = 0; step < 1; step++) {
+        window.mockup.actions.tnext()
+        window.mockup.render()
+      }
+    },
+    ours: async () => {
+      window.fakeCore.setWindows(true)
+      window.fakeCore.startTour()
+      await window.tourStep(1)
+    },
+  },
+  {
+    name: 'tour-outputs',
+    width: 620,
+    height: 520,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+      for (let step = 0; step < 1; step++) {
+        window.mockup.actions.tnext()
+        window.mockup.render()
+      }
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(1)
+    },
+  },
+  {
+    name: 'tour-view',
+    width: 400,
+    height: 520,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+      for (let step = 0; step < 2; step++) {
+        window.mockup.actions.tnext()
+        window.mockup.render()
+      }
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(2)
+    },
+  },
+  {
+    name: 'tour-edit',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+      for (let step = 0; step < 3; step++) {
+        window.mockup.actions.tnext()
+        window.mockup.render()
+      }
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(3)
+    },
+  },
+  {
+    name: 'tour-settings',
+    width: 400,
+    height: 520,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+      for (let step = 0; step < 4; step++) {
+        window.mockup.actions.tnext()
+        window.mockup.render()
+      }
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(4)
+    },
+  },
 ]

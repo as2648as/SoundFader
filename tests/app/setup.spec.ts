@@ -15,7 +15,7 @@ async function showOutput(page: Page) {
 }
 const settings = () => JSON.parse(readFileSync(path.join(world.data, 'settings.json'), 'utf8')).settings
 
-test('第一次開啟_中途關閉後從頭開始，完成後不再出現，留在系統匣時也一樣', async () => {
+test('第一次開啟與教學_中途關閉後再出現，完成後不再出現；視窗都留在系統匣', async () => {
   world = new World('setup', true)
   const app = await world.open()
   await expect(setup(app.page, 'plugins').locator('[data-plugin="soundfader.matrix"] input')).toBeChecked()
@@ -31,12 +31,22 @@ test('第一次開啟_中途關閉後從頭開始，完成後不再出現，留�
   await names.first().fill('系統')
   await expect(setup(again.page, 'faders').locator('[data-setup-fader]').first()).toContainText('系統')
   await setup(again.page, 'faders').locator('.primary').click()
-  await showOutput(again.page)
+  const tour = (page: Page) => page.locator('[data-tour-step]')
+  await expect(tour(again.page)).toHaveAttribute('data-tour-step', 'fader')
   expect(again.errors).toEqual([])
   await expect.poll(() => settings().firstRun).toBe(false)
   await again.kill()
 
+  // 教學還沒看完，只有它再出現一次
+  const third = await world.open()
+  await expect(tour(third.page)).toBeVisible()
+  await expect(third.page.locator('[data-setup]')).toHaveCount(0)
+  await third.page.keyboard.press('Escape')
+  await showOutput(third.page)
+  await expect.poll(() => settings().tourSeen).toBe(true)
+  await third.kill()
+
   const last = await world.open()
   await showOutput(last.page)
-  await expect(last.page.locator('[data-setup]')).toHaveCount(0)
+  await expect(tour(last.page)).toHaveCount(0)
 })

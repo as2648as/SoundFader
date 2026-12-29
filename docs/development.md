@@ -52,6 +52,8 @@ target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 
 要重看時，正式版換一個 `--data` 資料夾；預覽頁按「第一次開啟」。
 
+使用教學 (`ui/tour/`) 在第一次開啟完成後出現，`tourSeen` 是 `true` 後不再自動出現，「設定 → 關於」可以重看。它依畫面上的元件量位置，每次更新畫面都重新量測；要圈的元件用 `data-tour` 標示，推桿用 `data-channel`，不可依賴樣式的 class。
+
 ## 介面
 
 介面可以用假資料操作，不需要開啟 SoundFader：
@@ -174,7 +176,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 與 `ui/style-plugins/` 是排法與樣式的接口與合格測試 |
+| `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/tour/` 是使用教學，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 與 `ui/style-plugins/` 是排法與樣式的接口與合格測試 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |

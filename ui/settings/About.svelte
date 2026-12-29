@@ -6,7 +6,7 @@
   import type { UpdateMode } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
 
-  let { panel }: { panel: Panel } = $props()
+  let { panel, ontour }: { panel: Panel; ontour: () => void } = $props()
 
   const update = $derived(panel.snapshot.update)
   const isWorking = $derived(['checking', 'downloading', 'installing'].includes(update.state))
@@ -62,6 +62,9 @@
 />
 <small class="note">{t(`updateNote.${mode}`)}{#if !update.canInstall}<br />{t('updatePortable')}{/if}</small>
 <small class="note">{t('updateSource')}</small>
+<Field label={t('tour')} group>
+  <button type="button" onclick={ontour}>{t('tourReplay')}</button>
+</Field>
 
 <style>
   .version {

@@ -23,6 +23,7 @@
 <div
   class={['list scroll', shape]}
   role="tablist"
+  data-tour={shape === 'option' ? undefined : 'outputs'}
   aria-orientation="vertical"
   aria-label={t('chooseOutput')}
   style:width={width === undefined ? undefined : `${width}px`}

@@ -130,7 +130,7 @@
     {#if editTools}
       {@render editTools()}
     {:else}
-      <button type="button" class="tool" title={t('editLayout')} aria-label={t('editLayout')} onclick={onedit}>
+      <button type="button" class="tool" data-tour="edit" title={t('editLayout')} aria-label={t('editLayout')} onclick={onedit}>
         <svg class="round" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <path
             d="M3 13l.7-3L10.8 2.9a1.2 1.2 0 0 1 1.7 0l.6.6a1.2 1.2 0 0 1 0 1.7L6 12.3 3 13ZM9.6 4.1l2.3 2.3"
@@ -141,6 +141,7 @@
     <button
       type="button"
       class="tool"
+      data-tour="settings"
       aria-pressed={inSettings}
       title={t('settings')}
       aria-label={t('settings')}

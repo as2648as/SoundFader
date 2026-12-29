@@ -1,4 +1,6 @@
 /** 測試用的樣式模組。直接操作 DOM、不使用 Svelte，也證明主程式不在意插件用什麼寫成。 */
+import type { Page } from '@playwright/test'
+import { enableExternal } from './fake-layouts.ts'
 
 /** 可以改變的部分；都是程式碼，在 `draw` 裡執行。 */
 interface Parts {
@@ -62,3 +64,13 @@ export const plainStyle = ({ id = 'plain', before = '', after = '', update = '',
 }`
 
 export const styleModule = (...styles: string[]) => `export default [${styles.join(', ')}]`
+
+/** 加入並選用外部樣式；`code` 是建置後的模組。 */
+export async function useExternalStyle(page: Page, code: string, style: string) {
+  await page.evaluate(async (text) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
+    window.externalStyles = (await import(/* @vite-ignore */ url)).default
+  }, code)
+  await enableExternal(page, 'styles')
+  await page.evaluate((id) => window.panel.updateSettings({ style: `external/${id}` }), style)
+}

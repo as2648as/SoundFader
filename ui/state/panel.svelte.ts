@@ -33,6 +33,7 @@ import {
   type SettingsChange,
   type Snapshot,
   type SummaryPlace,
+  type ViewMode,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
@@ -120,6 +121,10 @@ export class Panel {
   #failures = new SvelteMap<string, number>()
   #selected = $state<string | null>(null)
   #toast = $state<string | null>(null)
+  /** 正在顯示使用教學。 */
+  touring = $state(false)
+  /** 教學暫時切換的檢視，不存檔；使用者自己切換後就以設定為準。 */
+  #view = $state<ViewMode | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
   #reading = false
 
@@ -247,12 +252,16 @@ export class Panel {
 
   /** 這時訊息照常累積，但不跳出來。 */
   get quiet() {
-    return this.settings.firstRun
+    return this.settings.firstRun || this.touring
   }
 
   get settings(): Settings {
-    return this.#data.settings
+    return this.#shown ?? this.#data.settings
   }
+
+  #shown: Settings | null = $derived.by(() =>
+    this.#snapshot && this.#view ? { ...this.#snapshot.settings, view: this.#view } : null,
+  )
 
   /** 依設定頁的順序：內建的固定在前，自行加入的依名稱。 */
   plugins: Plugin[] = $derived.by(() => {
@@ -600,6 +609,7 @@ export class Panel {
 
   updateSettings(change: SettingsChange) {
     const { settings } = this.#data
+    if (change.view !== undefined) this.#view = null
     // 先套用再送出，拖動高度拉桿時畫面才跟得上
     this.#snapshot = {
       ...this.#data,
@@ -615,6 +625,27 @@ export class Panel {
       },
     }
     this.#send(this.#request('settings.update', change))
+  }
+
+  // ---- 使用教學 ----
+
+  startTour() {
+    this.editor.leave()
+    this.hideToast()
+    this.touring = true
+    this.showView('single')
+  }
+
+  /** 看完或略過後不再自動出現。 */
+  endTour() {
+    this.touring = false
+    this.#view = null
+    if (!this.settings.tourSeen) this.updateSettings({ tourSeen: true })
+  }
+
+  /** 教學期間先切到這個檢視，不改變使用者的設定。 */
+  showView(view: ViewMode) {
+    this.#view = this.#data.settings.view === view ? null : view
   }
 
   chooseLayout = (layout: string) => this.updateSettings({ layout })

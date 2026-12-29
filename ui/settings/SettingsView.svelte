@@ -20,14 +20,16 @@
     panel: Panel
     scenery: Scenery
     onback: () => void
+    /** 重看使用教學。 */
+    ontour: () => void
   }
 
-  let { panel, scenery, onback }: Props = $props()
+  let { panel, scenery, onback, ontour }: Props = $props()
 
-  type PageComponent = Component<{ panel: Panel; scenery: Scenery }>
+  type PageComponent = Component<{ panel: Panel; scenery: Scenery; ontour: () => void }>
   const PAGES = {
     general: General as PageComponent,
-    appearance: Appearance,
+    appearance: Appearance as PageComponent,
     operation: Operation as PageComponent,
     scenes: Scenes as PageComponent,
     aiPage: AiAccess as PageComponent,
@@ -116,7 +118,7 @@
         {#if plugin}
           <PluginPage {panel} {plugin} />
         {:else if Current}
-          <Current {panel} {scenery} />
+          <Current {panel} {scenery} {ontour} />
         {:else}
           <AddPlugin {panel} onadded={(id) => (chosen = pageOf(id))} />
         {/if}

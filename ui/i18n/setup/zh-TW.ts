@@ -1,4 +1,4 @@
-/** 第一次開啟的文字。 */
+/** 第一次開啟與使用教學的文字。 */
 export const setupZhTW = {
   setupTitle: '要控制哪個軟體？',
   setupIntro: 'SoundFader 透過插件讀取軟體的裝置、路由與音量，所以要先選擇插件。',
@@ -21,4 +21,27 @@ export const setupZhTW = {
   setupCreate: '建立 {count} 支推桿',
   setupLater: '先不建立',
   setupFailed: '沒有完成，請再試一次。',
+  'tour.fader': '調整音量',
+  tourDrag: '拖曳、滾輪',
+  tourDragDoes: '調大或調小',
+  tourDoubleClick: '雙擊',
+  tourDoubleClickDoes: '回到 0 dB',
+  tourButton: '按鈕',
+  tourMute: '靜音',
+  tourSolo: '只聽這一支',
+  'tour.apps': '程式會自己出現',
+  'tour.apps.body': '有聲音的程式會自動加上推桿，關閉後就移除。不想看到的，在推桿上按右鍵選「隱藏」。',
+  'tour.outputs': '切換輸出',
+  'tour.outputs.body': '每個喇叭、耳機各有一組推桿，從這裡切換。',
+  'tour.view': '一次看全部',
+  'tour.view.body': '切換單一輸出或總覽，旁邊可以選直向或橫向。',
+  'tour.edit': '編輯版面',
+  'tour.edit.body': '新增推桿與按鈕、改名、換順序，都從這裡開始。',
+  'tour.edit.empty': '面板還是空的，從這裡新增推桿與按鈕。',
+  'tour.settings': '設定',
+  'tour.settings.body': '插件、外觀與 AI 工具都在這裡。想重看教學，到「關於」。',
+  tourSkip: '略過',
+  tourPrevious: '上一步',
+  tour: '使用教學',
+  tourReplay: '重看',
 }

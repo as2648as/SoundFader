@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import Backdrop from './components/Backdrop.svelte'
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
@@ -16,6 +16,7 @@
   import StatusBar from './components/StatusBar.svelte'
   import TitleBar from './components/TitleBar.svelte'
   import { locale, t } from './i18n/index.svelte.ts'
+  import Tour from './tour/Tour.svelte'
   import type { LayoutPlugin } from './layout-plugins/api.ts'
   import { optionsOf, textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
@@ -55,7 +56,7 @@
   // svelte-ignore state_referenced_locally
   if (panel) provideMeters(panel.meters)
 
-  let root: HTMLElement
+  let root = $state<HTMLElement>()!
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
@@ -87,7 +88,27 @@
     return r * 0.299 + g * 0.587 + b * 0.114 > 130 ? '#0a1016' : '#fff'
   })
 
+  // 完成第一次開啟後自動出現一次
+  $effect(() => {
+    if (settings && !settings.firstRun && !settings.tourSeen) untrack(() => !panel?.touring && startTour())
+  })
+
+  function startTour() {
+    close()
+    inSettings = false
+    panel?.startTour()
+  }
+
+  async function endTour() {
+    close()
+    panel?.endTour()
+    await tick()
+    root.querySelector<HTMLElement>('[data-tour=settings]')?.focus({ preventScroll: true })
+  }
+
   function open(next: Popup) {
+    // 教學只能操作圈住的目標；展開輸出清單是其中一種
+    if (panel?.touring && next.kind !== 'outputs') return
     const focused = document.activeElement as HTMLElement | null
     // 從浮動視窗裡開啟另一個時，原本的項目會消失，焦點要還給最初的元素
     if (!focused?.closest('[data-popup]')) opener = focused
@@ -167,6 +188,7 @@
     }
     if (event.key !== 'Escape' || event.defaultPrevented) return
     if (popup) close(true)
+    else if (panel?.ready && panel.touring) void endTour()
     else if (inSettings) toggleSettings()
     else panel?.editor.leave()
   }
@@ -249,7 +271,7 @@
     {#if settings.firstRun}
       <SetupView {panel} />
     {:else if inSettings}
-      <SettingsView {panel} {scenery} onback={toggleSettings} />
+      <SettingsView {panel} {scenery} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView
         {panel}
@@ -349,6 +371,8 @@
         onclear={() => panel.clearMessages()}
       />
     {/if}
+
+    {#if panel.touring}<Tour {panel} {root} onend={() => void endTour()} />{/if}
 
     {#if panel.quiet}
       <!-- 等結束後再說明 -->

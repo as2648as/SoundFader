@@ -58,7 +58,7 @@
   </button>
 {/snippet}
 
-<div class="picker" {@attach wheel}>
+<div class="picker" data-tour="outputs" {@attach wheel}>
   {@render arrow(-1, t('previousOutput'), 'M10 3.5 5.5 8l4.5 4.5')}
   <button
     type="button"

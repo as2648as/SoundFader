@@ -815,6 +815,11 @@ export class FakeCore implements Connection {
     })
   }
 
+  /** 完成第一次開啟之後，還沒看過教學。 */
+  startTour() {
+    this.#scene(() => (this.#state.settings.tourSeen = false))
+  }
+
   /** 改變插件或推桿的狀態。 */
   change(what: 'plugins' | 'groups' | 'faders', id: string, change: object) {
     this.#scene(() => Object.assign(this.#state[what][id], change))

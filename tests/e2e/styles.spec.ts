@@ -2,8 +2,7 @@
 import type { Page } from '@playwright/test'
 import path from 'node:path'
 import { buildStyles } from '../../scripts/build-plugin.ts'
-import { enableExternal } from './fake-layouts.ts'
-import { plainStyle, styleModule } from './fake-styles.ts'
+import { plainStyle, styleModule, useExternalStyle as use } from './fake-styles.ts'
 import { expect, painted, test, type PanelPage } from './fixtures.ts'
 
 declare global {
@@ -17,16 +16,6 @@ test.use({ viewport: { width: 900, height: 700 } })
 
 const INSIDE = 'soundfader.styles/inside'
 const NEON = 'rgb(1, 2, 3)'
-
-/** 加入並選用外部樣式；`code` 是建置後的模組。 */
-async function use(page: Page, code: string, style: string) {
-  await page.evaluate(async (text) => {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
-    window.externalStyles = (await import(/* @vite-ignore */ url)).default
-  }, code)
-  await enableExternal(page, 'styles')
-  await page.evaluate((id) => window.panel.updateSettings({ style: `external/${id}` }), style)
-}
 
 const current = (page: Page) => page.evaluate(() => window.panel.style.id)
 const buildNeon = () => buildStyles(path.join(import.meta.dirname, '../fixtures/neon'), 'styles.js')
