@@ -3,6 +3,7 @@
   import Backdrop from './components/Backdrop.svelte'
   import ContextMenu from './components/ContextMenu.svelte'
   import { provideMeters } from './components/context.ts'
+  import { dialogs } from './components/base/dialogs.svelte.ts'
   import EditTools from './components/edit/EditTools.svelte'
   import LayoutPopover from './components/LayoutPopover.svelte'
   import MainView from './components/MainView.svelte'
@@ -128,7 +129,41 @@
     close()
   }
 
+  /** 自己會處理 Ctrl+Z 的輸入框。 */
+  const isTyping = (target: EventTarget | null) =>
+    target instanceof HTMLElement &&
+    target.matches('textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio], [type=color], [type=button])')
+
+  /** 按著滑鼠，可能正在拖曳。 */
+  let pressing = false
+
+  /** 按下或換到別的欄位，就是另一個動作；按住不放仍是同一個。 */
+  function startStep(event: Event) {
+    if (event.type === 'pointerdown') pressing = true
+    if (event instanceof KeyboardEvent && (event.repeat || isTyping(event.target))) return
+    panel?.editor.startStep()
+  }
+
+  /** 退回上一步；原本的焦點消失時，移到還能操作的按鈕。 */
+  async function undoStep() {
+    if (!panel) return
+    const focused = document.activeElement
+    await panel.editor.undoStep()
+    await arranged()
+    if (!(focused instanceof HTMLElement) || focused === document.body) return
+    const active = document.activeElement
+    if (active && active !== document.body && !active.matches(':disabled')) return
+    if (focused.isConnected && !focused.matches(':disabled')) focused.focus({ preventScroll: true })
+    else root.querySelector<HTMLElement>('[data-undo]:enabled, [data-done]')?.focus({ preventScroll: true })
+  }
+
   function onkeydown(event: KeyboardEvent) {
+    const isUndo = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'z'
+    if (isUndo && panel?.editor.active && !isTyping(event.target)) {
+      event.preventDefault()
+      if (!pressing && dialogs.count === 0) void undoStep()
+      return
+    }
     if (event.key !== 'Escape' || event.defaultPrevented) return
     if (popup) close(true)
     else if (inSettings) toggleSettings()
@@ -182,7 +217,17 @@
 </script>
 
 <!-- 按下的按鈕消失後焦點會離開面板，所以 Esc 由整個視窗接收 -->
-<svelte:window {onpointerdown} {onkeydown} onblur={() => popup?.kind !== 'messages' && close()} />
+<svelte:window
+  {onpointerdown}
+  {onkeydown}
+  onpointerdowncapture={startStep}
+  onkeydowncapture={startStep}
+  onfocusout={startStep}
+  onpointerup={() => (pressing = false)}
+  onpointercancel={() => (pressing = false)}
+  onpointermove={(event) => event.buttons === 0 && (pressing = false)}
+  onblur={() => popup?.kind !== 'messages' && close()}
+/>
 
 <div
   class="app"
@@ -219,6 +264,8 @@
         align={settings.align}
         onalign={(align) => panel.updateSettings({ align })}
         onadd={() => panel.editor.select({ kind: 'newFader' })}
+        canUndo={panel.editor.canUndo}
+        onundo={() => void undoStep()}
         ondone={() => panel.editor.leave()}
       />
     {/snippet}
@@ -299,7 +346,12 @@
       />
     {/if}
 
-    {#if panel.failedStyle}
+    {#if panel.editor.undoProblem}
+      <Notice
+        text={t(`undoStep.${panel.editor.undoProblem}`)}
+        onclose={() => (panel.editor.undoProblem = null)}
+      />
+    {:else if panel.failedStyle}
       <Notice
         text={t('styleFailed', { name: textOf(panel.failedStyle.name, locale.current) })}
         onclose={() => (panel.failedStyle = null)}

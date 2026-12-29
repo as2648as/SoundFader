@@ -1,0 +1,244 @@
+import type { Page } from '@playwright/test'
+import { arranged, card, chooseLayout, drag, expect, grip, overview, painted, places, test } from './fixtures.ts'
+
+test.use({ viewport: { width: 1180, height: 800 } })
+
+const undoButton = (page: Page) => page.getByRole('button', { name: '復原上一步 (Ctrl+Z)' })
+const steps = (page: Page) => page.evaluate(async () => (await window.fakeCore.request('state.get', {})).undoSteps)
+const order = (page: Page) =>
+  page.locator('[data-channel]').evaluateAll((channels) => channels.map((one) => (one as HTMLElement).dataset.channel))
+/** 焦點在哪裡；掉到頁面外時是 BODY。 */
+const focused = (page: Page) => page.evaluate(() => document.activeElement!.tagName)
+
+test('自由網格拖曳與縮放群組_各算一步，按 Ctrl+Z 逐步回到原位', async ({ panel, page }) => {
+  await overview(page, 'horizontal')
+  await chooseLayout(page, 'grid')
+  await panel.startEditing()
+  await expect(undoButton(page)).toBeDisabled()
+  const start = await places(page)
+  await drag(page, grip(page, 'dac'), 260, 180)
+  expect(await steps(page)).toBe(0)
+  await page.mouse.up()
+  const moved = await places(page)
+  expect(moved).not.toEqual(start)
+  expect(await steps(page)).toBe(1)
+  await grip(page, 'dac').press('Shift+ArrowRight')
+  await expect.poll(() => places(page)).not.toEqual(moved)
+  expect(await steps(page)).toBe(2)
+
+  // 拖曳到一半不能復原
+  await drag(page, grip(page, 'dac'), 60, 0)
+  await page.keyboard.press('Control+z')
+  expect(await steps(page)).toBe(2)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => places(page)).toEqual(moved)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => places(page)).toEqual(start)
+  await expect(undoButton(page)).toBeDisabled()
+})
+
+test('編輯中換排法、方向、折疊其他群組_每個動作一步並依序復原', async ({ panel, page }) => {
+  await overview(page, 'horizontal')
+  await panel.startEditing()
+  const start = await places(page)
+  await page.getByRole('button', { name: '總覽排法' }).click()
+  await page.getByRole('button', { name: '自由網格' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '直向', exact: true }).click()
+  await arranged(page)
+  await card(page, 'dac').locator('h3').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '折疊其他群組' }).click()
+  const folded = () => page.evaluate(async () => Object.values((await window.fakeCore.request('state.get', {})).groups).filter((group) => group.folded).length)
+  expect(await folded()).toBe(3)
+  expect(await steps(page)).toBe(3)
+  await undoButton(page).click()
+  expect(await folded()).toBe(0)
+  await undoButton(page).click()
+  await expect(page.getByRole('button', { name: '橫向', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await undoButton(page).click()
+  await expect.poll(() => places(page)).toEqual(start)
+})
+
+test('拖曳推桿後復原_回到原位；拖回原位不算一步', async ({ panel, page }) => {
+  await panel.startEditing()
+  // 鎖定的推桿在畫面上的順序，和核心存的順序不同
+  await page.evaluate(async () => {
+    await window.panel.editor.updateFader('f2', { locked: true })
+    await window.panel.editor.setHidden('f1', true)
+    window.panel.editor.leave()
+    window.panel.editor.enter()
+  })
+  const start = await order(page)
+  const handle = panel.channel('f3').getByRole('button', { name: /調整順序/ })
+  await drag(page, handle, 300, 0)
+  await page.mouse.up()
+  expect(await order(page)).not.toEqual(start)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => order(page)).toEqual(start)
+  await drag(page, handle, 300, 0)
+  await page.mouse.move(0, 400)
+  await page.mouse.up()
+  expect(await order(page)).toEqual(start)
+  expect(await steps(page)).toBe(0)
+})
+
+test('輸入名稱與選顏色_各自合併成一步，輸入框內的 Ctrl+Z 只復原文字', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f1')
+  await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示' }).uncheck()
+  const name = panel.inspector().getByRole('textbox', { name: '名稱與顏色' })
+  await name.click()
+  await name.press('End')
+  await name.pressSequentially('一二三')
+  expect(await steps(page)).toBe(2)
+  await name.press('Control+z')
+  await expect(name).not.toHaveValue('麥克風一二三')
+  expect((await panel.core()).faders.f1.hidden).toBe(true)
+  await name.fill('通話')
+
+  // 顏色選擇器拖動時連續送出
+  await panel.inspector().getByLabel('顏色', { exact: true }).evaluate((input: HTMLInputElement) => {
+    input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    dispatchEvent(new PointerEvent('pointerup'))
+    for (const color of ['#110000', '#220000', '#330000']) {
+      input.value = color
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+  })
+  await expect(panel.channel('f1')).toHaveCSS('--channel', '#330000')
+  expect(await steps(page)).toBe(3)
+  await undoButton(page).click()
+  await expect(panel.channel('f1')).not.toHaveCSS('--channel', '#330000')
+  await expect(name).toHaveValue('通話')
+  await undoButton(page).click()
+  await expect(name).toHaveValue('麥克風')
+  await undoButton(page).click()
+  expect((await panel.core()).faders.f1.hidden).toBe(false)
+})
+
+test('刪除推桿、調過別支的音量再復原_音量不變，側欄關閉且焦點還在畫面上', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f2')
+  await panel.inspector().getByRole('button', { name: '刪除' }).click()
+  await expect(panel.inspector()).toContainText('已刪除')
+  await panel.slider('f1').focus()
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => panel.coreLevel('f1')).not.toBe(-12)
+  const level = await panel.coreLevel('f1')
+  await undoButton(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(panel.channel('f2')).toBeVisible()
+  await expect(panel.inspector()).toHaveCount(0)
+  expect(await panel.coreLevel('f1')).toBe(level)
+  await expect(undoButton(page)).toBeDisabled()
+  await painted(page)
+  expect(await focused(page)).toBe('BUTTON')
+  await expect(page.getByRole('button', { name: '完成' })).toBeFocused()
+})
+
+test('按側欄的復原後_同一筆不能再用 Ctrl+Z 復原', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f2')
+  await panel.inspector().getByRole('button', { name: '刪除' }).click()
+  await panel.inspector().getByRole('button', { name: '復原' }).click()
+  await expect(panel.channel('f2')).toBeVisible()
+  await expect(undoButton(page)).toBeDisabled()
+})
+
+test('復原新增的按鈕_一起建立的場景也復原，關閉它的編輯面板，焦點還在畫面上', async ({ panel, page }) => {
+  await panel.startEditing()
+  await page.locator('[data-cell]').first().click()
+  // 還沒有場景，會先把目前的狀態存成一個
+  await panel.inspector().getByRole('button', { name: /^套用場景/ }).click()
+  const added = (await panel.core()).pads
+  await expect(panel.inspector().getByRole('heading', { name: '按鈕設定' })).toBeVisible()
+  await panel.inspector().getByRole('button', { name: '切換' }).focus()
+  await page.keyboard.press('Control+z')
+  await expect(panel.inspector()).toHaveCount(0)
+  const { pads, scenes, undoSteps } = await panel.core()
+  expect([Object.keys(pads).length, scenes, undoSteps]).toEqual([Object.keys(added).length - 1, [], 0])
+  await expect.poll(() => focused(page)).toBe('BUTTON')
+})
+
+test('改變的地方目前看不到_復原後切換過去', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f1')
+  await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
+  await page.getByRole('tab', { name: '手機' }).click()
+  await page.keyboard.press('Control+z')
+  await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
+
+  await page.getByRole('button', { name: '總覽', exact: true }).click()
+  await card(page, 'win').locator('h3').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: '折疊群組' }).click()
+  await page.getByRole('button', { name: '單一輸出' }).click()
+  await page.keyboard.press('Control+z')
+  await expect(card(page, 'win')).toBeVisible()
+  expect((await panel.core()).groups.win.folded).toBe(false)
+})
+
+test('開著對話框時_Ctrl+Z 沒有作用', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f1')
+  await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
+  await page.getByTitle('關閉', { exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Control+z')
+  expect(await steps(page)).toBe(1)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => steps(page)).toBe(0)
+})
+
+test('離開編輯後_步驟清空，Ctrl+Z 沒有作用', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f1')
+  await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
+  expect(await steps(page)).toBe(1)
+  await page.getByRole('button', { name: '完成' }).click()
+  expect(await steps(page)).toBe(0)
+  await page.keyboard.press('Control+z')
+  expect((await panel.core()).faders.f1.slot).toBe(0)
+  await panel.startEditing()
+  await expect(undoButton(page)).toBeDisabled()
+})
+
+test('原本的位置被別處使用_說明原因，再按一次退回更早的', async ({ panel, page }) => {
+  await panel.startEditing()
+  await panel.editChannel('f1')
+  await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
+  await page.getByRole('button', { name: '在這一格新增按鈕 (1, 2)' }).click()
+  await panel.inspector().getByRole('button', { name: /^空白/ }).click()
+  await panel.inspector().getByRole('button', { name: '刪除', exact: true }).click()
+  await expect(panel.inspector()).toContainText('已刪除')
+  // 別處在同一格放了按鈕
+  await page.evaluate(() => window.fakeCore.addTalkPad())
+  await undoButton(page).click()
+  await expect(page.getByRole('status')).toContainText('已經被使用')
+  await undoButton(page).click()
+  expect((await panel.core()).faders.f1.slot).toBeNull()
+  expect(await steps(page)).toBe(1)
+})
+
+for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
+  for (const width of [400, 440, 520, 600, 760]) {
+    for (const view of ['single', 'overview'] as const) {
+      test(`${language} ${width} 寬 ${view} 編輯中_工具列的按鈕都看得到`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 520 })
+        await page.evaluate(([l, v]) => {
+          window.fakeCore.setWindows(true)
+          window.panel.updateSettings({ language: l, view: v })
+          window.panel.editor.enter()
+        }, [language, view] as const)
+        await painted(page)
+        await expect(page.locator('[data-undo]')).toBeInViewport({ ratio: 1 })
+        const hidden = await page.locator('footer').evaluate((footer) => footer.scrollWidth - footer.clientWidth)
+        expect(hidden).toBeLessThanOrEqual(0)
+      })
+    }
+  }
+}

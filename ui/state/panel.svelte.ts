@@ -141,6 +141,7 @@ export class Panel {
       shownGroup: () => this.selectedGroup?.id ?? null,
       showGroup: (id) => this.selectGroup(id),
       unfoldFor: this.#unfoldFor,
+      revealChange: this.#revealChange,
       refreshMeters: () => void this.#subscribeMeters(),
     })
   }
@@ -939,6 +940,45 @@ export class Panel {
     if (group.hidden || this.#data.faders[id]?.hidden) this.editor.enter()
     this.selectGroup(group.id)
     this.#unfoldFor(id)
+  }
+
+  /** 版面在目前看不到的地方改變時，切換到看得到的畫面。 */
+  #revealChange = (before: Snapshot) => {
+    const now = this.#data
+    const differs = (pick: (from: Snapshot) => unknown) => JSON.stringify(pick(before)) !== JSON.stringify(pick(now))
+    const looks = ({ name, color, icon, title, style, hidden, slot, routes }: Fader) =>
+      [name, color, icon, title, style, hidden, slot, routes]
+    const isChanged = (id: string) =>
+      differs(({ groups, faders }) => {
+        const group = groups[id]
+        return group && [group.name, group.hidden, group.faders.map((fader) => faders[fader] && looks(faders[fader]))]
+      })
+    const isPadChanged = differs(({ pads }) =>
+      Object.values(pads).map(({ id, x, y, w, h, text, style, mode, pick, confirm, actions, options }) =>
+        [id, x, y, w, h, text, style, mode, pick, confirm, actions, options]),
+    )
+    if (isPadChanged && !now.settings.padsOpen) this.updateSettings({ padsOpen: true })
+
+    if (now.settings.view === 'overview') {
+      if (differs(({ settings }) => [settings.directions.single, settings.outputPosition, settings.outputListWidth])) {
+        this.updateSettings({ view: 'single' })
+      }
+      return
+    }
+    const changed = now.groupOrder.filter(isChanged)
+    if (changed.length > 0) {
+      if (!changed.includes(this.selectedGroup?.id ?? '')) this.selectGroup(changed[0])
+      return
+    }
+    const isOverviewChanged = differs(({ groups, layoutShared, settings }) => [
+      Object.values(groups).map(({ folded, layoutData }) => [folded, layoutData]),
+      layoutShared,
+      settings.layout,
+      settings.layoutOptions,
+      settings.directions.overview,
+      settings.heights,
+    ])
+    if (isOverviewChanged) this.updateSettings({ view: 'overview' })
   }
 
   #announce(message: Message) {

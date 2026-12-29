@@ -72,7 +72,7 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   expect(await status(file)).toBe('refused')
 })
 
-test('自由網格_拖曳與縮放後重新開啟，位置與大小相同', async () => {
+test('自由網格_拖曳與縮放可以逐步復原，重新開啟後位置與大小相同', async () => {
   world = new World('grid')
   const app = await world.open()
   await app.reload()
@@ -99,6 +99,14 @@ test('自由網格_拖曳與縮放後重新開啟，位置與大小相同', asyn
   const moved = await boxes(app.page)
   await grip.press('Shift+ArrowRight')
   await expect.poll(() => boxes(app.page)).not.toEqual(moved)
+  // 縮放與拖曳各一步；全部復原後再拖一次，存下來的才不是原本的
+  await app.page.keyboard.press('Control+z')
+  await expect.poll(() => boxes(app.page)).toEqual(moved)
+  await app.page.locator('[data-undo]').click()
+  await expect.poll(() => boxes(app.page)).toEqual(start)
+  await expect(app.page.locator('[data-undo]')).toBeDisabled()
+  await grip.press('Shift+ArrowRight')
+  await expect.poll(() => boxes(app.page)).not.toEqual(start)
   await app.page.getByRole('button', { name: '完成' }).click()
   const before = await boxes(app.page)
   await world.saved('layout.json', 'soundfader.layouts/grid')

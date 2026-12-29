@@ -63,6 +63,7 @@ import {
   type SourceId,
 } from './data.ts'
 import { FakeLevels } from './levels.ts'
+import { Steps } from './steps.ts'
 
 const FRAME_MS = 33
 const CONFIRM_MS = 3000
@@ -71,7 +72,27 @@ const MOVE_MS = 900
 const HOT_BOOST = 20
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
-const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update'] as const
+const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update', 'undoSteps'] as const
+
+/** 編輯版面時，改變版面的操作。 */
+const EDITS: ReadonlySet<Method> = new Set<Method>([
+  'fader.add',
+  'fader.update',
+  'fader.remove',
+  'fader.order',
+  'group.order',
+  'group.arrange',
+  'group.update',
+  'option.item.update',
+  'pad.add',
+  'pad.update',
+  'pad.place',
+  'pad.remove',
+  'scene.add',
+  'scene.update',
+  'scene.remove',
+  'settings.update',
+])
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 
@@ -133,6 +154,10 @@ export class FakeCore implements Connection {
   #order = new Map<string, string[]>()
   /** 每個場景存的內容；介面只看得到名稱。 */
   #scenes = new Map<string, Plan>()
+  /** 正在編輯版面時的步驟。 */
+  #steps: Steps<ReturnType<FakeCore['layout']>> | null = null
+  /** 刪除的推桿與按鈕，復原時放回去。 */
+  #removed = new Map<string, Fader | Pad>()
   /** 可以復原的刪除。 */
   #undo = new Map<string, () => void>()
   #systemLocale: Locale
@@ -176,6 +201,7 @@ export class FakeCore implements Connection {
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
       access: { ai: 'off' },
       update: { mode: 'ask', canInstall: true, state: 'idle', version: null, notes: null, percent: null, problem: null },
+      undoSteps: 0,
     }
     this.#derive()
     this.#sent = structuredClone(this.#state)
@@ -197,7 +223,12 @@ export class FakeCore implements Connection {
 
   async request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
     const handler = this.#methods[method] as (params: Params<M>) => Result<M>
-    const result = handler(params)
+    const before = this.#steps && EDITS.has(method) ? this.layout() : null
+    let result = handler(params)
+    if (this.#steps && before) {
+      const undo = this.#steps.add(before, this.layout(), () => `u${this.#nextId++}`)
+      if ('undo' in result) result = { ...result, undo }
+    }
     this.#commit()
     return structuredClone(result)
   }
@@ -206,6 +237,63 @@ export class FakeCore implements Connection {
   holdLevels(levels: StillLevels | null) {
     this.#still = levels
     this.#sendMeters()
+  }
+
+  // ---- 逐步復原 ----
+
+  /** 可以復原的內容；沒有音量、靜音與獨奏。 */
+  layout() {
+    const { groups, faders, pads, options, scenes, layoutShared, settings } = this.#state
+    const each = <T, R>(items: Record<string, T>, pick: (item: T) => R) =>
+      Object.fromEntries(Object.entries(items).map(([id, item]) => [id, pick(item)]))
+    const { layout, layoutOptions, directions, heights, align, outputPosition, outputListWidth } = settings
+    return structuredClone({
+      groupOrder: this.#groupOrder,
+      order: Object.fromEntries(this.#order),
+      groups: each(groups, ({ name, hidden, folded, layoutData }) => ({ name, hidden, folded, layoutData })),
+      faders: each(
+        faders,
+        ({ name, defaultNames, color, icon, title, style, hidden, slot, routes, channels, bound }) =>
+          ({ name, defaultNames, color, icon, title, style, hidden, slot, routes, channels, bound }),
+      ),
+      pads: each(
+        pads,
+        ({ x, y, w, h, text, style, mode, pick, confirm, actions, options }) =>
+          ({ x, y, w, h, text, style, mode, pick, confirm, actions, options }),
+      ),
+      hiddenItems: each(options, ({ items }) => Object.fromEntries(items.map(({ id, hidden }) => [id, hidden]))),
+      scenes,
+      captured: [...this.#scenes].map(([id, plan]) => [id, [...plan]] as const),
+      layoutShared,
+      settings: { layout, layoutOptions, directions, heights, align, outputPosition, outputListWidth },
+    })
+  }
+
+  #restore = (next: ReturnType<FakeCore['layout']>) => {
+    const { groups, options, settings } = this.#state
+    const places = Object.entries(next.pads).map(([id, pad]) => ({ ...pad, id }))
+    const taken = places.find((pad) => !isFree(pad, places, 4, [pad.id]))
+    if (taken) throw new ApiError('conflict', taken.id)
+    const put = <T extends Fader | Pad>(items: Record<string, T>, wanted: Record<string, Partial<T>>) => {
+      for (const id in items) {
+        if (id in wanted) continue
+        this.#removed.set(id, items[id])
+        delete items[id]
+      }
+      for (const id in wanted) items[id] = { ...(items[id] ?? this.#removed.get(id)), ...wanted[id] }
+    }
+    put(this.#state.faders, next.faders)
+    put(this.#state.pads, next.pads)
+    for (const id in next.groups) if (id in groups) Object.assign(groups[id], next.groups[id])
+    for (const id in next.hiddenItems) {
+      for (const item of options[id]?.items ?? []) item.hidden = next.hiddenItems[id][item.id] ?? item.hidden
+    }
+    this.#groupOrder = next.groupOrder
+    this.#order = new Map(Object.entries(next.order))
+    this.#scenes = new Map(next.captured.map(([id, plan]) => [id, new Map(plan)]))
+    this.#state.scenes = next.scenes
+    this.#state.layoutShared = next.layoutShared
+    Object.assign(settings, next.settings)
   }
 
   // ---- 狀態 ----
@@ -217,6 +305,7 @@ export class FakeCore implements Connection {
       ...ids.filter((id) => !items[id].hidden),
       ...ids.filter((id) => items[id].hidden),
     ]
+    this.#state.undoSteps = this.#steps?.count ?? 0
     // 停用的插件不列在畫面上
     const enabled = this.#groupOrder.filter((id) => plugins[groups[id].plugin].enabled)
     this.#state.groupOrder = hiddenLast(enabled, groups)
@@ -591,6 +680,7 @@ export class FakeCore implements Connection {
     const index = order.indexOf(id)
     order.splice(index, 1)
     delete this.#state.faders[id]
+    this.#removed.set(id, fader)
     return () => {
       order.splice(index, 0, id)
       this.#state.faders[id] = fader
@@ -1054,7 +1144,24 @@ export class FakeCore implements Connection {
       }
       return {}
     },
+    'edit.begin': () => {
+      this.#steps = new Steps()
+      return {}
+    },
+    'edit.end': () => {
+      this.#steps = null
+      return {}
+    },
+    'edit.step': () => {
+      this.#steps?.next()
+      return {}
+    },
+    'edit.undo': () => ({ status: this.#steps?.undoLast(this.layout(), this.#restore) ?? 'nothing' }),
     'changes.undo': ({ undo }) => {
+      if (this.#steps?.has(undo)) {
+        this.#steps.undo(undo, this.layout(), this.#restore)
+        return {}
+      }
       const restore = this.#undo.get(undo)
       if (!restore) throw new ApiError('notFound', undo)
       this.#undo.delete(undo)
@@ -1090,6 +1197,7 @@ export class FakeCore implements Connection {
       const pad = this.#state.pads[id]
       this.#disengage(id)
       delete this.#state.pads[id]
+      this.#removed.set(id, pad)
       return this.#undoable(pad && (() => (this.#state.pads[id] = pad)))
     },
     'scene.add': ({ name }) => {

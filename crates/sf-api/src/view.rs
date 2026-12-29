@@ -36,6 +36,8 @@ pub struct Snapshot {
     pub settings: Settings,
     pub access: BTreeMap<String, AccessLevel>,
     pub update: UpdateView,
+    /// 正在編輯版面的視窗還可以復原幾步
+    pub undo_steps: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -284,6 +286,7 @@ pub(crate) struct Inputs<'a> {
     pub settings: &'a Settings,
     pub access: &'a BTreeMap<String, AccessLevel>,
     pub update: UpdateView,
+    pub undo_steps: usize,
     /// 連線的名稱，用來顯示誰正在拖曳
     pub clients: &'a dyn Fn(ConnectionId) -> Option<String>,
 }
@@ -300,6 +303,7 @@ impl Snapshot {
             settings: from.settings.clone(),
             access: from.access.clone(),
             update: from.update.clone(),
+            undo_steps: from.undo_steps,
             ..Self::default()
         };
 
@@ -602,6 +606,7 @@ impl Snapshot {
         whole(&mut state, "settings", &old.settings, &self.settings)?;
         whole(&mut state, "access", &old.access, &self.access)?;
         whole(&mut state, "update", &old.update, &self.update)?;
+        whole(&mut state, "undoSteps", &old.undo_steps, &self.undo_steps)?;
         Ok((!state.is_empty()).then(|| json!(state)))
     }
 }

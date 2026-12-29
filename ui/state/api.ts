@@ -354,6 +354,8 @@ export interface Wholes {
   settings: Settings
   access: Record<string, 'off' | 'view' | 'control' | 'ask'>
   update: Update
+  /** 這次編輯版面還可以復原幾步。 */
+  undoSteps: number
 }
 
 export interface Snapshot extends Collections, Wholes {
@@ -487,6 +489,13 @@ export interface Methods {
   /** 需要時先下載，完成後重新啟動；免安裝版是開啟下載頁。 */
   'update.install': [params: Nothing, result: Nothing]
   'update.mode': [params: { mode: UpdateMode }, result: Nothing]
+  /** 編輯版面期間可以逐步復原；離開就清空。 */
+  'edit.begin': [params: Nothing, result: Nothing]
+  'edit.end': [params: Nothing, result: Nothing]
+  /** 之後的修改算新的一步；在那之前的合併成同一步。 */
+  'edit.step': [params: Nothing, result: Nothing]
+  /** `nothing`：剩下的都已經被別處改過，沒有可以還原的內容。 */
+  'edit.undo': [params: Nothing, result: { status: 'done' | 'nothing' }]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
   /** 第一次執行外部插件的程式前後；回覆時核心已經記到磁碟。 */

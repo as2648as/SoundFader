@@ -204,23 +204,32 @@
     display: none;
   }
 
-  .tool {
-    display: grid;
-    place-items: center;
-    width: 32px;
-    min-height: 28px;
-    padding: 0;
-    border-color: transparent;
-    background: none;
-    color: var(--dim);
-    font-size: 12px;
-    line-height: 1;
-    opacity: 0.75;
+  /* 編輯版面的工具也用同樣的圖示按鈕 */
+  .tools :global {
+    .tool {
+      display: grid;
+      place-items: center;
+      width: 32px;
+      min-height: 28px;
+      padding: 0;
+      border-color: transparent;
+      background: none;
+      color: var(--dim);
+      font-size: 12px;
+      line-height: 1;
+      opacity: 0.75;
 
-    &:is(:hover, :focus-visible, [aria-pressed='true']) {
-      background: var(--raise);
-      color: var(--text);
-      opacity: 1;
+      &:is(:hover, :focus-visible, [aria-pressed='true']) {
+        background: var(--raise);
+        color: var(--text);
+        opacity: 1;
+      }
+
+      &:disabled {
+        background: none;
+        color: var(--dim);
+        opacity: 0.35;
+      }
     }
   }
 
@@ -342,7 +351,7 @@
       gap: 4px;
     }
 
-    .tool {
+    .tools :global(.tool) {
       width: 27px;
     }
   }

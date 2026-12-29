@@ -454,6 +454,7 @@ fn merge(state: &mut Json, change: &Json) {
             "settings",
             "access",
             "update",
+            "undoSteps",
         ];
         if wholes.contains(&name.as_str()) {
             state[name] = value.clone();

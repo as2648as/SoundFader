@@ -52,6 +52,8 @@ export interface EditorHost {
   showGroup: (id: string) => void
   /** 推桿在折疊的群組裡時先展開。 */
   unfoldFor: (id: string) => void
+  /** 切換到看得見改變的畫面；`before` 是改變前的狀態。 */
+  revealChange: (before: Snapshot) => void
   /** 看得到的推桿或需要的來源電平改變了。 */
   refreshMeters: () => void
 }
@@ -63,6 +65,8 @@ export class Editor {
   #selection = $state.raw<Selection | null>(null)
   /** 上一次修改失敗的原因；選別的東西或下一次修改成功後清掉。 */
   failure = $state<ErrorCode | null>(null)
+  /** 上一次逐步復原沒有做到的原因；使用者關掉說明後是 null。 */
+  undoProblem = $state<'conflict' | 'failed' | 'nothing' | null>(null)
   /** 按鈕設定開著哪一頁；換另一顆按鈕時維持同一頁。 */
   padTab = $state<'actions' | 'look'>('actions')
   /** 拖曳中，或已經放開、核心還沒確認的推桿順序。 */
@@ -112,6 +116,7 @@ export class Editor {
   enter() {
     if (this.#active) return
     this.#active = true
+    this.#tell('edit.begin')
     this.host.refreshMeters()
   }
 
@@ -119,7 +124,53 @@ export class Editor {
     if (!this.#active) return
     this.select(null)
     this.#active = false
+    this.undoProblem = null
+    this.#tell('edit.end')
     this.host.refreshMeters()
+  }
+
+  #tell(method: 'edit.begin' | 'edit.end' | 'edit.step') {
+    this.host.request(method, {}).catch((error) => console.warn('操作沒有完成', error))
+  }
+
+  // ---- 逐步復原 ----
+
+  get canUndo() {
+    return this.#active && this.host.data().undoSteps > 0
+  }
+
+  /** 使用者開始另一個動作；一次拖曳或一段輸入期間送出的修改，合併成同一步。 */
+  startStep() {
+    if (this.#active) this.#tell('edit.step')
+  }
+
+  /** 退回這次編輯的上一步。 */
+  async undoStep() {
+    if (!this.canUndo) return
+    const before = this.host.data()
+    this.undoProblem = null
+    try {
+      const { status } = await this.host.request('edit.undo', {})
+      if (!this.#active) return
+      if (status === 'nothing') this.undoProblem = 'nothing'
+    } catch (error) {
+      console.warn('復原沒有完成', error)
+      if (this.#active) this.undoProblem = error instanceof ApiError && error.code === 'conflict' ? 'conflict' : 'failed'
+      return
+    }
+    this.failure = null
+    this.host.revealChange(before)
+    if (this.#isRestored()) this.select(null)
+  }
+
+  /** 側欄是「已刪除」或「在這一格新增」，但項目已經回來了。 */
+  #isRestored() {
+    const { selection } = this
+    const { faders, pads } = this.host.data()
+    if (selection?.kind === 'deleted') return selection.id in (selection.what === 'pad' ? pads : faders)
+    if (selection?.kind !== 'newPad') return false
+    const { x, y } = selection
+    return Object.values(pads).some((pad) => x >= pad.x && x < pad.x + pad.w && y >= pad.y && y < pad.y + pad.h)
   }
 
   select(selection: Selection | null) {
@@ -198,13 +249,16 @@ export class Editor {
 
   // ---- 推桿的順序 ----
 
-  /** 畫面上的順序；隱藏的推桿固定排在最後，不能移動。 */
-  #shown(group: string) {
+  /** 核心目前的順序；隱藏的推桿固定排在最後，不能移動。 */
+  #saved(group: string) {
     const { groups, faders } = this.host.data()
-    const ids =
-      this.#order?.group === group
-        ? this.#order.ids
-        : groups[group].faders.filter((id) => faders[id].listed && (faders[id].master || !faders[id].hidden))
+    return groups[group].faders.filter((id) => faders[id].listed && (faders[id].master || !faders[id].hidden))
+  }
+
+  /** 畫面上的順序。 */
+  #shown(group: string) {
+    const { faders } = this.host.data()
+    const ids = this.#order?.group === group ? this.#order.ids : this.#saved(group)
     return ids.filter((id) => id in faders).map((id) => ({ id, lockedSlot: faders[id].slot }))
   }
 
@@ -217,7 +271,8 @@ export class Editor {
   async commitOrder() {
     const order = this.#order
     if (!order) return
-    await this.run(this.host.request('fader.order', order))
+    // 拖回原位時畫面沒有改變，不能算一步
+    if (order.ids.join() !== this.#saved(order.group).join()) await this.run(this.host.request('fader.order', order))
     if (this.#order === order) this.#order = null
   }
 

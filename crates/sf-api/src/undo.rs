@@ -205,7 +205,57 @@ fn reorder(before: &Json, after: &Json, current: Json) -> Json {
     Json::Array(list)
 }
 
+/// 編輯版面時會改變的設定；其他設定不跟著版面復原。
+const EDITED_SETTINGS: [&str; 7] = [
+    "layout",
+    "layoutOptions",
+    "directions",
+    "heights",
+    "align",
+    "outputPosition",
+    "outputListWidth",
+];
+
 impl UndoRecord {
+    /// 編輯版面的一步：只有版面和它的設定，不含音量、靜音與選項。
+    pub fn edit(
+        id: String,
+        client: String,
+        before: (&Layout, &crate::Settings),
+        after: (&Layout, &crate::Settings),
+    ) -> Result<Self, ApiError> {
+        let mut settings = Difference::new(before.1, after.1)?;
+        for side in [&mut settings.before, &mut settings.after] {
+            if let Json::Object(fields) = side {
+                fields.retain(|name, _| EDITED_SETTINGS.contains(&name.as_str()));
+            }
+        }
+        Ok(Self {
+            id,
+            client,
+            message: None,
+            layout: Difference::new(before.0, after.0)?,
+            settings,
+            levels: Vec::new(),
+            options: Vec::new(),
+        })
+    }
+
+    /// 復原後的版面與設定；沒有可以還原的內容時是 `None`。
+    pub fn revert(
+        &self,
+        layout: &Layout,
+        settings: &crate::Settings,
+    ) -> Result<Option<(Layout, crate::Settings)>, ApiError> {
+        let mut reverted = (
+            self.layout.revert(layout, true)?,
+            self.settings.revert(settings, false)?,
+        );
+        // 用過的識別碼不再使用，否則按鈕會對應到之後新增的推桿
+        reverted.0.next_id = layout.next_id;
+        Ok((reverted.0 != *layout || reverted.1 != *settings).then_some(reverted))
+    }
+
     /// 比較前後，記下復原需要的資料。
     pub fn compare(
         id: String,

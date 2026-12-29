@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sf_protocol::{Availability, ChannelPair, Value};
 
 use crate::arrange::is_item_id;
-use crate::catalog::RouteRequest;
+use crate::catalog::{RouteRequest, route_taken};
 use crate::core::Core;
 use crate::layout::{
     FaderLayout, Id, Layout, Level, Look, Origin, Route, Scene, SceneValue, Title,
@@ -650,6 +650,21 @@ impl Core {
             pad.check()?;
         }
         check_overlaps(layout.pads.iter())?;
+        let same_routes = |a: &FaderLayout, b: &FaderLayout| {
+            a.routes().len() == b.routes().len()
+                && a.routes()
+                    .iter()
+                    .zip(b.routes())
+                    .all(|(a, b)| a.source == b.source && a.channels == b.channels)
+        };
+        for (id, fader) in &layout.faders {
+            let current = self.layout.faders.get(id);
+            if !current.is_some_and(|current| same_routes(current, fader))
+                && let Some(user) = route_taken(&layout, id)
+            {
+                return Err(Error::Conflict(user.clone()));
+            }
+        }
 
         let pads: Vec<Id> = self
             .layout
@@ -667,13 +682,6 @@ impl Core {
             self.disengage(&id);
             self.engaged.retain(|engaged| engaged.pad != id);
         }
-        let same_routes = |a: &FaderLayout, b: &FaderLayout| {
-            a.routes().len() == b.routes().len()
-                && a.routes()
-                    .iter()
-                    .zip(b.routes())
-                    .all(|(a, b)| a.source == b.source && a.channels == b.channels)
-        };
         let changed: Vec<Id> = self
             .layout
             .faders

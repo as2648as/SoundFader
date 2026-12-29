@@ -167,6 +167,11 @@ operations! {
     "update.check" Window UpdateCheck {}
     "update.install" Window UpdateInstall {}
     "update.mode" Window UpdateMode { mode: UpdateMode }
+    // 編輯版面期間可以逐步復原。`edit.step` 之後的修改算新的一步，在那之前的合併成同一步
+    "edit.begin" Window EditBegin {}
+    "edit.end" Window EditEnd {}
+    "edit.step" Window EditStep {}
+    "edit.undo" Window EditUndo {}
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
     // 畫面第一次執行外部插件的程式前後；開始前要等回覆，記號才已經寫到磁碟

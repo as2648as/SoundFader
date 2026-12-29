@@ -21,10 +21,12 @@ use crate::update::{UpdateAction, UpdateFile};
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
 use configure::Asked;
+use editing::Editing;
 use update::Updates;
 
 mod approval;
 mod configure;
+mod editing;
 mod report;
 mod update;
 
@@ -287,6 +289,7 @@ pub struct Api {
     hidden_items: BTreeMap<String, Vec<(Key, String)>>,
     undos: Vec<UndoRecord>,
     undo_changed: bool,
+    editing: Option<Editing>,
     connections: BTreeMap<ConnectionId, Connection>,
     tickets: BTreeMap<u64, Ticket>,
     activity: VecDeque<Activity>,
@@ -307,6 +310,7 @@ struct Caller {
     request: u64,
     client: Client,
     by: By,
+    level: Level,
 }
 
 /// 之後才會回覆，或立刻回覆的內容。
@@ -361,6 +365,7 @@ impl Api {
             last_number: numbers.max().unwrap_or(0),
             undos: files.session.undo,
             undo_changed: false,
+            editing: None,
             connections: BTreeMap::new(),
             tickets: BTreeMap::new(),
             activity: VecDeque::new(),
@@ -515,6 +520,7 @@ impl Api {
             self.state.core.release_actor(connection, time.ticks);
             self.meters.unsubscribe(&mut self.state.core, connection);
             self.set_busy(connection, false);
+            self.end_editing(connection);
             self.tickets
                 .retain(|_, ticket| ticket.connection != connection);
         }
@@ -747,10 +753,12 @@ impl Api {
                 local: client == Client::Window,
             },
             client,
+            level,
         };
         let answer = self.execute(&caller, operation, time)?;
         let quiet = method == "fader.hold" || method.starts_with("message.");
-        if matches!(level, Level::Control | Level::Edit) && !quiet {
+        let noted = matches!(level, Level::Control | Level::Edit) || method == "edit.undo";
+        if noted && !quiet {
             self.record(caller.client.name(), method, target, time.utc);
         }
         Ok(answer)
@@ -769,6 +777,7 @@ impl Api {
             ..
         } = caller;
         let (connection, by) = (*connection, *by);
+        let is_editing = self.is_editing(connection);
         let core = &mut self.state.core;
         let json = match operation {
             Operation::StateGet {} => {
@@ -952,6 +961,19 @@ impl Api {
                 self.set_update_mode(mode);
                 json!({})
             }
+            Operation::EditBegin {} => {
+                self.editing = Some(Editing::new(connection));
+                json!({})
+            }
+            Operation::EditEnd {} => {
+                self.end_editing(connection);
+                json!({})
+            }
+            Operation::EditStep {} => {
+                self.next_step(connection);
+                json!({})
+            }
+            Operation::EditUndo {} => self.undo_step(caller)?,
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
                 json!({})
@@ -976,10 +998,15 @@ impl Api {
 
             operation @ (Operation::FaderRemove { .. }
             | Operation::PadRemove { .. }
-            | Operation::SceneRemove { .. }) => {
+            | Operation::SceneRemove { .. })
+                if !is_editing =>
+            {
                 let before = self.state.clone();
                 self.state.edit(by, operation, time)?;
                 json!({ "undo": self.remember_undo(client.name(), &before, None)? })
+            }
+            operation if is_editing && caller.level == Level::Edit => {
+                self.edit_step(caller, operation, time)?
             }
             operation => {
                 let settings = self.state.settings.clone();
@@ -1171,6 +1198,7 @@ impl Api {
             settings: &self.state.settings,
             access: &self.access,
             update: self.updates.view(),
+            undo_steps: self.editing.as_ref().map_or(0, Editing::len),
             clients: &|connection| {
                 let connection = self.connections.get(&connection)?;
                 Some(connection.client.name().to_owned())

@@ -10,7 +10,7 @@ use sf_protocol::{
 
 use crate::Key;
 use crate::core::{Core, Effect, Event, ProbeResult};
-use crate::layout::{FaderLayout, GroupLayout, Id, Level, Look, Origin};
+use crate::layout::{FaderLayout, GroupLayout, Id, Layout, Level, Look, Origin};
 use crate::plugin::{Item, Kind};
 
 /// 沒有自訂顏色時依序使用。
@@ -428,7 +428,7 @@ impl Core {
             self.missing.insert(id.to_owned());
             return;
         }
-        if self.shares_items(id) {
+        if shared_with(&self.layout, id).is_some() {
             let plugin = self.plugin_of(id).unwrap_or_default().to_owned();
             self.discard_fader(id);
             self.effects.push(Effect::Event(Event::FaderFailed {
@@ -448,24 +448,6 @@ impl Core {
             fader.guarded = external;
             self.lacking.insert(id.to_owned(), lacking);
         }
-    }
-
-    /// 是否和其他推桿用到同一個項目；兩支推桿搶同一條路由會互相覆蓋。
-    fn shares_items(&self, id: &str) -> bool {
-        fn items(fader: &FaderLayout) -> impl Iterator<Item = &String> {
-            fader
-                .origin
-                .parts()
-                .flat_map(|part: &Fader| part.volumes.iter().chain(&part.mutes))
-        }
-        let Some(own) = self.layout.faders.get(id) else {
-            return false;
-        };
-        self.layout.faders.iter().any(|(other, fader)| {
-            other != id
-                && fader.plugin == own.plugin
-                && items(fader).any(|item| items(own).any(|own| own == item))
-        })
     }
 
     /// 重建項目與推桿的對應，並在需要時重新指定要回報的項目。
@@ -632,24 +614,7 @@ impl Core {
 
     /// 已經使用這條路由的推桿。`strict` 只算確定重疊的；沒指定聲道時要等插件回覆才知道。
     pub(crate) fn route_user(&self, wanted: &RouteRequest, strict: bool) -> Option<Id> {
-        self.layout
-            .faders
-            .iter()
-            .find(|(_, fader)| {
-                fader.group == wanted.group
-                    && fader.routes().iter().any(|route| {
-                        wanted.source.is(&fader.plugin, &route.source)
-                            && match (route.channels.is_empty(), wanted.channels.is_empty()) {
-                                (true, true) => true,
-                                (false, false) => route
-                                    .channels
-                                    .iter()
-                                    .any(|pair| wanted.channels.contains(pair)),
-                                _ => !strict,
-                            }
-                    })
-            })
-            .map(|(id, _)| id.clone())
+        user_of(&self.layout, wanted, strict).next().cloned()
     }
 
     /// 插件不在了，等待中的查詢不會有回覆。
@@ -673,4 +638,60 @@ impl Core {
             self.finish_probe(ticket);
         }
     }
+}
+
+/// 使用這條路由的推桿。
+fn user_of<'a>(
+    layout: &'a Layout,
+    wanted: &'a RouteRequest,
+    strict: bool,
+) -> impl Iterator<Item = &'a Id> {
+    let uses = move |fader: &FaderLayout| {
+        fader.group == wanted.group
+            && fader.routes().iter().any(|route| {
+                wanted.source.is(&fader.plugin, &route.source)
+                    && match (route.channels.is_empty(), wanted.channels.is_empty()) {
+                        (true, true) => true,
+                        (false, false) => route
+                            .channels
+                            .iter()
+                            .any(|pair| wanted.channels.contains(pair)),
+                        _ => !strict,
+                    }
+            })
+    };
+    let users = layout.faders.iter().filter(move |(_, fader)| uses(fader));
+    users.map(|(id, _)| id)
+}
+
+/// 和這支推桿用到同一個項目的推桿；兩支推桿搶同一條路由會互相覆蓋。
+fn shared_with<'a>(layout: &'a Layout, id: &str) -> Option<&'a Id> {
+    fn items(fader: &FaderLayout) -> impl Iterator<Item = &String> {
+        fader
+            .origin
+            .parts()
+            .flat_map(|part: &Fader| part.volumes.iter().chain(&part.mutes))
+    }
+    let own = layout.faders.get(id)?;
+    let mut others = layout.faders.iter().filter(|(other, _)| *other != id);
+    others
+        .find(|(_, fader)| {
+            fader.plugin == own.plugin && items(fader).any(|item| items(own).any(|own| own == item))
+        })
+        .map(|(other, _)| other)
+}
+
+/// 放回一支推桿前檢查：它的路由已經被哪一支推桿使用。
+pub(crate) fn route_taken<'a>(layout: &'a Layout, id: &str) -> Option<&'a Id> {
+    let fader = layout.faders.get(id)?;
+    let same_route = fader.routes().iter().find_map(|route| {
+        let wanted = RouteRequest {
+            group: fader.group.clone(),
+            source: Key::new(&fader.plugin, &route.source),
+            channels: route.channels.clone(),
+        };
+        let user = user_of(layout, &wanted, true).find(|user| *user != id)?;
+        layout.faders.get_key_value(user).map(|(user, _)| user)
+    });
+    same_route.or_else(|| shared_with(layout, id))
 }

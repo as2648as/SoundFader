@@ -151,8 +151,10 @@ impl Api {
         self.undo_changed |= message.is_some();
         record.message = message;
         self.undos.push(record);
-        if self.undos.len() > MAX_UNDO
-            && let Some(oldest) = self.undos.iter().position(|undo| undo.message.is_none())
+        // 還沒決定保留或復原的不算，也不移除
+        let mut decided = (0..self.undos.len()).filter(|at| self.undos[*at].message.is_none());
+        if let Some(oldest) = decided.next()
+            && decided.count() >= MAX_UNDO
         {
             self.undos.remove(oldest);
         }
@@ -167,6 +169,11 @@ impl Api {
         time: Time,
     ) -> Result<Json, ApiError> {
         let Caller { client, by, .. } = caller;
+        if let Some(id) = id
+            && let Some(result) = self.undo_edit(caller, id)
+        {
+            return result;
+        }
         let found = self.undos.iter().rfind(|undo| {
             let own = *client == Client::Window || undo.client == client.name();
             own && match id {
@@ -189,12 +196,14 @@ impl Api {
     }
 
     /// 復原後的狀態，以及有沒有動到版面或設定。
-    fn reverted(&self, by: By, record: &UndoRecord) -> Result<(State, bool), ApiError> {
+    pub(super) fn reverted(&self, by: By, record: &UndoRecord) -> Result<(State, bool), ApiError> {
         let mut next = self.state.clone();
-        let layout = record.layout.revert(next.core.layout(), true)?;
-        next.settings = record.settings.revert(&next.settings, false)?;
-        let is_edit = layout != *self.state.core.layout() || next.settings != self.state.settings;
-        next.core.replace_layout(layout)?;
+        let edited = record.revert(next.core.layout(), &next.settings)?;
+        let is_edit = edited.is_some();
+        if let Some((layout, settings)) = edited {
+            next.core.replace_layout(layout)?;
+            next.settings = settings;
+        }
         for change in &record.levels {
             next.core
                 .revert_level(by, &change.strip, change.before, change.after);
