@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { chooseLayout, expect, test } from './fixtures.ts'
+import { arranged, chooseLayout, expect, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 const WIDTHS = [400, 560, 900, 1400]
@@ -117,6 +117,7 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 640 })
       await chooseLayout(page, layout)
+      await arranged(page)
       const problems = await page.evaluate(() =>
         [...document.querySelectorAll('.group-title')].flatMap((title) => {
           const box = title.getBoundingClientRect()
