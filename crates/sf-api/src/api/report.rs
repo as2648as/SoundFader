@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
-use sf_core::{Core, Event, Failed, Failure, Key, Phase};
+use sf_core::{Core, Event, Failed, Failure, Key, Mode, Phase};
 use sf_protocol::{Ability, Scope, Text};
 
 use super::{Api, PluginInfo, Time};
@@ -169,9 +169,11 @@ impl Api {
                     .iter()
                     .map(|failure| failed_item(core, failure))
                     .collect();
-                let retry = failures
-                    .iter()
-                    .any(|failure| matches!(failure.what, Failed::Change(_)));
+                // 「按住」已經放開，再按一次就好
+                let retry = settings.mode != Mode::Hold
+                    && failures
+                        .iter()
+                        .any(|failure| matches!(failure.what, Failed::Change(_)));
                 let hidden: Vec<_> = failures.iter().filter_map(hidden_item).collect();
                 if !hidden.is_empty() {
                     message = message.button("show", false);

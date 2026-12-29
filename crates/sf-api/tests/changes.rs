@@ -364,6 +364,23 @@ fn 按鈕動作失敗_列出項目並可重試() {
 }
 
 #[test]
+fn 按住的按鈕動作失敗_只說明原因不提供重試() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let mut hold = mute_pad(0, &music);
+    hold["mode"] = json!("hold");
+    let pad = rig.run("pad.add", hold)["id"].clone();
+    let software = rig.software.get_mut(MIXER).unwrap();
+    software.refused.insert("music>main.mute".to_owned());
+    rig.run("pad.press", json!({ "id": pad }));
+
+    let message = rig.messages("pad.failed").remove(0);
+    assert_eq!(message["buttons"], json!([]));
+    assert_eq!(message["items"].as_array().unwrap().len(), 1);
+}
+
+#[test]
 fn 按鈕再按一次又失敗_只有最新的訊息可以重試() {
     let mut rig = Rig::new();
     rig.start(MIXER);

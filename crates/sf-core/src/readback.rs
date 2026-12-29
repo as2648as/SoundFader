@@ -334,6 +334,7 @@ impl Core {
         };
         let mut changed: Vec<Prop> = Vec::new();
         let mut missed = Vec::new();
+        let mut undone: Vec<(Option<Id>, Prop)> = Vec::new();
         for reading in readings {
             let Some(item) = plugin.items.get_mut(&reading.id) else {
                 continue;
@@ -409,8 +410,10 @@ impl Core {
                 }
                 let shift = self.intended(item, &pending.value);
                 let prop = item.prop(name, &id);
+                let stacked = prop.clone().filter(|prop| self.is_stacked(prop));
+                let pad = pending.pad.clone();
                 missed.push(Missed {
-                    pad: pending.pad.clone(),
+                    pad: pad.clone(),
                     change: prop.zip(shift).map(|(prop, shift)| Change {
                         prop,
                         shift,
@@ -423,6 +426,15 @@ impl Core {
                 });
                 item.pending = None;
                 item.create = false;
+                if let Some(prop) = stacked {
+                    // 使用者設定的值不變，重算後會送出沒有這個效果的值
+                    item.actual = reading.value.or(item.latest.take()).or(item.actual.take());
+                    item.target = None;
+                    if !undone.iter().any(|(_, other)| *other == prop) {
+                        undone.push((pad, prop));
+                    }
+                    continue;
+                }
             }
             let latest = item.latest.take();
             let Some(value) = reading.value.or(latest).or_else(|| item.actual.clone()) else {
@@ -496,6 +508,9 @@ impl Core {
             }
         }
         self.plugins.insert(name.to_owned(), plugin);
+        for (pad, prop) in undone {
+            self.drop_shift(pad.as_deref(), &prop);
+        }
         for prop in changed {
             self.adopt(name, &prop);
             // 套用時會移除這筆紀錄，所以只改回一次，不會和軟體互相覆蓋
@@ -739,12 +754,13 @@ impl Core {
     }
 
     /// 重試按鈕失敗的項目；「切換」按鈕會重新疊加，關閉時仍能恢復。
+    ///
+    /// 「按住」已經放開，不能重試，否則會變成一直生效；再按一次就好。
     pub fn retry_pad(&mut self, by: By, pad: &str, failures: &[Failure]) {
-        let toggles = self
-            .layout
-            .pads
-            .get(pad)
-            .is_some_and(|pad| pad.mode == Mode::Toggle);
+        let mode = self.layout.pads.get(pad).map(|pad| pad.mode);
+        if mode == Some(Mode::Hold) {
+            return;
+        }
         let changes: Vec<(Prop, Shift)> = failures
             .iter()
             .filter_map(|failure| match &failure.what {
@@ -753,7 +769,7 @@ impl Core {
             })
             .filter(|(prop, _)| self.ready_prop(prop) && !self.held_by_other(prop, by))
             .collect();
-        if toggles {
+        if mode == Some(Mode::Toggle) {
             self.attach(pad, changes);
         } else {
             self.cause = Some(pad.to_owned());

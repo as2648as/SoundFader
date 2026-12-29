@@ -167,6 +167,13 @@ pub(crate) struct Engaged {
     pub changes: Vec<Change>,
 }
 
+impl Engaged {
+    fn affects(&self, prop: &Prop) -> bool {
+        let mut changes = self.changes.iter();
+        changes.any(|change| !change.detached && change.prop == *prop)
+    }
+}
+
 /// 切換選項後，這段時間內仍要維持的音量或靜音。
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
@@ -624,6 +631,28 @@ impl Core {
         }
         self.engaged
             .retain(|engaged| engaged.changes.iter().any(|change| !change.detached));
+    }
+
+    /// 目前的值是不是按鈕疊加出來的，不是使用者設定的。
+    pub(crate) fn is_stacked(&self, prop: &Prop) -> bool {
+        self.engaged.iter().any(|engaged| engaged.affects(prop))
+    }
+
+    /// 按鈕的效果做不到就當作沒按，其他按鈕的效果照舊。不知道是哪一顆時，拿掉最後疊加的。
+    pub(crate) fn drop_shift(&mut self, pad: Option<&str>, prop: &Prop) {
+        let affects = |engaged: &Engaged| engaged.affects(prop);
+        let is_cause = |engaged: &Engaged| Some(engaged.pad.as_str()) == pad && affects(engaged);
+        let at = self.engaged.iter().position(is_cause);
+        let Some(at) = at.or_else(|| self.engaged.iter().rposition(affects)) else {
+            return;
+        };
+        let engaged = &mut self.engaged[at];
+        for change in &mut engaged.changes {
+            change.detached |= change.prop == *prop;
+        }
+        if engaged.changes.iter().all(|change| change.detached) {
+            self.engaged.remove(at);
+        }
     }
 
     pub(crate) fn settle_time(kind: Kind) -> u64 {

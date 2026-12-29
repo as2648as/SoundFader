@@ -486,6 +486,72 @@ fn 重試失敗的動作後關閉按鈕_全部恢復原狀() {
     assert!(!desk.muted(&music));
 }
 
+/// 不論要求什麼，這支推桿的音量最高只到 0 dB。
+fn limit_mic(desk: &mut Desk) {
+    let software = desk.software.get_mut(MIXER).unwrap();
+    for side in ["left", "right"] {
+        let id = format!("mic>main.{side}");
+        software.stuck.insert(id.clone());
+        software.values.insert(id, db(0.0));
+    }
+}
+
+#[test]
+fn 按鈕的音量被軟體限制_推桿維持原本的音量() {
+    for mode in [Mode::Hold, Mode::Toggle] {
+        let mut desk = Desk::new();
+        desk.connect(MIXER);
+        let mic = desk.add("mic", "main");
+        desk.volume(&mic, -30.0);
+        let pad = desk.pad(mode, vec![level_action(&mic, 6.0)]);
+        limit_mic(&mut desk);
+        desk.press(&pad);
+        desk.software.get_mut(MIXER).unwrap().stuck.clear();
+        desk.wait(500);
+        assert_eq!(desk.shown(&mic), Some(-30.0), "{mode:?}");
+        assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-30.0), "{mode:?}");
+        assert_eq!(lamp(&desk, &pad), Lamp::Off, "{mode:?}");
+    }
+}
+
+#[test]
+fn 疊加的按鈕做不到_另一顆按鈕的效果照舊() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let quiet = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
+    let loud = desk.pad(Mode::Hold, vec![level_action(&mic, 6.0)]);
+    desk.press(&quiet);
+    limit_mic(&mut desk);
+    desk.press(&loud);
+    desk.software.get_mut(MIXER).unwrap().stuck.clear();
+    desk.wait(500);
+    assert_eq!(desk.shown(&mic), Some(-20.0));
+    assert_eq!(lamp(&desk, &quiet), Lamp::On);
+
+    desk.press(&quiet);
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+}
+
+#[test]
+fn 按住失敗的按鈕放開後重試_不會變成一直生效() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let pad = desk.pad(Mode::Hold, vec![mute_action(&[&mic])]);
+    let refused = &mut desk.software.get_mut(MIXER).unwrap().refused;
+    refused.insert("mic>main.mute".to_owned());
+    desk.press(&pad);
+    desk.release(&pad);
+    desk.software.get_mut(MIXER).unwrap().refused.clear();
+    let Some(Event::PadFailed { failures, .. }) = desk.events.pop() else {
+        panic!("沒有回報失敗");
+    };
+    desk.core.retry_pad(ME, &pad, &failures);
+    desk.run();
+    assert!(!desk.muted(&mic));
+}
+
 #[test]
 fn 部分對象離線時關閉按鈕_恢復連線後再關一次才恢復其餘部分() {
     let mut desk = Desk::new();
