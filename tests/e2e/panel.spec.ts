@@ -1,4 +1,4 @@
-import { expect, openLayouts, test } from './fixtures.ts'
+import { expect, holdKey, openLayouts, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -340,6 +340,18 @@ test.describe('按鈕', () => {
     await expect(mute).toHaveAttribute('aria-pressed', 'true')
   })
 
+  test('空白鍵按著不放_維持按住，放開後才恢復', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.addTalkPad())
+    const sent = await recordRequests(page)
+    await panel.pad('talk').focus()
+    await holdKey(page, 'Space')
+    await expect(panel.pad('talk')).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.up('Space')
+    await expect(panel.pad('talk')).toHaveAttribute('aria-pressed', 'false')
+    const methods = (await sent.jsonValue()).map(({ method }) => method)
+    expect(methods.filter((method) => method.startsWith('pad.'))).toEqual(['pad.press', 'pad.release'])
+  })
+
   test('需要確認的按鈕_3 秒內沒有再按就取消', async ({ panel, page }) => {
     await page.clock.install()
     await panel.pad('restart').click()
@@ -353,6 +365,32 @@ test.describe('按鈕', () => {
     await panel.pad('restart').click()
     await panel.pad('restart').click()
     await expect(page.getByRole('img', { name: 'Matrix 重新連線中…' })).toBeVisible()
+  })
+
+  test('需要確認的按鈕按住 Enter_不算再按一次', async ({ panel, page }) => {
+    await panel.pad('restart').focus()
+    await holdKey(page, 'Enter')
+    await expect(panel.pad('restart')).toHaveText('再按一次確認')
+    expect((await panel.core()).plugins.matrix.state).toBe('connected')
+  })
+
+  for (const key of ['Enter', 'Space']) {
+    test(`按住 ${key}_靜音只切換一次`, async ({ panel, page }) => {
+      const mute = panel.channel('f1').getByRole('button', { name: '靜音' })
+      const sent = await recordRequests(page)
+      await mute.focus()
+      await holdKey(page, key)
+      await page.keyboard.up(key)
+      await expect(mute).toHaveAttribute('aria-pressed', 'true')
+      expect((await sent.jsonValue()).filter(({ method }) => method === 'fader.mute')).toHaveLength(1)
+    })
+  }
+
+  test('在名稱上按住 Enter_只開啟選單，不執行裡面的項目', async ({ panel, page }) => {
+    await panel.channel('f1').locator('[data-title]').focus()
+    await holdKey(page, 'Enter')
+    await expect(page.getByRole('menuitemcheckbox', { name: '靜音' })).toBeFocused()
+    expect((await panel.core()).faders.f1.mute).toBe(false)
   })
 
   test('多選項按鈕_用鍵盤選擇後顯示目前的選項', async ({ panel, page }) => {

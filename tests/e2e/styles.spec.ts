@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import path from 'node:path'
 import { buildStyles } from '../../scripts/build-plugin.ts'
 import { plainStyle, styleModule, useExternalStyle as use } from './fake-styles.ts'
-import { expect, painted, test, type PanelPage } from './fixtures.ts'
+import { expect, holdKey, painted, recordRequests, test, type PanelPage } from './fixtures.ts'
 
 declare global {
   interface Window {
@@ -161,4 +161,19 @@ test('在外觀頁選外部樣式與它的選項_預覽跟著變，選項各樣�
   const { style, styleOptions } = (await panel.core()).settings
   expect(style).toBe(INSIDE)
   expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
+})
+
+test('靜音不是按鈕元素_按住 Enter 或空白鍵只切換一次', async ({ page, panel }) => {
+  const before = "const mute = document.createElement('div'); mute.style.cssText = parts.mute.style.cssText; parts.mute.replaceWith(mute); parts.mute = mute"
+  await use(page, styleModule(plainStyle({ before })), 'plain')
+  const mute = panel.channel('f1').getByRole('button', { name: '靜音' })
+  await expect(mute).toHaveJSProperty('tagName', 'DIV')
+  await mute.focus()
+  const sent = await recordRequests(page)
+  for (const key of ['Enter', 'Space']) {
+    await holdKey(page, key)
+    await page.keyboard.up(key)
+  }
+  const pressed = (await sent.jsonValue()).filter(({ method }) => method === 'fader.mute').map(({ params }) => (params as { mute: boolean }).mute)
+  expect(pressed).toEqual([true, false])
 })

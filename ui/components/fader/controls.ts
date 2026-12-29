@@ -316,7 +316,7 @@ function asButton(element: HTMLElement, on: Listen) {
   element.tabIndex = 0
   set(element, 'role', 'button')
   on('keydown', (event) => {
-    if ((event.key !== 'Enter' && event.key !== ' ') || event.repeat) return
+    if (event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
     element.click()
   })

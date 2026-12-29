@@ -103,6 +103,11 @@ export async function drag(page: Page, target: Locator, dx: number, dy: number) 
 export const overview = (page: Page, direction: 'vertical' | 'horizontal') =>
   page.evaluate((to) => window.useView('overview', to), direction)
 
+/** 按著不放，系統會自動重複；不放開。 */
+export async function holdKey(page: Page, key: string) {
+  for (let count = 0; count < 4; count++) await page.keyboard.down(key)
+}
+
 /** 記下之後送到核心的操作。 */
 export const recordRequests = (page: Page) =>
   page.evaluateHandle(() => {

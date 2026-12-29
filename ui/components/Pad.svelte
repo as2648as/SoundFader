@@ -61,7 +61,7 @@
   function onkeydown(event: KeyboardEvent) {
     if (pad.mode !== 'hold' || edit || (event.key !== ' ' && event.key !== 'Enter')) return
     event.preventDefault()
-    if (!event.repeat) hold()
+    hold()
   }
 
   /** 大小與字級照設定；視窗變窄時只縮小顯示的字。 */

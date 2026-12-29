@@ -177,6 +177,17 @@
     panel?.editor.startStep()
   }
 
+  /** 按下就會執行的元素。 */
+  const PRESSABLE = 'button, [role=button], [role=tab], [role^=menuitem]'
+
+  /** 按住 Enter 或空白鍵不算連按，否則會跳過「再按一次確認」。 */
+  function ignoreHeldKey(event: KeyboardEvent) {
+    if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+    if (!(event.target instanceof Element && event.target.matches(PRESSABLE))) return
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   /** 退回上一步；原本的焦點消失時，移到還能操作的按鈕。 */
   async function undoStep() {
     if (!panel) return
@@ -255,7 +266,10 @@
   {onpointerdown}
   {onkeydown}
   onpointerdowncapture={startStep}
-  onkeydowncapture={startStep}
+  onkeydowncapture={(event) => {
+    ignoreHeldKey(event)
+    startStep(event)
+  }}
   onfocusout={startStep}
   onpointerup={() => (pressing = false)}
   onpointercancel={() => (pressing = false)}
