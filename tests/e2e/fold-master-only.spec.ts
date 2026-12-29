@@ -50,7 +50,7 @@ test('右鍵選單_沒有自己的收合與展開；收合其他與全部展開�
   await hideSources(page, true)
   const sent = await recordRequests(page)
   await title(page, 'phone').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: /^(折疊|展開)群組$/ })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /^(收合|展開)輸出$/ })).toHaveCount(0)
   await expect(page.getByRole('menuitemcheckbox', { name: /隱藏輸出/ })).toBeVisible()
   await page.getByRole('menuitem', { name: '收合其他輸出' }).click()
   await expect.poll(() => savedFolds(page)).toEqual(['dac', 'win', 'vmic'])
@@ -70,7 +70,7 @@ test('只剩一個群組有來源推桿_選單沒有收合其他與全部展開'
   })
   await title(page, 'dac').click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: '收合輸出' })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: /其他群組|全部群組/ })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /其他輸出|全部輸出/ })).toHaveCount(0)
 })
 
 test('來源推桿消失再出現_依存的狀態顯示；編輯版面時隱藏的推桿也算', async ({ panel, page }) => {

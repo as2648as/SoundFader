@@ -177,7 +177,7 @@ test('單一輸出_仍顯示全部推桿，選單沒有折疊；切回總覽維�
   await expect(page.locator('.view [data-channel]')).toHaveCount(5)
   await panel.channel('dac').locator('[data-title-text]').click({ button: 'right' })
   await expect(page.getByRole('menuitemcheckbox', { name: /隱藏輸出/ })).toBeVisible()
-  await expect(page.getByRole('menuitem', { name: /折疊|展開/ })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /收合|展開/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.useView('overview'))
   await expect.poll(() => channels(page, 'dac')).toEqual(['dac'])

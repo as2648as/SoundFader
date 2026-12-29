@@ -202,7 +202,7 @@ test.describe('零件', () => {
     await openWithViews(page, withPart('group', "{ id: 'dac', framed: true }", "width: '700px', height: '400px'"))
     const channels = holder(page).locator('[data-channel]')
     await expect(channels).toHaveCount(5)
-    await holder(page).getByRole('button', { name: /折疊/ }).click()
+    await holder(page).getByRole('button', { name: /收合/ }).click()
     await expect(channels).toHaveCount(1)
     await holder(page).getByRole('button', { name: /展開/ }).click()
     await expect(channels).toHaveCount(5)
