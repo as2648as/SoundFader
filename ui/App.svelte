@@ -415,7 +415,6 @@
           message={toast}
           {language}
           onbutton={(button) => panel.pressMessageButton(toast.id, button)}
-          ondismiss={() => panel.dismissToast()}
           onjump={jump}
           onclose={() => panel.hideToast()}
         />

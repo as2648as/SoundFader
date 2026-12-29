@@ -1191,17 +1191,12 @@ export class Panel {
     this.#reading = false
   }
 
+  /** 收起跳出的訊息，仍留在訊息視窗。 */
   hideToast() {
     this.#toast = null
   }
 
-  /** 關掉跳出的訊息。還沒決定的提案留在訊息視窗，其他訊息直接移除。 */
-  dismissToast() {
-    const message = this.#toast === null ? undefined : this.#data.messages[this.#toast]
-    this.hideToast()
-    if (message && message.kind !== 'change.proposal') this.dismissMessage(message.id)
-  }
-
+  /** 從訊息視窗刪除。 */
   dismissMessage(id: string) {
     this.#send(this.#request('message.dismiss', { id }))
   }

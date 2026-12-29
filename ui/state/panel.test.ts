@@ -438,13 +438,6 @@ test('漏接訊息時訊息視窗開著_不跳出也不算未讀', async () => {
   expect([panel.toast, panel.messages.length, panel.unread.count]).toEqual([null, 1, 0])
 })
 
-test('關掉跳出的提案_留在訊息視窗等待決定', async () => {
-  connection.core.propose()
-  panel.dismissToast()
-  await settle()
-  expect([panel.toast, panel.messages.length]).toEqual([null, 1])
-})
-
 test('訊息項目的目標還不存在_沒有跳轉位置，套用後才有', async () => {
   connection.core.propose()
   expect(panel.messages[0].items.map((item) => item.target)).toEqual([null, null])

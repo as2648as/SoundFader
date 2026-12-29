@@ -480,6 +480,30 @@ test.describe('訊息', () => {
     await expect(page.getByRole('button', { name: '訊息 (1)' })).toBeVisible()
   })
 
+  for (const [name, post] of [
+    ['AI 的提案', async () => window.fakeCore.propose()],
+    ['AI 套用的修改', async () => {
+      window.fakeCore.propose()
+      await window.panel.pressMessageButton(window.panel.toast!.id, 'accept')
+    }],
+    ['按鈕失敗的說明', async () => window.fakeCore.fail(true)],
+  ] as const) {
+    test(`跳出${name}時按 ✕_只收起並留在鈴鐺裡，按鈕都還能用；在訊息視窗按 ✕ 才刪除`, async ({ page }) => {
+      await page.evaluate(post)
+      const toast = page.locator('.toast')
+      const buttons = await toast.locator('.buttons').getByRole('button').allTextContents()
+      await toast.getByRole('button', { name: '關閉' }).click()
+      await expect(toast).toHaveCount(0)
+      await page.getByRole('button', { name: /^訊息/ }).click()
+      const center = page.getByRole('dialog', { name: '訊息' })
+      await expect(center).toBeVisible()
+      expect(buttons.length).toBeGreaterThan(0)
+      for (const button of buttons) await expect(center.getByRole('button', { name: button })).toBeVisible()
+      await center.getByRole('button', { name: '關閉' }).click()
+      await expect(page.getByText('目前沒有訊息')).toBeVisible()
+    })
+  }
+
   test('開啟訊息視窗_清掉未讀數，關閉時焦點回到鈴鐺', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setOffline(true))
     await page.getByRole('button', { name: '訊息 (1)' }).click()

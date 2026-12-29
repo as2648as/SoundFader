@@ -7,12 +7,12 @@
     message: MessageView
     language: string
     onbutton: (button: string) => Promise<'done' | 'confirm'>
-    ondismiss: () => void
     onjump: (target: Jump) => void
+    /** 收起；訊息仍留在訊息視窗。 */
     onclose: () => void
   }
 
-  let { message, language, onbutton, ondismiss, onjump, onclose }: Props = $props()
+  let { message, language, onbutton, onjump, onclose }: Props = $props()
 
   const SHOWN_MS = 12_000
   let countdown: Animation | undefined
@@ -42,7 +42,7 @@
   onpointerleave={() => countdown?.play()}
 >
   <span class="bar" {@attach startCountdown}></span>
-  <div class="content scroll"><MessageCard {message} {language} {onbutton} {ondismiss} {onjump} /></div>
+  <div class="content scroll"><MessageCard {message} {language} {onbutton} ondismiss={onclose} {onjump} /></div>
 </div>
 
 <style>
