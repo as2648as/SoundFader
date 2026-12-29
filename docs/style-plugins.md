@@ -1,0 +1,304 @@
+# 寫一種推桿樣式
+
+- 目的：從零建立一個提供推桿樣式的插件，並查樣式的接口與規則。
+- 前置條件：Node.js 24.2 以上、Rust 1.101 以上與 SoundFader 的原始碼，建置與檢查指令會用到；執行過 `pnpm install`。會寫 Svelte 5 元件。
+- 內容索引：
+  - 「建立、檢查與加入」：從空的資料夾到在 SoundFader 裡使用。
+  - 「元件收到的內容」至「大小」：接口。
+  - 「一定要遵守的規則」：不符合時會改用預設樣式。
+  - 「共用的元件」「不使用 Svelte」：選用的做法。
+
+樣式決定一整支推桿的外觀，包含外框、名稱、數值與按鈕。它是一個 Svelte 元件，加上名稱、選項與大小的說明。拖曳、滾輪、鍵盤、輸入數值、選單與無障礙資訊都由主程式處理，元件只要把它們放到自己的元素上。內建的樣式也用相同的方式寫成，在 `plugins/styles/`。
+
+## 建立、檢查與加入
+
+1. 建立資料夾，放進 `plugin.json`。各欄位見[插件開發](plugin-development.md)的「插件資料夾」。
+
+   ```json
+   {
+     "id": "com.example.my-styles",
+     "name": "My styles",
+     "version": "0.1.0",
+     "protocol": "0.1",
+     "styles": "styles.js"
+   }
+   ```
+
+2. 加上元件 `Simple.svelte`。`<SoundFader 原始碼>` 換成原始碼的路徑：
+
+   ```svelte
+   <script lang="ts">
+     import type { FaderStyleProps } from '<SoundFader 原始碼>/ui/style-plugins/api.ts'
+
+     let { channel, controls, meter }: FaderStyleProps = $props()
+
+     const isTitled = $derived(!channel.horizontal || channel.place === 'single' || channel.place === 'group')
+   </script>
+
+   <div class={['simple', { horizontal: channel.horizontal, overload: channel.overload }]}>
+     {#if isTitled}<div class="title" {@attach controls.title}>{channel.title}</div>{/if}
+     <div class="level" {@attach controls.level}>{channel.level}</div>
+     <div class="fader" {@attach controls.fader}>
+       <span class="cover" {@attach meter.cover}></span>
+       <span class="mark" style:--at={channel.position}></span>
+     </div>
+     {#if channel.hasMute}<button class={{ on: channel.muted }} {@attach controls.mute}>M</button>{/if}
+     {#if channel.hasSolo}<button class={{ on: channel.soloed }} {@attach controls.solo}>S</button>{/if}
+   </div>
+
+   <style>
+     .simple {
+       display: flex;
+       flex-direction: column;
+       gap: 4px;
+       border: 1px solid var(--line);
+       text-align: center;
+     }
+
+     .horizontal {
+       flex-direction: row;
+       align-items: center;
+     }
+
+     .overload {
+       color: var(--hot);
+     }
+
+     .title {
+       flex: none;
+       overflow: hidden;
+       text-overflow: ellipsis;
+       white-space: nowrap;
+     }
+
+     .horizontal .title {
+       width: 60px;
+     }
+
+     .level {
+       flex: none;
+       min-width: 44px;
+     }
+
+     .fader {
+       position: relative;
+       flex: 1;
+       min-width: 40px;
+       min-height: 30px;
+       background: #1fae8f;
+     }
+
+     .cover {
+       position: absolute;
+       inset: 0;
+       background: var(--groove);
+     }
+
+     .mark {
+       position: absolute;
+       inset: auto 0 calc(var(--at) * 100%);
+       height: 3px;
+       background: var(--channel);
+     }
+
+     .horizontal .mark {
+       inset: 0 auto 0 calc(var(--at) * 100%);
+       width: 3px;
+       height: auto;
+     }
+
+     button {
+       flex: none;
+       min-width: 26px;
+       min-height: 26px;
+       padding: 0;
+     }
+
+     .on {
+       background: var(--hot);
+     }
+   </style>
+   ```
+
+3. 加上 `styles.ts`，用 `export default` 匯出樣式的陣列，最多 32 種：
+
+   ```ts
+   import type { FaderStyle } from '<SoundFader 原始碼>/ui/style-plugins/api.ts'
+   import Simple from './Simple.svelte'
+
+   export default [
+     {
+       api: 1,
+       id: 'simple',
+       name: { en: 'Simple', 'zh-TW': '簡單', 'zh-CN': '简单', ja: 'シンプル' },
+       size: ({ horizontal }) => (horizontal ? { min: [220, 40], natural: [320, 40] } : { min: [60, 200], natural: [90, 260] }),
+       component: Simple,
+     },
+   ] satisfies FaderStyle[]
+   ```
+
+4. 在 SoundFader 的 repo 打包，再檢查並修正列出的問題：
+
+   ```sh
+   pnpm build:styles <插件資料夾>
+   pnpm check:plugin <插件資料夾>
+   ```
+
+   - 打包會把 `styles.ts`、元件、CSS 與 Svelte 放進 `plugin.json` 寫的 `styles.js`，資料夾裡不需要其他套件。
+   - 檢查用電腦已有的 Edge 或 WebView2 實際畫出來，內容見「檢查的項目」。
+   - 完成後的結果：顯示「結果：樣式可以使用」。
+
+5. 在 SoundFader 的「設定 → 加入插件」選擇這個資料夾並啟用，再從插件的頁面或「外觀」選用。單獨替一支推桿指定時，從推桿的右鍵選單選擇。
+   - 修改後要重新打包、停用插件，再重新加入。
+
+同一個插件可以同時提供裝置、排法與樣式，例如 `plugins/demo/`。其中一種失敗時，另外的照常使用。
+
+## 說明的欄位
+
+| 欄位 | 內容 |
+|---|---|
+| `id` | 小寫英數與連字號，最多 32 個字，在同一個插件裡不重複。存檔用「插件的 `id`/樣式的 `id`」找回樣式與選項，兩者發布後都不可更改 |
+| `name` | 至少要有英文，其他語言沒寫時改用英文 |
+| `options` | 選項，格式和[排法](layout-plugins.md)的「排法的欄位」相同。沒有選項時不寫 |
+| `size` | 需要多大，見「大小」 |
+| `component` | Svelte 元件 |
+
+- 每個選擇可以加上 `note`，選中時顯示在下方。
+- 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，外觀頁的預覽會切換到靜音與過載。
+- 選項由使用同一種樣式的推桿共用，每種樣式各記一份。
+
+## 元件收到的內容
+
+型別與每個欄位的說明在 `ui/style-plugins/api.ts`，只有型別，用 `import type` 匯入。
+
+| 內容 | 用途 |
+|---|---|
+| `channel` | 目前的狀態：名稱、顏色、位置、刻度、已格式化的 dB，以及靜音、獨奏、過載、停用等。只能讀取，改變時元件自動更新 |
+| `controls` | 操作：`title`、`level`、`fader`、`mute`、`solo`，用 `{@attach controls.fader}` 放到元素上 |
+| `meter` | 即時的音量 |
+| `options` | 目前的選項，已經補上預設值 |
+
+### 操作
+
+- `fader`：拖曳、滾輪、鍵盤與雙擊。整段行程是元素扣掉 `padding` 的長度；長度和元素無關時，例如旋鈕，在元素的 CSS 寫 `--drag-length: 160px`。
+- `level`：元素裡只放 `channel.level` 的文字。主程式換成輸入框，沿用元素的字型、顏色與對齊；要限制寬度時寫 `--level-width`。
+- `title`：開啟選單，編輯版面時改成選取。
+- `mute`、`solo`：用 `<button>`。依 `channel.hasMute` 與 `channel.hasSolo` 決定要不要畫。
+
+### 音量
+
+音量每秒最多更新 30 次，直接改元素，不經過 Svelte：
+
+- `meter.cover`：蓋住沒有聲音的部分。先把整條音量表畫好，再用蓋滿它的元素遮住，主程式會縮放遮住的元素。
+- `meter.peak`：移到最高點的峰值線。
+- `meter.watch((level, element) => …)`：自己決定要改什麼，`level` 是 0 到 1。
+- `meter.animate((time, element) => …)`：持續變化的效果。收到 `null` 時恢復原狀。
+- `meter.of({ lane, scale })`：單一聲道的音量，或換成平均分配的刻度。`channel.lanes` 是要分開畫的聲道。
+
+## 放在哪裡
+
+`channel.horizontal` 是橫向的一列，否則是直向的一支。`channel.place` 是空間的種類：
+
+| `place` | 位置 |
+|---|---|
+| `single` | 單一輸出，空間最大 |
+| `group` | 總覽的群組 |
+| `folded` | 折疊後只剩總輸出的群組。橫向時名稱已經在群組標題，不必再畫 |
+| `line` | 側欄裡更矮的一行，只有橫向，其他和 `folded` 相同 |
+
+依寬度改變排列時，用主程式的容器：
+
+- `@container content`：單一輸出的內容區。
+- `@container card`：總覽的一個群組。
+- `@container panel (height < 520px)`：視窗很矮。
+
+主程式提供的 CSS 變數：
+
+| 變數 | 內容 |
+|---|---|
+| `--channel` | 這支推桿的顏色 |
+| `--panel`、`--raise`、`--groove`、`--line` | 外框底色、較亮的底色、凹槽與框線 |
+| `--text`、`--dim` | 文字與次要文字 |
+| `--live`、`--hot`、`--solo` | 輔助色、過載與靜音、獨奏 |
+| `--title-column` | 橫向時各列共用的名稱寬度 |
+| `--fader-min`、`--fader-height`、`--fader-flex` | 直向時操作區的最小高度、使用者固定的高度，以及能不能拉高 |
+
+## 大小
+
+`size(shape)` 傳回 `{ min: [寬, 高], natural: [寬, 高] }`，主程式加上間距與群組標題後交給排法。
+
+- `min`：再小就不能操作。`natural`：所有內容都完整顯示。
+- 只能依 `shape` 計算：`horizontal`、`place`、`master` (總輸出)、`iconOnly` (只顯示圖示) 與 `fixed` (使用者固定的推桿高度，沒有時是 null)。
+- 直向時高度的 `min` 比 `natural` 小，主程式就會依空間拉高或縮短。兩者相同時高度固定，和其他樣式放在一起時靠下對齊。
+- 橫向的寬度一定會填滿群組。
+
+## 一定要遵守的規則
+
+元件出現後主程式會檢查，不合格就改用預設樣式並提示使用者，設定保留：
+
+- `title`、`level`、`fader`、`mute` 都要放上並看得見，`solo` 在 `channel.hasSolo` 時放上。
+  - 例外：橫向折疊時不必有名稱。橫向的一列在 220px 以下時，可以收起數值與獨奏。
+- 操作區與按鈕不小於 20 x 20 px。
+- 不能拋出錯誤。
+
+以下由檢查指令確認：
+
+- 過載與靜音不論選項為何都看得出來。
+- 狀態只從 `channel` 讀取，不要用主程式加在元素上的屬性 (例如 `aria-pressed`) 寫 CSS，因為 Svelte 編譯時看不到它們，會刪掉那些樣式。
+- 音量更新時只改 `transform`、`opacity` 等不影響版面的內容。
+- 持續的效果用 `meter.animate`，不用 CSS 的無限動畫，否則會多用好幾倍的 CPU。
+- 樣式用元件的 `<style>` 或 `style:` 指令。執行時加入的 `<style>` 會被安全政策擋下。
+- 移除後不留下元素與樣式表。
+
+只匯入型別、`svelte` 與 `ui/style-plugins/kit/` 的內容，不要匯入主程式的其他檔案。
+
+### 執行的方式
+
+- 樣式在 SoundFader 的畫面裡執行，能做的事和 SoundFader 相同，因此使用者啟用前會看到提醒。
+- 載入時或第一次放到畫面時讓畫面停住，下次開啟 SoundFader 就不會再載入這個插件；使用者按「重新啟動」才再試一次。
+- 使用自己打包的 Svelte，所以 SoundFader 更新 Svelte 不影響已經發布的插件。
+
+## 檢查的項目
+
+`pnpm check:plugin <插件資料夾>` 對每一種樣式檢查：
+
+- 每個位置與選項：必要的元素都看得到、夠大，不超出也不互相蓋住。
+- 長名稱與四種語言：不超出。
+- 過載與靜音：每一種選項都看得出差別。
+- 停用、沒有綁定、沒有靜音與改變方向：沒有錯誤。
+- 沒有使用 CSS 的無限動畫；系統關閉動畫時沒有持續變化與轉場。
+- 音量改變時不會重新計算版面。
+- 移除後不留下東西。
+
+超過 60 秒沒有結果就停止，並說明停在哪一項。
+
+## 共用的元件
+
+`ui/style-plugins/kit/` 的內容會一起打包：
+
+| 檔案 | 內容 |
+|---|---|
+| `Title.svelte` | 名稱與圖示，包含標題設定、空間不足時只留圖示與兩行高 |
+| `Meter.svelte` | 綠、黃、紅漸層的音量表，可以分成各聲道 |
+| `effects.ts` | 狀態特效的選項 `EFFECTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
+| `bar-size.ts` | 內建直條的 `size` |
+
+不使用 `Title.svelte` 時，要自己依 `channel.titleStyle` 與 `channel.icon` 決定顯示圖示或名稱。
+
+## 不使用 Svelte
+
+主程式只認得打包後的模組，所以也可以自己寫：把 `component` 換成 `mount(target, props, onerror)`，傳回 `{ update({ channel, options }), unmount() }`。
+
+- `controls.fader(element)` 直接傳入元素，傳回的函式用來移除。
+- `update` 返回時畫面要已經更新。
+- 樣式表用 `document.adoptedStyleSheets` 加入，`unmount` 時移除。
+
+型別是 `api.ts` 的 `ReadyStyle`。
+
+## 內建樣式
+
+內建樣式和外部的寫法相同，放在這個 repo 的 `plugins/styles/`：
+
+1. 建立 `plugins/styles/<代號>/`，寫好元件與大小，並加到 `plugins/styles/styles.ts` 的清單。
+2. 執行 `pnpm check`。內建的每一種樣式都會做合格測試，並比對每一種操作的結果。
+3. 外觀頁多一個選擇，基準圖要重新產生，做法見[開發說明](development.md)的「介面」。

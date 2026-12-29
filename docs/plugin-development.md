@@ -1,7 +1,7 @@
 # 開發 SoundFader 插件
 
 - 目的：說明插件資料夾的格式，並寫一個獨立程式，讓 SoundFader 認識並控制某個軟體。
-- 適用範圍：控制軟體的裝置插件，以及所有插件共用的「插件資料夾」。只提供總覽排法時，看[寫一種總覽排法](layout-plugins.md)。
+- 適用範圍：控制軟體的裝置插件，以及所有插件共用的「插件資料夾」。只提供總覽排法時，看[寫一種總覽排法](layout-plugins.md)；只提供推桿樣式時，看[寫一種推桿樣式](style-plugins.md)。
 - 前置條件：Rust 1.101 以上、Node.js 24.2 以上與 SoundFader 的原始碼；用其他語言寫時，照協定參考收發 JSON 即可。
 - 步驟一覽：建立專案 → 實作 `Plugin` → 組成插件資料夾 → 用檢查工具確認
 - 完成後的結果：檢查工具顯示「結果：符合協定」。
@@ -132,14 +132,16 @@ fn main() -> std::io::Result<()> {
 |---|---|---|---|
 | `run` | 裝置：控制其他軟體 | 執行檔與啟動參數 | 獨立的程式 |
 | `layouts` | 總覽的排法，寫法見[寫一種總覽排法](layout-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
+| `styles` | 推桿的樣式，寫法見[寫一種推桿樣式](style-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
 
-兩種都提供的插件：
+三種都提供的插件：
 
 ```text
 my-plugin/
 ├─ plugin.json
 ├─ my-plugin.exe
 ├─ layouts.js
+├─ styles.js
 └─ locales/          用到文字代號時才需要
    └─ en.json
 ```
@@ -152,6 +154,7 @@ my-plugin/
   "protocol": "0.1",
   "run": ["my-plugin.exe"],
   "layouts": "layouts.js",
+  "styles": "styles.js",
   "locale": "en"
 }
 ```
@@ -160,10 +163,10 @@ my-plugin/
 - `name`：顯示在狀態列的燈號、設定的左側與輸出清單的分段標題；清單很窄，名稱越短越好。
   - 需要翻譯時寫成 `{ "key": "name" }`，並在每個語言檔寫 `name`。
 - `run`：第一個是執行檔，其餘是啟動參數。啟動時的工作目錄是插件資料夾。
-- `layouts`：需要的程式都打包在這一個檔案裡。
-- `run` 與 `layouts` 的檔案都必須在插件資料夾內。不需要的能力整個欄位都不寫。
+- `layouts`、`styles`：需要的程式都各自打包在這一個檔案裡。
+- `run`、`layouts` 與 `styles` 的檔案都必須在插件資料夾內。不需要的能力整個欄位都不寫。
 - `locale`：預設語言，沒寫時是 `en`。
-- 各種能力分開運作：裝置當掉時排法照常使用，反過來也一樣。
+- 各種能力分開運作：裝置當掉時排法與樣式照常使用，反過來也一樣。
 - 在「設定 → 加入插件」加入時，整個資料夾會複製到 SoundFader 的插件區，不能包含連結；更新時要先停用，再重新加入。
 - 不要在插件資料夾裡寫入檔案。任何檔案改變後，SoundFader 會停用插件，要使用者重新同意。
   - 設定頁放不下的資料，存到 `%APPDATA%` 的其他資料夾。

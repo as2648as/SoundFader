@@ -3,7 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, test } from 'vitest'
-import { checkLayouts, type Finding } from './check-plugin.ts'
+import { checkLayouts } from './check-plugin.ts'
+import type { Finding } from './check-styles.ts'
 
 const root = path.dirname(import.meta.dirname)
 

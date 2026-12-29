@@ -307,6 +307,34 @@ test.describe('插件', () => {
     await expect(pane.locator('.layouts')).toHaveCount(0)
   })
 
+  test('插件頁的樣式_列出它提供的並標示使用中，選項和外觀頁改的是同一份設定', async ({ page, panel }) => {
+    await openSettings(page, '基本樣式')
+    const pane = page.getByRole('tabpanel')
+    await expect(pane).toContainText('內建 · 樣式')
+    const styles = pane.getByRole('group', { name: '推桿樣式' })
+    await expect(styles.getByRole('button')).toHaveText(['音量表在內', '分開', '音量表為主', '旋鈕'])
+    await expect(styles.getByRole('button', { name: '音量表在內' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(pane.getByRole('group', { name: '推桿帽' })).toBeVisible()
+    await styles.getByRole('button', { name: '旋鈕' }).click()
+    await expect(pane.getByRole('group', { name: '推桿帽' })).toHaveCount(0)
+    await pane.getByRole('group', { name: '狀態特效' }).getByRole('button', { name: '關' }).click()
+    await expect(pane).toContainText('過載時只有音量表變紅。')
+    await page.getByRole('tab', { name: '外觀' }).click()
+    await expect(pane.getByRole('button', { name: '旋鈕' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(pane.getByRole('group', { name: '狀態特效' }).getByRole('button', { name: '關' })).toHaveAttribute('aria-pressed', 'true')
+
+    // 停用後推桿改用備用的樣式，仍然可以操作；設定保留
+    await page.getByRole('tab', { name: '基本樣式' }).click()
+    await pane.getByLabel('啟用').click()
+    await expect(styles).toHaveCount(0)
+    await page.getByRole('tab', { name: '外觀' }).click()
+    await expect(pane).toContainText('目前沒有可用的樣式')
+    await page.keyboard.press('Escape')
+    await panel.slider('f1').press('ArrowUp')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+    expect((await settingsOf(page)).style).toBe('soundfader.styles/knob')
+  })
+
   for (const [code, reason] of [
     ['invalidParams', '這個資料夾不是插件'],
     ['unsupported', '版本不相容'],

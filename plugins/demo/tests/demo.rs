@@ -35,7 +35,9 @@ fn plugin_folder(test: &str, id: &str) -> PathBuf {
         let locale = locale.unwrap();
         fs::copy(locale.path(), dir.join("locales").join(locale.file_name())).unwrap();
     }
-    fs::write(dir.join("layouts.js"), "export default []").unwrap();
+    for file in ["layouts.js", "styles.js"] {
+        fs::write(dir.join(file), "export default []").unwrap();
+    }
     let manifest = fs::read_to_string(source.join("plugin.json")).unwrap();
     fs::write(
         dir.join("plugin.json"),

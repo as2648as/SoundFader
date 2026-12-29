@@ -4,7 +4,7 @@ import type { LayoutPlugin } from '../ui/layout-plugins/api.ts'
 import { CHECKS } from '../ui/layout-plugins/conformance.ts'
 import { readLayouts } from '../ui/layout-plugins/read.ts'
 import { timed } from '../ui/layout/arranging.ts'
-import type { Finding } from './check-plugin.ts'
+import type { Finding } from './check-styles.ts'
 
 export interface Start {
   plugin: string

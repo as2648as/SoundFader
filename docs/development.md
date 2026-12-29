@@ -62,14 +62,16 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 
 ## 插件
 
-插件是一個資料夾，可以提供裝置、總覽的排法，或兩種都有，格式見[插件開發](plugin-development.md)：
+插件是一個資料夾，可以提供裝置、總覽的排法與推桿的樣式，一種以上，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
 - 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種總覽排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
+- 樣式是打包後的 Svelte 元件，寫法見[寫一種推桿樣式](style-plugins.md)。內建的在 `plugins/styles/`，載入方式和排法相同，主程式自己也只有一種備用樣式。
 
 ```sh
 pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/
-pnpm check:plugin target/plugins/demo    # 檢查插件是否符合協定，以及排法是否正確
+pnpm check:plugin target/plugins/demo    # 檢查插件是否符合協定，以及排法與樣式是否正確
+pnpm build:styles <插件資料夾>    # 打包別的地方的樣式插件
 pnpm schema               # 修改協定後，更新 docs/plugin-protocol.schema.json
 ```
 
@@ -155,16 +157,17 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `crates/sf-host/` | 插件管理員 |
 | `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
 | `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
-| `plugins/demo/` | 範例插件，同時提供裝置與排法，也是測試用的假軟體 |
+| `plugins/demo/` | 範例插件，同時提供裝置、排法與樣式，也是測試用的假軟體 |
 | `plugins/layouts/` | 內建的總覽排法 |
+| `plugins/styles/` | 內建的推桿樣式 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 是排法的接口與合格測試 |
+| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 與 `ui/style-plugins/` 是排法與樣式的接口與合格測試 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |
 | `.github/` | GitHub Actions 的檢查與發布 |
-| `docs/` | 插件與排法的開發說明、協定參考，以及提供給 AI 的說明 |
+| `docs/` | 插件、排法與樣式的開發說明、協定參考，以及提供給 AI 的說明 |

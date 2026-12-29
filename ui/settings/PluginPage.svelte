@@ -11,6 +11,7 @@
   import HiddenList from './HiddenList.svelte'
   import InfoRows from './InfoRows.svelte'
   import PluginOptions from './PluginOptions.svelte'
+  import StyleChoices from './StyleChoices.svelte'
 
   let { panel, plugin }: { panel: Panel; plugin: Plugin } = $props()
 
@@ -33,7 +34,7 @@
 
   const { say } = $derived(panel)
   const name = $derived(say(plugin.name))
-  /** 裝置的狀態；只有排法的插件沒有連線狀態。 */
+  /** 裝置的狀態；只有排法或樣式的插件沒有連線狀態。 */
   const phase = $derived(!plugin.enabled || plugin.state === 'active' || !hasDevice(plugin) ? 'disabled' : plugin.state)
   const about = $derived(
     [
@@ -50,6 +51,7 @@
   )
   const layouts = $derived(panel.layoutsOf(plugin.id))
   const { layout } = $derived(panel)
+  const styles = $derived(panel.stylesOf(plugin.id))
   const status = $derived(plugin.info.filter((section) => section.title === null))
   const lists = $derived(plugin.info.filter((section) => section.title !== null))
 
@@ -129,6 +131,7 @@
         onoption={panel.setLayoutOption}
       />
     {/if}
+    {#if styles.length > 0}<StyleChoices {panel} {styles} />{/if}
   {/if}
   <HiddenList items={hiddenItems(panel, plugin.id)} />
   {#if plugin.enabled}

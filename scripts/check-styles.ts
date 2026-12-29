@@ -34,7 +34,7 @@ export async function checkStyles(page: Page, plugin: string, code: string | nul
       findings.push({ name, problems: problems ?? [`超過 ${stuckMs / 1000} 秒沒有結果，可能是無窮迴圈`] })
       return problems !== null
     } catch (error) {
-      findings.push({ name, problems: [String(error).split('\n')[0]] })
+      findings.push({ name, problems: [String(error).split('\n')[0].replace(/^(Error: )?page\.evaluate: (Error: )?/, '')] })
       return true
     } finally {
       clearTimeout(timer)

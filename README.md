@@ -20,7 +20,7 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 - Custom buttons that run several actions at once, with press, toggle, hold and multi-option modes
 - Scenes that save the current volumes and mutes and apply them again later
 - Two-way sync with Matrix and Windows: faders update when a volume is changed elsewhere
-- Configurable fader order, names, colors and icons, and window background
+- Configurable fader styles, order, names, colors and icons, and window background; each fader can use a different style
 - Support for other software through plugins
 - AI tool access over MCP: AI can propose layout and button changes, which are applied after user approval
 - Interface languages: Traditional Chinese, Simplified Chinese, Japanese, English
@@ -51,17 +51,17 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Scroll over a fader | Adjusts by 1 dB per step, or 0.5 dB while holding Shift |
 | Double-click a fader | Resets to 0 dB |
 | Click the volume value | Enters an exact value |
-| Right-click a fader | Opens a menu with the output device and other options |
+| Right-click a fader | Opens a menu with the output device, fader style and other options |
 | Click a group title | Collapses or expands the group in the overview |
 
 Closing the window keeps the app running in the system tray. This can be changed in Settings > General.
 
 ### Plugins
 
-Plugins can add support for other software and devices, or new overview layouts. Select the plugin's folder in Settings > Add plugin, then enable it.
+Plugins can add support for other software and devices, new overview layouts, or new fader styles. Select the plugin's folder in Settings > Add plugin, then enable it.
 
 > [!WARNING]
-> Device plugins are separate programs with the same permissions as any other program. Layout plugins run inside the SoundFader window with the same permissions as SoundFader. SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
+> Device plugins are separate programs with the same permissions as any other program. Layout and style plugins run inside the SoundFader window with the same permissions as SoundFader. SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
 
 ### AI tools
 
@@ -93,15 +93,16 @@ pnpm check    # run all checks
 - [Development guide](docs/development.md): required tools, building, testing and releasing
 - [Plugin development](docs/plugin-development.md): device plugins in any programming language; example in [plugins/demo](plugins/demo/)
 - [Overview layout development](docs/layout-plugins.md): JavaScript or TypeScript
+- [Fader style development](docs/style-plugins.md): Svelte
 - [AI guide](docs/ai-guide.md): operations available to AI tools
 
 ### Architecture
 
-<p align="center"><img src="docs/images/architecture.svg" width="700" alt="Architecture diagram: the window and AI tools both go through the control API to the core, which controls Windows audio and Matrix through the plugin host and device plugins; layout plugins run inside the window"></p>
+<p align="center"><img src="docs/images/architecture.svg" width="700" alt="Architecture diagram: the window and AI tools both go through the control API to the core, which controls Windows audio and Matrix through the plugin host and device plugins; layout and style plugins run inside the window"></p>
 
 - The window and AI tools both operate through the control API, which handles permission checks and undo in one place.
 - The core contains no software-specific logic. Supporting new software only requires a device plugin.
-- Device plugins are separate programs, so a crash does not affect the main app. Layout plugins run inside the window.
+- Device plugins are separate programs, so a crash does not affect the main app. Layout and style plugins run inside the window.
 
 ## License
 

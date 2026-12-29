@@ -1,11 +1,14 @@
 /** 樣式的合格測試：沒有問題的都要通過，壞掉的一定要說出原因，寫插件的人才知道要改哪裡。 */
 import { expect, test } from '@playwright/test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildStyles } from '../../scripts/build-plugin.ts'
 import { checkStyles, type Finding } from '../../scripts/check-styles.ts'
 import { plainStyle, styleModule } from './fake-styles.ts'
 
 const ID = 'com.example.styles'
+const root = path.join(import.meta.dirname, '../..')
 const problemsOf = (findings: Finding[]) => findings.flatMap(({ name, problems }) => problems.map((problem) => `${name}：${problem}`))
 
 test.describe.configure({ timeout: 120_000 })
@@ -19,6 +22,25 @@ test('主程式的備用樣式_全部通過', async ({ page }) => {
 test('內建樣式_全部通過', async ({ page }) => {
   const code = await buildStyles(path.join(import.meta.dirname, '../../plugins/styles'), 'styles.js')
   expect(problemsOf(await checkStyles(page, 'soundfader.styles', code))).toEqual([])
+})
+
+test('範例插件的樣式_全部通過', async ({ page }) => {
+  const code = await buildStyles(path.join(root, 'plugins/demo'), 'styles.js')
+  expect(problemsOf(await checkStyles(page, 'soundfader.demo', code))).toEqual([])
+})
+
+test('文件的範例_照步驟存成檔案並打包後通過檢查', async ({ page }) => {
+  const text = readFileSync(path.join(root, 'docs/style-plugins.md'), 'utf8')
+  const example = (language: string) =>
+    new RegExp(`^ *\`\`\`${language}\\r?\\n([\\s\\S]*?)^ *\`\`\``, 'm').exec(text)![1].replaceAll('<SoundFader 原始碼>', root.replaceAll('\\', '/'))
+  const dir = mkdtempSync(path.join(tmpdir(), 'soundfader-docs-'))
+  try {
+    writeFileSync(path.join(dir, 'Simple.svelte'), example('svelte'))
+    writeFileSync(path.join(dir, 'styles.ts'), example('ts'))
+    expect(problemsOf(await checkStyles(page, ID, await buildStyles(dir, 'styles.js')))).toEqual([])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('用 Svelte 寫的樣式_只有會拋出錯誤的選項不合格', async ({ page }) => {

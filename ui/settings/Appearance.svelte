@@ -3,15 +3,14 @@
   import Segmented from '../components/base/Segmented.svelte'
   import SwitchRow from '../components/base/SwitchRow.svelte'
   import OutputPosition from '../components/OutputPosition.svelte'
-  import { locale, t, type MessageKey } from '../i18n/index.svelte.ts'
-  import { textOf } from '../layout/arranging.ts'
+  import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import type { SettingsChange } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import Background from './Background.svelte'
   import { EFFECTS } from '../style-plugins/kit/effects.ts'
   import FaderPreview from './FaderPreview.svelte'
-  import StyleOptions from './StyleOptions.svelte'
+  import StyleChoices from './StyleChoices.svelte'
 
   let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
@@ -19,11 +18,6 @@
   const update = (change: SettingsChange) => panel.updateSettings(change)
 
   const ACCENTS = ['#35e0c2', '#58a6ff', '#a78bfa', '#ff7ad9', '#ffb454', '#8fd14f']
-  /** 樣式超過這個數量時，並排的按鈕放不下。 */
-  const MOST_BUTTONS = 5
-
-  const { style } = $derived(panel)
-  const styles = $derived(panel.styles.map(({ id, name }) => ({ value: id, label: textOf(name, locale.current) })))
 
   /** 特效只有靜音與過載時看得出差別，改了就切過去。 */
   let overloaded = $state(false)
@@ -74,24 +68,12 @@
       checked={settings.soloButton}
       onchange={(soloButton) => update({ soloButton })}
     />
-    <h3>{t('faderStyle')}</h3>
-    {#if styles.length === 0}
-      <small class="note">{t('noStyles')}</small>
-    {:else if styles.length <= MOST_BUTTONS}
-      <Segmented label={t('faderStyle')} options={styles} value={style.id} onchange={panel.chooseStyle} />
+    {#if panel.styles.length > 0}
+      <StyleChoices {panel} styles={panel.styles} onoption={(key) => (overloaded ||= key === EFFECTS.key)} />
     {:else}
-      <select aria-label={t('faderStyle')} value={style.id} onchange={(event) => panel.chooseStyle(event.currentTarget.value)}>
-        {#each styles as { value, label } (value)}<option {value}>{label}</option>{/each}
-      </select>
+      <h3>{t('faderStyle')}</h3>
+      <small class="note">{t('noStyles')}</small>
     {/if}
-    <StyleOptions
-      {style}
-      options={panel.styleOptionsOf(style)}
-      onoption={(key, value) => {
-        if (key === EFFECTS.key) overloaded = true
-        panel.setStyleOption(key, value)
-      }}
-    />
   </div>
   <FaderPreview {panel} bind:overloaded />
 </div>
