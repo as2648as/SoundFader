@@ -46,15 +46,17 @@ export class Glide {
   play(before: Map<string, Spot> | null, elements: Map<string, HTMLElement>, boxes: Record<string, Box>, skipped?: string) {
     // 先全部量完再開始播放，才不會反覆重新排版
     const cards = [...elements].map(([id, card]) => {
-      const content = card.querySelector<HTMLElement>(':scope > .group')!
+      const content = card.querySelector<HTMLElement>(':scope > .faders')!
+      const group = content.querySelector<HTMLElement>(':scope > .group')!
       const channels = channelsIn(card).map((element) => ({ element, id: element.dataset.channel!, left: element.offsetLeft }))
-      return { id, card, box: boxes[id], content, width: content.offsetWidth, height: content.offsetHeight, channels }
+      const scrolls = group.scrollWidth > group.clientWidth
+      return { id, card, box: boxes[id], content, group, scrolls, width: content.offsetWidth, height: content.offsetHeight, channels }
     })
     this.#last = new Map(
       cards.map(({ id, box: { form }, channels }) => [id, { form, channels: new Map(channels.map((one) => [one.id, one.left])) }]),
     )
     if (!before) return
-    for (const { id, card, box, content, width, height, channels } of cards) {
+    for (const { id, card, box, content, group, scrolls, width, height, channels } of cards) {
       if (id === skipped) continue
       const was = before.get(id)
       if (!was || was.form !== box.form) {
@@ -82,7 +84,11 @@ export class Glide {
         const from = was.channels.get(channel)
         if (from === undefined) this.#run(appear(element))
         else if (box.form === 'strips' && Math.abs(from - left) > 0.5) {
-          this.#run(element.animate([{ translate: `${from - left}px 0px` }, { translate: '0px 0px' }], MOVE))
+          // 平移中的推桿會暫時超出範圍；本來就放得下時不能捲動，才不會冒出捲軸把推桿壓矮
+          if (!scrolls) group.style.overflowX = 'clip'
+          this.#run(element.animate([{ translate: `${from - left}px 0px` }, { translate: '0px 0px' }], MOVE), () => {
+            group.style.overflowX = ''
+          })
         }
       }
     }

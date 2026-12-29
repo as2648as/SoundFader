@@ -316,15 +316,17 @@
         ontoggle={() => panel.toggleFolded(group.id)}
         edit={editor.active ? titleEdit(group, form === 'strips') : undefined}
       />
-      <OutputGroup
-        {group}
-        channels={shown}
-        direction={form === 'strips' ? 'vertical' : 'horizontal'}
-        look={settings}
-        events={channelEvents}
-        place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
-        fixed={form === 'strips' ? fixed.strips : fixed.rows}
-      />
+      <div class="faders">
+        <OutputGroup
+          {group}
+          channels={shown}
+          direction={form === 'strips' ? 'vertical' : 'horizontal'}
+          look={settings}
+          events={channelEvents}
+          place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
+          fixed={form === 'strips' ? fixed.strips : fixed.rows}
+        />
+      </div>
       {#if edit.resize && !group.hidden}
         <span
           class="handle"
@@ -399,11 +401,6 @@
     border-radius: 9px;
     background: var(--panel);
 
-    > :global(.group) {
-      flex: 1 1 auto;
-      min-height: 0;
-    }
-
     &.hidden {
       border-style: dashed;
 
@@ -415,6 +412,20 @@
     /* 外框移動時，內容維持最後的大小，超出的部分先不顯示 */
     &:global([data-gliding]) {
       overflow: clip;
+    }
+  }
+
+  /* 寬度和外框裡面相同；外框移動時維持最後的寬度，推桿才不會因為外框經過某個寬度而改變 */
+  .faders {
+    container: card / inline-size;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+
+    > :global(.group) {
+      flex: 1 1 auto;
+      min-height: 0;
     }
   }
 
@@ -436,15 +447,14 @@
 
   /* 橫向：每一列平均分到多出來的高度；排法給的高度較矮時在卡片裡捲動 */
   .rows {
-    > :global(.group) {
+    > .faders > :global(.group) {
       display: flex;
       flex-direction: column;
     }
 
-    &:global([data-short]) > :global(.group) {
+    &:global([data-short]) > .faders > :global(.group) {
       overflow: hidden auto;
     }
-
   }
 
   /* 每一列都一起拉高，但不超過這個高度；樣式本來就比較高的不縮小 */
