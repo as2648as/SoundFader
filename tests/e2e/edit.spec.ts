@@ -216,6 +216,17 @@ test.describe('推桿與總推桿', () => {
     await expect(inspector.getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('通話')
   })
 
+  test('新增推桿_先選輸出再選來源，換輸出才清掉已選的來源', async ({ panel, page }) => {
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    const inspector = panel.inspector()
+    await expect(inspector.getByRole('heading', { level: 3 })).toHaveText([/^1\. 要調整哪個輸出/, /^2\. 要控制哪個聲音/, /^3\. 名稱/])
+    await inspector.getByRole('button', { name: '虛擬麥克風' }).click()
+    await inspector.getByRole('button', { name: 'Chat' }).click()
+    await expect(inspector.getByRole('button', { name: '加入' })).toBeEnabled()
+    await inspector.getByRole('button', { name: '手機' }).click()
+    await expect(inspector.getByRole('button', { name: '加入' })).toBeDisabled()
+  })
+
   test('新增時只選一邊的聲道_照選擇接上', async ({ panel, page }) => {
     await page.getByRole('button', { name: '新增推桿' }).click()
     const inspector = panel.inspector()

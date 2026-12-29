@@ -47,9 +47,6 @@
 </script>
 
 {#if group}
-  <Section title={t('chooseSource')} note={t('chooseSourceHint')}>
-    <SourcePicker {editor} {group} {routes} onchange={(to) => (routes = to)} />
-  </Section>
   <Section title={t('chooseTarget')}>
     <div class="tiles">
       {#each groups as { id } (id)}
@@ -58,6 +55,9 @@
         </button>
       {/each}
     </div>
+  </Section>
+  <Section title={t('chooseSource')} note={t('chooseSourceHint')}>
+    <SourcePicker {editor} {group} {routes} onchange={(to) => (routes = to)} />
   </Section>
   <Section title={t('chooseName')}>
     <TextInput label={t('chooseName')} value={name} placeholder={names || t('optional')} oninput={(to) => (name = to)} />
