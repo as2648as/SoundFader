@@ -29,13 +29,14 @@
   })
 
   let region: HTMLElement
-  let inspector: HTMLElement
+  let inspector = $state<HTMLElement>()
 
   /** 側欄只有一個，跟著排法移到它指定的地方；換排法時正在填的內容不會不見。 */
   function placeInspector(element: HTMLElement) {
-    element.append(inspector)
+    const placed = inspector!
+    element.append(placed)
     return () => {
-      if (inspector.parentElement === element || !inspector.isConnected) region.append(inspector)
+      if (placed.parentElement === element || !placed.isConnected) region.append(placed)
     }
   }
 </script>
@@ -44,8 +45,8 @@
 
 <div class="region" data-region data-workspace bind:this={region}>
   {#if 'mount' in layout}
-    <!-- 還沒準備好時馬上就會完成，先不要閃過別種排法 -->
-    {#if !panel.layoutPending}
+    <!-- 還沒準備好時馬上就會完成，先不要閃過別種排法。側欄先出現，排法才拿得到它 -->
+    {#if !panel.layoutPending && inspector}
       {#key layout}
         <ViewStage {panel} view={layout} {events} {popups} {placeInspector} onproblem={onlayoutproblem} />
       {/key}

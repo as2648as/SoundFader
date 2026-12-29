@@ -321,6 +321,33 @@ test('編輯到一半換排法_側欄正在填的內容還在', async ({ panel, 
   }
 })
 
+for (const [from, leave] of [
+  ['開設定再回來', async (page: Page) => {
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('button', { name: '返回' }).click()
+  }],
+  ['第一次開啟完成後', async (page: Page) => {
+    await page.evaluate(() => window.fakeCore.startSetup())
+    await page.getByRole('button', { name: '下一步' }).click()
+    await page.getByRole('button', { name: '先不建立' }).click()
+    await page.getByRole('button', { name: '略過' }).click()
+  }],
+] as const) {
+  test(`${from}_主畫面沒有多出內容，側欄開在排法指定的地方`, async ({ panel, page }) => {
+    await leave(page)
+    await panel.startEditing()
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    await expect(stage(page).getByRole('complementary')).toBeVisible()
+    const stray = () =>
+      page.locator('[data-region]').evaluate((region) => {
+        const all = [region, ...region.querySelectorAll('[data-stage], [data-workspace]')]
+        return all.flatMap((one) => [...one.childNodes]).flatMap((node) => (node.nodeType === Node.TEXT_NODE ? (node.textContent ?? '').trim() : ''))
+          .filter(Boolean)
+      })
+    expect(await stray()).toEqual([])
+  })
+}
+
 test.describe('從別的地方叫出來', () => {
   test('從訊息跳到推桿_先請排法顯示；做不到時改用單一輸出', async ({ panel, page }) => {
     await page.addInitScript(() => {
