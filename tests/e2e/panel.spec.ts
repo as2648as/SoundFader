@@ -44,6 +44,41 @@ test.describe('推桿', () => {
     await expect(panel.level('f1')).toHaveValue('-40.0')
   })
 
+  for (const [name, remove] of [
+    ['收合群組', () => window.fakeCore.request('group.update', { id: 'dac', folded: true })],
+    ['換到只顯示別組的排法', () => {
+      window.panel.selectGroup('win')
+      window.useView('single')
+    }],
+  ] as const) {
+    test(`拖曳中${name}_結束拖曳，之後照常更新`, async ({ panel, page }) => {
+      await page.evaluate(() => window.useView('overview'))
+      const heldBy = async () => (await panel.core()).faders.f1.heldBy
+      const move = await panel.grab('f1')
+      await move(0, -20)
+      expect(await heldBy()).toBe('window')
+      const held = Number(await panel.level('f1').inputValue())
+      const slider = (await panel.slider('f1').elementHandle())!
+      await page.evaluate(remove as () => void)
+      await expect.poll(() => slider.evaluate(({ isConnected }) => isConnected)).toBe(false)
+      await expect.poll(heldBy).toBeNull()
+      expect(await panel.coreLevel('f1')).toBe(held)
+      await page.evaluate(() => window.fakeCore.changeElsewhere('f1', -30))
+      await page.evaluate(() => {
+        window.useView('overview')
+        void window.fakeCore.request('group.update', { id: 'dac', folded: false })
+      })
+      await expect(panel.level('f1')).toHaveValue('-30.0')
+      await page.mouse.up()
+    })
+  }
+
+  test('按住方向鍵_連續調整', async ({ panel, page }) => {
+    await panel.slider('f1').focus()
+    await holdKey(page, 'ArrowUp')
+    await expect(panel.level('f1')).toHaveValue('-8.0')
+  })
+
   for (const [key, value] of [
     ['ArrowUp', '-11.0'],
     ['ArrowLeft', '-13.0'],

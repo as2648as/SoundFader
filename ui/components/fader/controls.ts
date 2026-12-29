@@ -169,8 +169,9 @@ export class StyleControls {
     events.level(channel.id, clampDb(db, channel.maxDb))
   }
 
-  #fader: Setup = (element, on) => {
-    let drag: { last: number; position: number; length: number } | null = null
+  #fader: Setup = (element, on, signal) => {
+    /** 移除時不能再讀取狀態，而且結束的要是同一支推桿，所以開始時就記下來。 */
+    let drag: { id: string; events: ChannelEvents; last: number; position: number; length: number } | null = null
     const fromWheel = new FaderWheel()
     const stepOf = ({ shiftKey }: { shiftKey: boolean }) => (shiftKey ? this.#state().fineStep : this.#state().step)
     const nudge = (db: number) => this.#set(Math.max(MIN_DB, this.#db) + db)
@@ -187,7 +188,7 @@ export class StyleControls {
     on('pointerdown', (event) => {
       if (event.button !== 0 || isDisabled()) return
       const { channel, events, horizontal } = this.#state()
-      drag = { last: along(event), position: positionOf(this.#db), length: travelOf(element, horizontal) }
+      drag = { id: channel.id, events, last: along(event), position: positionOf(this.#db), length: travelOf(element, horizontal) }
       element.setPointerCapture(event.pointerId)
       element.focus({ preventScroll: true })
       event.preventDefault()
@@ -201,18 +202,19 @@ export class StyleControls {
       drag.last = at
       if (moved === 0) return
       drag.position = Math.min(1, Math.max(0, drag.position + moved))
-      this.#set(dbAt(drag.position))
+      drag.events.level(drag.id, clampDb(dbAt(drag.position), this.#state().channel.maxDb))
     })
     const end = () => {
       if (!drag) return
+      const { id, events } = drag
       drag = null
       this.#report.dragging(false)
-      const { channel, events } = this.#state()
-      events.hold(channel.id, false)
+      events.hold(id, false)
     }
     on('pointerup', end)
     on('pointercancel', end)
     on('lostpointercapture', end)
+    signal.addEventListener('abort', end)
     on('dblclick', () => !isDisabled() && this.#set(0))
     on('keydown', (event) => {
       if (isDisabled() || event.ctrlKey || event.altKey || event.metaKey) return
