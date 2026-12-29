@@ -158,6 +158,8 @@ export interface Result {
   locked?: Text
   /** 把群組分成幾區，外框與標題由主程式畫。 */
   sections?: Section[]
+  /** 在刻意空著的地方畫一段說明，例如全部折疊時告訴使用者怎麼展開；不需要時不寫。 */
+  note?: Note
 }
 
 /** 上方 28px 是標題，群組放在標題下面；每個群組要完全在區塊裡面或完全在外面。 */
@@ -165,6 +167,13 @@ export interface Section extends Size {
   /** 在同一個結果裡不重複。 */
   id: string
   title: Text
+  x: number
+  y: number
+}
+
+/** 置中的淡色文字，放不下時換行。沒有外框，也不能點；不可以和群組或區塊重疊。 */
+export interface Note extends Size {
+  text: Text
   x: number
   y: number
 }

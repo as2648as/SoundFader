@@ -75,6 +75,30 @@ test.each<[string, unknown, RegExp]>([
   expect(() => runArrange(plugin({ ...apart, sections }), input)).toThrow(reason)
 })
 
+const note = (change = {}) => ({ text: { en: 'Pick a group' }, x: 210, y: 0, width: 290, height: 170, ...change })
+const noted = { ...apart, sections: [zone('live')] }
+
+test('說明_在群組與區塊以外的地方，可以使用', () => {
+  const result = { ...noted, note: note() }
+  expect(runArrange(plugin(result), input)).toEqual(result)
+})
+
+test.each<[string, unknown, RegExp]>([
+  ['沒有英文', note({ text: { 'zh-TW': '點群組' } }), /英文/],
+  ['是 null', null, /英文/],
+  ['不是數字', note({ y: NaN }), /不是數字/],
+  ['沒有高度', note({ height: 0 }), /大於 0/],
+  ['寬度是負的', note({ width: -10 }), /大於 0/],
+  ['超出左邊', note({ x: -5, y: 130, width: 40, height: 30 }), /超出區域/],
+  ['超出上面', note({ y: -5 }), /超出區域/],
+  ['超出右邊', note({ width: 291 }), /超出區域/],
+  ['超出整體高度', note({ height: 271 }), /超出整體高度/],
+  ['和群組重疊', note({ x: 190, y: 160, height: 100 }), /note 和 b 重疊/],
+  ['和區塊重疊', note({ x: 0, width: 100, height: 20 }), /note 和區塊 live 重疊/],
+])('說明%s_不使用', (_case, wrong, reason) => {
+  expect(() => runArrange(plugin({ ...noted, note: wrong }), input)).toThrow(reason)
+})
+
 test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折疊的不附', () => {
   const faders = ['x', 'y', 'm'].map((id) => ({ id, master: id === 'm' }) as Fader)
   const groups = [true, false].map((folded) => ({ id: folded ? 'shut' : 'open', folded, faders, data: null }))

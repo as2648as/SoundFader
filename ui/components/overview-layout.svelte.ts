@@ -58,6 +58,8 @@ export class OverviewLayout {
   locked = $state.raw<Result['locked']>()
   /** 區塊的外框，以及裡面有哪些群組。 */
   sections = $state.raw<(Section & { groups: string[] })[]>([])
+  /** 畫在空著的地方的說明。 */
+  note = $state.raw<Result['note']>()
   placed: Placed | null = null
   #wanted: () => Wanted
   #on: Events
@@ -174,6 +176,7 @@ export class OverviewLayout {
       ...section,
       groups: Object.keys(shown.boxes).filter((id) => isInSection(shown.boxes[id], section)),
     }))
+    this.note = shown.note
     this.placed = { plugin, input: inputs[0], result: shown }
     return boxes
   }

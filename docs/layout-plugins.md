@@ -5,7 +5,7 @@
 - 內容索引：
   - 「建立、檢查與加入」：從空的資料夾到在 SoundFader 裡使用。
   - 「排法的欄位」至「結果的規則」：接口與排列計算。
-  - 「挑選推桿」「分區」：選填的能力。
+  - 「挑選推桿」「分區」「說明文字」：選填的能力。
   - 編輯、折疊、自己的動作、保存與測試見[編輯總覽排法](layout-plugins-editing.md)。
   - 讓使用者自由擺放與縮放，見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。
 
@@ -85,7 +85,7 @@
 | `LayoutPlugin` | 整個排法。寫成 `const stack: LayoutPlugin = { … }` 時，`arrange` 與 `change` 的參數會自動有型別 |
 | `Input`、`Group`、`Fader`、`Sizes`、`Form`、`Direction` | `arrange` 與 `change` 傳入的內容 |
 | `SelectInput` | `select` 傳入的內容 |
-| `Result`、`Box`、`Section` | `arrange` 的結果 |
+| `Result`、`Box`、`Section`、`Note` | `arrange` 的結果 |
 | `Action`、`Change` | `change` 收到的動作與傳回的內容 |
 | `Text` | 多語言的文字 |
 | `Json` | `data` 與 `shared` 的內容，讀取前要自行檢查 |
@@ -235,13 +235,29 @@ sections: [{ id: 'live', title: { en: 'Live', 'zh-TW': '直播' }, x: 0, y: 0, w
 - 每個群組要完全在一個區塊的標題下面，或完全在所有區塊外面。區塊之間不重疊，也不超出區域與 `height`。
 - 按 Tab 移動焦點仍依輸出的順序，不依區塊的順序。
 
+### 說明文字
+
+排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如折疊的群組都在左側，沒有展開的群組可以放在右邊：
+
+```js
+note: { text: { en: 'Click a group on the left to open it here', 'zh-TW': '點左側的群組，展開到這裡' }, x: 240, y: 0, width: 460, height: 650 }
+```
+
+- 主程式在這個區域的正中央畫一段淡色文字，放不下時換行。沒有外框與背景，不能點，也不會成為焦點；螢幕閱讀器讀得到。
+- `text` 至少要有英文，沒寫的語言改用英文。
+- 寬高要大於 0，不超出區域與 `height`，也不和群組或區塊重疊。
+- 排法量不到文字的大小，所以區域要留得比文字大：字級是 14px，一行高 21px。放不下時就不要寫。
+- 內容比畫面高時會捲動。要一開始就看得到，就放在 `area.height` 以內。
+- 不要改用沒有群組的 `sections`：它有外框與標題，看起來像空的群組。
+- 不能移動與縮放的原因用 `locked`，見[編輯總覽排法](layout-plugins-editing.md) 的「目前不能移動與縮放」。
+
 ### 結果的規則
 
 - `boxes` 要有每個群組，不能多也不能少。
 - 不重疊，不超出左右邊界，也不高過 `height`。
 - 寬高不小於 `min`。區域比 `min.width` 還窄時，寬度可以縮到區域的寬度。
 - 數字都是有限的。
-- 有 `sections` 時，符合「分區」的規則。
+- 有 `sections` 時，符合「分區」的規則；有 `note` 時，符合「說明文字」的規則。
 
 結果不符合、拋出錯誤，或 `select`、`arrange` 其中一次超過 500 毫秒時，主程式改用自己的備用排法顯示並提示一次。使用者的設定與排法存的內容都不會改變。算太久的排法在重新載入畫面前不再執行。
 

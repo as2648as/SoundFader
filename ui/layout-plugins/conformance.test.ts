@@ -34,6 +34,7 @@ test.each<[string, Partial<LayoutPlugin>, string]>([
   ['折疊後排不出來', { edit: { toggle: true }, change: (_, action) => ({ folded: { [(action as { id: string }).id]: true } }), arrange: (input) => { if (input.groups.some(({ folded }) => folded)) throw new Error('折疊壞掉'); return FALLBACK_LAYOUT.arrange(input) } }, '"toggle"'],
   ['動作拋出錯誤', { actions: [{ key: 'pin', label: { en: 'Pin' }, scope: 'group' }], change: () => { throw new Error('動作壞掉') } }, '動作壞掉'],
   ['蓋到區塊的標題', { arrange: (input) => { const result = FALLBACK_LAYOUT.arrange(input); return { ...result, height: result.height + 28, sections: [{ id: 'all', title: { en: 'All' }, x: 0, y: 0, width: input.area.width, height: result.height + 28 }] } } }, '標題'],
+  ['說明蓋到群組', { arrange: (input) => { const result = FALLBACK_LAYOUT.arrange(input); return { ...result, note: { text: { en: 'Empty' }, x: 0, y: 0, width: input.area.width, height: Math.max(1, result.height) } } } }, 'note 和 g0 重疊'],
   ['看不懂存的內容', { arrange: (input) => { if (input.shared !== null) throw new Error('壞掉'); return FALLBACK_LAYOUT.arrange(input) } }, '壞掉'],
 ])('%s_檢查列出原因', (_, change, reason) => {
   const plugin = { ...FALLBACK_LAYOUT, ...change }

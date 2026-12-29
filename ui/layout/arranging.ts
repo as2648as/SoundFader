@@ -1,5 +1,5 @@
 /** 總覽的主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, Box, Change, Input, Json, LayoutPlugin, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
+import type { Action, Box, Change, Input, Json, LayoutPlugin, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
 import { defaultShown } from './group-faders.ts'
 import { formsOf, type Content } from './group-size.ts'
 
@@ -90,7 +90,7 @@ export function prepare(
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */
-export function problemOf({ area, groups }: Input, { height, boxes, sections = [], locked }: Result): string | null {
+export function problemOf({ area, groups }: Input, { height, boxes, sections = [], locked, note }: Result): string | null {
   if (locked !== undefined && !locked?.en) return 'locked 要寫原因，至少要有英文 (en)'
   if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
   if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
@@ -110,7 +110,7 @@ export function problemOf({ area, groups }: Input, { height, boxes, sections = [
     if (other) return `${id} 和 ${other.id} 重疊`
     placed.push({ id, box })
   }
-  return sectionProblem(area, height, sections, placed)
+  return sectionProblem(area, height, sections, placed) ?? (note === undefined ? null : noteProblem(area, height, note, sections, placed))
 }
 
 type Rect = Size & { x: number; y: number }
@@ -147,6 +147,19 @@ function sectionProblem(area: Size, height: number, sections: Section[], placed:
     if (crossing) return `${crossing.id} 蓋到${name} 的標題或外框`
   }
   return null
+}
+
+function noteProblem(area: Size, height: number, note: Note, sections: Section[], placed: { id: string; box: Box }[]): string | null {
+  if (!note?.text?.en) return 'note 的 text 至少要有英文 (en)'
+  const { x, y } = note
+  if (![x, y, note.width, note.height].every(Number.isFinite)) return 'note 的位置或大小不是數字'
+  if (note.width <= 0 || note.height <= 0) return 'note 的寬高要大於 0'
+  if (x < -TOLERANCE || y < -TOLERANCE || x + note.width > area.width + TOLERANCE) return 'note 超出區域'
+  if (y + note.height > height + TOLERANCE) return 'note 超出整體高度'
+  const group = placed.find(({ box }) => overlaps(note, box))
+  if (group) return `note 和 ${group.id} 重疊`
+  const section = sections.find((one) => overlaps(note, one))
+  return section ? `note 和區塊 ${section.id} 重疊` : null
 }
 
 /** 執行排法；結果不正確、拋出錯誤或算太久時會拋出原因。 */

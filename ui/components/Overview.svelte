@@ -253,6 +253,19 @@
       <h2 id="{uid}-{index}" title={name}>{name}</h2>
     </div>
   {/each}
+  {#if layout.note}
+    {const { text, x, y, width, height } = $derived(layout.note)}
+    <p
+      class="note"
+      data-note
+      style:left="{x}px"
+      style:top="{y}px"
+      style:width="{width}px"
+      style:height="{height}px"
+    >
+      {textOf(text, locale.current)}
+    </p>
+  {/if}
   {#each panel.groups as group (group.id)}
     {const { shown, concealed, masterOnly } = $derived(splitFaders(group, panel.picked[group.id]))}
     {const form = $derived(layout.forms[group.id] ?? formFor(direction))}
@@ -447,6 +460,20 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
+
+  .note {
+    position: absolute;
+    display: grid;
+    /* 文字比區域還高時，從第一行開始顯示 */
+    place-content: safe center;
+    margin: 0;
+    padding-inline: 10px;
+    color: var(--dim);
+    text-align: center;
+    overflow: clip;
+    overflow-wrap: anywhere;
+    pointer-events: none;
   }
 
   /* 和群組的動畫一起移動，見 glide.ts */
