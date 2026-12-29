@@ -49,7 +49,7 @@
   .toast {
     position: absolute;
     right: 10px;
-    bottom: 49px;
+    bottom: var(--above-bar);
     z-index: 14;
     display: flex;
     flex-direction: column;

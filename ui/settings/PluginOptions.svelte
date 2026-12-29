@@ -1,6 +1,5 @@
 <script lang="ts">
   import Dialog from '../components/base/Dialog.svelte'
-  import Segmented from '../components/base/Segmented.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import type { FieldGroup, Plugin, SettingValue } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -11,7 +10,6 @@
   type Values = Record<string, SettingValue>
 
   const { say } = $derived(panel)
-  const label = $derived(plugin.summary ? t('showSummary', { name: say(plugin.summary.name) }) : '')
   const inline = $derived(plugin.settings.filter((group) => group.button === null))
   const dialogs = $derived(plugin.settings.filter((group) => group.button !== null))
 
@@ -54,23 +52,8 @@
   }
 </script>
 
-{#if plugin.summary || plugin.settings.length > 0 || plugin.window}
+{#if plugin.settings.length > 0 || plugin.window}
   <h3>{t('options')}</h3>
-  {#if plugin.summary}
-    <div class="summary">
-      <span>{label}</span>
-      <Segmented
-        {label}
-        options={[
-          { value: 'off', label: t('summaryOff') },
-          { value: 'lamp', label: t('summaryLamp') },
-          { value: 'group', label: t('summaryGroup') },
-        ]}
-        value={panel.settings.summaries[plugin.id] ?? 'off'}
-        onchange={(place) => panel.updateSettings({ summaries: { [plugin.id]: place } })}
-      />
-    </div>
-  {/if}
   {#key attempt}
     {#each inline as group, index (index)}
       {#if group.title}<h4>{say(group.title)}</h4>{/if}
@@ -115,14 +98,6 @@
 {/if}
 
 <style>
-  .summary {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 20px;
-  }
-
   h4 {
     margin: 14px 0 0;
     color: var(--dim);

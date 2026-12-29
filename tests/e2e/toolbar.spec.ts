@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { enableExternal } from './fake-layouts.ts'
-import { arranged, expect, openLayouts, painted, test } from './fixtures.ts'
+import { arranged, expect, openLayouts, statusBarProblems, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
 const BUILTIN = ['single', 'pack', 'fill', 'side', 'grid'] as const
@@ -18,35 +18,13 @@ const labels = (page: Page) =>
     all.filter((one) => (one as HTMLElement).offsetWidth > 0).map((one) => one.getAttribute('aria-label') ?? one.textContent!.trim()),
   )
 
-/** 高度改變、放不下、重疊，或看不到目前的排法。 */
-async function problems(page: Page) {
-  await painted(page)
-  return page.locator('footer').evaluate((footer) => {
-    const found: string[] = []
-    const outer = footer.getBoundingClientRect()
-    if (outer.height !== 43) found.push(`高度是 ${outer.height}`)
-    if (footer.scrollWidth > footer.clientWidth) found.push(`多出 ${footer.scrollWidth - footer.clientWidth}px`)
-    const shown = [...footer.querySelectorAll('button, select, input, .lamp, .summary')]
-      .map((one) => ({ name: one.getAttribute('aria-label') ?? one.textContent!.trim(), box: one.getBoundingClientRect() }))
-      .filter(({ box }) => box.width > 0)
-    for (const [index, { name, box }] of shown.entries()) {
-      if (box.left < outer.left || box.right > outer.right || box.top < outer.top || box.bottom > outer.bottom) found.push(`${name} 超出工具列`)
-      const next = shown[index + 1]
-      if (next && next.box.left < box.right - 0.5) found.push(`${name} 和 ${next.name} 重疊`)
-    }
-    const current = footer.querySelectorAll('[data-layout][aria-pressed=true]')
-    if (current.length !== 1 || (current[0] as HTMLElement).offsetWidth === 0) found.push('看不到目前的排法')
-    return found
-  })
-}
-
 test('第一次使用_方向、兩個釘選的排法、排法面板、編輯、設定與訊息依序排列', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 })
   expect(await labels(page)).toEqual(['直向', '橫向', '單一輸出', '填滿空間', '排法與推桿樣式', '編輯版面', '設定', '訊息'])
   await expect(pin(page, '單一輸出')).toHaveAttribute('aria-pressed', 'true')
   await expect(pin(page, '填滿空間')).toHaveAttribute('aria-pressed', 'false')
   await expect(direction(page, '直向')).toHaveAttribute('aria-pressed', 'true')
-  expect(await problems(page)).toEqual([])
+  expect(await statusBarProblems(page)).toEqual([])
 })
 
 test('編輯版面時_推桿對齊放在編輯工具旁邊，離開後收起', async ({ panel, page }) => {
@@ -166,7 +144,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
         await page.evaluate((to) => window.useLayout(to, { direction: 'vertical' }), layout)
         for (const editing of [false, true]) {
           await page.evaluate((to) => (to ? window.panel.editor.enter() : window.panel.editor.leave()), editing)
-          expect(await problems(page), `${width} ${layout} ${editing ? '編輯中' : ''}`).toEqual([])
+          expect(await statusBarProblems(page), `${width} ${layout} ${editing ? '編輯中' : ''}`).toEqual([])
         }
       }
     }
@@ -208,7 +186,7 @@ test('釘選 20 種外部排法並宣告各種按鈕_放不下的收起來，目
     await page.setViewportSize({ width, height: 520 })
     for (const layout of ['external/many-19', 'external/many-0', 'soundfader.layouts/single']) {
       await page.evaluate((to) => window.panel.updateSettings({ layout: to }), layout)
-      expect(await problems(page), `${width} ${layout}`).toEqual([])
+      expect(await statusBarProblems(page), `${width} ${layout}`).toEqual([])
       await expect(page.locator(`footer [data-layout="${layout}"]`)).toBeVisible()
     }
   }

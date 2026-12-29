@@ -298,6 +298,7 @@ pub fn page_texts<'a>(info: &'a Info, form: &'a Form) -> Vec<&'a Text> {
     let mut labels: Vec<&Label> = info.software.iter().collect();
     if let Some(summary) = &info.summary {
         labels.extend([&summary.name, &summary.value]);
+        labels.extend(&summary.note);
     }
     for section in &info.sections {
         labels.extend(section.title.iter().chain(&section.note));

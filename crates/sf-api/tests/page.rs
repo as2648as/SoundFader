@@ -4,8 +4,8 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{ErrorCode, Files, PluginRequest, SettingsFile};
-use sf_core::{Phase, PluginEvent};
+use sf_api::{ErrorCode, Files, PluginRequest};
+use sf_core::PluginEvent;
 use sf_protocol::{Form, Info, Text};
 use support::*;
 
@@ -183,36 +183,98 @@ fn 開啟插件視窗_執行插件指定的指令() {
     assert_eq!(rig.api.settings_file().configured.len(), 0);
 }
 
-fn summaries(rig: &mut Rig) -> Json {
-    rig.state()["settings"]["summaries"].clone()
+/// 用這份設定重新開啟後，選過要不要顯示的小工具。
+fn widgets(settings: Json) -> Json {
+    let file = json!({ "version": 1, "plugins": [MIXER, APPS], "settings": settings });
+    let mut rig = Rig::open(Files {
+        settings: serde_json::from_value(file).unwrap(),
+        ..Files::default()
+    });
+    rig.state()["settings"]["widgets"].clone()
 }
 
 #[test]
-fn 舊存檔的Hz顯示位置_由提供摘要的插件沿用_之後可以更改() {
-    let old = json!({ "version": 1, "plugins": [MIXER, APPS], "settings": { "engineInfo": "statusBar", "step": 2 } });
-    let settings: SettingsFile = serde_json::from_value(old).unwrap();
-    let mut rig = Rig::open(Files {
-        settings,
-        ..Files::default()
-    });
-    rig.event(APPS, PluginEvent::Starting);
-    rig.event(APPS, PluginEvent::Info(Info::default()));
-    assert_eq!(summaries(&mut rig), json!({}));
-    run_plugin(&mut rig);
-    assert_eq!(summaries(&mut rig), json!({ (MIXER): "lamp" }));
-    let mut rig = rig.reopen();
-    assert_eq!(summaries(&mut rig), json!({ (MIXER): "lamp" }));
-    assert_eq!(rig.state()["settings"]["step"], 2.0);
-    assert_eq!(rig.state()["settings"]["engineInfo"], Json::Null);
-    // 停用後再啟用，不會又變回舊的
-    let change = json!({ "summaries": { (MIXER): "group", (APPS): "off" } });
+fn 舊存檔的摘要位置_轉成要不要顯示小工具() {
+    let places = json!({ (MIXER): "group", (APPS): "off", "com.example.a": "lamp" });
+    let expected = json!({ (format!("{MIXER}/summary")): true, (format!("{APPS}/summary")): false, "com.example.a/summary": true });
+    assert_eq!(widgets(json!({ "summaries": places })), expected);
+    // 已經轉換過的以小工具為準
+    let shown = json!({ (format!("{MIXER}/summary")): false });
+    let both = json!({ "summaries": { (MIXER): "lamp" }, "widgets": shown });
+    assert_eq!(widgets(both), shown);
+    // 更早沒有分插件，只有 Matrix 有摘要
+    for (place, on) in [("statusBar", true), ("group", true), ("off", false)] {
+        let expected = json!({ "soundfader.matrix/summary": on });
+        assert_eq!(widgets(json!({ "engineInfo": place })), expected, "{place}");
+    }
+    // 沒有選過，或內容壞掉
+    for broken in [
+        json!({}),
+        json!({ "summaries": 3, "engineInfo": null }),
+        json!({ "summaries": { "Bad Id": "lamp" } }),
+    ] {
+        assert_eq!(widgets(broken), json!({}));
+    }
+}
+
+#[test]
+fn 小工具的顯示與選項_各自記住並檢查格式_移除插件後忘記() {
+    let mut rig = Rig::new();
+    let clock = format!("{MIXER}/clock");
+    let change = json!({ "widgets": { (&clock): false }, "widgetOptions": { (&clock): { "seconds": true } } });
     rig.run("settings.update", change);
-    rig.event(MIXER, PluginEvent::Stopped(Phase::Disabled));
-    run_plugin(&mut rig);
-    assert_eq!(
-        summaries(&mut rig),
-        json!({ (MIXER): "group", (APPS): "off" })
+    rig.run(
+        "settings.update",
+        json!({ "widgets": { (format!("{APPS}/live")): true } }),
     );
-    let bad = json!({ "summaries": { (MIXER): "nowhere" } });
-    assert!(rig.call(rig.window, "settings.update", bad).is_err());
+    let mut rig = rig.reopen();
+    let settings = rig.state()["settings"].clone();
+    let shown = json!({ (&clock): false, (format!("{APPS}/live")): true });
+    assert_eq!(settings["widgets"], shown);
+    assert_eq!(
+        settings["widgetOptions"],
+        json!({ (&clock): { "seconds": true } })
+    );
+    for bad in [
+        json!({ "widgets": { (&clock): "lamp" } }),
+        json!({ "widgets": { "clock": true } }),
+        json!({ "widgetOptions": { "clock": { "a": 1 } } }),
+        json!({ "widgetOptions": { (&clock): { "a": [] } } }),
+    ] {
+        let refused = rig.call(rig.window, "settings.update", bad.clone());
+        assert_eq!(refused.unwrap_err().code, ErrorCode::InvalidParams, "{bad}");
+    }
+    rig.api.uninstall(MIXER, rig.time);
+    let widgets = rig.state()["settings"]["widgets"].clone();
+    assert_eq!(widgets, json!({ (format!("{APPS}/live")): true }));
+}
+
+#[test]
+fn 摘要可以附圖示_提示與按下的動作_動作和自訂按鈕的格式相同() {
+    let mut rig = Rig::new();
+    run_plugin(&mut rig);
+    let summary = |rig: &mut Rig| rig.state()["plugins"][MIXER]["summary"].clone();
+    let plain = summary(&mut rig);
+    assert_eq!(
+        plain,
+        json!({ "name": "取樣率", "value": "48 kHz", "icon": null, "note": null, "action": null })
+    );
+    for (action, expected) in [
+        (
+            json!({ "type": "command", "id": "restart" }),
+            json!({ "type": "command", "command": format!("{MIXER}/restart") }),
+        ),
+        (
+            json!({ "type": "option", "id": "rate", "item": "48" }),
+            json!({ "type": "option", "option": format!("{MIXER}/rate"), "item": "48" }),
+        ),
+    ] {
+        let info = json!({ "summary": { "name": "a", "value": "b", "icon": "M1 1h2", "note": "c", "action": action } });
+        let info: Info = serde_json::from_value(info).unwrap();
+        rig.event(MIXER, PluginEvent::Info(info));
+        let shown = summary(&mut rig);
+        assert_eq!(shown["icon"], "M1 1h2");
+        assert_eq!(shown["note"], "c");
+        assert_eq!(shown["action"], expected);
+    }
 }

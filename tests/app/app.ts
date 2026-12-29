@@ -65,7 +65,7 @@ export class World {
   }
 
   /** 已經加入、還沒同意的外部插件，只有一種能力；`script` 是打包好的檔案。 */
-  addPlugin(id: string, name: string, ability: 'layouts' | 'styles', script: string) {
+  addPlugin(id: string, name: string, ability: 'layouts' | 'styles' | 'widgets', script: string) {
     const dir = path.join(this.data, 'plugins', id)
     mkdirSync(dir, { recursive: true })
     const manifest = { id, name, version: '1.0.0', [ability]: `${ability}.js` }

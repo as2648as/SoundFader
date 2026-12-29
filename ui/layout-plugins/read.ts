@@ -1,9 +1,7 @@
 /** 讀取插件的排法檔案：先檢查宣告的內容，主程式之後就不必再判斷。 */
 import type { ActionItem, Edit, Layout, LayoutPlugin } from './api.ts'
-import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject } from './declared.ts'
+import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject, readItems } from './declared.ts'
 import type { ReadyView } from './view.ts'
-
-const MAX_LAYOUTS = 32
 
 function checkAction(where: string, action: unknown): asserts action is ActionItem {
   if (!isObject(action) || typeof action.key !== 'string' || !CODE.test(action.key)) fail(`${where}的 actions 的 key ${CODE_RULE}`)
@@ -75,11 +73,4 @@ function readArranged(where: string, value: Record<string, unknown>): Arranged {
  * 模組預設匯出的排法。傳回的 `id` 是「插件識別碼/排法代號」，不同插件才不會互相影響。
  * 不正確時拋出原因。
  */
-export function readLayouts(plugin: string, module: unknown): Layout[] {
-  const exported = (module as { default?: unknown } | null)?.default
-  if (!Array.isArray(exported)) fail('要用 export default 匯出排法的陣列')
-  if (exported.length > MAX_LAYOUTS) fail(`最多 ${MAX_LAYOUTS} 種排法`)
-  const layouts = exported.map((value) => readLayout(plugin, value))
-  if (new Set(layouts.map(({ id }) => id)).size !== layouts.length) fail('排法的代號重複')
-  return layouts
-}
+export const readLayouts = (plugin: string, module: unknown): Layout[] => readItems('排法', module, (value) => readLayout(plugin, value))

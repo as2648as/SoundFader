@@ -79,11 +79,13 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 
 ## 插件
 
-插件是一個資料夾，可以提供裝置、主畫面的排法與推桿的樣式，一種以上，格式見[插件開發](plugin-development.md)：
+插件是一個資料夾，可以提供裝置、主畫面的排法、推桿的樣式與狀態列的小工具，一種以上，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
 - 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「單一輸出」(`plugins/layouts/single/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 - 樣式是打包後的 Svelte 元件，寫法見[寫一種推桿樣式](style-plugins.md)。內建的在 `plugins/styles/`，載入方式和排法相同，主程式自己也只有一種備用樣式。
+- 小工具是在畫面裡執行的 JavaScript 模組，寫法見[寫一個狀態列小工具](widget-plugins.md)，接口在 `ui/widget-plugins/api.ts`。
+  - 插件回報的 `summary` 也是一個小工具。
 
 ```sh
 pnpm build:plugin demo    # 建置範例插件，放在 target/plugins/demo/
@@ -185,9 +187,9 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/tour/` 是使用教學，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 與 `ui/style-plugins/` 是排法與樣式的接口與合格測試 |
+| `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/tour/` 是使用教學，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/`、`ui/style-plugins/` 與 `ui/widget-plugins/` 是排法、樣式與小工具的接口與合格測試 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |
 | `.github/` | GitHub Actions 的檢查與發布 |
-| `docs/` | 插件、排法與樣式的開發說明、協定參考，以及提供給 AI 的說明 |
+| `docs/` | 插件、排法、樣式與小工具的開發說明、協定參考，以及提供給 AI 的說明 |

@@ -103,7 +103,7 @@ export async function openWithExternal(page: Page, script: string, layout: strin
 }
 
 /** 加入並啟用只有一種能力的外部插件，識別碼是 `external`。 */
-export const enableExternal = (page: Page, ability: 'layouts' | 'styles') =>
+export const enableExternal = (page: Page, ability: 'layouts' | 'styles' | 'widgets') =>
   page.evaluate(async (provides) => {
     Object.assign(window.fakeCore, { chosenPlugin: 'Demo', chosenAbilities: [provides] })
     await window.fakeCore.request('plugin.add', {})

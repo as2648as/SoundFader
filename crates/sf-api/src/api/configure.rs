@@ -26,7 +26,6 @@ impl Api {
                 };
                 self.ask_plugin(plugin, request);
             }
-            PluginEvent::Info(info) if info.summary.is_some() => self.adopt_summary_place(plugin),
             PluginEvent::Answered { ticket, result } => self.answered(plugin, *ticket, result),
             // 程式結束後不會再有回覆
             PluginEvent::Starting | PluginEvent::Restarting | PluginEvent::Stopped(_) => {
@@ -41,16 +40,6 @@ impl Api {
                 }
             }
             _ => {}
-        }
-    }
-
-    /// 舊版只有一個共用的顯示位置，交給第一個提供摘要的內建插件。
-    fn adopt_summary_place(&mut self, plugin: &str) {
-        let is_builtin = self.plugins.get(plugin).is_some_and(|info| info.builtin);
-        if is_builtin && let Some(place) = self.state.settings.engine_info.take() {
-            let places = &mut self.state.settings.summaries;
-            places.entry(plugin.to_owned()).or_insert(place);
-            self.settings_changed = true;
         }
     }
 

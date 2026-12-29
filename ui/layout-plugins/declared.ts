@@ -1,4 +1,4 @@
-/** 檢查插件宣告的文字與選項；排法與樣式共用。不正確時拋出原因。 */
+/** 檢查插件宣告的文字與選項；排法、樣式與小工具共用。不正確時拋出原因。 */
 import type { Option, Text } from './api.ts'
 
 export const CODE = /^[a-z0-9-]{1,32}$/
@@ -57,4 +57,17 @@ export function checkOptions(where: string, options: unknown): asserts options i
     const unknown = Object.keys(when).find((other) => other === key || !keys.has(other))
     if (unknown !== undefined) fail(`${where}的選項 ${key} 的 when 沒有選項 ${unknown}`)
   }
+}
+
+/** 一個插件最多提供多少種。 */
+const MAX_ITEMS = 32
+
+/** 逐一讀取模組預設匯出的陣列。`noun` 是裡面的東西叫什麼。 */
+export function readItems<Item extends { id: string }>(noun: string, module: unknown, read: (value: unknown) => Item): Item[] {
+  const exported = (module as { default?: unknown } | null)?.default
+  if (!Array.isArray(exported)) fail(`要用 export default 匯出${noun}的陣列`)
+  if (exported.length > MAX_ITEMS) fail(`最多 ${MAX_ITEMS} 種${noun}`)
+  const items = exported.map(read)
+  if (new Set(items.map(({ id }) => id)).size !== items.length) fail(`${noun}的代號重複`)
+  return items
 }

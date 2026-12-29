@@ -8,7 +8,7 @@
   import Segmented from '../../components/base/Segmented.svelte'
   import SwitchRow from '../../components/base/SwitchRow.svelte'
   import StyleOptions from '../../settings/StyleOptions.svelte'
-  import type { Settings, SummaryPlace } from '../api.ts'
+  import type { Settings } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
@@ -30,6 +30,9 @@
         // 測試在畫面開啟之後才放上
         get styles() {
           return window.externalStyles
+        },
+        get widgets() {
+          return window.externalWidgets
         },
       },
     }),
@@ -96,11 +99,6 @@
     { value: 'tag', label: '只有標籤' },
     { value: 'none', label: '不標示' },
   ]
-  const SUMMARY: Choices<SummaryPlace> = [
-    { value: 'off', label: '不顯示' },
-    { value: 'lamp', label: '指示燈旁' },
-    { value: 'group', label: '輸出標題' },
-  ]
   const ACCENTS = ['#35e0c2', '#58a6ff', '#a78bfa', '#ff7ad9', '#ffb454', '#8fd14f']
 
   const styles = $derived(panel.ready ? panel.styles.map(({ id, name }) => ({ value: id, label: name['zh-TW'] ?? name.en })) : [])
@@ -165,7 +163,6 @@
     <StyleOptions style={panel.style} options={panel.styleOptionsOf(panel.style)} onoption={panel.setStyleOption} />
     {@render choice('標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
-    {@render choice('Hz 與延遲', SUMMARY, settings.summaries.matrix ?? 'off', (to) => panel.updateSettings({ summaries: { matrix: to } }))}
     <SwitchRow
       label="顯示獨奏按鈕 (S)"
       checked={settings.soloButton}

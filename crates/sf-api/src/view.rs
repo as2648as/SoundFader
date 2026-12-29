@@ -58,9 +58,10 @@ pub struct PluginView {
     pub listed: bool,
     /// 正在尋找已經接通的路由
     pub searching: bool,
-    /// 提供的排法與推桿樣式；沒有這種能力時是 `None`
+    /// 提供的排法、推桿樣式與小工具；沒有這種能力時是 `None`
     pub layouts: Option<ModuleView>,
     pub styles: Option<ModuleView>,
+    pub widgets: Option<ModuleView>,
     #[serde(flatten)]
     pub page: PageView,
 }
@@ -345,8 +346,9 @@ impl Snapshot {
                 let provides = info.provides.contains(&ability);
                 provides.then(|| view.unwrap_or_default())
             };
-            let [layouts, styles] = [Ability::Layouts, Ability::Styles].map(module);
-            let is_failed = [&layouts, &styles]
+            let [layouts, styles, widgets] =
+                [Ability::Layouts, Ability::Styles, Ability::Widgets].map(module);
+            let is_failed = [&layouts, &styles, &widgets]
                 .into_iter()
                 .flatten()
                 .any(|module| module.state == ModuleState::Failed);
@@ -372,6 +374,7 @@ impl Snapshot {
                 searching: from.searching.contains(id),
                 layouts,
                 styles,
+                widgets,
                 page: core
                     .page(id)
                     .map(|(info, form)| {

@@ -12,7 +12,7 @@
 </script>
 
 <button type="button" title={t('addFader')} aria-label={t('addFader')} onclick={onadd}>
-  ＋<span class="label">&nbsp;{t('addFader')}</span>
+  ＋<span data-optional="6">&nbsp;{t('addFader')}</span>
 </button>
 <button type="button" class="tool" data-undo disabled={!canUndo} title={t('undoStep')} aria-label={t('undoStep')} onclick={onundo}>
   <svg class="round" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
@@ -23,7 +23,8 @@
 
 <style>
   button:not(.tool) {
-    min-height: 28px;
+    min-height: 24px;
+    padding-block: 0;
     font-size: 12px;
   }
 
@@ -36,11 +37,5 @@
   .round {
     stroke-linecap: round;
     stroke-linejoin: round;
-  }
-
-  @container panel (max-width: 720px) {
-    .label {
-      display: none;
-    }
   }
 </style>

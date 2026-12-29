@@ -147,14 +147,14 @@ impl Hub {
         &self.modules
     }
 
-    /// 目前有沒有載入外部的排法或樣式。它們和畫面在一起執行，可能讓畫面停住。
+    /// 目前有沒有載入外部的排法、樣式或小工具。它們和畫面在一起執行，可能讓畫面停住。
     pub fn has_views(&self) -> watch::Receiver<bool> {
         self.has_views.clone()
     }
 
     /// 畫面程序結束了，包含停住後由主程式結束的。回傳要不要自動重新載入；程式正在結束時是 `None`。
     ///
-    /// 第一次照常載入；接著又失敗時，先不載入外部的排法與樣式。`reopens` 是要整個程式重新開啟才能恢復。
+    /// 第一次照常載入；接著又失敗時，先不載入外部的排法、樣式與小工具。`reopens` 是要整個程式重新開啟才能恢復。
     pub async fn page_failed(&self, reopens: bool) -> Option<bool> {
         let (reply, decided) = oneshot::channel();
         let _ = self.inputs.send(Input::PageFailed(reopens, reply));
@@ -166,12 +166,12 @@ impl Hub {
         let _ = self.inputs.send(Input::PageAnswered);
     }
 
-    /// 結束程式時畫面停住了，下次先不載入外部的排法與樣式。
+    /// 結束程式時畫面停住了，下次先不載入外部的排法、樣式與小工具。
     pub fn page_stuck(&self) {
         let _ = self.inputs.send(Input::PageStuck);
     }
 
-    /// 使用者要求先不使用外部的排法與樣式，重新開啟後仍然有效。
+    /// 使用者要求先不使用外部的排法、樣式與小工具，重新開啟後仍然有效。
     pub fn skip_views(&self) {
         let _ = self.inputs.send(Input::SkipViews);
     }
@@ -255,7 +255,7 @@ struct Worker {
     has_views: watch::Sender<bool>,
     /// 先不載入的外部插件與原因，使用者再試一次前不提供檔案
     withheld: BTreeMap<String, ModuleProblem>,
-    /// 畫面停住或結束後還沒恢復；這時結束程式，下次就不載入外部的排法與樣式
+    /// 畫面停住或結束後還沒恢復；這時結束程式，下次就不載入外部的排法、樣式與小工具
     is_page_down: bool,
     page_failures: u32,
     page_failed_at: Instant,
@@ -1017,7 +1017,7 @@ impl Worker {
 
     // ---- 畫面停住或結束 ----
 
-    /// 目前載入排法或樣式的外部插件。畫面停住時無法分辨是哪一個造成的，所以一律一起處理。
+    /// 目前載入排法、樣式或小工具的外部插件。畫面停住時無法分辨是哪一個造成的，所以一律一起處理。
     fn external_views(&self) -> Vec<String> {
         let external = self.api.enabled_plugins().filter(|info| !info.builtin);
         let loaded = external.filter(|info| self.modules.offers(&info.id));
@@ -1030,7 +1030,7 @@ impl Worker {
             .send_if_modified(|current| std::mem::replace(current, has_views) != has_views);
     }
 
-    /// 先不載入外部的排法與樣式。
+    /// 先不載入外部的排法、樣式與小工具。
     fn withhold(&mut self, problem: ModuleProblem) -> Vec<Output> {
         let time = self.time();
         let mut outputs = Vec::new();
@@ -1046,8 +1046,10 @@ impl Worker {
                     outputs.extend(self.api.set_module(&id, *ability, file, time));
                 }
             }
-            self.log
-                .write("app", &format!("先不載入 {id} 的排法與樣式：{problem:?}"));
+            self.log.write(
+                "app",
+                &format!("先不載入 {id} 的排法、樣式與小工具：{problem:?}"),
+            );
             self.withheld.insert(id, problem);
         }
         self.update_has_views();

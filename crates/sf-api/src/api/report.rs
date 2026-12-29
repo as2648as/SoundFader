@@ -34,6 +34,7 @@ impl Api {
                 [
                     (Ability::Layouts, "layouts.failed"),
                     (Ability::Styles, "styles.failed"),
+                    (Ability::Widgets, "widgets.failed"),
                 ]
                 .into_iter()
                 .filter_map(|(ability, kind)| self.module_condition(id, info, ability, kind)),
@@ -72,7 +73,7 @@ impl Api {
         conditions
     }
 
-    /// 排法或樣式不能使用；同一個插件的其他能力照常運作。
+    /// 在畫面裡執行的檔案不能使用；同一個插件的其他能力照常運作。
     fn module_condition(
         &self,
         id: &str,
@@ -95,7 +96,7 @@ impl Api {
         Some((format!("{kind}:{id}"), message))
     }
 
-    /// 先不載入哪些插件的排法與樣式、為什麼，以及再試一次的按鈕。
+    /// 先不載入哪些插件在畫面裡執行的檔案、為什麼，以及再試一次的按鈕。
     fn withheld_condition(&self, problem: ModuleProblem) -> Option<(String, Message)> {
         let items: Vec<_> = self
             .withheld_plugins(problem)
@@ -124,7 +125,7 @@ impl Api {
         Some((reason.to_owned(), message.button("tryViews", true)))
     }
 
-    /// 因為這個原因先不載入的插件，以及它們的排法或樣式。
+    /// 因為這個原因先不載入的插件，以及先不載入的能力。
     pub(super) fn withheld_plugins(
         &self,
         problem: ModuleProblem,
@@ -134,6 +135,7 @@ impl Api {
             let ability = match ability {
                 Ability::Layouts => "ability.layouts",
                 Ability::Styles => "ability.styles",
+                Ability::Widgets => "ability.widgets",
                 Ability::Device => continue,
             };
             if module.problem == Some(problem) {

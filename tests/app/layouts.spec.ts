@@ -207,7 +207,7 @@ for (const [when, layout, script] of [
 
     const again = await world.open()
     // 提示只顯示一段時間，倒數時其他內容會比較晚出現，見 app.ts 的 BROWSER_ARGS
-    await expect(again.page.getByText('先不載入外部的排法與樣式')).toBeVisible()
+    await expect(again.page.getByText('先不載入外部的排法、樣式與小工具')).toBeVisible()
     await again.page.locator('.card').first().waitFor()
     await expect(again.page.locator('[data-stage]')).toHaveCount(0)
     expect(await lefts(again.page)).not.toEqual([7])
@@ -224,7 +224,7 @@ for (const [when, layout, script] of [
     await expect(pane.getByRole('button', { name: '重新啟動' })).toBeVisible()
     await again.page.getByLabel('啟用').click()
     await expect(again.page.getByLabel('啟用')).not.toBeChecked()
-    await expect(again.page.getByText('先不載入外部的排法與樣式')).toHaveCount(0)
+    await expect(again.page.getByText('先不載入外部的排法、樣式與小工具')).toHaveCount(0)
   })
 }
 
@@ -242,7 +242,7 @@ test('畫面當掉_第一次照常使用外部排法，再當掉就先不載入�
   await expect.poll(() => lefts(app.page)).toEqual([7])
   await operable(app.page)
   await app.crash()
-  await expect(app.page.getByText('先不載入外部的排法與樣式')).toBeVisible()
+  await expect(app.page.getByText('先不載入外部的排法、樣式與小工具')).toBeVisible()
   await app.page.locator('.card').first().waitFor()
   expect(await lefts(app.page)).not.toEqual([7])
   await operable(app.page)

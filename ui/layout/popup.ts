@@ -2,7 +2,7 @@
 const MARGIN = 8
 const PAD_MENU = { minWidth: 190, gap: 6, topMargin: 52 }
 
-interface Size {
+export interface Size {
   width: number
   height: number
 }
@@ -27,4 +27,14 @@ export function placePadMenu(pad: Box, panel: Size) {
     bottom: panel.height - pad.top + PAD_MENU.gap,
     maxHeight: pad.top - PAD_MENU.topMargin,
   }
+}
+
+const GAP = 10
+
+/** 開在按鈕上方，上方空間較小又放不下時改到下方；不超出視窗。 */
+export function placeBeside(button: Box, popup: Size, panel: Size) {
+  const above = button.top - GAP - popup.height
+  const below = button.top + button.height + GAP
+  const isAbove = above >= MARGIN || button.top >= panel.height - button.top - button.height
+  return placeMenu(button.left, isAbove ? above : below, popup, panel)
 }

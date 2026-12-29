@@ -15,6 +15,12 @@
     /** 未讀訊息裡有警告，鈴鐺改用黃色。 */
     unreadWarning: boolean
     messagesOpen: boolean
+    /** 小工具；傳入放不下、收起來的。 */
+    widgets: Snippet<[tucked: readonly string[]]>
+    /** 收起來的小工具正在清單裡顯示，這時不能重新決定要收起哪些。 */
+    listOpen: boolean
+    /** 選擇要顯示哪些小工具。 */
+    onmenu: (event: MouseEvent) => void
     /** 目前的排法的按鈕與切換排法。 */
     layoutTools: Snippet
     onedit: () => void
@@ -31,19 +37,32 @@
     unread,
     unreadWarning,
     messagesOpen,
+    widgets,
+    listOpen,
+    onmenu,
     layoutTools,
     onedit,
     onsettings,
     onmessages,
     editTools,
   }: Props = $props()
+
+  let tucked = $state.raw<string[]>([])
 </script>
 
-<footer class={{ editing: editTools }} {@attach fitTools}>
-  {#each lamps as lamp (lamp.id)}
-    <StatusLamp {lamp} />
-    {#if lamp.summary && !lampsOnly}<span class="summary">{lamp.summary}</span>{/if}
-  {/each}
+<!-- 右鍵只是捷徑，選單裡的小工具在設定的插件頁也能開關 -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<footer
+  {@attach !listOpen && ((bar) => fitTools(bar, (widgets) => (tucked = widgets)))}
+  oncontextmenu={lampsOnly ? undefined : onmenu}
+>
+  <div class="lamps" data-shrinks>
+    {#each lamps as lamp (lamp.id)}<StatusLamp {lamp} />{/each}
+  </div>
+  {#if !lampsOnly}
+    {#if lamps.length > 0}<span class="line" aria-hidden="true"></span>{/if}
+    {@render widgets(tucked)}
+  {/if}
   <div class="tools" hidden={lampsOnly}>
     {#if !inSettings}{@render layoutTools()}{/if}
     {#if editTools}
@@ -96,43 +115,50 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 14px;
-    height: 43px;
-    padding: 0 12px;
+    height: 30px;
+    padding: 0 6px;
     border-top: 1px solid var(--line);
     color: var(--dim);
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
+  }
+
+  /* 燈號很多時可以捲動，右邊的按鈕才不會被擠出去 */
+  .lamps {
+    display: flex;
+    min-width: 0;
+    overflow: auto hidden;
     scrollbar-width: none;
   }
 
-  .summary {
-    margin-left: -6px;
-    opacity: 0.8;
-  }
-
   .tools {
-    --segment-height: 28px;
+    --segment-width: 28px;
+    --segment-height: 24px;
 
     display: flex;
     flex: none;
     align-items: center;
-    gap: 6px;
+    gap: 2px;
     margin-left: auto;
-
-    &[hidden] {
-      display: none;
-    }
   }
 
-  /* 編輯版面的工具也用同樣的圖示按鈕 */
-  .tools :global {
+  footer :global(.line) {
+    flex: none;
+    width: 1px;
+    height: 14px;
+    margin: 0 5px;
+    background: var(--line);
+  }
+
+  /* 小工具與編輯版面的工具也用同樣的按鈕 */
+  footer :global {
     .tool {
       display: grid;
       place-items: center;
-      width: 32px;
-      min-height: 28px;
+      width: 28px;
+      height: 24px;
+      min-height: 24px;
       padding: 0;
       border-color: transparent;
       background: none;
@@ -141,7 +167,7 @@
       line-height: 1;
       opacity: 0.75;
 
-      &:is(:hover, :focus-visible, [aria-pressed='true']) {
+      &:is(:hover, :focus-visible, [aria-pressed='true'], [aria-expanded='true']) {
         background: var(--raise);
         color: var(--text);
         opacity: 1;
@@ -214,57 +240,6 @@
 
     75% {
       rotate: -16deg;
-    }
-  }
-
-  @container panel (max-width: 640px) {
-    footer {
-      gap: 10px;
-      overflow-x: auto;
-    }
-  }
-
-  @container panel (max-width: 700px) {
-    .summary {
-      display: none;
-    }
-  }
-
-  /* 編輯版面時按鈕較多，先隱藏燈號的名稱，再隱藏較少用的按鈕 */
-  @container panel (max-width: 760px) {
-    .editing :global(.lamp .name),
-    .editing .summary {
-      display: none;
-    }
-  }
-
-  @container panel (max-width: 600px) {
-    .editing .tools {
-      --segment-width: 26px;
-
-      gap: 4px;
-    }
-  }
-
-  @container panel (max-width: 520px) {
-    .editing .bell {
-      display: none;
-    }
-  }
-
-  @container panel (max-width: 440px) {
-    footer {
-      padding: 0 8px;
-    }
-
-    .tools {
-      --segment-width: 26px;
-
-      gap: 4px;
-    }
-
-    .tools :global(.tool) {
-      width: 27px;
     }
   }
 </style>

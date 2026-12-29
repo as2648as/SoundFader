@@ -375,31 +375,25 @@ test.describe('插件', () => {
 
   test('軟體離線_不顯示舊的值，仍可以更改設定', async ({ page }) => {
     await openSettings(page, 'Matrix')
-    await expect(page.getByText('48 kHz')).toBeVisible()
+    const pane = page.getByRole('tabpanel')
+    await expect(pane.getByText('48 kHz')).toBeVisible()
     await page.evaluate(() => window.fakeCore.setOffline(true))
-    await expect(page.getByText('48 kHz')).toHaveCount(0)
+    await expect(pane.getByText('48 kHz')).toHaveCount(0)
     await expect(page.getByText('執行中')).toHaveCount(0)
     await expect(page.getByRole('button', { name: '連線設定…' })).toBeEnabled()
   })
 
-  test('摘要改放在指示燈旁與群組標題_立即顯示', async ({ page }) => {
+  test('插件的小工具_在它的頁面開關，狀態列立即改變；沒提供的插件沒有這一段', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.setWindows(true))
     await openSettings(page, 'Matrix')
     const footer = page.locator('footer')
+    await expect(footer).toContainText('48 kHz')
+    await page.getByRole('checkbox', { name: '取樣率與延遲' }).click()
     await expect(footer).not.toContainText('48 kHz')
-    await page.getByRole('button', { name: '指示燈旁' }).click()
-    // 接在自己的插件後面，不是全部的最後
-    await expect(footer).toHaveText(/Matrix\s*48 kHz · 1\.3 ms\s*Windows/)
-    await page.getByRole('button', { name: '輸出標題' }).click()
-    await expect(footer).not.toContainText('48 kHz')
-    await page.keyboard.press('Escape')
-    await page.evaluate(() => window.useView('overview'))
-    const titles = page.locator('.group-title')
-    await expect(titles.filter({ hasText: '48 kHz' })).toHaveCount(4)
-    await expect(titles.filter({ hasText: '喇叭' })).not.toContainText('48 kHz')
-    // 沒提供摘要的插件沒有這個選項
-    await openSettings(page, 'Windows')
-    await expect(page.getByRole('button', { name: '指示燈旁' })).toHaveCount(0)
+    await page.getByRole('checkbox', { name: '取樣率與延遲' }).click()
+    await expect(footer).toContainText('48 kHz')
+    await page.getByRole('tab', { name: 'Windows' }).click()
+    await expect(page.getByRole('heading', { name: '狀態列的小工具' })).toHaveCount(0)
   })
 
   test('用按鈕開啟的設定_套用才送出，被拒絕時說明原因並留在對話框', async ({ page }) => {

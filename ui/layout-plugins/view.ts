@@ -295,6 +295,8 @@ export interface Parts {
   pad: Part<{ id: string }>
   /** 編輯版面時用來拖曳換順序的把手；沒有在編輯時，元素是空的。 */
   grip: Part<GripPart>
+  /** 一小塊圖示與文字，可以按；狀態列的小工具用它就和其他的一致。 */
+  chip: Part<ChipPart>
   /** 會捲動的區域：和推桿的滾輪操作分開，捲軸也和主程式相同。捲動本身由元素的 CSS 決定。 */
   scroll: Part<ScrollPart>
   /**
@@ -359,4 +361,18 @@ export interface GripPart {
 export interface ScrollPart {
   /** 還有內容的那一側淡出。 */
   fade?: boolean
+}
+
+export interface ChipPart {
+  /** 16 x 16 的 SVG path，用線條畫。 */
+  icon?: string
+  text?: string
+  /** 滑鼠指著時的說明；沒有文字時一定要寫。 */
+  tip?: string
+  /** `notice` 用輔助色，`warning` 用黃色。 */
+  state?: 'normal' | 'notice' | 'warning'
+  /** 按下時執行，和 `run` 相同。 */
+  action?: Action
+  /** 按下時在旁邊開啟一塊內容，由這裡畫進 `element`；可以傳回關閉時要執行的程式。和 `action` 只能有一個。 */
+  popup?: (element: HTMLElement) => (() => void) | void
 }

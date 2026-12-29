@@ -6,6 +6,7 @@ import { allPairs, overlap } from '../../layout/routes.ts'
 import {
   ApiError,
   EDITS,
+  MODULES,
   type Ability,
   type Action,
   type Changed,
@@ -781,9 +782,9 @@ export class FakeCore implements Connection {
 
   #loads = 1
 
-  /** 開放畫面重新載入插件的排法與樣式。 */
+  /** 開放畫面重新載入插件的檔案。 */
   #publish(plugin: Plugin) {
-    for (const ability of ['layouts', 'styles'] as const) {
+    for (const ability of MODULES) {
       if (plugin[ability]) plugin[ability] = { state: 'loading', load: ++this.#loads, problem: null, items: [] }
     }
   }
@@ -837,9 +838,9 @@ export class FakeCore implements Connection {
     this.#scene(() => (this.#state.plugins[id].state = state))
   }
 
-  /** Windows 沒有摘要；加上後，群組標題會同時有摘要與虛擬音效。 */
-  addWindowsSummary(value: string) {
-    this.#scene(() => (this.#windowsSummary = { name: value, value }))
+  /** Windows 沒有摘要；加上後，狀態列會有兩個。 */
+  addWindowsSummary(value: string, more: Partial<Plugin['summary']> = {}) {
+    this.#scene(() => (this.#windowsSummary = { name: value, value, icon: null, note: null, action: null, ...more }))
   }
 
   setWindows(on: boolean) {
@@ -1356,12 +1357,12 @@ export class FakeCore implements Connection {
     'plugin.disable': ({ id }) => {
       const plugin = this.#state.plugins[id]
       Object.assign(plugin, { enabled: false, state: 'disabled' })
-      for (const ability of ['layouts', 'styles'] as const) if (plugin[ability]) plugin[ability] = { ...NO_MODULE }
+      for (const ability of MODULES) if (plugin[ability]) plugin[ability] = { ...NO_MODULE }
       return {}
     },
     'plugin.restart': ({ id }) => {
       const plugin = this.#state.plugins[id]
-      if ([plugin.layouts, plugin.styles].some((module) => module?.state === 'failed')) this.#tryViews([plugin])
+      if (MODULES.some((ability) => plugin[ability]?.state === 'failed')) this.#tryViews([plugin])
       else plugin.state = 'connected'
       return {}
     },
@@ -1378,8 +1379,7 @@ export class FakeCore implements Connection {
         enabled: false,
         provides: this.chosenAbilities,
         state: 'disabled',
-        layouts: this.chosenAbilities.includes('layouts') ? { ...NO_MODULE } : null,
-        styles: this.chosenAbilities.includes('styles') ? { ...NO_MODULE } : null,
+        ...Object.fromEntries(MODULES.map((ability) => [ability, this.chosenAbilities.includes(ability) ? { ...NO_MODULE } : null])),
       }
       return { id: 'external' }
     },
@@ -1442,11 +1442,15 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { image, layoutOptions, styleOptions, summaries, ...rest } = change
+      const { image, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
       Object.assign(settings, rest)
       Object.assign(settings.image, image)
-      Object.assign(settings.summaries, summaries)
-      for (const [saved, changed] of [[settings.layoutOptions, layoutOptions], [settings.styleOptions, styleOptions]] as const) {
+      Object.assign(settings.widgets, widgets)
+      for (const [saved, changed] of [
+        [settings.layoutOptions, layoutOptions],
+        [settings.styleOptions, styleOptions],
+        [settings.widgetOptions, widgetOptions],
+      ] as const) {
         for (const [id, options] of Object.entries(changed ?? {})) saved[id] = { ...saved[id], ...options }
       }
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false

@@ -609,25 +609,6 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'engine-info-status-bar',
-    width: 900,
-    height: 700,
-    levels: LEVELS,
-    mockup: () => (window.mockup.state.hz = 'foot'),
-    ours: () => window.panel.updateSettings({ summaries: { matrix: 'lamp' } }),
-  },
-  {
-    name: 'engine-info-group',
-    width: 1180,
-    height: 800,
-    levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { hz: 'group', view: 'all' }),
-    ours: () => {
-      window.panel.updateSettings({ summaries: { matrix: 'group' } })
-      window.useView('overview')
-    },
-  },
-  {
     name: 'language-zh-cn',
     width: 640,
     height: 640,
@@ -852,7 +833,7 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: nothing,
     ours: nothing,
-    click: { mockup: '[data-np]', ours: '[data-opens=layout]' },
+    click: { mockup: '[data-act=hp]', ours: '[data-opens=layout]' },
   },
   // 使用教學的每一步；數字是按幾次「下一步」
   {

@@ -58,10 +58,10 @@ Closing the window keeps the app running in the system tray. This can be changed
 
 ### Plugins
 
-Plugins can add support for other software and devices, new overview layouts, or new fader styles. Select the plugin's folder in Settings > Add plugin, then enable it.
+Plugins can add support for other software and devices, new overview layouts, new fader styles, or status bar widgets. Select the plugin's folder in Settings > Add plugin, then enable it. Right-click the status bar to choose which widgets to show.
 
 > [!WARNING]
-> Device plugins are separate programs with the same permissions as any other program. Layout and style plugins run inside the SoundFader window with the same permissions as SoundFader. SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
+> Device plugins are separate programs with the same permissions as any other program. Layout, style and widget plugins run inside the SoundFader window with the same permissions as SoundFader. SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
 
 ### AI tools
 
@@ -108,6 +108,7 @@ pnpm check    # run all checks
 - [Plugin development](docs/plugin-development.md): device plugins in any programming language; example in [plugins/demo](plugins/demo/)
 - [Overview layout development](docs/layout-plugins.md): JavaScript or TypeScript
 - [Fader style development](docs/style-plugins.md): Svelte
+- [Status bar widget development](docs/widget-plugins.md): JavaScript or TypeScript
 - [AI guide](docs/ai-guide.md): operations available to AI tools
 
 ### Architecture
@@ -116,7 +117,7 @@ pnpm check    # run all checks
 
 - The window and AI tools both operate through the control API, which handles permission checks and undo in one place.
 - The core contains no software-specific logic. Supporting new software only requires a device plugin.
-- Device plugins are separate programs, so a crash does not affect the main app. Layout and style plugins run inside the window.
+- Device plugins are separate programs, so a crash does not affect the main app. Layout, style and widget plugins run inside the window.
 
 ## License
 

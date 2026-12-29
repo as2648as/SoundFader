@@ -70,7 +70,7 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
     running: ['執行中', '运行中', '動作中', 'Running'],
     stopped: ['未連線', '未连接', '未接続', 'Offline'],
     delay: ['附加延遲 0 ms', '附加延迟 0 ms', '追加遅延 0 ms', 'Added delay 0 ms'],
-    summary: ['取樣率與延遲', '采样率与延迟', 'サンプルレートと遅延', 'sample rate and latency'],
+    summary: ['取樣率與延遲', '采样率与延迟', 'サンプルレートと遅延', 'Sample rate and latency'],
     restartOnReturn: [
       '裝置恢復時自動重啟 Matrix 音訊',
       '设备恢复时自动重启 Matrix 音频',
@@ -213,6 +213,7 @@ export const plugin = (id: PluginId): Plugin => ({
   state: id === LAYOUTS || id === STYLES ? 'active' : 'connected',
   layouts: id === LAYOUTS ? LOADING : null,
   styles: id === STYLES ? LOADING : null,
+  widgets: null,
   reason: null,
   warning: false,
   listed: id === 'matrix' || id === 'windows',
@@ -220,7 +221,7 @@ export const plugin = (id: PluginId): Plugin => ({
   ...NO_PAGE,
 })
 
-/** 停用時的排法或樣式。 */
+/** 停用時在畫面裡執行的能力。 */
 export const NO_MODULE: Module = { state: 'disabled', load: null, problem: null, items: [] }
 
 /** 插件沒有執行時的設定頁。 */
@@ -288,7 +289,8 @@ export function matrixPage(
       ],
     },
   ]
-  const summary = { name: text('summary'), value: online ? '48 kHz · 1.3 ms' : '—' }
+  const icon = 'M1.5 8h2.5l2-5 3.5 10 2-5h3'
+  const summary = { name: text('summary'), value: online ? '48 kHz · 1.3 ms' : '—', icon, note: null, action: null }
   return { ...NO_PAGE, software: 'VB-Audio Matrix Coconut 2.0.3.0', summary, info, settings }
 }
 
@@ -764,7 +766,8 @@ export const DEFAULT_SETTINGS: Settings = {
   layoutOptions: {},
   pinnedLayouts: [`${LAYOUTS}/single`, `${LAYOUTS}/fill`],
   padsOpen: true,
-  summaries: {},
+  widgets: {},
+  widgetOptions: {},
   background: 'solid',
   micaBlur: 60,
   acrylicTransparency: 35,

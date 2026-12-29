@@ -6,6 +6,7 @@
   import { provideMeters } from './components/context.ts'
   import { dialogs } from './components/base/dialogs.svelte.ts'
   import EditTools from './components/edit/EditTools.svelte'
+  import FloatingPanel from './components/FloatingPanel.svelte'
   import LayoutBar from './components/LayoutBar.svelte'
   import LayoutPopover from './components/LayoutPopover.svelte'
   import MainView from './components/MainView.svelte'
@@ -15,10 +16,13 @@
   import PadMenu from './components/PadMenu.svelte'
   import { flash, highlightScrollbars, measureHeight } from './components/panel-layout.ts'
   import StatusBar from './components/StatusBar.svelte'
+  import StatusWidgets from './components/StatusWidgets.svelte'
   import TitleBar from './components/TitleBar.svelte'
   import { locale, t } from './i18n/index.svelte.ts'
   import Tour from './tour/Tour.svelte'
   import type { Popups } from './components/view/events.svelte.ts'
+  import { HostStates, provideHostStates } from './components/view/host-states.svelte.ts'
+  import WidgetMenu from './components/WidgetMenu.svelte'
   import type { Layout } from './layout-plugins/api.ts'
   import { textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
@@ -52,10 +56,18 @@
     | { kind: 'layout' }
     | { kind: 'outputs' }
     | { kind: 'messages' }
+    /** 放不下、收起來的小工具。 */
+    | { kind: 'widgets' }
+    | { kind: 'widgetMenu'; x: number }
+    /** 插件畫的內容；`owner` 是開啟它的，`button` 是要開在哪個按鈕旁邊。 */
+    | { kind: 'panel'; owner: HTMLElement; button: HTMLElement; label: string; draw: (element: HTMLElement) => () => void }
 
   // 面板在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
-  if (panel) provideMeters(panel.meters)
+  if (panel) {
+    provideMeters(panel.meters)
+    provideHostStates(new HostStates(panel))
+  }
 
   let root = $state<HTMLElement>()!
   /** 同時只開一個浮動視窗。 */
@@ -142,6 +154,25 @@
     openOutputs: (show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true)),
     openChannelMenu,
     openPadMenu,
+    get panelOwner() {
+      return popup?.kind === 'panel' ? popup.owner : null
+    },
+    togglePanel(owner, label, draw) {
+      if (popups.panelOwner === owner) return close()
+      // 從「⋯」裡開啟時，清單會關閉，改開在「⋯」旁邊
+      const button = owner.closest('[data-popup]') && opener ? opener : owner
+      open({ kind: 'panel', owner, button, label, draw })
+    },
+    closePanel: (owner) => untrack(() => popups.panelOwner === owner && close()),
+  }
+
+  const toggleWidgets = () => (popup?.kind === 'widgets' ? close() : open({ kind: 'widgets' }))
+
+  /** 狀態列的空白處也能按，所以由整列接收。 */
+  function openWidgetMenu(event: MouseEvent) {
+    if (panel!.widgets.length === 0) return
+    event.preventDefault()
+    open({ kind: 'widgetMenu', x: event.clientX - root.getBoundingClientRect().left })
   }
 
   function openPadMenu(id: string, pad: HTMLElement) {
@@ -287,6 +318,7 @@
   onpointercancel={() => (pressing = false)}
   onpointermove={(event) => event.buttons === 0 && (pressing = false)}
   onblur={() => popup?.kind !== 'messages' && close()}
+  onresize={() => popup?.kind === 'widgets' && close()}
 />
 
 <div
@@ -333,8 +365,14 @@
         onopen={() => (popup?.kind === 'layout' ? close() : open({ kind: 'layout' }))}
       />
     {/snippet}
+    {#snippet widgets(tucked: readonly string[])}
+      <StatusWidgets {panel} {popups} {tucked} listOpen={popup?.kind === 'widgets'} onlist={toggleWidgets} />
+    {/snippet}
     <StatusBar
       lamps={panel.lamps}
+      {widgets}
+      listOpen={popup?.kind === 'widgets'}
+      onmenu={openWidgetMenu}
       {inSettings}
       lampsOnly={settings.firstRun}
       unread={panel.unread.count}
@@ -400,6 +438,12 @@
         onjump={jump}
         onclear={() => panel.clearMessages()}
       />
+    {:else if popup?.kind === 'widgetMenu'}
+      <WidgetMenu widgets={panel.widgets} x={popup.x} onshow={panel.setWidgetShown} />
+    {:else if popup?.kind === 'panel'}
+      {#key popup}
+        <FloatingPanel label={popup.label} button={popup.button}><div {@attach popup.draw}></div></FloatingPanel>
+      {/key}
     {/if}
 
     {#if panel.touring}<Tour {panel} {root} onend={() => void endTour()} />{/if}
@@ -421,6 +465,11 @@
       <Notice
         text={t('styleFailed', { name: textOf(panel.failedStyle.name, locale.current) })}
         onclose={() => (panel.failedStyle = null)}
+      />
+    {:else if panel.failedWidget}
+      <Notice
+        text={t('widgetFailed', { name: textOf(panel.failedWidget.name, locale.current) })}
+        onclose={() => (panel.failedWidget = null)}
       />
     {:else if failedLayout}
       {const name = $derived(textOf(failedLayout.name, locale.current))}

@@ -376,7 +376,7 @@ impl Page for MainPage {
     }
 }
 
-/// 看得到畫面，而且有外部的排法或樣式，或 WebView2 發現沒有回應時才需要詢問；其他時候完全不執行。
+/// 看得到畫面，而且有外部的排法、樣式或小工具，或 WebView2 發現沒有回應時才需要詢問；其他時候完全不執行。
 fn update_needs_answer<R: Runtime>(app: &AppHandle<R>) {
     let desktop = app.state::<Desktop>();
     let has_cause = desktop.is_doubted.load(Ordering::SeqCst)
@@ -497,7 +497,7 @@ pub fn quit_to_update(app: &AppHandle, quiet: bool) {
     finish(app, Ending::Update { quiet });
 }
 
-/// 不使用外部的排法與樣式重新開啟，畫面被蓋住或停住時也能用。
+/// 不使用外部的排法、樣式與小工具重新開啟，畫面被蓋住或停住時也能用。
 fn reopen_plain(app: &AppHandle) {
     if !app.state::<Instance>().is_closing() {
         app.state::<Bridge>().hub.skip_views();

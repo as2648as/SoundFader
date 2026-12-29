@@ -32,7 +32,16 @@ beforeEach(async () => {
   await settle()
   errors.length = 0
   menus.length = 0
-  const popups: Popups = { menuPad: null, outputsOpen: false, openOutputs() {}, openPadMenu() {}, openChannelMenu: (...args) => menus.push(args) }
+  const popups: Popups = {
+    menuPad: null,
+    outputsOpen: false,
+    panelOwner: null,
+    openOutputs() {},
+    openPadMenu() {},
+    openChannelMenu: (...args) => menus.push(args),
+    togglePanel() {},
+    closePanel() {},
+  }
   ;({ host, close } = createHost({
     panel,
     board: panel.meters,
@@ -40,7 +49,8 @@ beforeEach(async () => {
     events: new ViewEvents(panel, popups),
     context: new Map(),
     placeInspector: () => () => {},
-    layout: 'studio/mine',
+    id: 'studio/mine',
+    setOption: panel.setLayoutOption,
     state: () => ({}) as HostState,
     onerror: (error) => errors.push(error),
   }))

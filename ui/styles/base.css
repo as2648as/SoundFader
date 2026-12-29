@@ -10,6 +10,11 @@
   box-sizing: border-box;
 }
 
+/* 收起來的一律不顯示，不受各元件的排列方式影響 */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body,
 #app {

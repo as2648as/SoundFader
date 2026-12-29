@@ -10,6 +10,8 @@
   --groove: #0a0d14;
   --popup: #1a2130;
   --popup-line: #4a5670;
+  /** 開在狀態列上方的內容離視窗底部多遠。 */
+  --above-bar: 37px;
   --popup-shadow: 0 12px 36px rgb(0 0 0 / 0.73);
   --popup-hover: #2b364b;
 

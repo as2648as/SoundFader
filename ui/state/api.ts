@@ -11,10 +11,13 @@ export type Availability = 'active' | 'idle' | 'absent'
 export type Direction = 'vertical' | 'horizontal'
 export type ApiIcon = { builtin: string } | { plugin: string; id: string }
 
-/** 插件的能力：控制軟體或裝置、主畫面的排法、推桿的樣式。 */
-export type Ability = 'device' | 'layouts' | 'styles'
+/** 在畫面裡執行的能力：主畫面的排法、推桿的樣式、狀態列的小工具。 */
+export const MODULES = ['layouts', 'styles', 'widgets'] as const
+export type ModuleAbility = (typeof MODULES)[number]
+/** 插件的能力；`device` 是控制軟體或裝置。 */
+export type Ability = 'device' | ModuleAbility
 
-/** 插件提供的一種排法或樣式。 */
+/** 插件提供的一種排法、樣式或小工具。 */
 export interface ModuleItem {
   /** 「插件識別碼/代號」。 */
   id: string
@@ -43,7 +46,7 @@ export interface Plugin {
   enabled: boolean
   /** 讀不出來時是空的。 */
   provides: Ability[]
-  /** `active` 是使用中，而且沒有要連線的軟體，例如只有排法或樣式的插件。 */
+  /** `active` 是使用中，而且沒有要連線的軟體，例如只有排法的插件。 */
   state:
     | 'disabled'
     | 'active'
@@ -59,12 +62,14 @@ export interface Plugin {
   listed: boolean
   /** 正在尋找軟體裡已經接通的路由。 */
   searching: boolean
-  /** 提供的排法與樣式；沒有這種能力時是 null。 */
+  /** 提供的排法、樣式與小工具；沒有這種能力時是 null。 */
   layouts: Module | null
   styles: Module | null
+  widgets: Module | null
   /** 正在控制的軟體名稱與版本。以下在插件沒有執行時都是空的 */
   software: Say | null
-  summary: { name: Say; value: Say } | null
+  /** 狀態列的小工具，代號固定是 `summary`。 */
+  summary: { name: Say; value: Say; icon: string | null; note: Say | null; action: Action | null } | null
   info: InfoSection[]
   settings: FieldGroup[]
   /** 可以開啟插件自己的視窗。 */
@@ -98,8 +103,6 @@ export type Field = { id: string; name: Say; note: Say | null } & (
   | { type: 'number'; value: number; min: number; max: number; step: number; unit: Say | null }
   | { type: 'text'; value: string; maxLength: number }
 )
-
-export type SummaryPlace = 'off' | 'lamp' | 'group'
 
 export interface Group {
   id: string
@@ -300,8 +303,9 @@ export interface Settings {
   /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
   pinnedLayouts: string[]
   padsOpen: boolean
-  /** 每個插件的摘要顯示在主畫面的哪裡；沒有的不顯示。 */
-  summaries: Record<string, SummaryPlace>
+  /** 狀態列的小工具要不要顯示；沒有寫的都顯示。 */
+  widgets: Record<string, boolean>
+  widgetOptions: Record<string, Record<string, OptionValue>>
 
   background: 'solid' | 'mica' | 'acrylic' | 'image'
   micaBlur: number
@@ -331,7 +335,7 @@ export interface Settings {
 
 /** 更新設定時，巢狀物件也只要寫要改的欄位。 */
 export type SettingsChange = {
-  [K in keyof Settings]?: K extends 'image' | 'layoutOptions' | 'styleOptions' | 'summaries' ? Partial<Settings[K]> : Settings[K]
+  [K in keyof Settings]?: K extends 'image' | 'layoutOptions' | 'styleOptions' | 'widgets' | 'widgetOptions' ? Partial<Settings[K]> : Settings[K]
 }
 
 /** 什麼時候更新：按了才更新、下次結束時、閒置時自動重新啟動、不自動檢查。 */
@@ -531,7 +535,7 @@ export interface Methods {
   'page.activity': [params: { busy: boolean }, result: Nothing]
   /** 載入插件檔案的結果；`items` 是 null 時不能使用。 */
   'page.module': [
-    params: { plugin: string; ability: Exclude<Ability, 'device'>; load: number; items: ModuleItem[] | null },
+    params: { plugin: string; ability: ModuleAbility; load: number; items: ModuleItem[] | null },
     result: Nothing,
   ]
 }

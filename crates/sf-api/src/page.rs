@@ -1,9 +1,10 @@
 //! 插件的設定頁：把插件描述的資訊與設定，加上使用者改過的值。
 
 use serde::Serialize;
+use sf_core::{Action, Key};
 use sf_protocol::{
-    Field, FieldGroup, FieldKind, Form, Info, InfoRow, InfoSection, Label, SettingValue,
-    SettingValues, Text,
+    Field, FieldGroup, FieldKind, Form, Info, InfoRow, InfoSection, Label, NoticeAction,
+    SettingValue, SettingValues, Text,
 };
 
 use crate::Say;
@@ -24,6 +25,10 @@ pub struct PageView {
 pub struct SummaryView {
     pub name: Say,
     pub value: Say,
+    pub icon: Option<String>,
+    pub note: Option<Say>,
+    /// 和自訂按鈕的動作相同的格式
+    pub action: Option<Action>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -152,6 +157,17 @@ impl PageView {
             summary: info.summary.as_ref().map(|summary| SummaryView {
                 name: say(&summary.name),
                 value: say(&summary.value),
+                icon: summary.icon.clone(),
+                note: maybe(&summary.note),
+                action: summary.action.as_ref().map(|action| match action {
+                    NoticeAction::Command { id } => Action::Command {
+                        command: Key::new(plugin, id),
+                    },
+                    NoticeAction::Option { id, item } => Action::Option {
+                        option: Key::new(plugin, id),
+                        item: item.clone(),
+                    },
+                }),
             }),
             info: info.sections.iter().map(section).collect(),
             settings: form.groups.iter().map(group).collect(),

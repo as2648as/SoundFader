@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { placeMenu, placePadMenu } from './popup.ts'
+import { placeBeside, placeMenu, placePadMenu } from './popup.ts'
 
 const panel = { width: 400, height: 520 }
 
@@ -18,4 +18,12 @@ test('窄按鈕在最右邊_選單加寬並留在視窗內', () => {
     bottom: 86,
     maxHeight: 388,
   })
+})
+
+test.each([
+  ['狀態列的按鈕_開在上方', { left: 30, top: 493, width: 28, height: 24 }, { left: 30, top: 283 }],
+  ['靠近右邊_往回移', { left: 370, top: 493, width: 28, height: 24 }, { left: 192, top: 283 }],
+  ['上方放不下_開在下方', { left: 30, top: 60, width: 28, height: 24 }, { left: 30, top: 94 }],
+])('內容的位置：%s', (_case, button, place) => {
+  expect(placeBeside(button, { width: 200, height: 200 }, panel)).toEqual(place)
 })

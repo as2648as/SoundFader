@@ -47,7 +47,7 @@
       if (!plugin.builtin) return void (askingFor = plugin.id)
       panel.run('plugin.enable', { id: plugin.id })
     }
-    // 只有排法或樣式的插件不影響控制哪個軟體，直接啟用或停用
+    // 沒有裝置的插件不影響控制哪個軟體，直接啟用或停用
     if (hasDevice(plugin)) setup.choose(plugin.id, on)
     else if (!on) panel.run('plugin.disable', { id: plugin.id })
   }

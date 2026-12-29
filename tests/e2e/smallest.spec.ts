@@ -23,7 +23,7 @@ async function findUnreachable(page: Page, selector: string) {
   if ((await page.locator('.view').count()) > 0) await arranged(page)
   return page.evaluate((wanted) => {
     const footer = document.querySelector('footer')!.getBoundingClientRect()
-    const problems = footer.bottom > innerHeight || footer.height < 43 ? ['狀態列不完整'] : []
+    const problems = footer.bottom > innerHeight || footer.height < 30 ? ['狀態列不完整'] : []
     if (document.scrollingElement!.scrollHeight > innerHeight) problems.push('整個頁面可以捲動')
     const elements = [...document.querySelectorAll<HTMLElement>(wanted)].filter((element) => element.offsetWidth > 0)
     if (elements.length === 0) problems.push('沒有要檢查的項目')

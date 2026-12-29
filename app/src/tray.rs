@@ -15,7 +15,7 @@ const QUIT: &str = "quit";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub language: Language,
-    /// 有載入外部的排法或樣式，才需要先不使用它們的項目
+    /// 有載入外部的排法、樣式或小工具，才需要先不使用它們的項目
     pub has_views: bool,
 }
 
@@ -26,7 +26,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// `reopen_plain` 是不使用外部的排法與樣式重新開啟。
+    /// `reopen_plain` 是不使用外部的排法、樣式與小工具重新開啟。
     pub fn new(
         app: &AppHandle,
         shown: Shown,
@@ -91,16 +91,24 @@ fn items(shown: Shown, system: &[String]) -> Vec<(&'static str, &'static str)> {
             let language = system_language(system);
             return items(Shown { language, ..shown }, &[]);
         }
-        Language::TraditionalChinese => ["開啟 SoundFader", "不使用外部排法與樣式重新開啟", "結束"],
-        Language::SimplifiedChinese => ["打开 SoundFader", "不使用外部排法与样式重新打开", "退出"],
+        Language::TraditionalChinese => [
+            "開啟 SoundFader",
+            "不使用外部排法、樣式與小工具重新開啟",
+            "結束",
+        ],
+        Language::SimplifiedChinese => [
+            "打开 SoundFader",
+            "不使用外部排法、样式与小工具重新打开",
+            "退出",
+        ],
         Language::Japanese => [
             "SoundFader を開く",
-            "外部の配置とスタイルを使わずに開き直す",
+            "外部の配置・スタイル・ウィジェットを使わずに開き直す",
             "終了",
         ],
         Language::English => [
             "Open SoundFader",
-            "Reopen without external layouts and styles",
+            "Reopen without external layouts, styles and widgets",
             "Quit",
         ],
     };

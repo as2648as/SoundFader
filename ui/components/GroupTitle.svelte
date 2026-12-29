@@ -81,10 +81,7 @@
       <Dots />
     </button>
   {/if}
-  <h3>
-    <span title={group.name}>{group.shortName}</span>
-    {#if group.summary}<small>{group.summary}</small>{/if}
-  </h3>
+  <h3 title={group.name}>{group.shortName}</h3>
   {#if soloed}<b title={t('solo')}>S</b>{/if}
   <GroupOptions {group} {onmenu} />
   {#if edit?.direction}
@@ -218,41 +215,13 @@
   }
 
   h3 {
-    display: flex;
     flex: 0 1 auto;
-    align-items: baseline;
-    gap: 6px;
     min-width: 0;
     margin: 0;
     font-size: 14px;
-  }
-
-  h3 > span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  small {
-    flex: none;
-    color: var(--dim);
-    font-size: 11px;
-    font-weight: 400;
-    line-height: 14px;
-    white-space: nowrap;
-  }
-
-  /* 放不下時先隱藏摘要，名稱與狀態比較重要；設定頁仍看得到完整資訊 */
-  @container card (max-width: 360px) {
-    .group-title:has(:global(.options)) small {
-      display: none;
-    }
-  }
-
-  @container card (max-width: 240px) {
-    small {
-      display: none;
-    }
   }
 
   @container card (max-width: 290px) {

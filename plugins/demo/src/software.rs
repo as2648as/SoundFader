@@ -205,10 +205,11 @@ impl Software {
         };
         Info {
             software: Some(name.as_str().into()),
-            summary: Some(Summary {
+            summary: Some(Box::new(Summary {
                 name: Text::new("info.summary").into(),
                 value: format!("{} kHz · {buffer}", f64::from(rate) / 1000.0).into(),
-            }),
+                ..Summary::default()
+            })),
             sections: vec![
                 // 沒有標題的列在「狀態」
                 InfoSection {

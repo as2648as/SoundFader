@@ -2,10 +2,9 @@ import type { Layout } from '../layout-plugins/api.ts'
 import { readLayouts } from '../layout-plugins/read.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import { readStyles } from '../style-plugins/read.ts'
-import type { Ability, Connection, Plugin } from './api.ts'
-
-/** 在畫面裡執行的能力。 */
-export type ModuleAbility = Exclude<Ability, 'device'>
+import type { Widget } from '../widget-plugins/api.ts'
+import { readWidgets } from '../widget-plugins/read.ts'
+import { MODULES, type Connection, type ModuleAbility, type Plugin } from './api.ts'
 
 /** 取得插件的模組；`load` 是核心給的編號，內容改變時一定不同。 */
 export type ImportModule = (plugin: string, ability: ModuleAbility, load: number) => Promise<unknown>
@@ -14,14 +13,15 @@ export type ImportModule = (plugin: string, ability: ModuleAbility, load: number
 interface Contents {
   layouts: Layout
   styles: ReadyStyle
+  widgets: Widget
 }
 
 /** 每一種能力只有讀取的方式不同，載入的流程都一樣。內容不正確時拋出原因。 */
 const READERS: { [A in ModuleAbility]: (plugin: string, module: unknown) => Contents[A][] } = {
   layouts: readLayouts,
   styles: readStyles,
+  widgets: readWidgets,
 }
-const ABILITIES = Object.keys(READERS) as ModuleAbility[]
 
 /** 等這麼久還沒載入時，先用別的代替；之後載入了仍然可以用。 */
 const LIMIT_MS = 3000
@@ -55,7 +55,7 @@ export class Modules {
     this.#first = first
     const entries: Record<string, Entry> = {}
     for (const plugin of plugins) {
-      for (const ability of ABILITIES) {
+      for (const ability of MODULES) {
         const load = plugin.enabled ? (plugin[ability]?.load ?? null) : null
         if (load === null) continue
         const key = keyOf(plugin.id, ability)

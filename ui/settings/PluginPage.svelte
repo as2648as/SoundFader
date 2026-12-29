@@ -1,8 +1,10 @@
 <script lang="ts">
   import Field from '../components/base/Field.svelte'
+  import SwitchRow from '../components/base/SwitchRow.svelte'
   import LayoutChoices from '../components/LayoutChoices.svelte'
+  import LayoutOptions from '../components/LayoutOptions.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
-  import { hasDevice, type Plugin } from '../state/api.ts'
+  import { hasDevice, MODULES, type Plugin } from '../state/api.ts'
   import { hiddenItems } from '../state/hidden.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import { abilitiesOf } from './abilities.ts'
@@ -31,7 +33,7 @@
 
   const { say } = $derived(panel)
   const name = $derived(say(plugin.name))
-  /** 裝置的狀態；只有排法或樣式的插件沒有連線狀態。 */
+  /** 裝置的狀態；沒有要連線的軟體時沒有。 */
   const phase = $derived(!plugin.enabled || plugin.state === 'active' || !hasDevice(plugin) ? 'disabled' : plugin.state)
   const about = $derived(
     [
@@ -49,6 +51,7 @@
   const layouts = $derived(panel.layoutsOf(plugin.id))
   const { layout } = $derived(panel)
   const styles = $derived(panel.stylesOf(plugin.id))
+  const widgets = $derived(panel.widgetsOf(plugin.id))
   const status = $derived(plugin.info.filter((section) => section.title === null))
   const lists = $derived(plugin.info.filter((section) => section.title !== null))
 
@@ -100,7 +103,7 @@
       {/if}
     </div>
   {/if}
-  {#each ['layouts', 'styles'] as const as ability (ability)}
+  {#each MODULES as ability (ability)}
     {const problem = $derived(plugin[ability]?.problem)}
     {#if problem}
       <div class="state" role="status">
@@ -131,6 +134,22 @@
       />
     {/if}
     {#if styles.length > 0}<StyleSection {panel} {styles} />{/if}
+    {#if widgets.length > 0}
+      <h3>{t('statusBarWidgets')}</h3>
+      {#each widgets as widget (widget.id)}
+        <SwitchRow label={widget.name} checked={widget.shown} onchange={(on) => panel.setWidgetShown(widget.id, on)} />
+        {#if widget.shown && 'module' in widget && widget.module.options?.length}
+          {const { module } = $derived(widget)}
+          <div class="widget-options">
+            <LayoutOptions
+              layout={module}
+              options={panel.widgetOptionsOf(module)}
+              onoption={(key, value) => panel.setWidgetOption(module, key, value)}
+            />
+          </div>
+        {/if}
+      {/each}
+    {/if}
   {/if}
   <HiddenList items={hiddenItems(panel, plugin.id)} />
   {#if plugin.enabled}
@@ -186,6 +205,13 @@
     button {
       flex: none;
     }
+  }
+
+  .widget-options {
+    display: grid;
+    gap: 10px;
+    padding: 4px 0 12px 16px;
+    font-size: 13px;
   }
 
   .remove {

@@ -1,4 +1,4 @@
-/** 自己畫的排法使用的現成零件：把內建畫面的元件放進插件的元素。 */
+/** 自己畫的排法與小工具使用的現成零件：把內建畫面的元件放進插件的元素。 */
 import { mount, unmount, untrack, type Component } from 'svelte'
 import type { ControlsPart, Part, Parts, ScrollPart } from '../../layout-plugins/view.ts'
 import type { MeterBoard } from '../../state/meters.ts'
@@ -8,6 +8,7 @@ import { StyleControls } from '../fader/controls.ts'
 import { fadeEdges } from '../panel-layout.ts'
 import { watchPanning } from '../panning.ts'
 import { menuFromEvent, type Popups, type ViewEvents } from './events.svelte.ts'
+import ChipPart from './parts/ChipPart.svelte'
 import FaderPart from './parts/FaderPart.svelte'
 import GripPart from './parts/GripPart.svelte'
 import GroupPart from './parts/GroupPart.svelte'
@@ -29,6 +30,8 @@ export interface PartsHost {
   /** 記住要收尾的東西，見 host.svelte.ts。 */
   lease: (stop: () => void) => () => void
   isClosed: () => boolean
+  /** 插件給的程式在執行時拋出錯誤。 */
+  onerror: (error: unknown) => void
 }
 
 /** 零件的元件都收到這些。 */
@@ -44,18 +47,20 @@ export interface PartUi {
   popups: Popups
   readonly channels: ChannelEvents
   readonly outputs: ViewEvents['outputs']
+  onerror: PartsHost['onerror']
 }
 
 const NOTHING = { update() {}, destroy() {} }
 
 export function createParts(
-  { panel, events, popups, context, placeInspector, lease, isClosed, hold }: PartsHost & { hold: ChannelEvents['hold'] },
+  { panel, events, popups, context, placeInspector, lease, isClosed, onerror, hold }: PartsHost & { hold: ChannelEvents['hold'] },
 ): Parts {
   /** 排法移除時還按著的推桿要放開，所以「按住」要經過接口。 */
   const channels = $derived({ ...events.channels, hold })
   const ui: PartUi = {
     panel,
     popups,
+    onerror,
     get channels() {
       return channels
     },
@@ -100,6 +105,7 @@ export function createParts(
     pads: drawn(PadsPart),
     pad: drawn(PadPart),
     grip: drawn(GripPart),
+    chip: drawn(ChipPart),
     controls: attached((element, props) => attachControls(element, props, ui)),
     scroll: attached((element, props) => watchScroll(element, props)),
     workspace: attached((element) => {

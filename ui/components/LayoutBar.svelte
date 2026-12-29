@@ -90,7 +90,7 @@
   </div>
   <button
     type="button"
-    class="more"
+    class="tool more"
     data-opens="layout"
     aria-expanded={open}
     title={t('layoutsAndStyles')}
@@ -110,28 +110,22 @@
     align-items: center;
   }
 
+  .bar {
+    gap: 2px;
+  }
+
   .option {
     display: flex;
     align-items: center;
   }
 
-  .line,
   .bar > .option::after {
     content: '';
     flex: none;
     width: 1px;
     height: 14px;
+    margin: 0 5px 0 7px;
     background: var(--line);
-  }
-
-  .bar > .option::after {
-    margin: 0 6px;
-  }
-
-  /* 放不下時由 fit-tools.ts 收起來 */
-  .option:global([hidden]),
-  .pins button:global([hidden]) {
-    display: none;
   }
 
   .pins,
@@ -145,7 +139,7 @@
   .option :global(.segmented button) {
     display: grid;
     place-items: center;
-    width: var(--segment-width, 30px);
+    width: var(--segment-width);
     min-height: var(--segment-height);
     padding: 0;
     border: 0;
@@ -189,21 +183,8 @@
     width: 64px;
   }
 
-  .more {
-    display: grid;
-    place-items: center;
-    width: 20px;
-    min-height: var(--segment-height);
-    padding: 0;
-    border: 0;
-    border-radius: 6px;
-    background: none;
-    color: var(--dim);
-
-    &:is(:hover, :focus-visible, [aria-expanded='true']) {
-      background: var(--raise);
-      color: var(--text);
-    }
+  .bar .more {
+    width: 18px;
   }
 
   svg {

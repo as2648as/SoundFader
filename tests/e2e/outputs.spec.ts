@@ -133,7 +133,7 @@ test.describe('清單', () => {
     await place(page, 'top')
     await expect(page.locator('.tabs .name')).toHaveText(names)
     await page.evaluate(() => window.useView('overview'))
-    await expect(page.locator('.group-title h3 > span')).toHaveText(names)
+    await expect(page.locator('.group-title h3')).toHaveText(names)
   })
 
   test('按上下方向鍵_切換輸出並移動焦點，可以循環', async ({ panel, page }) => {

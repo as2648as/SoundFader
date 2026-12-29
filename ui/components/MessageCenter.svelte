@@ -42,12 +42,12 @@
   .center {
     position: absolute;
     right: 10px;
-    bottom: 49px;
+    bottom: var(--above-bar);
     z-index: 17;
     display: flex;
     flex-direction: column;
     width: min(340px, calc(100% - 20px));
-    max-height: calc(100% - 100px);
+    max-height: calc(100% - 90px);
     border: 1px solid var(--popup-line);
     border-radius: 10px;
     background: var(--popup);

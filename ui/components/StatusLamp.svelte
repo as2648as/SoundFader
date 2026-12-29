@@ -18,7 +18,7 @@
   aria-describedby={lamp.detail ? tipId : undefined}
 >
   <LampDot state={lamp.state} />
-  <span class="name">{lamp.name}</span>
+  <span class="name" data-optional="6">{lamp.name}</span>
 </span>
 {#if lamp.detail}
   <div class="tip" role="tooltip" id={tipId}>
@@ -33,6 +33,8 @@
     flex: none;
     align-items: center;
     gap: 6px;
+    height: 24px;
+    padding: 0 7px;
     cursor: default;
   }
 
@@ -51,7 +53,7 @@
 
   .tip {
     position: absolute;
-    bottom: 49px;
+    bottom: var(--above-bar);
     left: 10px;
     z-index: 16;
     width: min(320px, calc(100% - 20px));
@@ -83,11 +85,5 @@
     opacity: 1;
     visibility: visible;
     translate: 0 0;
-  }
-
-  @container panel (max-width: 440px) {
-    .name {
-      display: none;
-    }
   }
 </style>

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Label, is_default};
+use crate::{Label, NoticeAction, is_default};
 
 /// 設定頁與主畫面要顯示的資訊；再送一次會取代全部內容。離線時要不要清空由插件決定。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -14,20 +14,30 @@ pub struct Info {
     /// 正在控制的軟體名稱與版本，例如 `Mixer 2.0`
     #[serde(skip_serializing_if = "is_default")]
     pub software: Option<Label>,
-    /// 可以顯示在主畫面的一小段內容，位置由使用者選擇；沒寫時不出現這個選項
+    /// 顯示在狀態列的一小段內容，使用者可以關掉
     #[serde(skip_serializing_if = "is_default")]
-    pub summary: Option<Summary>,
+    pub summary: Option<Box<Summary>>,
     #[serde(skip_serializing_if = "is_default")]
     pub sections: Vec<InfoSection>,
 }
 
+/// 狀態列的小工具，畫面由 `SoundFader` 產生。想自己畫時，在 `plugin.json` 寫 `widgets`。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Summary {
-    /// 說明這是什麼，接在「在主畫面顯示」後面
+    /// 說明這是什麼，例如「取樣率」；使用者選擇要顯示哪些小工具時看到的名稱
     pub name: Label,
     /// 要短，例如 `48 kHz · 1.3 ms`
     pub value: Label,
+    /// 16 x 16 的 SVG path，用線條畫
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub icon: Option<String>,
+    /// 滑鼠停在上面時的提示；沒寫時用 `name`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub note: Option<Label>,
+    /// 按下時要做什麼；沒寫時不能按
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub action: Option<NoticeAction>,
 }
 
 /// 一段資訊。沒有標題的列在「狀態」，有標題的放在頁面最後。

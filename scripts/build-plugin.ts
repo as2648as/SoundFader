@@ -17,6 +17,7 @@ interface Manifest {
   run?: string[]
   layouts?: string
   styles?: string
+  widgets?: string
 }
 
 interface Options {
@@ -89,7 +90,10 @@ export async function buildLayouts(source: string, file: string): Promise<string
   return bundleSvelte(entry, { file: 'ui/layout-plugins/ready.svelte.ts', name: 'readyLayouts' })
 }
 
-const MODULES = { layouts: buildLayouts, styles: buildStyles }
+/** 小工具不使用 Svelte 元件，只要打包成一個檔案。 */
+export const buildWidgets = async (source: string, file: string) => (await bundle(sourceOf(source, file))).code
+
+const MODULES = { layouts: buildLayouts, styles: buildStyles, widgets: buildWidgets }
 
 export async function buildPlugin(name: string, options: Options = {}): Promise<string> {
   const { startArguments = [], profile = 'release', folder = path.join(targetDir, 'plugins') } = options

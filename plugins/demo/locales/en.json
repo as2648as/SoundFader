@@ -36,7 +36,7 @@
   "info.sampleRate": "Sample rate",
   "info.buffer": "Buffer",
   "info.engine": "Engine",
-  "info.summary": "sample rate and buffer",
+  "info.summary": "Sample rate and buffer",
   "error.name": "The engine name cannot be empty",
   "info.inputs": "Demo inputs",
   "info.connected": "Connected"

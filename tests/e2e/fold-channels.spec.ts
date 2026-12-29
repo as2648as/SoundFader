@@ -121,16 +121,14 @@ test('上限是 0 dB 的推桿_往上滾到 0 dB 後不再寫入，往下馬上�
 })
 
 for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
-  test(`群組標題 ${language}_摘要、箭頭、虛擬音效與標籤同時出現仍是一行，不重疊`, async ({ page }) => {
+  test(`群組標題 ${language}_箭頭、虛擬音效與標籤同時出現仍是一行，不重疊`, async ({ page }) => {
     await page.evaluate((to) => {
       window.fakeCore.setWindows(true)
-      window.fakeCore.addWindowsSummary('192 kHz · 21.3 ms')
-      window.panel.updateSettings({ language: to, summaries: { matrix: 'group', windows: 'group' } })
+      window.panel.updateSettings({ language: to })
       window.panel.chooseMenuItem('ws', 'option\nwindows/communications\nws')
       window.panel.setSolo('w1', true)
       window.panel.setSolo('f1', true)
     }, language)
-    await expect(page.locator('[data-group=ws] .group-title small')).toHaveText('192 kHz · 21.3 ms')
     for (const folded of [false, true]) {
       await page.evaluate((on) => window.panel.setFolded(window.panel.groups.map(({ id }) => id), on), folded)
       for (const [width, layout] of [[400, 'fill'], [400, 4], [500, 4], [560, 4], [620, 'side'], [620, 4], [900, 4], [1180, 4], [1180, 'side'], [1600, 'fill']] as const) {
@@ -145,7 +143,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
               [...title.querySelectorAll(selector)]
                 .map((element) => ({ name: selector, box: element.getBoundingClientRect() }))
                 .filter(({ box }) => box.width > 0)
-            const parts = ['.arrow[aria-expanded]', 'h3 > span', 'h3 > small', ':scope > b', '.badge', '.options button'].flatMap(visible)
+            const parts = ['.arrow[aria-expanded]', 'h3', ':scope > b', '.badge', '.options button'].flatMap(visible)
             const found = parts.flatMap(({ name, box }) => {
               if (box.top < row.top - 1 || box.bottom > row.bottom + 1) return [`${name} 超出這一行`]
               return box.left < card.left || box.right > card.right + 1 ? [`${name} 超出群組`] : []
@@ -155,7 +153,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
               const next = parts[index + 1]
               if (next && part.box.right > next.box.left + 1) found.push(`${part.name} 蓋到 ${next.name}`)
             }
-            const name = title.querySelector('h3 > span')!
+            const name = title.querySelector('h3')!
             if (name.clientWidth < 12) found.push(`名稱只剩 ${name.clientWidth}px`)
             return found.map((problem) => `${Math.round(card.width)}：${problem}`)
           }),

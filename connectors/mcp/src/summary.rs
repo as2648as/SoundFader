@@ -240,11 +240,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         summary["settings"] = state["settings"].clone();
         summary["layouts"] = choices(state, "layouts");
         summary["styles"] = choices(state, "styles");
+        summary["widgets"] = choices(state, "widgets");
     }
     summary
 }
 
-/// 插件提供、可以在設定選用的排法或推桿樣式，以及各自的選項。
+/// 插件提供、可以在設定選用的排法、推桿樣式或小工具，以及各自的選項。
 fn choices(state: &Json, ability: &str) -> Json {
     let language = language::of(state);
     let list = |json: &Json| json.as_array().cloned().unwrap_or_default();

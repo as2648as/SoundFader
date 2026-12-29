@@ -5,6 +5,7 @@
   import type { Jump } from '../state/api.ts'
   import type { MenuView } from '../state/view.ts'
   import Menu from './base/Menu.svelte'
+  import { keepPlaced } from './placed.ts'
 
   interface Props {
     menu: MenuView
@@ -25,7 +26,6 @@
   const DONE = 'done'
 
   const confirming = new Confirming()
-  let place = $state({ left: 0, top: 0 })
 
   const items = $derived(menu.sections.flatMap((section) => section.items))
   /** 正在看勾選清單的項目。 */
@@ -79,28 +79,17 @@
     chosen = id
   }
 
+  // 換成勾選清單或出現說明後，高度會改變
   function position(element: HTMLElement) {
-    const panel = element.offsetParent!
-    const update = () => {
-      place = placeMenu(
-        x,
-        y,
-        { width: element.offsetWidth, height: element.offsetHeight },
-        { width: panel.clientWidth, height: panel.clientHeight },
-      )
-    }
-    update()
-    // 換成勾選清單或出現說明後，高度會改變
-    const resized = new ResizeObserver(update)
-    resized.observe(element)
+    const stop = keepPlaced(element, (size, panel) => placeMenu(x, y, size, panel))
     return () => {
-      resized.disconnect()
+      stop()
       confirming.stop()
     }
   }
 </script>
 
-<div class="popup" data-popup style:left="{place.left}px" style:top="{place.top}px" {@attach position}>
+<div class="popup" data-popup {@attach position}>
   {#key listing}
     <Menu label={menu.title} {sections} {explained} initial={left} onchoose={choose}>
       {#snippet header()}

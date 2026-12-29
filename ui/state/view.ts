@@ -1,7 +1,9 @@
 /** 元件要顯示的內容：由連線層整理好，元件不必認識控制接口的格式。 */
 import type { AiMark } from './ai-marks.ts'
 import type { Json, OptionValue } from '../layout-plugins/api.ts'
+import type { ChipPart } from '../layout-plugins/view.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
+import type { Widget } from '../widget-plugins/api.ts'
 import type { Jump, Settings } from './api.ts'
 
 export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
@@ -72,8 +74,6 @@ export interface GroupView {
   badges: { id: string; label: string; note: string; symbol: string | null }[]
   /** 插件要求直接顯示在標題的選項。 */
   titleOptions: { id: string; label: string; note: string; symbol: string | null; off: boolean }[]
-  /** 插件提供的一小段資訊；使用者選擇顯示在這裡時才有。 */
-  summary: string | null
   /** 群組本身或裡面的推桿被 AI 改過。 */
   aiMark: AiMark | null
 }
@@ -116,9 +116,18 @@ export interface LampView {
   label: string
   /** 警告的說明，由插件提供。 */
   detail: string
-  /** 接在名稱後面；使用者選擇顯示在這裡時才有。 */
-  summary: string | null
 }
+
+/** 狀態列的小工具：插件自己畫的，或插件回報的摘要。 */
+export type WidgetView = {
+  /** 「插件識別碼/代號」。 */
+  id: string
+  name: string
+  /** 提供它的插件。 */
+  source: string
+  /** 出錯的也不顯示，再打開一次就重試。 */
+  shown: boolean
+} & ({ module: Widget } | { chip: ChipPart })
 
 export interface MenuItem {
   id: string

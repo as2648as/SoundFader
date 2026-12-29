@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
-import type { ReadyView } from '../layout-plugins/view.ts'
+import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
 import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
 import { accepts, checkShared, optionsOf, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
@@ -11,6 +11,7 @@ import { lanes, wiredChannels } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
+import type { Widget } from '../widget-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
 import {
   EDITS,
@@ -35,7 +36,6 @@ import {
   type Settings,
   type SettingsChange,
   type Snapshot,
-  type SummaryPlace,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
@@ -55,6 +55,7 @@ import type {
   StyleEvents,
   StyleField,
   TitleStyle,
+  WidgetView,
 } from './view.ts'
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
@@ -91,10 +92,12 @@ export interface PanelOptions {
 
 /** 選的排法不能用時改用這個。 */
 const DEFAULT_LAYOUT = 'soundfader.layouts/fill'
+/** 插件回報的摘要也是小工具，代號固定是這個；插件有自己的同代號時以它為準。 */
+const SUMMARY_WIDGET = 'summary'
 /** 目前的排法做不到時，用它顯示指定的推桿：一次一個輸出，每一支都看得到。 */
 const SINGLE_LAYOUT = 'soundfader.layouts/single'
 
-/** 排法或樣式屬於哪個插件。 */
+/** 排法、樣式或小工具屬於哪個插件。 */
 const ownerOf = (item: string) => item.split('/')[0]
 
 interface Sending {
@@ -524,7 +527,6 @@ export class Panel {
             off,
           }
         }),
-      summary: this.#summaryAt(plugins[group.plugin], 'group'),
       aiMark: this.#aiMarks('group', group.id) ?? channels.find((channel) => channel.aiMark)?.aiMark ?? null,
     }
   }
@@ -640,8 +642,7 @@ export class Panel {
   #lampView(plugin: Plugin): LampView {
     const { id } = plugin
     const name = this.#texts.say(plugin.name)
-    const summary = this.#summaryAt(plugin, 'lamp')
-    const lamp = (state: LampView['state'], label: string, detail = '') => ({ id, name, state, label, detail, summary })
+    const lamp = (state: LampView['state'], label: string, detail = '') => ({ id, name, state, label, detail })
     switch (plugin.state) {
       case 'offline':
         return lamp('offline', t('offline', { name }))
@@ -667,9 +668,55 @@ export class Panel {
     }
   }
 
-  /** 使用者選擇顯示在這個位置時的摘要。 */
-  #summaryAt({ id, summary }: Plugin, place: SummaryPlace): string | null {
-    return summary && this.settings.summaries[id] === place ? this.#texts.say(summary.value) : null
+  // ---- 小工具 ----
+
+  /** 出錯、先不顯示的小工具。 */
+  #brokenWidgets = $state.raw<ReadonlySet<Widget>>(new Set())
+  /** 剛才出錯的小工具；使用者關掉提示後是 null。 */
+  failedWidget = $state.raw<Widget | null>(null)
+
+  /** 狀態列可以顯示的小工具，依插件的順序。 */
+  widgets: WidgetView[] = $derived(this.plugins.flatMap((plugin) => this.#widgetsOf(plugin)))
+
+  #widgetsOf({ id: plugin, name, enabled, summary }: Plugin): WidgetView[] {
+    const { say } = this.#texts
+    const source = say(name)
+    /** 沒選過的都顯示。 */
+    const isShown = (id: string) => this.settings.widgets[id] ?? true
+    const own = this.#modules.items(plugin, 'widgets').map((module) => ({
+      id: module.id,
+      name: textOf(module.name, locale.current),
+      source,
+      shown: isShown(module.id) && !this.#brokenWidgets.has(module),
+      module,
+    }))
+    const id = `${plugin}/${SUMMARY_WIDGET}`
+    if (!enabled || !summary || own.some((widget) => widget.id === id)) return own
+    const label = say(summary.name)
+    const chip: ChipPart = {
+      icon: summary.icon ?? undefined,
+      text: say(summary.value),
+      tip: summary.note === null ? `${source}：${label}` : say(summary.note),
+      action: summary.action ?? undefined,
+    }
+    return [...own, { id, name: label, source, shown: isShown(id), chip }]
+  }
+
+  widgetsOf = (plugin: string) => this.widgets.filter(({ id }) => ownerOf(id) === plugin)
+
+  widgetOptionsOf = (widget: Widget) => optionsOf(widget, this.settings.widgetOptions[widget.id])
+
+  setWidgetShown = (id: string, shown: boolean) => {
+    this.#brokenWidgets = new Set([...this.#brokenWidgets].filter((widget) => widget.id !== id))
+    this.updateSettings({ widgets: { [id]: shown } })
+  }
+
+  /** 小工具不能用了，先不顯示並提示一次。 */
+  widgetFailed(widget: Widget, reason: unknown) {
+    console.warn(`小工具 ${widget.id} 發生錯誤`, reason)
+    if (this.#brokenWidgets.has(widget)) return
+    this.#brokenWidgets = new Set([...this.#brokenWidgets, widget])
+    this.failedWidget = widget
   }
 
   // ---- 操作 ----
@@ -686,7 +733,8 @@ export class Panel {
         image: { ...settings.image, ...change.image },
         layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
         styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
-        summaries: { ...settings.summaries, ...change.summaries } as Settings['summaries'],
+        widgets: { ...settings.widgets, ...change.widgets } as Settings['widgets'],
+        widgetOptions: mergeOptions(settings.widgetOptions, change.widgetOptions),
       },
     }
     this.#send(this.#request('settings.update', change))
@@ -736,27 +784,34 @@ export class Panel {
   }
 
   /** 改目前這種排法的選項，每種排法各記一份；沒有宣告或值不對時不改。 */
-  setLayoutOption = (key: string, value: OptionValue) => {
-    const { layout } = this
-    const option = layout.options?.find((one) => one.key === key)
-    if (!option || !accepts(option, value)) {
-      console.warn(`排法 ${layout.id} 的選項 ${key} 不能設成`, value)
-      return
-    }
-    this.updateSettings({ layoutOptions: { [layout.id]: { [key]: value } } })
+  setLayoutOption = (key: string, value: OptionValue) => this.#setOption('layoutOptions', this.layout, key, value)
+
+  setWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.#setOption('widgetOptions', widget, key, value)
+
+  #setOption(saved: 'layoutOptions' | 'widgetOptions', { id, options }: Pick<Widget, 'id' | 'options'>, key: string, value: OptionValue) {
+    const option = options?.find((one) => one.key === key)
+    if (option && accepts(option, value)) this.updateSettings({ [saved]: { [id]: { [key]: value } } })
+    else console.warn(`${id} 的選項 ${key} 不能設成`, value)
   }
 
-  /** 排法存自己的共用內容；不能存檔時不改。 */
-  saveShared(layout: string, data: Json) {
+  /** 排法或小工具存自己的共用內容；不能存檔時不改。 */
+  saveShared(owner: string, data: Json) {
     try {
       checkShared(data)
     } catch (error) {
-      console.warn(`排法 ${layout} 的內容不能存檔`, error)
+      console.warn(`${owner} 的內容不能存檔`, error)
       return
     }
     // 沒寫的欄位存檔後會不見，先去掉才和重新開啟後相同
-    this.editor.arrange(layout, { shared: JSON.parse(JSON.stringify(data)) as Json }, this.editor.arrangement)
-    void this.editor.commitArrangement()
+    const shared = JSON.parse(JSON.stringify(data)) as Json
+    if (owner === this.layout.id) {
+      this.editor.arrange(owner, { shared }, this.editor.arrangement)
+      void this.editor.commitArrangement()
+      return
+    }
+    // 小工具和排法同時存在，不能動到正在拖曳的排列
+    this.#snapshot = { ...this.#data, layoutShared: { ...this.#data.layoutShared, [owner]: shared } }
+    this.run('group.arrange', { layout: owner, shared })
   }
 
   chooseStyle = (style: string) => this.updateSettings({ style })
@@ -1248,7 +1303,7 @@ export class Panel {
   }
 }
 
-/** 排法與樣式的選項，格式相同。 */
+/** 排法、樣式與小工具的選項，格式相同。 */
 type SavedOptions = Record<string, Record<string, OptionValue>>
 
 function mergeOptions(options: SavedOptions, change: Partial<SavedOptions> = {}): SavedOptions {

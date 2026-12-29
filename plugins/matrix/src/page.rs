@@ -170,10 +170,12 @@ pub fn info(
     let summary = summary.map(|(khz, latency)| format!("{khz} · {latency:.1} ms"));
     Info {
         software: software.map(Label::from),
-        summary: Some(Summary {
+        summary: Some(Box::new(Summary {
             name: text("info.summary"),
             value: summary.map_or_else(unknown, Label::from),
-        }),
+            icon: Some("M1.5 8h2.5l2-5 3.5 10 2-5h3".to_owned()),
+            ..Summary::default()
+        })),
         sections,
     }
 }

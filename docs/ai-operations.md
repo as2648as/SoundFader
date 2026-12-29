@@ -84,8 +84,10 @@
   - `pinnedLayouts` 是工具列上可以直接切換的排法，依排法的順序顯示；要寫出全部，目前的排法一定會顯示。
   - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式和排法相同。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
-  - `summaries` 是各插件的摘要 (例如取樣率) 顯示在哪裡：`{"<插件代號>":"off|lamp|group"}`。
-    - `off` 不顯示，`lamp` 在指示燈旁，`group` 在輸出的標題。
+  - `widgets` 是狀態列的小工具要不要顯示：`{"<小工具>": true}`；沒有寫的都顯示。
+    - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。
+    - `widgetOptions` 是各個小工具的選項，格式和排法相同。
+    - `get_state` 帶 `settings: true` 時，插件自己畫的小工具列在 `widgets`。
 
 ## 動作
 

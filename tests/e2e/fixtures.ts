@@ -151,6 +151,32 @@ export async function findProblems(page: Page): Promise<string[]> {
   })
 }
 
+/** 狀態列高度改變、放不下、重疊，或看不到一定要有的按鈕。 */
+export async function statusBarProblems(page: Page) {
+  await painted(page)
+  return page.locator('footer').evaluate((footer) => {
+    const found: string[] = []
+    const outer = footer.getBoundingClientRect()
+    if (outer.height !== 30) found.push(`高度是 ${outer.height}`)
+    if (footer.scrollWidth > footer.clientWidth) found.push(`多出 ${footer.scrollWidth - footer.clientWidth}px`)
+    const shown = [...footer.querySelectorAll('button, select, input, .lamp, [data-widget]')]
+      .filter((one) => !one.parentElement!.closest('[data-widget]'))
+      .map((one) => ({ name: one.getAttribute('aria-label') ?? one.textContent!.trim(), box: one.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0)
+    for (const [index, { name, box }] of shown.entries()) {
+      if (box.left < outer.left || box.right > outer.right || box.top < outer.top || box.bottom > outer.bottom) found.push(`${name} 超出狀態列`)
+      const next = shown[index + 1]
+      if (next && next.box.left < box.right - 0.5) found.push(`${name} 和 ${next.name} 重疊`)
+    }
+    for (const button of ['[data-tour=edit], [data-done]', '[data-tour=settings]', '[data-opens=messages]']) {
+      if (!footer.querySelector<HTMLElement>(button)?.offsetWidth) found.push(`看不到 ${button}`)
+    }
+    const current = footer.querySelectorAll('[data-layout][aria-pressed=true]')
+    if (current.length !== 1 || (current[0] as HTMLElement).offsetWidth === 0) found.push('看不到目前的排法')
+    return found
+  })
+}
+
 /** 每個測試都從同樣的面板開始，並確認過程中沒有任何錯誤，包含被內容安全政策擋下的樣式。 */
 export const test = base.extend<{ panel: PanelPage }>({
   panel: [async ({ page }, use) => {

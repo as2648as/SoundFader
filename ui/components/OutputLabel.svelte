@@ -39,7 +39,6 @@
       {#if note}<small class="note">{note}</small>{/if}
       {#if movable && shape === 'tab'}<span class="dots"><Dots small /></span>{/if}
     </span>
-    {#if group.summary}<small class="summary">{group.summary}</small>{/if}
     <!-- 沒有總輸出時保留位置，各項目的名稱才會對齊 -->
     <span class="meter">
       {#if group.hasMaster}<Meter id={group.id} />{/if}
@@ -88,11 +87,6 @@
   small {
     color: var(--dim);
     font-size: 11px;
-  }
-
-  .summary {
-    display: block;
-    line-height: 14px;
   }
 
   .meter {
@@ -152,10 +146,6 @@
       overflow-wrap: anywhere;
     }
 
-    .summary {
-      display: none;
-    }
-
     .meter {
       margin-top: 3px;
     }
@@ -167,10 +157,6 @@
       grid-template-columns: minmax(0, 1fr) minmax(70px, 32%);
       align-items: center;
       gap: 12px;
-    }
-
-    .summary {
-      display: none;
     }
 
     .meter {

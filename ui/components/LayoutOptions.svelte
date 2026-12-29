@@ -1,4 +1,4 @@
-<!-- 目前的排法的選項；排法面板與設定的插件頁共用 -->
+<!-- 目前的排法或一個小工具的選項；排法面板與設定的插件頁共用 -->
 <script lang="ts">
   import { locale } from '../i18n/index.svelte.ts'
   import type { Layout, OptionValue, Text } from '../layout-plugins/api.ts'
@@ -6,7 +6,7 @@
   import Segmented from './base/Segmented.svelte'
 
   interface Props {
-    layout: Layout
+    layout: Pick<Layout, 'id' | 'options'>
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
     /** 畫面上量到的推桿高度；看不到主畫面時沒有。 */

@@ -36,6 +36,6 @@
   "info.running": "Running",
   "info.stopped": "Offline",
   "info.delay": "Added delay {ms} ms",
-  "info.summary": "sample rate and latency",
+  "info.summary": "Sample rate and latency",
   "error.realPort": "This copy is connected to a test Matrix, so port {port} is not allowed."
 }

@@ -28,8 +28,6 @@ choices! {
     /// 哪些訊息會主動跳出
     Popup { Needed, All, None }
     AiMark { Flash, Tag, None }
-    /// 插件提供的摘要顯示在主畫面的哪裡。`statusBar` 是舊存檔的寫法
-    SummaryPlace { Off, #[serde(alias = "statusBar")] Lamp, Group }
     Background { Solid, Mica, Acrylic, Image }
     Fit { Fill, Contain }
     /// 外部連線能做什麼，由少到多。沒有「自動套用」：改版面一律由使用者同意
@@ -59,10 +57,16 @@ const BARS: [&str; 3] = [
     "soundfader.styles/meter",
 ];
 
-/// 排法或樣式的選項寫成 JSON 的長度，各自全部加起來
+/// 插件回報的摘要也是小工具，代號固定是這個
+const SUMMARY_WIDGET: &str = "summary";
+/// 舊存檔的摘要沒有分插件，那時只有它提供
+const MATRIX: &str = "soundfader.matrix";
+const MAX_WIDGETS: usize = 256;
+
+/// 排法、樣式或小工具的選項寫成 JSON 的長度，各自全部加起來
 const MAX_OPTIONS: usize = 8192;
 
-/// 排法或樣式的識別碼 → 選項 → 值
+/// 排法、樣式或小工具的識別碼 → 選項 → 值
 type Options = BTreeMap<String, BTreeMap<String, Json>>;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -92,11 +96,14 @@ pub struct Settings {
     #[serde(flatten, skip_serializing)]
     old: OldView,
     pub pads_open: bool,
-    /// 每個插件的摘要顯示在哪裡；沒有選過的不顯示
-    pub summaries: BTreeMap<String, SummaryPlace>,
-    /// 舊存檔的設定，沒有分插件；第一個提供摘要的內建插件沿用後就移除
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub engine_info: Option<SummaryPlace>,
+    /// 狀態列的小工具要不要顯示；沒有選過的都顯示
+    pub widgets: BTreeMap<String, bool>,
+    pub widget_options: Options,
+    /// 舊存檔的摘要位置：每個插件各一個，以及更早沒有分插件的。開啟時轉成小工具後就移除
+    #[serde(skip_serializing)]
+    summaries: Json,
+    #[serde(skip_serializing)]
+    engine_info: Json,
 
     pub background: Background,
     pub mica_blur: u8,
@@ -170,8 +177,10 @@ impl Default for Settings {
             pinned_layouts: Some(vec![SINGLE_LAYOUT.to_owned(), FILL_LAYOUT.to_owned()]),
             old: OldView::default(),
             pads_open: true,
-            summaries: BTreeMap::new(),
-            engine_info: None,
+            widgets: BTreeMap::new(),
+            widget_options: BTreeMap::new(),
+            summaries: Json::Null,
+            engine_info: Json::Null,
             background: Background::Mica,
             mica_blur: 60,
             acrylic_transparency: 35,
@@ -222,16 +231,16 @@ impl Settings {
     /// 只改有寫的欄位，並檢查範圍；不正確時原本的設定不變。
     pub(crate) fn patched(&self, patch: &Json) -> Result<Self, ApiError> {
         let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
-        // 還沒選過的插件沒有欄位可以合併，先補上
-        if let (Some(places), Some(changed)) = (
-            json["summaries"].as_object_mut(),
-            patch["summaries"].as_object(),
+        // 還沒選過的小工具沒有欄位可以合併，先補上
+        if let (Some(shown), Some(changed)) = (
+            json["widgets"].as_object_mut(),
+            patch["widgets"].as_object(),
         ) {
-            for plugin in changed.keys() {
-                places.entry(plugin.clone()).or_insert("off".into());
+            for id in changed.keys() {
+                shown.entry(id.clone()).or_insert(Json::Null);
             }
         }
-        for name in ["layoutOptions", "styleOptions"] {
+        for name in ["layoutOptions", "styleOptions", "widgetOptions"] {
             let (Some(saved), Some(changed)) =
                 (json[name].as_object_mut(), patch[name].as_object())
             else {
@@ -249,16 +258,19 @@ impl Settings {
         merge(&mut json, patch)?;
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;
-        check_choice(
-            "排法",
-            (&self.layout, &self.layout_options),
-            (&settings.layout, &settings.layout_options),
-        )?;
-        check_choice(
-            "樣式",
-            (&self.style, &self.style_options),
-            (&settings.style, &settings.style_options),
-        )?;
+        check_id("排法", &self.layout, &settings.layout)?;
+        check_id("樣式", &self.style, &settings.style)?;
+        for (name, before, after) in [
+            ("排法", &self.layout_options, &settings.layout_options),
+            ("樣式", &self.style_options, &settings.style_options),
+            ("小工具", &self.widget_options, &settings.widget_options),
+        ] {
+            check_options(name, before, after)?;
+        }
+        check_added("小工具", &self.widgets, &settings.widgets)?;
+        if settings.widgets.len() > MAX_WIDGETS {
+            return Err(ApiError::invalid("小工具太多"));
+        }
         check_pinned(
             self.pinned_layouts.as_deref(),
             settings.pinned_layouts.as_deref(),
@@ -272,6 +284,7 @@ impl Settings {
         self.convert_side();
         self.convert_view();
         self.convert_style();
+        self.convert_summaries();
     }
 
     /// 兩種側欄的排法合併成一種。正在用舊的那一種時採用它的選項，否則只在另一種沒有選項時沿用。
@@ -368,6 +381,21 @@ impl Settings {
         }
     }
 
+    /// 摘要以前分成不顯示、指示燈旁與輸出標題，現在是小工具，只分顯示與不顯示。
+    fn convert_summaries(&mut self) {
+        let summaries = std::mem::take(&mut self.summaries);
+        let engine_info = std::mem::take(&mut self.engine_info);
+        let old = summaries.as_object().into_iter().flatten();
+        let old = old.map(|(plugin, place)| (plugin.as_str(), place));
+        let oldest = (!engine_info.is_null()).then_some((MATRIX, &engine_info));
+        for (plugin, place) in old.chain(oldest) {
+            let id = format!("{plugin}/{SUMMARY_WIDGET}");
+            if is_item_id(&id) {
+                self.widgets.entry(id).or_insert(place != "off");
+            }
+        }
+    }
+
     fn check(&self) -> Result<(), ApiError> {
         fn within<T: PartialOrd>(name: &str, value: T, min: T, max: T) -> Result<(), ApiError> {
             if value >= min && value <= max {
@@ -394,28 +422,39 @@ impl Settings {
     }
 }
 
-/// 排法或樣式的選擇與選項。存檔裡不認得的內容不能擋住其他設定，所以只檢查有改變的。
-fn check_choice(
+/// 選的排法或樣式。存檔裡不認得的內容不能擋住其他設定，所以只檢查有改變的。
+fn check_id(name: &str, before: &str, after: &str) -> Result<(), ApiError> {
+    if before == after || is_item_id(after) {
+        Ok(())
+    } else {
+        Err(ApiError::invalid(format!("{name}要寫成 插件識別碼/代號")))
+    }
+}
+
+/// 以識別碼為鍵的設定，只檢查新加入的。
+fn check_added<T>(
     name: &str,
-    before: (&String, &Options),
-    after: (&String, &Options),
+    before: &BTreeMap<String, T>,
+    after: &BTreeMap<String, T>,
 ) -> Result<(), ApiError> {
+    after
+        .keys()
+        .filter(|id| !before.contains_key(*id))
+        .try_for_each(|id| check_id(name, "", id))
+}
+
+fn check_options(name: &str, before: &Options, after: &Options) -> Result<(), ApiError> {
     if before == after {
         return Ok(());
     }
-    let (chosen, options) = after;
-    let added = options.keys().filter(|id| !before.1.contains_key(*id));
-    let chosen = (chosen != before.0).then_some(chosen);
-    if !added.chain(chosen).all(|id| is_item_id(id)) {
-        return Err(ApiError::invalid(format!("{name}要寫成 插件識別碼/代號")));
-    }
-    let mut values = options.values().flat_map(BTreeMap::values);
+    check_added(name, before, after)?;
+    let mut values = after.values().flat_map(BTreeMap::values);
     if !values.all(|value| value.is_string() || value.is_boolean() || value.is_number()) {
         return Err(ApiError::invalid(format!(
             "{name}的選項只能是文字、數字或開關"
         )));
     }
-    if json!(options).to_string().len() > MAX_OPTIONS {
+    if json!(after).to_string().len() > MAX_OPTIONS {
         return Err(ApiError::invalid(format!("{name}的選項太多")));
     }
     Ok(())

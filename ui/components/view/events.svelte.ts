@@ -12,6 +12,12 @@ export interface Popups {
   openOutputs: (open: boolean) => void
   openChannelMenu: (id: string, x: number, y: number) => void
   openPadMenu: (id: string, anchor: HTMLElement) => void
+  /** 旁邊開著內容的按鈕。 */
+  readonly panelOwner: HTMLElement | null
+  /** 在按鈕旁邊開啟由插件畫的內容，已經開著時關閉。`draw` 回傳關閉時的收尾。 */
+  togglePanel: (owner: HTMLElement, label: string, draw: (element: HTMLElement) => () => void) => void
+  /** 按鈕消失時，它的內容也要關閉。 */
+  closePanel: (owner: HTMLElement) => void
 }
 
 /** 推桿與輸出回報的操作要做什麼；內建畫面與自己畫的排法共用。 */

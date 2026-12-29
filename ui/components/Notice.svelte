@@ -32,7 +32,7 @@
   .notice {
     position: fixed;
     right: 10px;
-    bottom: 49px;
+    bottom: var(--above-bar);
     z-index: 15;
     width: max-content;
     max-width: calc(100% - 20px);

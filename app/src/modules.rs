@@ -63,6 +63,7 @@ fn folder(plugin: &str, ability: Ability) -> String {
         Ability::Device => "device",
         Ability::Layouts => "layouts",
         Ability::Styles => "styles",
+        Ability::Widgets => "widgets",
     };
     format!("/{plugin}/{ability}/")
 }

@@ -1,5 +1,5 @@
-/** 把面板的狀態整理成自己畫的排法看到的內容。 */
-import type { Json, Text } from '../../layout-plugins/api.ts'
+/** 把面板的狀態整理成插件從核心接口看到的內容。 */
+import type { Text } from '../../layout-plugins/api.ts'
 import type { FaderState, GroupState, HostState, PadState } from '../../layout-plugins/view.ts'
 import { positionOf } from '../../layout/fader.ts'
 import type { Say, Snapshot } from '../../state/api.ts'
@@ -13,7 +13,6 @@ export interface Shown {
   pads: readonly PadView[]
   runnable: Runnable
   editing: HostState['editing']
-  data: Json
   soloButton: boolean
   overloaded: ReadonlySet<string>
 }
@@ -107,7 +106,7 @@ const padOf = (pad: PadView): PadState => ({
   opensMenu: pad.opensMenu,
 })
 
-export const stateOf = ({ language, groups, selected, pads, runnable, editing, data, soloButton, overloaded }: Shown): HostState => ({
+export const stateOf = ({ language, groups, selected, pads, runnable, editing, soloButton, overloaded }: Shown): Omit<HostState, 'data'> => ({
   language,
   groups: groups.map(groupOf),
   selected,
@@ -119,7 +118,6 @@ export const stateOf = ({ language, groups, selected, pads, runnable, editing, d
   pads: pads.map(padOf),
   ...runnable,
   editing,
-  data,
 })
 
 export const channelIn = ({ groups }: { groups: readonly GroupView[] }, id: string) =>

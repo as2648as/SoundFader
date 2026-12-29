@@ -843,7 +843,7 @@
               "type": "null"
             }
           ],
-          "description": "可以顯示在主畫面的一小段內容，位置由使用者選擇；沒寫時不出現這個選項"
+          "description": "顯示在狀態列的一小段內容，使用者可以關掉"
         }
       },
       "type": "object"
@@ -1009,7 +1009,7 @@
           "protocol"
         ]
       },
-      "description": "`plugin.json` 的內容。至少要有 `run`、`layouts` 或 `styles`。",
+      "description": "`plugin.json` 的內容。至少要有 `run`、`layouts`、`styles` 或 `widgets`。",
       "properties": {
         "id": {
           "description": "不會和別人重複的識別碼，例如 `com.example.obs-audio`；只能用小寫英文、數字、`-` 與 `.`",
@@ -1054,6 +1054,13 @@
         },
         "version": {
           "type": "string"
+        },
+        "widgets": {
+          "description": "狀態列的小工具：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/widget-plugins.md`",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1782,10 +1789,40 @@
       "type": "object"
     },
     "Summary": {
+      "description": "狀態列的小工具，畫面由 `SoundFader` 產生。想自己畫時，在 `plugin.json` 寫 `widgets`。",
       "properties": {
+        "action": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/NoticeAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "按下時要做什麼；沒寫時不能按"
+        },
+        "icon": {
+          "description": "16 x 16 的 SVG path，用線條畫",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "$ref": "#/definitions/Label",
-          "description": "說明這是什麼，接在「在主畫面顯示」後面"
+          "description": "說明這是什麼，例如「取樣率」；使用者選擇要顯示哪些小工具時看到的名稱"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "滑鼠停在上面時的提示；沒寫時用 `name`"
         },
         "value": {
           "$ref": "#/definitions/Label",

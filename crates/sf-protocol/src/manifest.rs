@@ -17,9 +17,11 @@ pub enum Ability {
     Layouts,
     /// 推桿的樣式，在畫面裡執行
     Styles,
+    /// 狀態列的小工具，在畫面裡執行
+    Widgets,
 }
 
-/// `plugin.json` 的內容。至少要有 `run`、`layouts` 或 `styles`。
+/// `plugin.json` 的內容。至少要有 `run`、`layouts`、`styles` 或 `widgets`。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Manifest {
@@ -40,6 +42,9 @@ pub struct Manifest {
     /// 推桿的樣式：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/style-plugins.md`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub styles: Option<String>,
+    /// 狀態列的小工具：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/widget-plugins.md`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widgets: Option<String>,
     /// 預設語言；目前的介面語言缺字時使用
     #[serde(default = "default_locale")]
     pub locale: String,
@@ -50,7 +55,7 @@ fn default_locale() -> String {
 }
 
 impl Manifest {
-    /// 只檢查內容；`run`、`layouts` 與 `styles` 指向的檔案由插件管理員檢查。
+    /// 只檢查內容；`run` 與各個模組指向的檔案由插件管理員檢查。
     pub fn parse(json: &[u8]) -> Result<Self, String> {
         let manifest: Self = serde_json::from_slice(json).map_err(|error| error.to_string())?;
         if !is_valid_id(&manifest.id) {
@@ -69,7 +74,7 @@ impl Manifest {
             }
         }
         if manifest.abilities().next().is_none() {
-            return Err("run、layouts 與 styles 至少要有一個".to_owned());
+            return Err("run、layouts、styles 與 widgets 至少要有一個".to_owned());
         }
         if !manifest.run.is_empty() && manifest.protocol.is_none() {
             return Err("有 run 時要寫 protocol".to_owned());
@@ -87,6 +92,7 @@ impl Manifest {
         [
             (Ability::Layouts, &self.layouts),
             (Ability::Styles, &self.styles),
+            (Ability::Widgets, &self.widgets),
         ]
         .into_iter()
         .filter_map(|(ability, file)| Some((ability, file.as_deref()?)))
@@ -149,6 +155,10 @@ mod tests {
         assert_eq!(
             abilities(r#","styles":"styles.js""#),
             Ok(vec![Ability::Styles])
+        );
+        assert_eq!(
+            abilities(r#","widgets":"widgets.js""#),
+            Ok(vec![Ability::Widgets])
         );
         assert_eq!(
             abilities(r#","run":["a.exe"],"styles":"styles.js","layouts":"layouts.js""#),

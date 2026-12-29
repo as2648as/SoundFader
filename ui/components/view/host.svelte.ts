@@ -1,7 +1,7 @@
-/** 自己畫的排法使用的核心接口：每一次放上畫面都建立一份，移除時清掉它用到的所有東西。 */
+/** 自己畫的排法與小工具使用的核心接口：每一次放上畫面都建立一份，移除時清掉它用到的所有東西。 */
 import { untrack } from 'svelte'
 import { clampDb, dbAt } from '../../layout/fader.ts'
-import type { Direction } from '../../layout-plugins/api.ts'
+import type { Direction, OptionValue } from '../../layout-plugins/api.ts'
 import type { Host, HostState } from '../../layout-plugins/view.ts'
 import type { Meter } from '../../style-plugins/api.ts'
 import { canSetLevel } from '../fader/channel.ts'
@@ -10,12 +10,11 @@ import { createParts, type PartsHost } from './parts.svelte.ts'
 import { channelIn } from './state.ts'
 
 export interface HostSetup extends Omit<PartsHost, 'lease' | 'isClosed'> {
-  /** 哪一種排法。 */
-  layout: string
+  /** 哪一種排法或小工具；`save` 的內容記在它底下。 */
+  id: string
+  setOption: (key: string, value: OptionValue) => void
   /** 目前的資料；每次讀取都是最新的。 */
   state: () => HostState
-  /** 排法的程式在更新音量時拋出錯誤。 */
-  onerror: (error: unknown) => void
 }
 
 /** 記住還在使用的東西，排法忘了移除時由這裡收尾。 */
@@ -40,7 +39,7 @@ class Leases {
 }
 
 export function createHost(setup: HostSetup): { host: Host; close: () => void } {
-  const { panel, popups, board, layout, state, onerror } = setup
+  const { panel, popups, board, id: own, state, setOption, onerror } = setup
   const leases = new Leases()
   /** 移除之後，還沒停下的計時器等不能再操作。 */
   const act =
@@ -168,8 +167,8 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     fold: act((id, folded) => hasGroup(id) && panel.setFolded([id], folded)),
     reorder: act(reorder),
 
-    setOption: act((key, value) => panel.setLayoutOption(key, value)),
-    save: act((data) => panel.saveShared(layout, data ?? null)),
+    setOption: act(setOption),
+    save: act((data) => panel.saveShared(own, data ?? null)),
 
     openMenu: act((id, x, y) => (hasGroup(id) || channelOf(id)) && popups.openChannelMenu(id, x, y)),
     edit: act((id) => {

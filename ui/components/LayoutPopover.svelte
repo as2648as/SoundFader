@@ -110,10 +110,10 @@
 
     position: absolute;
     right: 10px;
-    bottom: 49px;
+    bottom: var(--above-bar);
     z-index: 15;
     width: min(300px, calc(100% - 20px));
-    max-height: calc(100% - 98px);
+    max-height: calc(100% - 90px);
     padding: 12px 14px;
     border: 1px solid var(--popup-line);
     border-radius: 9px;

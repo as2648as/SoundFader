@@ -479,7 +479,11 @@ impl Api {
         self.settings_changed |= self.enabled.remove(plugin);
         self.settings_changed |= self.approved.remove(plugin).is_some();
         self.settings_changed |= self.configured.remove(plugin).is_some();
-        self.settings_changed |= self.state.settings.summaries.remove(plugin).is_some();
+        let widgets = &mut self.state.settings.widgets;
+        let own = widgets.extract_if(.., |id, _| {
+            id.split_once('/').is_some_and(|(owner, _)| owner == plugin)
+        });
+        self.settings_changed |= own.count() > 0;
         self.state.core.remove_plugin(plugin);
         self.meters.silence(plugin);
         self.flush(time)

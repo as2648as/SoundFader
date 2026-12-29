@@ -133,8 +133,9 @@ fn main() -> std::io::Result<()> {
 | `run` | 裝置：控制其他軟體 | 執行檔與啟動參數 | 獨立的程式 |
 | `layouts` | 主畫面的排法，寫法見[寫一種排法](layout-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
 | `styles` | 推桿的樣式，寫法見[寫一種推桿樣式](style-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
+| `widgets` | 狀態列的小工具，寫法見[寫一個狀態列小工具](widget-plugins.md) | 一個 JavaScript 模組 | SoundFader 的畫面 |
 
-三種都提供的插件：
+全部都提供的插件：
 
 ```text
 my-plugin/
@@ -142,6 +143,7 @@ my-plugin/
 ├─ my-plugin.exe
 ├─ layouts.js
 ├─ styles.js
+├─ widgets.js
 └─ locales/          用到文字代號時才需要
    └─ en.json
 ```
@@ -155,6 +157,7 @@ my-plugin/
   "run": ["my-plugin.exe"],
   "layouts": "layouts.js",
   "styles": "styles.js",
+  "widgets": "widgets.js",
   "locale": "en"
 }
 ```
@@ -164,11 +167,11 @@ my-plugin/
   - 需要翻譯時寫成 `{ "key": "name" }`，並在每個語言檔寫 `name`。
 - `run`：第一個是執行檔，其餘是啟動參數。啟動時的工作目錄是插件資料夾。
 - `protocol`：使用的[插件協定](plugin-protocol.md)版本，有 `run` 時必填。
-  - 沒有 `run` 時不必寫，也不檢查；排法與樣式只看自己宣告的 `api`。
-- `layouts`、`styles`：需要的程式都各自打包在這一個檔案裡。
-- `run`、`layouts` 與 `styles` 的檔案都必須在插件資料夾內。不需要的能力整個欄位都不寫。
+  - 沒有 `run` 時不必寫，也不檢查；其他能力只看自己宣告的 `api`。
+- `layouts`、`styles`、`widgets`：需要的程式都各自打包在這一個檔案裡。
+- `run` 與上面的檔案都必須在插件資料夾內。不需要的能力整個欄位都不寫。
 - `locale`：預設語言，沒寫時是 `en`。
-- 各種能力分開運作：裝置當掉時排法與樣式照常使用，反過來也一樣。
+- 各種能力分開運作：裝置當掉時其他能力照常使用，反過來也一樣。
 - 在「設定 → 加入插件」加入時，整個資料夾會複製到 SoundFader 的插件區，不能包含連結；更新時要先停用，再重新加入。
 - 不要在插件資料夾裡寫入檔案。任何檔案改變後，SoundFader 會停用插件，要使用者重新同意。
   - 設定頁放不下的資料，存到 `%APPDATA%` 的其他資料夾。

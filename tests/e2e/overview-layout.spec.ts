@@ -621,7 +621,7 @@ test.describe('外部插件的排法', () => {
       window.fakeCore.setStuck('external')
       window.useLayout('external/stack')
     })
-    await expect(page.getByText('先不載入外部的排法與樣式')).toBeVisible()
+    await expect(page.getByText('先不載入外部的排法、樣式與小工具')).toBeVisible()
     expect(await findProblems(page)).toEqual([])
     await openSettings(page)
     await page.getByRole('tab', { name: 'Studio' }).click()
@@ -636,7 +636,7 @@ test.describe('外部插件的排法', () => {
     await expect.poll(() => lefts(page)).not.toEqual([0, 0, 0, 0])
     await page.getByRole('button', { name: '全部再試一次' }).click()
     await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
-    await expect(page.getByText('先不載入外部的排法與樣式')).toHaveCount(0)
+    await expect(page.getByText('先不載入外部的排法、樣式與小工具')).toHaveCount(0)
   })
 })
 

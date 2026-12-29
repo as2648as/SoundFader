@@ -1,8 +1,7 @@
 /** 讀取插件的樣式檔案：先檢查宣告的內容與大小，主程式之後就不必再判斷。 */
-import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject } from '../layout-plugins/declared.ts'
+import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject, readItems } from '../layout-plugins/declared.ts'
 import type { Place, Preview, ReadyStyle, Shape, SizeRange, StyleOption } from './api.ts'
 
-const MAX_STYLES = 32
 /** 按鈕不小於這個值，整支推桿也不可能更小；太大時一支就佔滿畫面。 */
 const [LEAST, MOST] = [20, 1000]
 
@@ -80,11 +79,4 @@ function readStyle(plugin: string, value: unknown): ReadyStyle {
  * 模組預設匯出的樣式。傳回的 `id` 是「插件識別碼/樣式代號」，不同插件才不會互相影響。
  * 不正確時拋出原因。
  */
-export function readStyles(plugin: string, module: unknown): ReadyStyle[] {
-  const exported = (module as { default?: unknown } | null)?.default
-  if (!Array.isArray(exported)) fail('要用 export default 匯出樣式的陣列')
-  if (exported.length > MAX_STYLES) fail(`最多 ${MAX_STYLES} 種樣式`)
-  const styles = exported.map((value) => readStyle(plugin, value))
-  if (new Set(styles.map(({ id }) => id)).size !== styles.length) fail('樣式的代號重複')
-  return styles
-}
+export const readStyles = (plugin: string, module: unknown): ReadyStyle[] => readItems('樣式', module, (value) => readStyle(plugin, value))
