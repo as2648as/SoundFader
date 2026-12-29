@@ -24,7 +24,7 @@ interface Step<T> {
   refused: boolean
 }
 
-/** 一次編輯版面的步驟；`T` 是版面的內容。 */
+/** 編輯版面的步驟；`T` 是版面的內容。 */
 export class Steps<T> {
   #steps: Step<T>[] = []
   /** 之後的修改仍算在這一步。 */

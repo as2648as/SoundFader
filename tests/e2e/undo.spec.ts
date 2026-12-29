@@ -63,14 +63,12 @@ test('編輯中換排法、方向、折疊其他群組_每個動作一步並依�
 })
 
 test('拖曳推桿後復原_回到原位；拖回原位不算一步', async ({ panel, page }) => {
-  await panel.startEditing()
   // 鎖定的推桿在畫面上的順序，和核心存的順序不同
   await page.evaluate(async () => {
     await window.panel.editor.updateFader('f2', { locked: true })
     await window.panel.editor.setHidden('f1', true)
-    window.panel.editor.leave()
-    window.panel.editor.enter()
   })
+  await panel.startEditing()
   const start = await order(page)
   const handle = panel.channel('f3').getByRole('button', { name: /調整順序/ })
   await drag(page, handle, 300, 0)
@@ -198,17 +196,26 @@ test('開著對話框時_Ctrl+Z 沒有作用', async ({ panel, page }) => {
   await expect.poll(() => steps(page)).toBe(0)
 })
 
-test('離開編輯後_步驟清空，Ctrl+Z 沒有作用', async ({ panel, page }) => {
+test('按完成離開編輯後_Ctrl+Z 沒有作用；再進編輯可以逐步退回，期間調過的音量與靜音不變', async ({ panel, page }) => {
   await panel.startEditing()
   await panel.editChannel('f1')
   await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
-  expect(await steps(page)).toBe(1)
+  await panel.editChannel('f2')
+  await panel.inspector().getByRole('button', { name: '刪除' }).click()
   await page.getByRole('button', { name: '完成' }).click()
-  expect(await steps(page)).toBe(0)
   await page.keyboard.press('Control+z')
-  expect((await panel.core()).faders.f1.slot).toBe(0)
+  await expect(panel.channel('f2')).toHaveCount(0)
+  await panel.slider('f1').press('ArrowUp')
+  await panel.channel('f1').getByRole('button', { name: '靜音' }).click()
+  await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+
   await panel.startEditing()
+  await undoButton(page).click()
+  await expect(panel.channel('f2')).toBeVisible()
+  await undoButton(page).click()
   await expect(undoButton(page)).toBeDisabled()
+  const { slot, db, mute } = (await panel.core()).faders.f1
+  expect([slot, db, mute]).toEqual([null, -11, true])
 })
 
 test('原本的位置被別處使用_說明原因，再按一次退回更早的', async ({ panel, page }) => {

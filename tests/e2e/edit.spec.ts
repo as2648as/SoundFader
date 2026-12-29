@@ -4,24 +4,57 @@ import { expect, test } from './fixtures.ts'
 test.use({ viewport: { width: 900, height: 700 } })
 
 test.describe('編輯模式', () => {
-  test('按 Esc 或完成_離開編輯並關閉側欄', async ({ panel, page }) => {
+  test('按 Esc_一次只關最上面一層：選單、側欄，最後才離開編輯', async ({ panel, page }) => {
     await panel.startEditing()
     await panel.editChannel('f2')
+    await panel.channel('f1').click({ button: 'right', position: { x: 5, y: 30 } })
+    await expect(page.getByRole('menu')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(panel.inspector()).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(panel.inspector()).toHaveCount(0)
-    await panel.startEditing()
-    await page.getByRole('button', { name: '完成' }).click()
+    await expect(page.getByRole('button', { name: '完成' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('button', { name: '編輯版面', exact: true })).toBeVisible()
   })
 
-  test('編輯中開啟設定_離開編輯；從設定按編輯版面直接回到面板編輯', async ({ panel, page }) => {
+  test('在側欄的名稱欄按 Esc_只關側欄，改過的名稱可以復原', async ({ panel, page }) => {
     await panel.startEditing()
     await panel.editChannel('f2')
-    await page.getByRole('button', { name: '設定', exact: true }).click()
-    await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
+    await panel.inspector().getByRole('textbox', { name: '名稱與顏色' }).fill('打錯')
     await page.keyboard.press('Escape')
     await expect(panel.inspector()).toHaveCount(0)
+    await page.keyboard.press('Control+z')
+    await expect(panel.channel('f2').locator('[data-title-text]')).toHaveText('System')
+  })
+
+  test('按完成_離開編輯並關閉側欄', async ({ panel, page }) => {
+    await panel.startEditing()
+    await panel.editChannel('f2')
+    await page.getByRole('button', { name: '完成' }).click()
+    await expect(page.getByRole('button', { name: '編輯版面', exact: true })).toBeVisible()
+    await expect(panel.inspector()).toHaveCount(0)
+  })
+
+  test('編輯中開啟設定再回來_仍在編輯、側欄與復原紀錄都還在；設定頁開著時不能復原', async ({ panel, page }) => {
+    await panel.startEditing()
+    await panel.editChannel('f2')
+    await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
+    const slot = async () => (await panel.core()).faders.f2.slot
+    expect(await slot()).toBe(1)
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
+    // 編輯版面的工具在設定頁沒有作用
+    await expect(page.getByRole('button', { name: /完成|新增推桿|復原上一步/ })).toHaveCount(0)
+    await page.keyboard.press('Control+z')
+    expect(await slot()).toBe(1)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('button', { name: '完成' })).toBeVisible()
+    await expect(panel.inspector().getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('System')
+    await page.keyboard.press('Control+z')
+    await expect.poll(slot).toBeNull()
+
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await panel.startEditing()
     await expect(page.getByRole('button', { name: '完成' })).toBeVisible()

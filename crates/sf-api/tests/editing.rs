@@ -9,9 +9,15 @@ use support::{core::db, *};
 
 const GRID: &str = "soundfader.layouts/grid";
 
-fn editing() -> Rig {
+/// 還沒進入編輯版面，這時的修改不算步驟。
+fn ready() -> Rig {
     let mut rig = Rig::new();
     rig.start(MIXER);
+    rig
+}
+
+fn editing() -> Rig {
+    let mut rig = ready();
     rig.run("edit.begin", json!({}));
     rig
 }
@@ -51,7 +57,7 @@ fn shown(rig: &mut Rig) -> Json {
 
 #[test]
 fn 編輯版面的每一種修改_逐步復原到開始前() {
-    let mut rig = editing();
+    let mut rig = ready();
     let music = rig.add("music", "main");
     let mic = rig.add("mic", "main");
     let group = rig.group("main");
@@ -126,7 +132,7 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
 
 #[test]
 fn 同一個動作連續送出的修改_合併成一步() {
-    let mut rig = editing();
+    let mut rig = ready();
     let music = rig.add("music", "main");
     rig.run("edit.begin", json!({}));
     for name in ["音", "音樂", "音樂台"] {
@@ -148,7 +154,7 @@ fn 同一個動作連續送出的修改_合併成一步() {
 
 #[test]
 fn 沒有實際改變_不留紀錄() {
-    let mut rig = editing();
+    let mut rig = ready();
     let music = rig.add("music", "main");
     let group = rig.group("main");
     rig.run("edit.begin", json!({}));
@@ -318,7 +324,7 @@ fn 原本的位置被使用_說明後保留紀錄並可退回更早的_空出後
 
 #[test]
 fn 路由已經有別的推桿_不能放回刪除的推桿() {
-    let mut rig = editing();
+    let mut rig = ready();
     let music = rig.add("music", "main");
     rig.run("edit.begin", json!({}));
     act(&mut rig, "fader.remove", json!({ "id": music }));
@@ -342,7 +348,7 @@ fn 路由已經有別的推桿_不能放回刪除的推桿() {
 
 #[test]
 fn 視窗的步驟很多_AI還沒決定的改動仍可復原_彼此不會復原對方的() {
-    let mut rig = editing();
+    let mut rig = ready();
     let music = rig.add("music", "main");
     let ai = rig.ai();
     let applied = accept(
@@ -405,7 +411,7 @@ fn AI還沒決定的改動超過20筆_設定頁刪除的場景仍可復原() {
 
 #[test]
 fn 刪除的復原與逐步復原是同一筆_不能復原兩次() {
-    let mut rig = editing();
+    let mut rig = ready();
     let music = rig.add("music", "main");
     rig.run("edit.begin", json!({}));
     act(
@@ -438,25 +444,81 @@ fn 復原新增後再新增_不沿用用過的識別碼() {
 }
 
 #[test]
-fn 離開編輯或重新載入畫面_步驟清空且不存檔_外部連線不能使用() {
-    let mut rig = editing();
+fn 離開編輯或重新載入畫面_步驟保留到程式關閉_再進編輯才能退回() {
+    let mut rig = ready();
     let music = rig.add("music", "main");
-    assert_eq!(steps(&mut rig), 1);
-    assert!(rig.session.undo.is_empty());
-    let ai = rig.ai();
-    let error = rig.call(ai, "edit.undo", json!({})).unwrap_err();
-    assert_eq!(error.code, ErrorCode::LocalOnly);
-
+    rig.run("edit.begin", json!({}));
+    for name in ["音樂", "歌"] {
+        act(
+            &mut rig,
+            "fader.update",
+            json!({ "id": music, "name": name }),
+        );
+    }
     rig.run("edit.end", json!({}));
-    assert_eq!(steps(&mut rig), 0);
+    assert_eq!(steps(&mut rig), 2);
     assert_eq!(undo(&mut rig), "nothing");
-    rig.run("fader.update", json!({ "id": music, "name": "音樂" }));
-    assert_eq!(steps(&mut rig), 0);
+    // 沒有在編輯時的修改不算步驟
+    rig.run("fader.update", json!({ "id": music, "color": "#112233" }));
+    assert_eq!(steps(&mut rig), 2);
 
     rig.run("edit.begin", json!({}));
-    rig.run("fader.update", json!({ "id": music, "name": "歌" }));
+    assert_eq!(undo(&mut rig), "done");
+    assert_eq!(rig.state()["faders"][&music]["name"], "音樂");
     let outputs = rig.api.disconnect(rig.window, rig.time);
     rig.perform(outputs);
     rig.window = rig.api.connect(Client::Window).unwrap();
-    assert_eq!(steps(&mut rig), 0);
+    assert_eq!(undo(&mut rig), "nothing");
+    rig.run("edit.begin", json!({}));
+    assert_eq!(undo(&mut rig), "done");
+    let fader = rig.state()["faders"][&music].clone();
+    assert_eq!(fader["name"], Json::Null);
+    assert_eq!(fader["color"], "#112233");
+    // 只留在記憶體
+    assert!(rig.session.undo.is_empty());
+}
+
+#[test]
+fn 離開編輯後改過的部分_再進編輯復原時不覆蓋() {
+    let mut rig = editing();
+    let music = rig.add("music", "main");
+    act(
+        &mut rig,
+        "fader.update",
+        json!({ "id": music, "color": "#112233" }),
+    );
+    act(
+        &mut rig,
+        "fader.update",
+        json!({ "id": music, "name": "音樂" }),
+    );
+    rig.run("edit.end", json!({}));
+    rig.run("fader.update", json!({ "id": music, "name": "歌" }));
+    rig.run("edit.begin", json!({}));
+    // 名稱那一步已經沒有內容可以還原，退回更早的
+    assert_eq!(undo(&mut rig), "done");
+    let fader = rig.state()["faders"][&music].clone();
+    assert_eq!(fader["name"], "歌");
+    assert_ne!(fader["color"], "#112233");
+}
+
+#[test]
+fn 離開編輯再進入_同一支推桿的修改分成不同步() {
+    let mut rig = editing();
+    let music = rig.add("music", "main");
+    rig.run("fader.update", json!({ "id": music, "name": "音樂" }));
+    let before = steps(&mut rig);
+    rig.run("edit.end", json!({}));
+    rig.run("edit.begin", json!({}));
+    rig.run("fader.update", json!({ "id": music, "name": "歌" }));
+    assert_eq!(steps(&mut rig), before + 1);
+}
+
+#[test]
+fn 外部連線_不能復原編輯版面的步驟() {
+    let mut rig = editing();
+    rig.add("music", "main");
+    let ai = rig.ai();
+    let error = rig.call(ai, "edit.undo", json!({})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOnly);
 }

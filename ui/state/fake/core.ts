@@ -162,7 +162,9 @@ export class FakeCore implements Connection {
   /** 每個場景存的內容；介面只看得到名稱。 */
   #scenes = new Map<string, Plan>()
   /** 正在編輯版面時的步驟。 */
-  #steps: Steps<ReturnType<FakeCore['layout']>> | null = null
+  #steps = new Steps<ReturnType<FakeCore['layout']>>()
+  /** 只有編輯版面時的修改算步驟，也只有這時才能復原。 */
+  #isEditing = false
   /** 刪除的推桿與按鈕，復原時放回去。 */
   #removed = new Map<string, Fader | Pad>()
   /** 可以復原的刪除。 */
@@ -230,9 +232,9 @@ export class FakeCore implements Connection {
 
   async request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
     const handler = this.#methods[method] as (params: Params<M>) => Result<M>
-    const before = this.#steps && EDITS.has(method) ? this.layout() : null
+    const before = this.#isEditing && EDITS.has(method) ? this.layout() : null
     let result = handler(params)
-    if (this.#steps && before) {
+    if (before) {
       const undo = this.#steps.add(before, this.layout(), () => `u${this.#nextId++}`)
       if ('undo' in result) result = { ...result, undo }
     }
@@ -312,7 +314,7 @@ export class FakeCore implements Connection {
       ...ids.filter((id) => !items[id].hidden),
       ...ids.filter((id) => items[id].hidden),
     ]
-    this.#state.undoSteps = this.#steps?.count ?? 0
+    this.#state.undoSteps = this.#steps.count
     for (const { value, items } of Object.values(this.#state.options)) {
       for (const item of items) item.hidden = !item.listed && item.id !== value
     }
@@ -1184,20 +1186,21 @@ export class FakeCore implements Connection {
       return {}
     },
     'edit.begin': () => {
-      this.#steps = new Steps()
+      this.#isEditing = true
+      this.#steps.next()
       return {}
     },
     'edit.end': () => {
-      this.#steps = null
+      this.#isEditing = false
       return {}
     },
     'edit.step': () => {
-      this.#steps?.next()
+      this.#steps.next()
       return {}
     },
-    'edit.undo': () => ({ status: this.#steps?.undoLast(this.layout(), this.#restore) ?? 'nothing' }),
+    'edit.undo': () => ({ status: this.#isEditing ? this.#steps.undoLast(this.layout(), this.#restore) : 'nothing' }),
     'changes.undo': ({ undo }) => {
-      if (this.#steps?.has(undo)) {
+      if (this.#isEditing && this.#steps.has(undo)) {
         this.#steps.undo(undo, this.layout(), this.#restore)
         return {}
       }

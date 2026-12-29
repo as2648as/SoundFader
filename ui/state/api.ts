@@ -373,7 +373,7 @@ export interface Wholes {
   settings: Settings
   access: Record<string, 'off' | 'view' | 'control' | 'ask'>
   update: Update
-  /** 這次編輯版面還可以復原幾步。 */
+  /** 編輯版面的修改還可以復原幾步；離開編輯後仍保留到程式關閉。 */
   undoSteps: number
 }
 

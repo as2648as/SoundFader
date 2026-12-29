@@ -37,7 +37,7 @@ pub struct Snapshot {
     pub settings: Settings,
     pub access: BTreeMap<String, AccessLevel>,
     pub update: UpdateView,
-    /// 正在編輯版面的視窗還可以復原幾步
+    /// 編輯版面的修改還可以復原幾步；離開編輯後仍保留到程式關閉
     pub undo_steps: usize,
 }
 

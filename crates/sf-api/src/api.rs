@@ -296,7 +296,7 @@ pub struct Api {
     hidden_items: BTreeMap<String, Vec<(Key, String)>>,
     undos: Vec<UndoRecord>,
     undo_changed: bool,
-    editing: Option<Editing>,
+    editing: Editing,
     connections: BTreeMap<ConnectionId, Connection>,
     tickets: BTreeMap<u64, Ticket>,
     activity: VecDeque<Activity>,
@@ -376,7 +376,7 @@ impl Api {
             last_number: numbers.max().unwrap_or(0),
             undos: files.session.undo,
             undo_changed: false,
-            editing: None,
+            editing: Editing::default(),
             connections: BTreeMap::new(),
             tickets: BTreeMap::new(),
             activity: VecDeque::new(),
@@ -978,8 +978,7 @@ impl Api {
                 json!({})
             }
             Operation::EditBegin {} => {
-                self.editing = Some(Editing::new(connection));
-                self.state.editing = true;
+                self.begin_editing(connection);
                 json!({})
             }
             Operation::EditEnd {} => {
@@ -1229,7 +1228,7 @@ impl Api {
             settings: &self.state.settings,
             access: &self.access,
             update: self.updates.view(),
-            undo_steps: self.editing.as_ref().map_or(0, Editing::len),
+            undo_steps: self.editing.len(),
             clients: &|connection| {
                 let connection = self.connections.get(&connection)?;
                 Some(connection.client.name().to_owned())

@@ -201,9 +201,10 @@
     else root.querySelector<HTMLElement>('[data-undo]:enabled, [data-done]')?.focus({ preventScroll: true })
   }
 
+  /** Esc 一次只關最上面的一層。 */
   function onkeydown(event: KeyboardEvent) {
     const isUndo = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'z'
-    if (isUndo && panel?.editor.active && !isTyping(event.target)) {
+    if (isUndo && panel?.editor.active && !inSettings && !isTyping(event.target)) {
       event.preventDefault()
       if (!pressing && dialogs.count === 0) void undoStep()
       return
@@ -212,12 +213,13 @@
     if (popup) close(true)
     else if (panel?.ready && panel.touring) void endTour()
     else if (inSettings) toggleSettings()
+    else if (panel?.editor.selection) panel.editor.select(null)
     else panel?.editor.leave()
   }
 
+  /** 編輯到一半也可以開設定，回來時照原本的樣子繼續。 */
   function toggleSettings() {
     close()
-    panel?.editor.leave()
     inSettings = !inSettings
   }
 
@@ -333,7 +335,7 @@
         inSettings = false
         panel.editor.enter()
       }}
-      editTools={panel.editor.active ? editTools : undefined}
+      editTools={panel.editor.active && !inSettings ? editTools : undefined}
       onsettings={toggleSettings}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
     />

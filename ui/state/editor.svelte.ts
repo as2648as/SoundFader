@@ -144,7 +144,7 @@ export class Editor {
     if (this.#active) this.#tell('edit.step')
   }
 
-  /** 退回這次編輯的上一步。 */
+  /** 退回上一步；離開編輯後紀錄仍保留到程式關閉，再進編輯就能繼續退回。 */
   async undoStep() {
     if (!this.canUndo) return
     const before = this.host.data()
