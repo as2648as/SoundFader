@@ -5,10 +5,12 @@
 
   interface Props {
     panel: Panel
+    /** 只留按鈕；風險在啟用前說明。 */
+    compact?: boolean
     onadded: (id: string) => void
   }
 
-  let { panel, onadded }: Props = $props()
+  let { panel, compact = false, onadded }: Props = $props()
 
   /** 沒列出的原因只顯示「無法加入」。 */
   const REASONS: Partial<Record<ErrorCode, MessageKey>> = {
@@ -33,12 +35,12 @@
   }
 </script>
 
-<button type="button" disabled={busy} onclick={add}>{t('addPlugin')}</button>
+<button type="button" class={{ wide: !compact }} disabled={busy} onclick={add}>{t('addPlugin')}</button>
 {#if failure}<small class="note failed" role="alert">{failure}</small>{/if}
-<small class="note">{t('externalNote')}</small>
+{#if !compact}<small class="note">{t('externalNote')}</small>{/if}
 
 <style>
-  button {
+  .wide {
     width: 100%;
   }
 

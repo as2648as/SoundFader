@@ -40,7 +40,8 @@ export class World {
   #port = 0
   #open: App | null = null
 
-  constructor(test: string) {
+  /** `isNew` 是還沒有設定檔，會出現第一次開啟。 */
+  constructor(test: string, isNew = false) {
     if (!existsSync(program)) throw new Error('找不到正式版，請先執行 pnpm build')
     const dir = path.join(targetDir, 'app-tests', test)
     rmSync(dir, { recursive: true, force: true })
@@ -50,6 +51,7 @@ export class World {
     for (const name of ['matrix', 'layouts', 'styles']) {
       cpSync(path.join(release, 'plugins', name), path.join(this.#plugins, name), { recursive: true })
     }
+    if (isNew) return
     // 0.1.0 的設定檔，直接開在總覽
     const settings = { language: 'zh-TW', view: 'overview', columns: 2, closeToTray: false, faderStyle: 'split', ticks: false }
     const plugins = ['soundfader.matrix']

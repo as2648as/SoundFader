@@ -1,8 +1,10 @@
 import type { Messages } from './index.svelte.ts'
 import { settingsEn } from './settings/en.ts'
+import { setupEn } from './setup/en.ts'
 
 export const en: Messages = {
   ...settingsEn,
+  ...setupEn,
   single: 'Single output',
   overview: 'Overview',
   vertical: 'Vertical',

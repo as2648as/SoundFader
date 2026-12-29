@@ -53,6 +53,10 @@ pub struct PluginView {
     pub state: PluginState,
     pub reason: Option<Say>,
     pub warning: bool,
+    /// 這次連線已經收過清單；之前還不知道有哪些輸出與來源
+    pub listed: bool,
+    /// 正在尋找已經接通的路由
+    pub searching: bool,
     /// 提供的排法與推桿樣式；沒有這種能力時是 `None`
     pub layouts: Option<ModuleView>,
     pub styles: Option<ModuleView>,
@@ -282,6 +286,7 @@ pub(crate) struct Inputs<'a> {
     pub configured: &'a BTreeMap<String, SettingValues>,
     /// 啟動時不接受設定的插件，以及它說明的原因
     pub refused: &'a BTreeMap<String, Option<Text>>,
+    pub searching: &'a BTreeSet<String>,
     pub messages: &'a BTreeMap<String, Message>,
     pub settings: &'a Settings,
     pub access: &'a BTreeMap<String, AccessLevel>,
@@ -337,6 +342,8 @@ impl Snapshot {
                 warning: core
                     .notices(id)
                     .any(|notice| notice.level == sf_protocol::Level::Warning),
+                listed: core.is_listed(id),
+                searching: from.searching.contains(id),
                 layouts,
                 styles,
                 page: core

@@ -1,8 +1,10 @@
 import { settingsZhTW } from './settings/zh-TW.ts'
+import { setupZhTW } from './setup/zh-TW.ts'
 
 /** 只放共用介面的文字；和軟體有關的文字由插件提供。 */
 export const zhTW = {
   ...settingsZhTW,
+  ...setupZhTW,
   single: '單一輸出',
   overview: '總覽',
   vertical: '直向',

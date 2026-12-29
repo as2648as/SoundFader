@@ -63,6 +63,9 @@ type Options = BTreeMap<String, BTreeMap<String, Json>>;
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub first_run: bool,
+    /// 看完或略過使用教學。沒有這個欄位的是舊版的存檔，已經用過的人不需要從頭設定
+    #[serde(default = "seen")]
+    pub tour_seen: bool,
     pub language: Language,
     pub start_with_windows: bool,
     pub close_to_tray: bool,
@@ -150,6 +153,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             first_run: true,
+            tour_seen: false,
             language: Language::System,
             start_with_windows: false,
             close_to_tray: true,
@@ -214,7 +218,17 @@ impl Default for Image {
     }
 }
 
+/// 見 [`Settings::tour_seen`]。
+fn seen() -> bool {
+    true
+}
+
 impl Settings {
+    /// 還沒完成第一次開啟。舊版一直把 `first_run` 存成 `true`，但完成之後才會看到教學。
+    pub fn is_first_run(&self) -> bool {
+        self.first_run && !self.tour_seen
+    }
+
     /// 只改有寫的欄位，並檢查範圍；不正確時原本的設定不變。
     pub(crate) fn patched(&self, patch: &Json) -> Result<Self, ApiError> {
         let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
@@ -260,6 +274,7 @@ impl Settings {
 
     /// 舊存檔固定每列幾組時，改用能指定組數的排法；樣式的設定改成內建樣式的選項。
     pub(crate) fn convert(&mut self) {
+        self.first_run = self.is_first_run();
         if let Some(columns) = self.columns.take() {
             COLUMNS_LAYOUT.clone_into(&mut self.layout);
             let options = self.layout_options.entry(COLUMNS_LAYOUT.to_owned());

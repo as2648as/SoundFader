@@ -84,6 +84,8 @@ enum Input {
     Finish(u64, Result<Json, ApiError>),
     /// 找到已經接通的路由；數字是 [`Slot::run`]
     Listed(String, u64, Vec<Found>),
+    /// 每個組合都問過一次
+    Searched(String, u64),
     /// 這些組合全部列完
     ListingDone(String, u64, Vec<Pair>),
     WindowMoved(WindowPlace),
@@ -265,6 +267,10 @@ impl Worker {
             .iter()
             .map(|plugin| plugin.info.clone())
             .collect();
+        if loaded.files.settings.settings.is_first_run() {
+            // 上次還沒完成就關閉，要能從頭挑選
+            loaded.listing = Progress::default();
+        }
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
         let mut api = Api::new(loaded.files, infos, time);
         api.set_on_return(LEVELS_ON_RETURN);
@@ -386,6 +392,7 @@ impl Worker {
                     Input::Connect(..)
                     | Input::Request(..)
                     | Input::Listed(..)
+                    | Input::Searched(..)
                     | Input::ListingDone(..)
                     | Input::Update(_)
                     | Input::Shutdown(..) => {}
@@ -445,8 +452,8 @@ impl Worker {
                     let outputs = self.api.order_groups(&self.default_order(), time);
                     self.run_outputs(outputs).await;
                 }
-                self.list_routes(&plugin);
-                return;
+                let is_searching = self.list_routes(&plugin);
+                self.api.set_searching(&plugin, is_searching, time)
             }
             Input::Listed(plugin, run, found) => {
                 if self.slots.get(&plugin).map(|slot| slot.run) != Some(run) {
@@ -460,6 +467,12 @@ impl Worker {
                 self.listed.add(found);
                 self.save_session();
                 return;
+            }
+            Input::Searched(plugin, run) => {
+                if self.slots.get(&plugin).map(|slot| slot.run) != Some(run) {
+                    return;
+                }
+                self.api.set_searching(&plugin, false, time)
             }
             Input::ListingDone(plugin, run, pairs) => {
                 if self.slots.get(&plugin).map(|slot| slot.run) == Some(run) {
@@ -708,6 +721,17 @@ impl Worker {
             AppAction::PluginIcon { plugin, icon } => {
                 self.fetch_icon(ticket, &plugin, icon);
                 return Vec::new();
+            }
+            AppAction::DeclineRoutes(plugins) => {
+                let mut outputs = Vec::new();
+                for plugin in plugins {
+                    self.stop_listing(&plugin);
+                    outputs.extend(self.api.set_searching(&plugin, false, time));
+                    self.listed.decline(plugin);
+                }
+                self.save_session();
+                outputs.extend(self.api.finish(ticket, done, time));
+                return outputs;
             }
             AppAction::Trial { plugin, running } => {
                 if running {
@@ -989,23 +1013,24 @@ impl Worker {
     }
 
     /// 每次收到清單時呼叫。清單變了就重新開始，所以列到一半不見的裝置不會算列完。
-    fn list_routes(&mut self, plugin: &str) {
+    /// 回傳有沒有要查的。
+    fn list_routes(&mut self, plugin: &str) -> bool {
         self.stop_listing(plugin);
         if !self.api.is_connected(plugin) {
-            return;
+            return false;
         }
         let Some(catalog) = self.api.catalog(plugin) else {
-            return;
+            return false;
         };
         let (mut pairs, rounds) = self.listed.pending(plugin, catalog);
         if pairs.is_empty() {
-            return;
+            return false;
         }
         let Some(slot) = self.slots.get_mut(plugin) else {
-            return;
+            return false;
         };
         let Some(handle) = slot.handle.clone() else {
-            return;
+            return false;
         };
         let (plugin, run) = (plugin.to_owned(), slot.run);
         let (inputs, recheck) = (self.inputs.clone(), self.recheck);
@@ -1017,6 +1042,7 @@ impl Worker {
             let Ok(first) = connected_routes(&plugin, rounds, &handle, found).await else {
                 return;
             };
+            let _ = inputs.send(Input::Searched(plugin.clone(), run));
             sleep(recheck).await;
             let Ok(second) = connected_routes(&plugin, first.rounds, &handle, found).await else {
                 return;
@@ -1026,6 +1052,7 @@ impl Worker {
             let _ = inputs.send(Input::ListingDone(plugin.clone(), run, pairs));
         });
         slot.listing = Some(work.abort_handle());
+        true
     }
 
     fn stop_listing(&mut self, plugin: &str) {

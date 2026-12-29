@@ -803,6 +803,23 @@ export class FakeCore implements Connection {
     })
   }
 
+  /** 完成第一次開啟時失敗。 */
+  setupFails = false
+
+  /** 回到第一次開啟；兩個插件都有，沒有按鈕，也還沒改過名稱。 */
+  startSetup() {
+    if (!this.scenario.windows) this.setWindows(true)
+    this.#scene(() => {
+      this.#state.pads = {}
+      Object.assign(this.#state.settings, { firstRun: true, tourSeen: false })
+    })
+  }
+
+  /** 改變插件或推桿的狀態。 */
+  change(what: 'plugins' | 'groups' | 'faders', id: string, change: object) {
+    this.#scene(() => Object.assign(this.#state[what][id], change))
+  }
+
   setPluginState(id: PluginId, state: Plugin['state']) {
     this.#scene(() => (this.#state.plugins[id].state = state))
   }
@@ -1341,6 +1358,19 @@ export class FakeCore implements Connection {
     },
     'update.mode': ({ mode }) => {
       this.#state.update.mode = mode
+      return {}
+    },
+    'setup.finish': ({ plugins: chosen, faders: kept = {}, names = {} }) => {
+      const { settings, plugins, faders, groups } = this.#state
+      if (this.setupFails) throw new ApiError('failed', '')
+      for (const fader of Object.values(faders)) {
+        if (fader.removable && kept[fader.plugin]?.includes(fader.id) === false) this.#removeFader(fader.id)
+      }
+      for (const [id, name] of Object.entries(names)) (groups[id] ?? faders[id]).name = name
+      for (const { id, provides } of Object.values(plugins)) {
+        if (provides.includes('device') && !chosen.includes(id)) this.#methods['plugin.disable']({ id })
+      }
+      settings.firstRun = false
       return {}
     },
     'page.activity': ({ busy }) => {

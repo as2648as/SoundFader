@@ -280,6 +280,7 @@ fn 裝置恢復與再次開啟_刪除與隱藏的推桿不再出現() {
     connect_screen(&mut world.server.matrix());
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
+    app.finish_setup();
     let removed = app.fader("VAIO1.IN", SCREEN);
     let hidden = app.fader("VAIO2.IN", SCREEN);
     app.run("fader.remove", json!({ "id": removed }));
@@ -370,6 +371,7 @@ fn 上一版把停止的裝置誤記成查過_更新後恢復時補列() {
     connect(&mut world.server.matrix(), "VAIO3", "ASIO32", 1);
     let mut app = world.open();
     app.until_ready(ROUTES + 1);
+    app.finish_setup();
     let removed = app.fader("VAIO3.IN", DAC);
     let hidden = app.fader("VAIO2.IN", DAC);
     app.until(|_| is_asked(&world, SCREEN_SLOT, "VBAN1.IN"));
@@ -406,6 +408,7 @@ fn 列完後才在Matrix接通的路由_裝置恢復與再次開啟都不自動�
     world.recheck = Duration::ZERO;
     let mut app = world.open();
     app.until_ready(ROUTES);
+    app.finish_setup();
     app.until(|_| is_asked(&world, SCREEN_SLOT, "VBAN1.IN"));
     connect_screen(&mut world.server.matrix());
 

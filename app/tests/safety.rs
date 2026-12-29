@@ -184,6 +184,7 @@ fn 第一次開啟_只列出已經接通的路由() {
     assert_eq!(app.state["faders"][&game]["db"], -6.0);
 
     // 使用者移除後，下次開啟不會又加回來
+    app.finish_setup();
     app.run("fader.remove", json!({ "id": mic }));
     app.close();
     let mut app = world.open();

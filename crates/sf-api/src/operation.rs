@@ -1,6 +1,6 @@
 //! 操作清單與每個操作需要的權限。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
@@ -172,6 +172,15 @@ operations! {
     "edit.end" Window EditEnd {}
     "edit.step" Window EditStep {}
     "edit.undo" Window EditUndo {}
+    // 完成第一次開啟。`plugins` 是要使用的裝置插件，其他的停用；`faders` 是需要挑選的插件各要留下哪些推桿，
+    // 空的是先不建立，之後也不自動列出；`names` 是輸出與推桿的名稱
+    "setup.finish" Window SetupFinish {
+        plugins: BTreeSet<String>,
+        #[serde(default)]
+        faders: BTreeMap<String, BTreeSet<Id>>,
+        #[serde(default)]
+        names: BTreeMap<Id, String>,
+    }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
     // 畫面第一次執行外部插件的程式前後；開始前要等回覆，記號才已經寫到磁碟

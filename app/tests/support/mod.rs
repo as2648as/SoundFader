@@ -316,6 +316,11 @@ impl App {
         self.call(method, params).unwrap()
     }
 
+    /// 完成第一次開啟，使用兩個插件與全部推桿。
+    pub fn finish_setup(&mut self) {
+        self.run("setup.finish", json!({ "plugins": [MATRIX, WINDOWS] }));
+    }
+
     /// 等到狀態符合條件。條件也可以是軟體那一邊的值，它改變時不會有通知，所以要反覆確認。
     #[track_caller]
     pub fn until(&mut self, is_ready: impl Fn(&Json) -> bool) {

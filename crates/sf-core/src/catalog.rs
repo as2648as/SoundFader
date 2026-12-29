@@ -54,6 +54,11 @@ impl Core {
         self.plugins.get(plugin).map(|plugin| &plugin.catalog)
     }
 
+    /// 這次連線已經收過清單。
+    pub fn is_listed(&self, plugin: &str) -> bool {
+        self.plugins.get(plugin).is_some_and(|plugin| plugin.listed)
+    }
+
     pub fn catalogs(&self) -> impl Iterator<Item = (&str, &Catalog)> {
         self.plugins
             .iter()

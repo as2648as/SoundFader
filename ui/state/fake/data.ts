@@ -179,6 +179,8 @@ export const plugin = (id: PluginId): Plugin => ({
   styles: id === STYLES ? LOADING : null,
   reason: null,
   warning: false,
+  listed: id === 'matrix' || id === 'windows',
+  searching: false,
   ...NO_PAGE,
 })
 
@@ -666,6 +668,7 @@ export const meetingPad = (locale: Locale) =>
 
 export const DEFAULT_SETTINGS: Settings = {
   firstRun: false,
+  tourSeen: true,
   language: 'system',
   startWithWindows: false,
   closeToTray: true,

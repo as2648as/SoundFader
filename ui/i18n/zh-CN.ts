@@ -1,8 +1,10 @@
 import type { Messages } from './index.svelte.ts'
 import { settingsZhCN } from './settings/zh-CN.ts'
+import { setupZhCN } from './setup/zh-CN.ts'
 
 export const zhCN: Messages = {
   ...settingsZhCN,
+  ...setupZhCN,
   single: '单一输出',
   overview: '总览',
   vertical: '纵向',

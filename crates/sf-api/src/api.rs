@@ -28,6 +28,7 @@ mod approval;
 mod configure;
 mod editing;
 mod report;
+mod setup;
 mod update;
 
 const MAX_ACTIVITY: usize = 200;
@@ -154,6 +155,8 @@ pub enum AppAction {
     RemovePlugin(String),
     CheckPlugin(String),
     ChooseImage,
+    /// 使用者先不建立這些插件的推桿，之後也不要自動列出已經接通的路由
+    DeclineRoutes(Vec<String>),
     /// 記住或清除「畫面正在第一次執行外部插件的程式」
     Trial {
         plugin: String,
@@ -278,6 +281,8 @@ pub struct Api {
     approved: BTreeMap<String, String>,
     configured: BTreeMap<String, SettingValues>,
     refused: BTreeMap<String, Option<Text>>,
+    /// 正在尋找已經接通的路由的插件
+    searching: BTreeSet<String>,
     /// 等插件回覆的設定與視窗，依送出的順序
     asked: BTreeMap<u64, Asked>,
     access: BTreeMap<String, AccessLevel>,
@@ -356,6 +361,7 @@ impl Api {
             approved: files.settings.approved,
             configured: files.settings.configured,
             refused: BTreeMap::new(),
+            searching: BTreeSet::new(),
             asked: BTreeMap::new(),
             access,
             messages: Messages::load(files.messages, &undoable, time.utc),
@@ -587,6 +593,7 @@ impl Api {
         self.state.core.plugin_event(plugin, event, time.ticks);
         if !self.is_connected(plugin) {
             self.meters.silence(plugin);
+            self.searching.remove(plugin);
         }
         self.flush(time)
     }
@@ -642,6 +649,16 @@ impl Api {
         for (group, route) in routes {
             // 查詢期間使用者可能已經自己加入，或裝置剛移除
             let _ = self.state.core.adopt_routes(&group, route);
+        }
+        self.flush(time)
+    }
+
+    /// 開始或結束尋找已經接通的路由；完成前，畫面還不能說「沒有推桿」。
+    pub fn set_searching(&mut self, plugin: &str, on: bool, time: Time) -> Vec<Output> {
+        if on {
+            self.searching.insert(plugin.to_owned());
+        } else {
+            self.searching.remove(plugin);
         }
         self.flush(time)
     }
@@ -917,11 +934,7 @@ impl Api {
             }
             Operation::PluginDisable { id } => {
                 self.installed(&id)?;
-                // 停用後就無法再送出，先恢復獨奏與「按住」改掉的部分
-                self.state.core.release_temporary(Some(&id));
-                self.flush_effects(time);
-                self.settings_changed |= self.enabled.remove(&id);
-                self.forget_modules(&id);
+                self.turn_off(&id, time);
                 return Ok(self.ask_app(caller, AppAction::DisablePlugin(id)));
             }
             Operation::PluginRestart { id } => {
@@ -935,10 +948,7 @@ impl Api {
                 if self.installed(&id)?.builtin {
                     return Err(ApiError::new(ErrorCode::Unsupported, "內建插件不能移除"));
                 }
-                self.state.core.release_temporary(Some(&id));
-                self.flush_effects(time);
-                self.settings_changed |= self.enabled.remove(&id);
-                self.forget_modules(&id);
+                self.turn_off(&id, time);
                 return Ok(self.ask_app(caller, AppAction::RemovePlugin(id)));
             }
             Operation::PluginConfigure { id, values } => {
@@ -974,6 +984,11 @@ impl Api {
                 json!({})
             }
             Operation::EditUndo {} => self.undo_step(caller)?,
+            Operation::SetupFinish {
+                plugins,
+                faders,
+                names,
+            } => return self.finish_setup(caller, &plugins, &faders, names, time),
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
                 json!({})
@@ -1016,6 +1031,14 @@ impl Api {
             }
         };
         Ok(Answer::Now(json))
+    }
+
+    /// 停用後就無法再送出，先恢復獨奏與「按住」改掉的部分。
+    fn turn_off(&mut self, id: &str, time: Time) {
+        self.state.core.release_temporary(Some(id));
+        self.flush_effects(time);
+        self.settings_changed |= self.enabled.remove(id);
+        self.forget_modules(id);
     }
 
     fn installed(&self, id: &str) -> Result<&PluginInfo, ApiError> {
@@ -1194,6 +1217,7 @@ impl Api {
             modules: &self.modules,
             configured: &self.configured,
             refused: &self.refused,
+            searching: &self.searching,
             messages: self.messages.entries(),
             settings: &self.state.settings,
             access: &self.access,

@@ -57,6 +57,10 @@ export interface Plugin {
     | 'incompatible'
   reason: Say | null
   warning: boolean
+  /** 這次連線已經收過清單；之前還不知道有哪些輸出與來源。 */
+  listed: boolean
+  /** 正在尋找軟體裡已經接通的路由。 */
+  searching: boolean
   /** 提供的排法與樣式；沒有這種能力時是 null。 */
   layouts: Module | null
   styles: Module | null
@@ -260,7 +264,10 @@ export interface Source {
 }
 
 export interface Settings {
+  /** 還沒完成第一次開啟。 */
   firstRun: boolean
+  /** 看完或略過使用教學。 */
+  tourSeen: boolean
   language: 'system' | 'zh-TW' | 'zh-CN' | 'ja' | 'en'
   startWithWindows: boolean
   closeToTray: boolean
@@ -496,6 +503,14 @@ export interface Methods {
   'edit.step': [params: Nothing, result: Nothing]
   /** `nothing`：剩下的都已經被別處改過，沒有可以還原的內容。 */
   'edit.undo': [params: Nothing, result: { status: 'done' | 'nothing' }]
+  /**
+   * 完成第一次開啟。`plugins` 是要使用的裝置插件，其他的停用；`faders` 是需要挑選的插件各要留下哪些推桿，
+   * 空的是先不建立，之後也不自動列出；`names` 是輸出與推桿的名稱。
+   */
+  'setup.finish': [
+    params: { plugins: string[]; faders?: Record<string, string[]>; names?: Record<string, string> },
+    result: Nothing,
+  ]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
   /** 第一次執行外部插件的程式前後；回覆時核心已經記到磁碟。 */

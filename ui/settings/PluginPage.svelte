@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Dialog from '../components/base/Dialog.svelte'
   import Field from '../components/base/Field.svelte'
   import LayoutChoices from '../components/LayoutChoices.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
@@ -8,6 +7,7 @@
   import type { Panel } from '../state/panel.svelte.ts'
   import { optionsOf } from '../layout/arranging.ts'
   import { abilitiesOf } from './abilities.ts'
+  import EnableDialog from './EnableDialog.svelte'
   import HiddenList from './HiddenList.svelte'
   import InfoRows from './InfoRows.svelte'
   import PluginOptions from './PluginOptions.svelte'
@@ -148,18 +148,7 @@
 </div>
 
 {#if asking}
-  <Dialog title={t('confirmEnableTitle', { name })} onclose={() => (asking = false)}>
-    {#if hasDevice(plugin)}<p>{t('confirmEnableNote')}</p>{/if}
-    {#if plugin.layouts}<p>{t('confirmEnableLayouts')}</p>{/if}
-    {#if plugin.styles}<p>{t('confirmEnableStyles')}</p>{/if}
-    <p>{t('confirmEnableTrust')}</p>
-    {#snippet actions()}
-      <!-- 預設停在取消，誤按 Enter 才不會啟用 -->
-      <!-- svelte-ignore a11y_autofocus -->
-      <button type="button" autofocus onclick={() => (asking = false)}>{t('cancel')}</button>
-      <button type="button" class="primary" onclick={agree}>{t('confirmEnable')}</button>
-    {/snippet}
-  </Dialog>
+  <EnableDialog {plugin} {name} onagree={agree} onclose={() => (asking = false)} />
 {/if}
 
 <style>
@@ -180,10 +169,6 @@
 
   p {
     margin: 0;
-
-    + p {
-      margin-top: 8px;
-    }
   }
 
   .state {

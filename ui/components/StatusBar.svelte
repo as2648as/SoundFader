@@ -10,6 +10,8 @@
     lamps: LampView[]
     /** 設定頁開著時，只留下和畫面切換無關的按鈕。 */
     inSettings: boolean
+    /** 第一次開啟時還沒有可以切換的畫面。 */
+    lampsOnly?: boolean
     mode: ViewMode
     direction: Direction
     unread: number
@@ -33,6 +35,7 @@
   let {
     lamps,
     inSettings,
+    lampsOnly = false,
     mode,
     direction,
     unread,
@@ -74,9 +77,9 @@
 <footer class={{ editing: editTools }}>
   {#each lamps as lamp (lamp.id)}
     <StatusLamp {lamp} />
-    {#if lamp.summary}<span class="summary">{lamp.summary}</span>{/if}
+    {#if lamp.summary && !lampsOnly}<span class="summary">{lamp.summary}</span>{/if}
   {/each}
-  <div class={['tools', { settings: inSettings }]}>
+  <div class={['tools', { settings: inSettings }]} hidden={lampsOnly}>
     {#if mode === 'overview'}
       <button
         type="button"
@@ -197,6 +200,10 @@
     align-items: center;
     gap: 6px;
     margin-left: auto;
+
+    &[hidden] {
+      display: none;
+    }
   }
 
   /* 最後三個是編輯、設定與訊息 */

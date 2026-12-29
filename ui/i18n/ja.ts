@@ -1,8 +1,10 @@
 import type { Messages } from './index.svelte.ts'
 import { settingsJa } from './settings/ja.ts'
+import { setupJa } from './setup/ja.ts'
 
 export const ja: Messages = {
   ...settingsJa,
+  ...setupJa,
   single: '出力別',
   overview: '一覧',
   vertical: '縦',

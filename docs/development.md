@@ -43,6 +43,15 @@ target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 
 來源與輸出第一次出現時，會列出已經接通的路由；之後才在 Matrix 接通的不會自動加入。裝置停止時不算查過，恢復後會補列。查過的組合存在 `session.json` 的 `queried`。
 
+沒有設定檔時會先出現第一次開啟的畫面 (`ui/setup/`)，完成時由 `setup.finish` 一次套用插件、推桿與名稱：
+
+- 插件的清單有 `sources` 才需要挑選推桿；沒有的由插件自動列出，不能用插件的名稱判斷。
+- 完成前關閉時，下次從頭開始。
+- 選了「先不建立」的插件存在 `queried` 的 `declined`，之後不再自動列出它的路由。
+- 舊版的設定檔沒有 `tourSeen`，讀取時當成已經完成，不會出現第一次開啟與使用教學。
+
+要重看時，正式版換一個 `--data` 資料夾；預覽頁按「第一次開啟」。
+
 ## 介面
 
 介面可以用假資料操作，不需要開啟 SoundFader：
@@ -165,7 +174,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 與 `ui/style-plugins/` 是排法與樣式的接口與合格測試 |
+| `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/` 與 `ui/style-plugins/` 是排法與樣式的接口與合格測試 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
 | `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |

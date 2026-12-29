@@ -97,6 +97,11 @@ impl Storage {
         let layout: LayoutOnDisk = storage.load(LAYOUT, true, now, &mut damaged);
         loaded.files.layout = layout.layout;
         loaded.files.settings = storage.load(SETTINGS, true, now, &mut damaged);
+        // 設定壞掉的人已經用過，不必從頭設定
+        let is_reset = |damaged: &Damaged| damaged.file == "settings.json" && !damaged.restored;
+        if damaged.iter().any(is_reset) {
+            loaded.files.settings.settings.tour_seen = true;
+        }
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
         let session: SessionOnDisk = storage.load(SESSION, false, now, &mut damaged);
         loaded.files.session = session.session;

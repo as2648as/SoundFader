@@ -245,6 +245,11 @@ export class Panel {
     return this.#snapshot !== null
   }
 
+  /** 這時訊息照常累積，但不跳出來。 */
+  get quiet() {
+    return this.settings.firstRun
+  }
+
   get settings(): Settings {
     return this.#data.settings
   }
@@ -990,6 +995,7 @@ export class Panel {
       return
     }
     const { popup } = this.settings
+    if (this.quiet) return
     if (!message.read && (popup === 'all' || (popup === 'needed' && message.attention))) this.#toast = message.id
   }
 

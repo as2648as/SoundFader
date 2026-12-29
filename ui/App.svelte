@@ -19,6 +19,7 @@
   import type { LayoutPlugin } from './layout-plugins/api.ts'
   import { optionsOf, textOf } from './layout/arranging.ts'
   import SettingsView from './settings/SettingsView.svelte'
+  import SetupView from './setup/SetupView.svelte'
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
   import type { Scenery } from './state/scenery.svelte.ts'
@@ -245,7 +246,9 @@
     onclose={controls.close}
   />
   {#if panel && settings}
-    {#if inSettings}
+    {#if settings.firstRun}
+      <SetupView {panel} />
+    {:else if inSettings}
       <SettingsView {panel} {scenery} onback={toggleSettings} />
     {:else}
       <MainView
@@ -272,6 +275,7 @@
     <StatusBar
       lamps={panel.lamps}
       {inSettings}
+      lampsOnly={settings.firstRun}
       mode={settings.view}
       {direction}
       unread={panel.unread.count}
@@ -346,7 +350,9 @@
       />
     {/if}
 
-    {#if panel.editor.undoProblem}
+    {#if panel.quiet}
+      <!-- 等結束後再說明 -->
+    {:else if panel.editor.undoProblem}
       <Notice
         text={t(`undoStep.${panel.editor.undoProblem}`)}
         onclose={() => (panel.editor.undoProblem = null)}

@@ -45,11 +45,17 @@ pub struct Progress {
     asked: BTreeMap<String, BTreeMap<String, BTreeSet<String>>>,
     /// 還沒查完的組合裡，已經加到版面的推桿；重新查詢時略過
     found: Vec<Found>,
+    /// 使用者選了「先不建立」的插件，不再自動列出
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    declined: BTreeSet<String>,
 }
 
 impl Progress {
     /// 清單裡還沒查過的組合，以及要送出的查詢。
     pub fn pending(&self, plugin: &str, catalog: &Catalog) -> (Vec<Pair>, Rounds) {
+        if self.declined.contains(plugin) {
+            return Default::default();
+        }
         let asked = self.asked.get(plugin);
         let is_new = |group: &str, source: &str| {
             let sources = asked.and_then(|groups| groups.get(group));
@@ -101,6 +107,10 @@ impl Progress {
                     .iter()
                     .any(|pair| request.channels.contains(pair))
         })
+    }
+
+    pub fn decline(&mut self, plugin: String) {
+        self.declined.insert(plugin);
     }
 
     /// 這些推桿已經加到版面。
