@@ -385,6 +385,28 @@ fn 選項屬於系統裝置_其他插件對應同一裝置的群組也有() {
 }
 
 #[test]
+fn 重新開啟後插件不再回報系統裝置_連上之前與之後都沒有其他插件的選項() {
+    let mut desk = Desk::new();
+    let device = SystemDevice {
+        id: "device-1".to_owned(),
+        direction: Direction::Playback,
+    };
+    desk.software.get_mut(MIXER).unwrap().catalog.groups[1].system_device = Some(device);
+    desk.connect(MIXER);
+    let scope = Scope::SystemDevice {
+        id: "device-1".to_owned(),
+    };
+    assert_eq!(desk.core.scope_strips(APPS, &scope).len(), 1);
+
+    desk.software.get_mut(MIXER).unwrap().catalog.groups[1].system_device = None;
+    let mut desk = desk.reopen();
+    desk.connect(APPS);
+    assert!(desk.core.scope_strips(APPS, &scope).is_empty());
+    desk.connect(MIXER);
+    assert!(desk.core.scope_strips(APPS, &scope).is_empty());
+}
+
+#[test]
 fn 訂閱電平改變_只向插件要求訂閱的項目() {
     let mut desk = Desk::new();
     desk.connect(APPS);

@@ -4,7 +4,7 @@
 //! - [`devices`]：把 Matrix 的插槽換成群組、來源與推桿。
 //! - [`engine`]：排程、讀回與離線判斷。不碰網路與時鐘，所以能用虛擬時間測試。
 //! - [`page`]：設定頁的資訊與設定。
-//! - [`system`]：向 Windows 查詢 Matrix 是否在執行，以及音效裝置識別碼。
+//! - [`system`]：向 Windows 查詢 Matrix 是否在執行。
 
 pub mod devices;
 pub mod engine;

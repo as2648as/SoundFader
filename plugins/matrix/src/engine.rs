@@ -885,7 +885,6 @@ impl<S: System> Engine<S> {
             let sides = self.scanned_sides();
             if sides != self.devices.sides {
                 self.devices.sides = sides;
-                self.devices.find_system_devices(&self.system);
                 changed = true;
                 // 剛連上，或裝置變了：先讀完所有名稱，清單才會一次到位
                 let names = batches(self.devices.channels().map(Query::Name));

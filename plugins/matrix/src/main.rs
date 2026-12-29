@@ -159,7 +159,7 @@ fn connect(socket: &UdpSocket, port: u16) -> Option<u16> {
 
 fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
     let started = Instant::now();
-    let mut engine = Engine::new(Windows::new(), notifier);
+    let mut engine = Engine::new(Windows, notifier);
     // 收到設定才知道要連到哪裡，在那之前不送出任何封包
     let mut current = None;
     while current.is_none() {

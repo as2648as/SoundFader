@@ -15,8 +15,8 @@ use sf_plugin_matrix::system::System;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::Notifier;
 use sf_protocol::{
-    Availability, Catalog, ChannelPair, Db, Direction, Label, Resolve, Resolved, RpcError,
-    SetFailure, SetItem, SettingValue, SettingValues, Text, Value, Watch,
+    Availability, Catalog, ChannelPair, Db, Label, Resolve, Resolved, RpcError, SetFailure,
+    SetItem, SettingValue, SettingValues, Text, Value, Watch,
 };
 
 const GAIN: &str = "g:VAIO1.IN/1>ASIO32.OUT/1";
@@ -31,14 +31,6 @@ struct FakeWindows {
 impl System for FakeWindows {
     fn is_matrix_running(&self) -> bool {
         self.matrix_running.get()
-    }
-
-    fn audio_devices(&self, direction: Direction) -> Vec<(String, String)> {
-        let device = |name: &str, id: &str| (name.to_owned(), id.to_owned());
-        match direction {
-            Direction::Playback => vec![device("Monitor (Display Audio)", "playback-monitor")],
-            Direction::Recording => vec![device("VBMatrix Out 1 (Cable)", "recording-1")],
-        }
     }
 }
 
@@ -316,33 +308,6 @@ fn 使用中在Matrix改名稱_清單跟著更新() {
     world.run(10_000);
     assert!(!world.notifications("changed").is_empty());
     assert_eq!(world.group_name("VAIO2.OUT"), "Stream".into());
-}
-
-#[test]
-fn 群組對應Windows裝置_附上裝置識別碼與方向() {
-    let world = World::connected(Matrix::default());
-    let devices: Vec<_> = world
-        .list()
-        .groups
-        .into_iter()
-        .filter_map(|group| Some((group.id, group.system_device?)))
-        .map(|(group, device)| (group, device.id, device.direction))
-        .collect();
-    assert_eq!(
-        devices,
-        [
-            (
-                "WIN1.OUT".to_owned(),
-                "playback-monitor".to_owned(),
-                Direction::Playback
-            ),
-            (
-                "VAIO1.OUT".to_owned(),
-                "recording-1".to_owned(),
-                Direction::Recording
-            ),
-        ]
-    );
 }
 
 #[test]

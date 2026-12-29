@@ -3,11 +3,10 @@
 use std::collections::BTreeMap;
 
 use sf_protocol::{
-    Availability, Catalog, Channel as CatalogChannel, ChannelPair, Command, Db, Direction, Fader,
-    Group, Label, Master, Range, Source, SystemDevice, Text,
+    Availability, Catalog, Channel as CatalogChannel, ChannelPair, Command, Db, Fader, Group,
+    Label, Master, Range, Source, Text,
 };
 
-use crate::system::System;
 use crate::vban::{Channel, Point, Side, parse_channel_number};
 
 /// Matrix 與 Matrix Coconut 可能有的插槽，順序和路由表相同。沒有的會回覆錯誤，不影響其他插槽。
@@ -87,7 +86,6 @@ pub struct ActiveSide {
 pub struct Devices {
     pub sides: Vec<ActiveSide>,
     pub names: BTreeMap<Channel, String>,
-    system_devices: BTreeMap<Side, SystemDevice>,
 }
 
 /// 影響清單內容的狀態。
@@ -139,39 +137,6 @@ impl Devices {
             .flat_map(|side| (1..=side.channels).map(|number| side.side.channel(number)))
     }
 
-    /// 找出群組對應的 Windows 裝置，其他插件才能替它補上選項。
-    pub fn find_system_devices(&mut self, system: &impl System) {
-        self.system_devices.clear();
-        let mut playback = None;
-        let mut recording = None;
-        for active in self.sides.iter().filter(|active| !active.side.is_input) {
-            let slot = active.side.slot();
-            let found = if let (true, Some(name)) = (slot.starts_with("WIN"), &active.device) {
-                // 用 MME 開啟的裝置，名稱只有前 31 個字元
-                playback
-                    .get_or_insert_with(|| system.audio_devices(Direction::Playback))
-                    .iter()
-                    .find(|(device, _)| device.starts_with(name.as_str()))
-                    .map(|(_, id)| (id, Direction::Playback))
-            } else if let Some(number) = slot.strip_prefix("VAIO") {
-                // Matrix 的虛擬輸出，在 Windows 是名稱固定的錄音裝置
-                let name = format!("VBMatrix Out {number} (");
-                recording
-                    .get_or_insert_with(|| system.audio_devices(Direction::Recording))
-                    .iter()
-                    .find(|(device, _)| device.starts_with(&name))
-                    .map(|(_, id)| (id, Direction::Recording))
-            } else {
-                None
-            };
-            if let Some((id, direction)) = found {
-                let id = id.clone();
-                self.system_devices
-                    .insert(active.side.clone(), SystemDevice { id, direction });
-            }
-        }
-    }
-
     pub fn catalog(&self, features: Features) -> Catalog {
         let sides = |is_input| {
             self.sides
@@ -198,7 +163,6 @@ impl Devices {
                     master: Some(Master::Host),
                     meters: meters("o", active, features),
                     channels: self.catalog_channels(active),
-                    system_device: self.system_devices.get(&active.side).cloned(),
                     availability: if active.running {
                         Availability::Active
                     } else {
