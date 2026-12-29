@@ -180,7 +180,9 @@ export class Panel {
   async #load(method: 'state.subscribe' | 'state.get'): Promise<void> {
     this.#latestRev = 0
     const snapshot = await this.#options.connection.request(method, {})
+    const before = this.#snapshot
     this.#replace(snapshot)
+    this.#announce(before)
     if (this.#latestRev > snapshot.rev) return this.#load('state.get')
     await this.#subscribeMeters()
   }
@@ -197,9 +199,7 @@ export class Panel {
     for (const name of COLLECTIONS) mergeCollection(next, current, name, state[name])
     this.#replace(next)
     if (state.groupOrder || state.groups || state.faders) void this.#subscribeMeters()
-    for (const message of Object.values(state.messages ?? {})) {
-      if (message && isNews(message, current.messages[message.id])) this.#announce(message)
-    }
+    if (state.messages) this.#announce(current)
   }
 
   #replace(snapshot: Snapshot) {
@@ -1156,17 +1156,24 @@ export class Panel {
     if (changed.length > 0 && !changed.includes(this.selectedGroup?.id ?? '')) this.selectGroup(changed[0])
   }
 
-  #announce(message: Message) {
-    if (message.kind === 'pad.failed' && message.target) {
-      this.#failures.set(message.target.id, (this.#failures.get(message.target.id) ?? 0) + 1)
+  /** 跳出還沒看過的新訊息，有好幾則時是最新的一則。`before` 是上一份狀態，剛開啟時沒有。 */
+  #announce(before: Snapshot | null) {
+    const news = Object.values(this.#data.messages).filter((message) => isNews(message, before?.messages[message.id]))
+    // 開啟時就有的不是剛發生的，按鈕不閃爍
+    for (const { kind, target } of before ? news : []) {
+      if (kind === 'pad.failed' && target) this.#failures.set(target.id, (this.#failures.get(target.id) ?? 0) + 1)
     }
+    const unread = news.filter((message) => !message.read)
     if (this.#reading) {
-      this.#send(this.#request('message.read', { ids: [message.id] }))
+      if (unread.length > 0) this.#send(this.#request('message.read', { ids: unread.map(({ id }) => id) }))
       return
     }
     const { popup } = this.settings
-    if (this.quiet) return
-    if (!message.read && (popup === 'all' || (popup === 'needed' && message.attention))) this.#toast = message.id
+    if (this.quiet || popup === 'none') return
+    const [latest] = unread
+      .filter(({ attention }) => attention || (before && popup === 'all'))
+      .sort((a, b) => b.time - a.time)
+    if (latest) this.#toast = latest.id
   }
 
   openMessages() {

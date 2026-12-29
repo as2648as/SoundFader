@@ -356,6 +356,74 @@ test('訊息視窗開著時收到訊息_不跳出也不算未讀', async () => {
   expect([panel.toast, panel.unread.count]).toEqual([null, 0])
 })
 
+/** 用同一個核心重新開啟面板。 */
+async function reopen() {
+  const opened = new Panel({ connection, languages: ['zh-TW'], nextFrame: (run) => frames.push(run), now: () => 0, importModule: fakeModules() })
+  opened.start()
+  await settle()
+  return opened
+}
+
+/** 執行時面板收不到變更，下一個變更跳號而重新取得快照。 */
+async function miss(run: () => void) {
+  const stop = connection.core.listen({ ...connection.handlers, changed: () => {} })
+  run()
+  stop()
+  connection.core.listen(connection.handlers)
+  const { rev } = await connection.core.request('state.get', {})
+  connection.handlers.changed({ rev: rev + 1, state: {} })
+  await settle()
+}
+
+test('開啟時就有需要處理的訊息_跳出，按鈕不閃爍', async () => {
+  connection.core.fail(true)
+  const opened = await reopen()
+  expect(opened.toast).not.toBeNull()
+  expect(opened.pads.find(({ id }) => id === 'micall')!.failures).toBe(0)
+})
+
+test('開啟時有好幾則需要處理的訊息_跳出最新的一則', async () => {
+  connection.core.offerUpdate('9.9.9', '')
+  vi.advanceTimersByTime(1000)
+  connection.core.propose()
+  const { messages, toast } = await reopen()
+  expect(messages).toHaveLength(2)
+  expect(toast?.id).toBe(messages[0].id)
+})
+
+test.each([
+  ['已經看過', () => connection.core.propose(), () => connection.core.request('message.read', {})],
+  ['，但設定不跳出', () => connection.core.propose(), () => connection.core.request('settings.update', { popup: 'none' })],
+  ['，但不需要處理', () => connection.core.setOffline(true), () => connection.core.request('settings.update', { popup: 'all' })],
+  ['，但還沒完成第一次開啟', () => connection.core.propose(), () => connection.core.startSetup()],
+])('開啟時就有訊息%s_不跳出', async (_name, post, arrange) => {
+  post()
+  arrange()
+  const opened = await reopen()
+  expect([opened.toast, opened.messages.length]).toEqual([null, 1])
+})
+
+test.each([
+  ['需要處理', 'needed', () => connection.core.fail(true)],
+  ['全部跳出', 'all', () => connection.core.setOffline(true)],
+] as const)('漏接的訊息 (%s)_重新取得快照後跳出，收起後不再跳出', async (_name, popup, post) => {
+  panel.updateSettings({ popup })
+  await settle()
+  await miss(post)
+  expect(panel.toast).not.toBeNull()
+  panel.hideToast()
+  await miss(() => connection.core.setPadText('restart', '重新啟動'))
+  expect(panel.pads.find(({ id }) => id === 'restart')!.text).toBe('重新啟動')
+  expect([panel.toast, panel.messages.length]).toEqual([null, 1])
+})
+
+test('漏接訊息時訊息視窗開著_不跳出也不算未讀', async () => {
+  panel.openMessages()
+  await miss(() => connection.core.fail(true))
+  await settle()
+  expect([panel.toast, panel.messages.length, panel.unread.count]).toEqual([null, 1, 0])
+})
+
 test('關掉跳出的提案_留在訊息視窗等待決定', async () => {
   connection.core.propose()
   panel.dismissToast()
