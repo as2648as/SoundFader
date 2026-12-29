@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Icon, SetFailure, SetItem, Watch};
+use sf_protocol::{Catalog, Icon, RpcError, SetFailure, SetItem, Text, Watch};
 
 use crate::audio::Audio;
 use crate::mixer::Mixer;
@@ -105,6 +105,17 @@ impl<A: Audio + 'static> Plugin for WindowsPlugin<A> {
 
     fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
         self.call(move |mixer, now| mixer.set(now, items))
+    }
+
+    fn run(&mut self, command: &str) -> plugin::Result<()> {
+        let id = command.to_owned();
+        let open = self.call(move |mixer, _| mixer.command(&id))?;
+        // 在這裡等，音量與通知才不會停住
+        open().map_err(|error| {
+            let id = command.to_owned();
+            self.call(move |mixer, _| mixer.command_failed(&id));
+            RpcError::failed(error, Text::new("error.open"))
+        })
     }
 
     fn icon(&mut self, id: &str) -> plugin::Result<Icon> {

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Program, Role, Session, SessionId, SessionStatus,
-    Spatial, SpatialError, SpatialFormat,
+    Assigned, Audio, Device, DeviceStatus, Event, FormatKind, OpenApp, Program, Provider, Role,
+    Session, SessionId, SessionStatus, Spatial, SpatialError, SpatialFormat,
 };
 use sf_plugin_windows::worker::Signals;
 
@@ -45,6 +45,8 @@ pub struct FakeWindows {
     pub ignores_default: bool,
     pub ignores_communications: bool,
     pub spatial_result: Option<Result<(), SpatialError>>,
+    /// 提供虛擬音效格式的 App；`None` 是查詢失敗
+    pub providers: Option<Vec<Provider>>,
     /// 這個版本的 Windows 沒有未公開的介面
     pub is_unknown_version: bool,
     pub next_session: SessionId,
@@ -75,6 +77,7 @@ impl Default for FakeWindows {
             ignores_default: false,
             ignores_communications: false,
             spatial_result: Some(Ok(())),
+            providers: Some(Vec::new()),
             is_unknown_version: false,
             next_session: 1,
             stale: BTreeMap::new(),
@@ -111,6 +114,7 @@ impl FakeWindows {
                     id: SONIC.to_owned(),
                     name: Some("Windows Sonic for Headphones".to_owned()),
                     short_name: Some("Windows Sonic".into()),
+                    kind: FormatKind::Builtin,
                 }],
                 current: None,
             }),
@@ -407,6 +411,18 @@ impl Audio for FakeAudio {
             format.map(str::to_owned),
             result,
         ));
+    }
+
+    fn providers(&self) -> Option<Vec<Provider>> {
+        self.lock().providers.clone()
+    }
+
+    fn open_app(&self, id: &str) -> OpenApp {
+        let (windows, id) = (self.windows.clone(), id.to_owned());
+        Box::new(move || {
+            windows.lock().unwrap().record(&["open", &id]);
+            Ok(())
+        })
     }
 
     fn icon(&self, _: &Path) -> Option<Vec<u8>> {

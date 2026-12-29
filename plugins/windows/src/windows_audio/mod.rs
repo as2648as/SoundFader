@@ -5,6 +5,7 @@
 mod notifications;
 mod policy;
 mod program;
+mod providers;
 mod spatial;
 
 use std::collections::HashMap;
@@ -28,8 +29,8 @@ use windows::core::{IUnknown, Interface, PCWSTR, PWSTR, Result};
 use windows_core::HSTRING;
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Role, Session, SessionId, SessionStatus, Spatial,
-    SpatialError,
+    Assigned, Audio, Device, DeviceStatus, Event, OpenApp, Provider, Role, Session, SessionId,
+    SessionStatus, Spatial, SpatialError,
 };
 use crate::worker::Signals;
 use notifications::{DeviceEvents, SessionEvents, SessionsEvents, VolumeEvents};
@@ -50,6 +51,7 @@ pub enum Signal {
     SessionChanged(SessionId),
     SessionEnded(SessionId),
     SpatialChanged(String),
+    ProvidersChanged(Option<Vec<Provider>>),
     SpatialFinished(
         String,
         Option<String>,
@@ -65,6 +67,7 @@ pub struct WindowsAudio {
     devices: HashMap<String, DeviceHandle>,
     sessions: HashMap<SessionId, SessionHandle>,
     next_session: SessionId,
+    providers: Option<Vec<Provider>>,
 }
 
 /// 裝置的格式改變後這些都會失效，要由 [`Audio::reopen`] 全部換掉。
@@ -98,6 +101,7 @@ impl WindowsAudio {
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
             let client: IMMNotificationClient = DeviceEvents(signals.clone()).into();
             enumerator.RegisterEndpointNotificationCallback(&client)?;
+            providers::watch(signals.clone());
             Ok(Self {
                 enumerator,
                 client,
@@ -106,6 +110,7 @@ impl WindowsAudio {
                 devices: HashMap::new(),
                 sessions: HashMap::new(),
                 next_session: 1,
+                providers: None,
             })
         };
         open().map_err(|error: windows::core::Error| error.to_string())
@@ -363,6 +368,10 @@ impl Audio for WindowsAudio {
             // 這條連線可能已經換成重建後的新介面，所以結束與否由之後的讀取判斷
             Signal::SessionChanged(id) | Signal::SessionEnded(id) => Event::SessionChanged(id),
             Signal::SpatialChanged(id) => Event::SpatialChanged(id),
+            Signal::ProvidersChanged(providers) => {
+                self.providers = providers;
+                Event::ProvidersChanged
+            }
             Signal::SpatialFinished(id, format, result) => {
                 Event::SpatialFinished(id, format, result)
             }
@@ -548,6 +557,14 @@ impl Audio for WindowsAudio {
                 Err(SpatialError::Failed),
             ));
         }
+    }
+
+    fn providers(&self) -> Option<Vec<Provider>> {
+        self.providers.clone()
+    }
+
+    fn open_app(&self, id: &str) -> OpenApp {
+        providers::open(id)
     }
 
     fn icon(&self, program: &Path) -> Option<Vec<u8>> {

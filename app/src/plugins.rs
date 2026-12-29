@@ -289,18 +289,19 @@ async fn answer(plugin: &Plugin, request: PluginRequest) -> Result<Option<Plugin
             batch,
             result: settle(plugin.request(&request).await)?,
         },
-        PluginRequest::Run { batch, request } => PluginEvent::RunDone {
-            batch,
-            result: settle(plugin.request(&request).await)?.map(|_| ()),
-        },
+        PluginRequest::Run { batch, request } => {
+            allow_foreground();
+            PluginEvent::RunDone {
+                batch,
+                result: settle(plugin.request(&request).await)?.map(|_| ()),
+            }
+        }
         PluginRequest::Configure { ticket, request } => PluginEvent::Answered {
             ticket,
             result: settle(plugin.request(&request).await)?.map(|_| ()),
         },
         PluginRequest::Open { ticket, request } => {
-            // 使用者剛按過 SoundFader 的按鈕，把帶到最上層的權利交給插件的視窗
-            // SAFETY: 沒有指標參數；失敗時視窗只是不會自動跳到前面。
-            let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+            allow_foreground();
             PluginEvent::Answered {
                 ticket: Some(ticket),
                 result: settle(plugin.request(&request).await)?.map(|_| ()),
@@ -312,6 +313,12 @@ async fn answer(plugin: &Plugin, request: PluginRequest) -> Result<Option<Plugin
             return Ok(None);
         }
     }))
+}
+
+/// 使用者剛按過 SoundFader 的按鈕時，把帶到最上層的權利交給插件開啟的視窗。
+fn allow_foreground() {
+    // SAFETY: 沒有指標參數；失敗時視窗只是不會自動跳到前面。
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
 }
 
 /// 分成「有回覆」(包含拒絕與說明) 和「沒有回覆」。

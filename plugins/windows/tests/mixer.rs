@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use serde_json::{Value as Json, json};
-use sf_plugin_windows::audio::{Assigned, Event, Program, SpatialError};
+use sf_plugin_windows::audio::{
+    Assigned, Event, FormatKind, Program, Provider, SpatialError, SpatialFormat,
+};
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::worker::Signals;
 use sf_protocol::plugin::Notifier;
@@ -1303,10 +1305,10 @@ fn 虛擬音效切換失敗_維持原本的格式並說明原因() {
 }
 
 #[test]
-fn 沒有授權或裝置不支援的格式_才回報這一項不能用() {
+fn 裝置不支援的格式_才回報這一項不能用() {
     let unusable = json!([{"option":spatial(SPEAKERS),"item":SONIC}]);
     for (result, expected) in [
-        (Err(SpatialError::License), Some(&unusable)),
+        (Err(SpatialError::License), None),
         (Err(SpatialError::Unsupported), Some(&unusable)),
         (Err(SpatialError::Denied), None),
         (Err(SpatialError::Failed), None),
@@ -1341,13 +1343,190 @@ fn 改選別的才收到前一個格式的結果_只標示前一個且繼續等�
     ));
     assert_eq!(
         world.notifications("state"),
-        [json!({"unusable":[{"option":spatial(SPEAKERS),"item":SONIC}]})]
+        [json!({"marks":[{"option":spatial(SPEAKERS),"item":SONIC,"on":true}]})]
     );
     world.signal(Event::SpatialFinished(SPEAKERS.into(), None, Ok(())));
     assert_eq!(
         world.reported(),
         [json!({"id":spatial(SPEAKERS),"value":"off"})]
     );
+}
+
+const ATMOS: &str = "{ATMOS}";
+const DTS: &str = "{DTS}";
+/// 只有電腦製造商能取得授權
+const ULTRA: &str = "{ULTRA}";
+
+fn dolby() -> Provider {
+    Provider {
+        id: "dolby".into(),
+        name: "Dolby Access".into(),
+        // 宣告的大小寫和 Windows 的代號可能不同
+        formats: vec![ATMOS.to_lowercase()],
+        can_open: true,
+    }
+}
+
+fn dts() -> Provider {
+    Provider {
+        id: "dts".into(),
+        name: "DTS Sound Unbound".into(),
+        formats: vec![DTS.into(), ULTRA.into()],
+        can_open: true,
+    }
+}
+
+/// Windows 說每個裝置都支援這些格式，不論有沒有安裝 App。
+fn with_formats(providers: Option<Vec<Provider>>) -> World {
+    let mut windows = FakeWindows::default();
+    for device in &mut windows.devices {
+        let formats = &mut device.spatial.as_mut().unwrap().formats;
+        for (id, kind) in [
+            (ATMOS, FormatKind::App),
+            (DTS, FormatKind::App),
+            (ULTRA, FormatKind::Manufacturer),
+        ] {
+            formats.push(SpatialFormat {
+                id: id.into(),
+                name: Some(id.into()),
+                short_name: None,
+                kind,
+            });
+        }
+    }
+    windows.providers = providers;
+    World::new(windows)
+}
+
+impl World {
+    fn formats(&self, device: &str) -> Vec<String> {
+        let items = self.option(&spatial(device)).unwrap().items;
+        items.into_iter().map(|item| item.id).collect()
+    }
+
+    /// 選一個格式；回傳說明原因的代號，以及標示的改變。
+    fn try_format(&mut self, item: &str, result: Result<(), SpatialError>) -> (Json, Json) {
+        self.windows().spatial_result = Some(result);
+        self.messages();
+        assert_eq!(self.choose(&spatial(SPEAKERS), item), [""; 0]);
+        self.deliver();
+        let states = self.notifications("state");
+        let marks = states.iter().find_map(|state| state.get("marks").cloned());
+        let reported = &states[0]["items"][0];
+        (
+            json!([reported["value"], reported["reason"]["key"]]),
+            marks.unwrap_or_default(),
+        )
+    }
+}
+
+#[test]
+fn 提供格式的App有沒有安裝_只列出能用的格式且查詢失敗時照Windows的回答() {
+    for (providers, expected) in [
+        (Some(vec![]), vec!["off", SONIC]),
+        (Some(vec![dolby()]), vec!["off", SONIC, ATMOS]),
+        (
+            Some(vec![dolby(), dts()]),
+            vec!["off", SONIC, ATMOS, DTS, ULTRA],
+        ),
+        (None, vec!["off", SONIC, ATMOS, DTS, ULTRA]),
+    ] {
+        let world = with_formats(providers.clone());
+        assert_eq!(world.formats(SPEAKERS), expected, "{providers:?}");
+        assert_eq!(world.formats(HEADPHONES), expected, "{providers:?}");
+    }
+}
+
+#[test]
+fn 執行中安裝與移除App_清單跟著改變且使用中的格式留著() {
+    let mut world = with_formats(Some(vec![]));
+    world.messages();
+    world.windows().providers = Some(vec![dolby()]);
+    world.signal(Event::ProvidersChanged);
+    assert_eq!(world.notifications("changed").len(), 1);
+    assert_eq!(world.formats(SPEAKERS), ["off", SONIC, ATMOS]);
+    world.try_format(ATMOS, Ok(()));
+    world.windows().providers = Some(vec![]);
+    world.signal(Event::ProvidersChanged);
+    assert_eq!(world.formats(SPEAKERS), ["off", SONIC, ATMOS]);
+    assert_eq!(world.formats(HEADPHONES), ["off", SONIC]);
+}
+
+#[test]
+fn 製造商才能授權的格式_預設不列在選單且沒有開啟App的按鈕() {
+    let world = with_formats(Some(vec![dts()]));
+    let option = world.option(&spatial(SPEAKERS)).unwrap();
+    let item = |id: &str| {
+        let item = option.items.iter().find(|item| item.id == id).unwrap();
+        let command = item.mark.as_ref().unwrap().command.clone();
+        (item.hidden, command)
+    };
+    assert_eq!(item(DTS), (false, Some("open:dts".into())));
+    assert_eq!(item(ULTRA), (true, None));
+    let other = world.option(&spatial(HEADPHONES)).unwrap();
+    assert_eq!(option.display_set, other.display_set);
+}
+
+#[test]
+fn 沒有授權_維持原本的格式並標示_取得授權後再次選擇就取消標示() {
+    let mut world = with_formats(Some(vec![dolby(), dts()]));
+    let mark = |item: &str, on: bool| json!([{"option":spatial(SPEAKERS),"item":item,"on":on}]);
+    world.try_format(SONIC, Ok(()));
+    let license = Err(SpatialError::License);
+    assert_eq!(
+        world.try_format(DTS, license),
+        (json!([SONIC, "error.spatial.license"]), mark(DTS, true))
+    );
+    assert_eq!(
+        world.try_format(ULTRA, license),
+        (
+            json!([SONIC, "error.spatial.manufacturer"]),
+            mark(ULTRA, true)
+        )
+    );
+    // 裝置不支援不是授權問題
+    assert_eq!(
+        world.try_format(ATMOS, Err(SpatialError::Unsupported)),
+        (json!([SONIC, "error.spatial.unsupported"]), Json::Null)
+    );
+    assert_eq!(
+        world.try_format(DTS, Ok(())),
+        (json!([DTS, null]), mark(DTS, false))
+    );
+}
+
+#[test]
+fn 在Windows換成某個格式_取消它的標示_啟動時讀到的不算() {
+    let mut world = with_formats(Some(vec![dolby()]));
+    let change = |world: &mut World, format: &str| {
+        let mut windows = world.windows();
+        windows.device(HEADPHONES).spatial.as_mut().unwrap().current = Some(format.into());
+        drop(windows);
+        world.messages();
+        world.signal(Event::SpatialChanged(HEADPHONES.into()));
+        world.notifications("state")
+    };
+    assert_eq!(
+        change(&mut world, ATMOS),
+        [json!({"marks":[{"option":spatial(HEADPHONES),"item":ATMOS,"on":false}]})]
+    );
+    // 通知到了，但格式沒有改變
+    assert_eq!(change(&mut world, ATMOS), [Json::Null; 0]);
+}
+
+#[test]
+fn 開啟提供格式的App_打不開時不再提供按鈕() {
+    let mut world = with_formats(Some(vec![dolby()]));
+    assert_eq!(world.list().commands[0].id, "open:dolby");
+    assert!(world.mixer.command("open:other").is_err());
+    let open = world.mixer.command("open:dolby").unwrap();
+    assert_eq!(open(), Ok(()));
+    assert_eq!(world.windows().writes, ["open\tdolby"]);
+
+    world.mixer.command_failed("open:dolby");
+    assert_eq!(world.list().commands, []);
+    let option = world.option(&spatial(SPEAKERS)).unwrap();
+    assert_eq!(option.items[2].mark.as_ref().unwrap().command, None);
 }
 
 #[test]

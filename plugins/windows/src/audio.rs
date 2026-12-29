@@ -58,7 +58,7 @@ pub struct SessionStatus {
 /// 裝置的虛擬音效。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spatial {
-    /// 這個裝置可用的格式
+    /// Windows 說這個裝置支援的格式；不代表提供它的 App 已經安裝
     pub formats: Vec<SpatialFormat>,
     /// 使用中的格式代號；沒有開啟時是 `None`
     pub current: Option<String>,
@@ -71,7 +71,32 @@ pub struct SpatialFormat {
     pub name: Option<String>,
     /// 顯示在群組標題的短名稱
     pub short_name: Option<Label>,
+    pub kind: FormatKind,
 }
+
+/// 格式由誰提供，決定什麼時候列出。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormatKind {
+    /// Windows 內建，不需要安裝
+    Builtin,
+    /// 由 App 提供
+    App,
+    /// 由 App 提供，但只有電腦製造商能取得授權
+    Manufacturer,
+}
+
+/// 宣告提供虛擬音效格式的 App。
+#[derive(Clone, Debug, PartialEq)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    /// 格式代號，大小寫可能和 [`SpatialFormat::id`] 不同
+    pub formats: Vec<String>,
+    pub can_open: bool,
+}
+
+/// 開啟 App；可能要等一段時間，不能在處理音效的執行緒執行。
+pub type OpenApp = Box<dyn FnOnce() -> Result<(), String> + Send>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SpatialError {
@@ -108,6 +133,8 @@ pub enum Event {
     SessionAdded(Session),
     SessionChanged(SessionId),
     SpatialChanged(String),
+    /// 安裝、更新或移除了提供格式的 App
+    ProvidersChanged,
     /// [`Audio::set_spatial`] 完成
     /// 切換這個裝置的格式 (`None` 是關閉) 有結果了
     SpatialFinished(String, Option<String>, Result<(), SpatialError>),
@@ -156,6 +183,9 @@ pub trait Audio {
     fn spatial(&self, device: &str) -> Option<Spatial>;
     /// 開始切換，完成後送出 [`Event::SpatialFinished`]。
     fn set_spatial(&mut self, device: &str, format: Option<&str>);
+    /// 已安裝、宣告提供格式的 App。還沒查完或查詢失敗時是 `None`。
+    fn providers(&self) -> Option<Vec<Provider>>;
+    fn open_app(&self, id: &str) -> OpenApp;
 
     /// 執行檔的圖示，格式是 PNG。
     fn icon(&self, program: &std::path::Path) -> Option<Vec<u8>>;

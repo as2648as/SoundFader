@@ -10,7 +10,7 @@ use windows::Media::Audio::{
 use windows::core::{HSTRING, Result};
 
 use super::{Signal, device_path};
-use crate::audio::{Spatial, SpatialError, SpatialFormat};
+use crate::audio::{FormatKind, Spatial, SpatialError, SpatialFormat};
 use crate::worker::Signals;
 
 /// 沒有開啟虛擬音效時的格式。
@@ -24,6 +24,7 @@ struct KnownFormat {
     name: &'static str,
     /// 顯示在標題；同一個裝置只會用到其中一種，所以不寫用途
     short: &'static str,
+    kind: FormatKind,
 }
 
 const FORMATS: [KnownFormat; 7] = [
@@ -31,36 +32,43 @@ const FORMATS: [KnownFormat; 7] = [
         subtype: Format::WindowsSonic,
         name: "Windows Sonic for Headphones",
         short: "Windows Sonic",
+        kind: FormatKind::Builtin,
     },
     KnownFormat {
         subtype: Format::DolbyAtmosForHeadphones,
         name: "Dolby Atmos for Headphones",
         short: "Dolby Atmos",
+        kind: FormatKind::App,
     },
     KnownFormat {
         subtype: Format::DolbyAtmosForHomeTheater,
         name: "Dolby Atmos for home theater",
         short: "Dolby Atmos",
+        kind: FormatKind::App,
     },
     KnownFormat {
         subtype: Format::DolbyAtmosForSpeakers,
         name: "Dolby Atmos for built-in speakers",
         short: "Dolby Atmos",
+        kind: FormatKind::Manufacturer,
     },
     KnownFormat {
         subtype: Format::DTSHeadphoneX,
         name: "DTS Headphone:X",
         short: "DTS Headphone:X",
+        kind: FormatKind::App,
     },
     KnownFormat {
         subtype: Format::DTSXUltra,
         name: "DTS:X Ultra",
         short: "DTS:X Ultra",
+        kind: FormatKind::Manufacturer,
     },
     KnownFormat {
         subtype: Format::DTSXForHomeTheater,
         name: "DTS:X for home theater",
         short: "DTS:X",
+        kind: FormatKind::App,
     },
 ];
 
@@ -107,11 +115,15 @@ impl SpatialDevice {
             let Ok(format) = (known.subtype)() else {
                 continue;
             };
-            if self.device.IsSpatialAudioFormatSupported(&format)? {
+            // Windows 不檢查提供格式的 App 有沒有安裝，由 `mixer` 另外比對
+            if known.kind == FormatKind::Builtin
+                || self.device.IsSpatialAudioFormatSupported(&format)?
+            {
                 formats.push(SpatialFormat {
                     id: format.to_string_lossy(),
                     name: Some(known.name.to_owned()),
                     short_name: Some(known.short.into()),
+                    kind: known.kind,
                 });
             }
         }

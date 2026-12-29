@@ -8,7 +8,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Role, Session, SessionId, SessionStatus, Spatial,
+    Assigned, Audio, Device, DeviceStatus, Event, OpenApp, Provider, Role, Session, SessionId,
+    SessionStatus, Spatial,
 };
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::windows_audio::{Signal, WindowsAudio};
@@ -66,6 +67,9 @@ impl Audio for ReadOnly {
     fn spatial(&self, device: &str) -> Option<Spatial> {
         self.0.spatial(device)
     }
+    fn providers(&self) -> Option<Vec<Provider>> {
+        self.0.providers()
+    }
     fn icon(&self, program: &Path) -> Option<Vec<u8>> {
         self.0.icon(program)
     }
@@ -89,6 +93,9 @@ impl Audio for ReadOnly {
         refuse()
     }
     fn set_spatial(&mut self, _: &str, _: Option<&str>) {}
+    fn open_app(&self, _: &str) -> OpenApp {
+        Box::new(refuse)
+    }
 }
 
 fn main() -> Result<(), String> {
@@ -149,5 +156,21 @@ fn main() -> Result<(), String> {
             mixer.signal(started.elapsed(), signal);
         }
     }
+    // 提供格式的 App 在背景查詢，開始時還不知道
+    let catalog = mixer.list();
+    for option in catalog.options.iter().filter(|it| it.display_set.is_some()) {
+        println!("{:?}", option.scope);
+        for item in &option.items {
+            println!(
+                "  {} {:?} 說明={:?} 預設隱藏={} 按鈕={:?}",
+                item.id,
+                item.name,
+                item.note,
+                item.hidden,
+                item.mark.as_ref().and_then(|mark| mark.command.as_ref())
+            );
+        }
+    }
+    println!("{:?}", catalog.commands);
     Ok(())
 }

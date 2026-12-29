@@ -5,15 +5,16 @@ use std::time::Duration;
 
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
-    Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Connection, Db,
-    Direction, Fader, Group, Icon, Info, Label, Level, Master, Meter, MeterItem, Notice,
-    NoticeAction, NoticeButton, OnReturn, Range, RpcError, Scope, SetFailure, SetItem, State,
-    StateItem, Status, SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
+    Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
+    Direction, DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master,
+    Meter, MeterItem, Notice, NoticeAction, NoticeButton, OnReturn, Range, RpcError, Scope,
+    SetFailure, SetItem, State, StateItem, Status, SystemDevice, Text, UnusableItem, Value, Watch,
+    WhenAbsent, Withdraw,
 };
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, Program, Role, Session, SessionId, SessionStatus,
-    Spatial, SpatialError, SpatialFormat,
+    Assigned, Audio, Device, DeviceStatus, Event, FormatKind, OpenApp, Program, Provider, Role,
+    Session, SessionId, SessionStatus, Spatial, SpatialError, SpatialFormat,
 };
 use crate::page;
 
@@ -45,6 +46,8 @@ const COMMUNICATIONS_DEVICE: &str = "communicationsDevice";
 const COMMUNICATIONS_PIN: Duration = Duration::from_secs(5);
 const FOLLOW_DEFAULT: &str = "default";
 const SPATIAL_OFF: &str = "off";
+/// 所有裝置共用一份「要顯示哪些格式」
+const SPATIAL_FORMATS: &str = "spatialFormats";
 
 pub struct Mixer<A> {
     audio: A,
@@ -61,6 +64,10 @@ pub struct Mixer<A> {
     spatial_changes: BTreeMap<String, SpatialChange>,
     /// 下次回報時一起送出
     unusable: Vec<UnusableItem>,
+    /// 下次回報時一起送出
+    marks: Vec<MarkedItem>,
+    /// 提供虛擬音效格式的 App；不知道時是 `None`，只看 Windows 的回答
+    providers: Option<Vec<Provider>>,
     /// 音訊正在重建的裝置
     rebuilding: BTreeMap<String, Rebuild>,
     /// 連線已經結束，但仍被指定到某個裝置的程式
@@ -174,6 +181,8 @@ impl<A: Audio> Mixer<A> {
             moves: BTreeMap::new(),
             spatial_changes: BTreeMap::new(),
             unusable: Vec::new(),
+            marks: Vec::new(),
+            providers: None,
             rebuilding: BTreeMap::new(),
             stranded: BTreeMap::new(),
             next_stranded_check: Duration::ZERO,
@@ -185,6 +194,7 @@ impl<A: Audio> Mixer<A> {
             meters: Vec::new(),
             reported: BTreeMap::new(),
         };
+        mixer.providers = mixer.audio.providers();
         mixer.refresh_devices();
         mixer.view = mixer.build_view();
         mixer.notifier.send(&Status {
@@ -251,6 +261,29 @@ impl<A: Audio> Mixer<A> {
             .and_then(|(path, _)| self.audio.icon(path))
             .map(|png| Icon::png(&png))
             .ok_or_else(|| RpcError::invalid_params(format!("unknown icon {id}")))
+    }
+
+    /// 執行指令要做的事；要等一段時間，所以交給呼叫端執行。
+    pub fn command(&self, id: &str) -> Result<OpenApp> {
+        self.openable()
+            .find(|provider| open_id(provider) == id)
+            .map(|provider| self.audio.open_app(&provider.id))
+            .ok_or_else(|| RpcError::invalid_params(format!("unknown command {id}")))
+    }
+
+    /// 打不開的 App 不再提供指令，直到它重新安裝或更新。
+    pub fn command_failed(&mut self, id: &str) {
+        for provider in self.providers.iter_mut().flatten() {
+            if open_id(provider) == id {
+                provider.can_open = false;
+            }
+        }
+        self.publish([]);
+    }
+
+    fn openable(&self) -> impl Iterator<Item = &Provider> {
+        let providers = self.providers.iter().flatten();
+        providers.filter(|provider| provider.can_open)
     }
 
     fn apply(&mut self, now: Duration, target: &Target, value: Value) -> Result<Applied, Text> {
@@ -413,22 +446,29 @@ impl<A: Audio> Mixer<A> {
                 self.start_rebuild(now, &id);
                 self.refresh_spatial(&id);
             }
+            Event::ProvidersChanged => self.providers = self.audio.providers(),
             Event::SpatialFinished(id, format, result) => {
                 let item = format.unwrap_or_else(|| SPATIAL_OFF.to_owned());
                 // 已經改選別的格式時，這個結果不代表後來選的
                 let is_current = |change: &SpatialChange| change.item == item;
                 if self.spatial_changes.get(&id).is_some_and(is_current) {
                     self.spatial_changes.remove(&id);
-                    reports.push((spatial_id(&id), result.err().map(spatial_reason)));
+                    let kind = self.format_kind(&id, &item);
+                    let reason = result.err().map(|error| spatial_reason(error, kind));
+                    reports.push((spatial_id(&id), reason));
                 }
-                // 只有這兩種不是暫時的，再試也一樣
-                if let Err(SpatialError::License | SpatialError::Unsupported) = result
-                    && item != SPATIAL_OFF
-                {
-                    self.unusable.push(UnusableItem {
-                        option: spatial_id(&id),
-                        item,
-                    });
+                match result {
+                    Ok(()) => self.mark(&id, &item, false),
+                    // 授權屬於整台電腦，之後可能取得，所以只標示
+                    Err(SpatialError::License) => self.mark(&id, &item, true),
+                    // 再試也一樣，只和這個裝置有關
+                    Err(SpatialError::Unsupported) if item != SPATIAL_OFF => {
+                        self.unusable.push(UnusableItem {
+                            option: spatial_id(&id),
+                            item,
+                        });
+                    }
+                    Err(_) => {}
                 }
                 self.start_rebuild(now, &id);
                 self.refresh_spatial(&id);
@@ -562,11 +602,40 @@ impl<A: Audio> Mixer<A> {
         let spatial = self.audio.spatial(id);
         // 正在重建時讀不到，不代表不支援
         let is_rebuilding = self.rebuilding.contains_key(id);
-        if let Some(state) = self.device_mut(id)
-            && (spatial.is_some() || !is_rebuilding)
-        {
-            state.spatial = spatial;
+        let Some(state) = self.device_mut(id) else {
+            return;
+        };
+        if spatial.is_none() && is_rebuilding {
+            return;
         }
+        // 從別處換成這個格式，代表已經有授權。剛讀到的不算，授權過期後仍可能是目前的格式
+        let changed = match (&state.spatial, &spatial) {
+            (Some(old), Some(new)) if old.current != new.current => new.current.clone(),
+            _ => None,
+        };
+        state.spatial = spatial;
+        if let Some(format) = changed {
+            self.mark(id, &format, false);
+        }
+    }
+
+    /// 標示或取消「需要授權」；所有裝置共用。
+    fn mark(&mut self, device: &str, item: &str, on: bool) {
+        if item == SPATIAL_OFF {
+            return;
+        }
+        self.marks.retain(|mark| mark.item != item);
+        self.marks.push(MarkedItem {
+            option: spatial_id(device),
+            item: item.to_owned(),
+            on,
+        });
+    }
+
+    fn format_kind(&self, device: &str, item: &str) -> Option<FormatKind> {
+        let spatial = self.device(device)?.spatial.as_ref()?;
+        let mut formats = spatial.formats.iter();
+        Some(formats.find(|format| format.id == item)?.kind)
     }
 
     // ---- 裝置重建 ----
@@ -1088,10 +1157,12 @@ impl<A: Audio> Mixer<A> {
             }
         }
         let unusable = std::mem::take(&mut self.unusable);
-        if !items.is_empty() || !unusable.is_empty() {
+        let marks = std::mem::take(&mut self.marks);
+        if !items.is_empty() || !unusable.is_empty() || !marks.is_empty() {
             self.notifier.send(&State {
                 items,
                 unusable,
+                marks,
                 ..State::default()
             });
         }
@@ -1270,6 +1341,16 @@ impl<A: Audio> Mixer<A> {
         for state in &self.devices {
             self.add_group(&mut view, state);
         }
+        view.catalog.commands = self
+            .openable()
+            .map(|provider| Command {
+                id: open_id(provider),
+                name: Text::new("command.open")
+                    .arg("app", provider.name.as_str())
+                    .into(),
+                ..Command::default()
+            })
+            .collect();
         for program in self.programs().into_values() {
             self.add_program(&mut view, program);
         }
@@ -1355,15 +1436,22 @@ impl<A: Audio> Mixer<A> {
             let option = spatial_id(id);
             view.items
                 .insert(option.clone(), Target::Spatial(id.clone()));
-            let mut formats = spatial.formats.clone();
+            let current = spatial.current.as_ref();
             // 使用中的格式一定要在清單裡，即使它的 App 已經移除
-            if let Some(current) = &spatial.current
+            let mut formats: Vec<SpatialFormat> = spatial
+                .formats
+                .iter()
+                .filter(|format| Some(&format.id) == current || self.is_provided(format))
+                .cloned()
+                .collect();
+            if let Some(current) = current
                 && !formats.iter().any(|format| format.id == *current)
             {
                 formats.push(SpatialFormat {
                     id: current.clone(),
                     name: None,
                     short_name: None,
+                    kind: FormatKind::App,
                 });
             }
             let off = ChoiceItem {
@@ -1378,19 +1466,57 @@ impl<A: Audio> Mixer<A> {
                 symbol: Some("spatial".to_owned()),
                 scope: Scope::SystemDevice { id: id.clone() },
                 items: std::iter::once(off)
-                    .chain(formats.into_iter().map(|format| ChoiceItem {
-                        name: match format.name {
-                            Some(name) => name.into(),
-                            None => Text::new("spatial.other").into(),
-                        },
-                        id: format.id,
-                        short_name: format.short_name,
-                        ..ChoiceItem::default()
-                    }))
+                    .chain(formats.into_iter().map(|format| self.format_item(format)))
                     .collect(),
                 in_title: true,
+                display_set: Some(DisplaySet {
+                    id: SPATIAL_FORMATS.to_owned(),
+                    label: Text::new("spatial.choose").into(),
+                }),
                 ..Choice::default()
             });
+        }
+    }
+
+    fn provider(&self, format: &str) -> Option<&Provider> {
+        self.providers.iter().flatten().find(|provider| {
+            let mut formats = provider.formats.iter();
+            formats.any(|other| other.eq_ignore_ascii_case(format))
+        })
+    }
+
+    fn is_provided(&self, format: &SpatialFormat) -> bool {
+        format.kind == FormatKind::Builtin
+            || self.providers.is_none()
+            || self.provider(&format.id).is_some()
+    }
+
+    fn format_item(&self, format: SpatialFormat) -> ChoiceItem {
+        let provider = self.provider(&format.id);
+        ChoiceItem {
+            note: match format.kind {
+                FormatKind::Builtin => Some(Text::new("spatial.builtin")),
+                FormatKind::Manufacturer => Some(Text::new("spatial.manufacturer")),
+                FormatKind::App => provider
+                    .map(|provider| Text::new("spatial.from").arg("app", provider.name.as_str())),
+            }
+            .map(Into::into),
+            mark: Some(ItemMark {
+                label: Text::new("spatial.license").into(),
+                body: Some(spatial_reason(SpatialError::License, Some(format.kind)).into()),
+                // 製造商的授權不能在 App 裡取得
+                command: provider
+                    .filter(|provider| provider.can_open && format.kind == FormatKind::App)
+                    .map(open_id),
+            }),
+            hidden: format.kind == FormatKind::Manufacturer,
+            name: match format.name {
+                Some(name) => name.into(),
+                None => Text::new("spatial.other").into(),
+            },
+            id: format.id,
+            short_name: format.short_name,
+            ..ChoiceItem::default()
         }
     }
 
@@ -1535,6 +1661,10 @@ fn spatial_id(device: &str) -> String {
     format!("spatial:{device}")
 }
 
+fn open_id(provider: &Provider) -> String {
+    format!("open:{}", provider.id)
+}
+
 fn program_id(program: &str) -> String {
     format!("app:{program}")
 }
@@ -1561,8 +1691,10 @@ fn add_meters(view: &mut View, id: &str, source: &MeterSource, channels: usize) 
         .collect()
 }
 
-fn spatial_reason(error: SpatialError) -> Text {
+fn spatial_reason(error: SpatialError, kind: Option<FormatKind>) -> Text {
+    let is_manufacturer = kind == Some(FormatKind::Manufacturer);
     Text::new(match error {
+        SpatialError::License if is_manufacturer => "error.spatial.manufacturer",
         SpatialError::Denied => "error.spatial.denied",
         SpatialError::License => "error.spatial.license",
         SpatialError::Unsupported => "error.spatial.unsupported",
