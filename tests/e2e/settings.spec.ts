@@ -25,6 +25,24 @@ test('按齒輪進入設定_按 Esc 或返回回到面板', async ({ page, panel
   await expect(panel.channel('f1')).toBeVisible()
 })
 
+for (const view of ['single', 'overview'] as const) {
+  test(`檢視是 ${view} 時開啟設定_狀態列只留編輯、設定與訊息`, async ({ page }) => {
+    await page.evaluate((to) => window.panel.updateSettings({ view: to }), view)
+    await page.locator('footer').getByRole('button', { name: '設定' }).click()
+    await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
+    const shown = await page.locator('footer').getByRole('button').evaluateAll((all) => all.map((one) => one.getAttribute('aria-label')))
+    expect(shown).toEqual(['編輯版面', '設定', '訊息'])
+  })
+}
+
+test('關於_使用教學和上面的說明之間，間隔和其他段落相同', async ({ page }) => {
+  await openSettings(page, '關於')
+  const top = (name: string) => page.getByText(name, { exact: true }).evaluate((one) => one.closest('.field')!.getBoundingClientRect().top)
+  const bottom = (selector: string) => page.locator(selector).last().evaluate((one) => one.getBoundingClientRect().bottom)
+  const usual = (await top('更新方式')) - (await page.getByRole('group', { name: 'SoundFader' }).evaluate((one) => one.getBoundingClientRect().bottom))
+  expect(Math.abs((await top('使用教學')) - (await bottom('.note')) - usual)).toBeLessThanOrEqual(1)
+})
+
 test('用方向鍵切換分頁_焦點跟著移動', async ({ page }) => {
   await openSettings(page, '一般')
   await page.keyboard.press('ArrowDown')

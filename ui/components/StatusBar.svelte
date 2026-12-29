@@ -79,54 +79,56 @@
     <StatusLamp {lamp} />
     {#if lamp.summary && !lampsOnly}<span class="summary">{lamp.summary}</span>{/if}
   {/each}
-  <div class={['tools', { settings: inSettings }]} hidden={lampsOnly}>
-    {#if mode === 'overview'}
-      <button
-        type="button"
-        class="tool layout"
-        data-opens="layout"
-        aria-expanded={layoutOpen}
-        title={t('overviewLayout')}
-        aria-label={t('overviewLayout')}
-        onclick={onlayout}
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M2 2.5h5.5v11H2zM9.5 2.5H14v4.5H9.5zM9.5 9H14v4.5H9.5z" />
-        </svg>
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="tool position"
-        data-opens="position"
-        aria-expanded={positionOpen}
-        title={t('outputPosition')}
-        aria-label={t('outputPosition')}
-        onclick={onposition}
-      >
-        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={POSITIONS[outputPosition]} /></svg>
-      </button>
+  <div class="tools" hidden={lampsOnly}>
+    {#if !inSettings}
+      {#if mode === 'overview'}
+        <button
+          type="button"
+          class="tool layout"
+          data-opens="layout"
+          aria-expanded={layoutOpen}
+          title={t('overviewLayout')}
+          aria-label={t('overviewLayout')}
+          onclick={onlayout}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 2.5h5.5v11H2zM9.5 2.5H14v4.5H9.5zM9.5 9H14v4.5H9.5z" />
+          </svg>
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="tool position"
+          data-opens="position"
+          aria-expanded={positionOpen}
+          title={t('outputPosition')}
+          aria-label={t('outputPosition')}
+          onclick={onposition}
+        >
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={POSITIONS[outputPosition]} /></svg>
+        </button>
+      {/if}
+      <Segmented
+        label="{t('single')} / {t('overview')}"
+        options={[
+          { value: 'single', label: t('single') },
+          { value: 'overview', label: t('overview') },
+        ]}
+        value={mode}
+        onchange={onmode}
+        icon={picture}
+      />
+      <Segmented
+        label="{t('vertical')} / {t('horizontal')}"
+        options={[
+          { value: 'vertical', label: t('vertical') },
+          { value: 'horizontal', label: t('horizontal') },
+        ]}
+        value={direction}
+        onchange={ondirection}
+        icon={picture}
+      />
     {/if}
-    <Segmented
-      label="{t('single')} / {t('overview')}"
-      options={[
-        { value: 'single', label: t('single') },
-        { value: 'overview', label: t('overview') },
-      ]}
-      value={mode}
-      onchange={onmode}
-      icon={picture}
-    />
-    <Segmented
-      label="{t('vertical')} / {t('horizontal')}"
-      options={[
-        { value: 'vertical', label: t('vertical') },
-        { value: 'horizontal', label: t('horizontal') },
-      ]}
-      value={direction}
-      onchange={ondirection}
-      icon={picture}
-    />
     {#if editTools}
       {@render editTools()}
     {:else}
@@ -205,11 +207,6 @@
     &[hidden] {
       display: none;
     }
-  }
-
-  /* 最後三個是編輯、設定與訊息 */
-  .settings > :global(:not(:nth-last-child(-n + 3))) {
-    display: none;
   }
 
   /* 編輯版面的工具也用同樣的圖示按鈕 */

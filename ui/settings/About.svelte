@@ -62,9 +62,11 @@
 />
 <small class="note">{t(`updateNote.${mode}`)}{#if !update.canInstall}<br />{t('updatePortable')}{/if}</small>
 <small class="note">{t('updateSource')}</small>
-<Field label={t('tour')} group>
-  <button type="button" onclick={ontour}>{t('tourReplay')}</button>
-</Field>
+<div class="tour">
+  <Field label={t('tour')} group>
+    <button type="button" onclick={ontour}>{t('tourReplay')}</button>
+  </Field>
+</div>
 
 <style>
   .version {
@@ -90,6 +92,12 @@
 
   p {
     margin: 0;
+  }
+
+  /* 和版本、更新方式之間的間隔相同 */
+  .tour {
+    margin-top: 20px;
+    border-top: 1px solid var(--line);
   }
 
   .notes {
