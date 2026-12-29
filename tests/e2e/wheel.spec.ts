@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { expect, recordRequests, test } from './fixtures.ts'
 
 const scrollTop = (page: Page) => page.locator('.view').evaluate((view) => view.scrollTop)
 
@@ -36,7 +36,7 @@ test.describe('總覽可以捲動時', () => {
     await page.mouse.move(x + 20, y + 16)
     await page.clock.runFor(250)
     await page.mouse.wheel(0, 20)
-    await expect(panel.level('f3')).toHaveValue('-1.0')
+    await expect(panel.level('f3')).toHaveValue('-0.2')
     expect(await scrollTop(page)).toBe(80)
   })
 
@@ -84,4 +84,34 @@ test('連續往上滾到 0 dB_先停住，休息後才超過', async ({ panel, p
   await up('0.0')
   await page.clock.runFor(300)
   await up('+1.0')
+})
+
+test('觸控板慢慢滑_依總量調整，還沒累積到 0.1 dB 時不送出', async ({ panel, page }) => {
+  await stopTime(page)
+  const sent = await recordRequests(page)
+  await panel.slider('f3').hover()
+  const slide = async (delta: number) => {
+    await page.mouse.wheel(0, delta)
+    await page.clock.runFor(400)
+  }
+  for (let count = 0; count < 20; count++) await slide(-4)
+  await expect(panel.level('f3')).toHaveValue('+0.8')
+  await slide(4)
+  await slide(4)
+  await expect(panel.level('f3')).toHaveValue('+0.8')
+  await slide(4)
+  await expect(panel.level('f3')).toHaveValue('+0.7')
+  const levels = (await sent.jsonValue()).filter(({ method }) => method === 'fader.set').map(({ params }) => (params as { db: number }).db)
+  expect(levels).toEqual([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.7])
+})
+
+test('一次滾動超過一格_只調整一格', async ({ panel, page }) => {
+  await panel.slider('f1').hover()
+  await page.mouse.wheel(0, 350)
+  await expect(panel.level('f1')).toHaveValue('-13.0')
+})
+
+test('滾動量以行計算_一個事件是一格', async ({ panel }) => {
+  await panel.slider('f1').dispatchEvent('wheel', { deltaY: 3, deltaMode: 1 })
+  await expect(panel.level('f1')).toHaveValue('-13.0')
 })
