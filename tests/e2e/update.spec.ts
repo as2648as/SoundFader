@@ -59,7 +59,7 @@ test.describe('關於', () => {
     await openAbout(page)
     const mode = page.getByLabel('更新方式')
     await expect(mode).toHaveValue('ask')
-    await mode.selectOption('全部自動')
+    await mode.selectOption('自動更新')
     await expect(page.getByText('超過 10 分鐘沒有操作時重新啟動')).toBeVisible()
     expect((await stateOf(page)).mode).toBe('auto')
     await page.evaluate(() => window.fakeCore.setUpdate({ state: 'ready', version: '1.2.0' }))
@@ -67,7 +67,7 @@ test.describe('關於', () => {
   })
 
   test('免安裝版_只能選擇要不要提示，按鈕改成開啟下載頁', async ({ page }) => {
-    // 和安裝版共用設定，先前選過全部自動
+    // 和安裝版共用設定，先前選過自動更新
     await page.evaluate(() =>
       window.fakeCore.setUpdate({ canInstall: false, mode: 'auto', state: 'available', version: '1.2.0' }),
     )
