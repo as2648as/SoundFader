@@ -350,6 +350,69 @@ test('開始時還看不到視窗_叫出後才量位置，焦點也正確', asyn
   expect(await problems(page)).toEqual([])
 })
 
+/** 只留總輸出。 */
+const emptyOutput = (page: Page, id: string) =>
+  page.evaluate(async (group) => {
+    const { groups, faders } = await window.fakeCore.request('state.get', {})
+    for (const one of groups[group].faders) if (!faders[one].master) window.fakeCore.change('faders', one, { listed: false })
+  }, id)
+const shownOutput = (page: Page) => page.evaluate(() => window.panel.selectedGroup!.id)
+
+test('第一個輸出只有總輸出_先切到有獨奏可以教的輸出，結束後恢復', async ({ page }) => {
+  await emptyOutput(page, 'dac')
+  const sent = await recordRequests(page)
+  await start(page)
+  expect(await shownOutput(page)).toBe('win')
+  expect(await problems(page, { target: '[data-channel=f5]' })).toEqual([])
+  await expect(card(page).locator('kbd')).toHaveText(['M', 'S'])
+  await press(page, '略過')
+  await expect.poll(() => shownOutput(page)).toBe('dac')
+  const updates = (await sent.jsonValue()).filter(({ method }) => /^(settings|group|fader)\./.test(method))
+  expect(updates).toEqual([{ method: 'settings.update', params: { tourSeen: true } }])
+})
+
+test('目前的輸出已經有獨奏可以教_不切換', async ({ page }) => {
+  await page.evaluate(() => window.panel.selectGroup('phone'))
+  await start(page)
+  expect(await shownOutput(page)).toBe('phone')
+})
+
+test('教學已經切換輸出後自己選另一個_以自己選的為準，結束後保留', async ({ page }) => {
+  await emptyOutput(page, 'dac')
+  await start(page)
+  expect(await shownOutput(page)).toBe('win')
+  await press(page, '下一步')
+  await page.locator('[data-tour=outputs] [data-output=vmic]').click()
+  await press(page, '上一步')
+  await expect(at(page, 'fader')).toBeVisible()
+  expect(await shownOutput(page)).toBe('vmic')
+  await press(page, '略過')
+  await painted(page)
+  expect(await shownOutput(page)).toBe('vmic')
+})
+
+test('所有輸出都只有總輸出_留在目前的輸出', async ({ page }) => {
+  const outputs = await page.evaluate(() => window.panel.groups.map(({ id }) => id))
+  for (const id of outputs) await emptyOutput(page, id)
+  await page.evaluate(() => window.panel.selectGroup('phone'))
+  await start(page)
+  expect(await shownOutput(page)).toBe('phone')
+})
+
+test('關掉獨奏按鈕_留在目前的輸出', async ({ page }) => {
+  await page.evaluate(() => window.panel.updateSettings({ soloButton: false }))
+  await emptyOutput(page, 'dac')
+  await start(page)
+  expect(await shownOutput(page)).toBe('dac')
+  await expect(card(page).locator('kbd')).toHaveText(['M'])
+})
+
+test('總輸出排在最前面_第一步仍圈住可以教獨奏的推桿', async ({ page }) => {
+  await page.evaluate(() => window.fakeCore.request('fader.order', { group: 'dac', ids: ['dac', 'f1', 'f2', 'f3', 'f4'] }))
+  await start(page)
+  expect(await problems(page, { target: '[data-channel=f1]' })).toEqual([])
+})
+
 test('重看時改回原本的檢視_馬上切換', async ({ page }) => {
   await overview(page, 'vertical')
   await start(page)

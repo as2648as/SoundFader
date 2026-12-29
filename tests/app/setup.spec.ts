@@ -33,6 +33,8 @@ test('第一次開啟與教學_中途關閉後再出現，完成後不再出現�
   await setup(again.page, 'faders').locator('.primary').click()
   const tour = (page: Page) => page.locator('[data-tour-step]')
   await expect(tour(again.page)).toHaveAttribute('data-tour-step', 'fader')
+  // 第一個輸出沒有路由，教學先切到有推桿的
+  await expect(tour(again.page).locator('kbd')).toHaveText(['M', 'S'])
   expect(again.errors).toEqual([])
   await expect.poll(() => settings().firstRun).toBe(false)
   await again.kill()

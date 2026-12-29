@@ -125,6 +125,8 @@ export class Panel {
   touring = $state(false)
   /** 教學暫時切換的檢視，不存檔；使用者自己切換後就以設定為準。 */
   #view = $state<ViewMode | null>(null)
+  /** 教學暫時切換的輸出，做法和檢視相同。 */
+  #group = $state<string | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
   #reading = false
 
@@ -408,11 +410,15 @@ export class Panel {
   })
 
   selectedGroup: GroupView | null = $derived(
-    this.groups.find((group) => group.id === this.#selected) ?? this.groups[0] ?? null,
+    this.groups.find((group) => group.id === this.#group) ??
+      this.groups.find((group) => group.id === this.#selected) ??
+      this.groups[0] ??
+      null,
   )
 
   selectGroup(id: string) {
     this.#selected = id
+    this.#group = null
     this.editor.groupShown(id)
   }
 
@@ -634,18 +640,28 @@ export class Panel {
     this.hideToast()
     this.touring = true
     this.showView('single')
+    // 第一步要教音量、靜音與獨奏，只有總輸出的教不到獨奏
+    const hasSolo = (group: GroupView | null) => this.settings.soloButton && group?.channels.some(({ isMaster }) => !isMaster)
+    const found = hasSolo(this.selectedGroup) ? undefined : this.groups.find(hasSolo)
+    if (found) this.showGroup(found.id)
   }
 
   /** 看完或略過後不再自動出現。 */
   endTour() {
     this.touring = false
     this.#view = null
+    this.#group = null
     if (!this.settings.tourSeen) this.updateSettings({ tourSeen: true })
   }
 
   /** 教學期間先切到這個檢視，不改變使用者的設定。 */
   showView(view: ViewMode) {
     this.#view = this.#data.settings.view === view ? null : view
+  }
+
+  /** 教學期間先切到這個輸出，結束後恢復。 */
+  showGroup(id: string) {
+    this.#group = id
   }
 
   chooseLayout = (layout: string) => this.updateSettings({ layout })

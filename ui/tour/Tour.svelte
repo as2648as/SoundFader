@@ -31,7 +31,8 @@
   let faderId = $state<string | null>(null)
 
   const channels = $derived(panel.groups.flatMap((group) => group.channels))
-  const hasFaders = $derived(channels.some(({ isMaster }) => !isMaster))
+  const sources = $derived(new Set(channels.filter(({ isMaster }) => !isMaster).map(({ id }) => id)))
+  const hasFaders = $derived(sources.size > 0)
   const fader = $derived(channels.find(({ id }) => id === faderId))
 
   /** 會自動出現推桿的群組；優先選已經有推桿的。 */
@@ -71,7 +72,7 @@
   })
   $effect(() => {
     const id = automatic?.id
-    if (step === 'apps' && id !== undefined) untrack(() => panel.selectGroup(id))
+    if (step === 'apps' && id !== undefined) untrack(() => panel.showGroup(id))
   })
 
   function next() {
@@ -85,8 +86,10 @@
     switch (step) {
       case 'fader': {
         const shown = findAll('.view [data-channel]').filter((one) => one.offsetWidth > 0)
-        const usable = shown.find((one) => one.querySelector('[role=slider]:not([aria-disabled=true])'))
-        return [usable ?? shown[0]].filter(Boolean)
+        const usable = shown.filter((one) => one.querySelector('[role=slider]:not([aria-disabled=true])'))
+        // 總輸出沒有獨奏，排在最前面時也先教其他推桿
+        const source = usable.find((one) => sources.has(one.dataset.channel!))
+        return [source ?? usable[0] ?? shown[0]].filter(Boolean)
       }
       case 'apps': {
         const own = findAll('.view [data-channel]').filter((one) => listed.includes(one.dataset.channel!))
