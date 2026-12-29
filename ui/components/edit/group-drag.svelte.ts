@@ -5,8 +5,6 @@ import type { Arrangement, Editor } from '../../state/editor.svelte.ts'
 import type { Placed } from '../overview-layout.svelte.ts'
 import { arrowStep, trackPointer } from './drag.ts'
 
-/** 移動超過這個距離才算拖曳，否則是點標題折疊。 */
-const DRAG_START = 5
 /** 靠近上下邊緣時捲動。 */
 const EDGE = { size: 28, step: 14 }
 
@@ -77,9 +75,8 @@ export class GroupDrag {
     const isFree = start.plugin.edit?.move === 'free'
     let over: string | undefined
 
-    trackPointer({
+    trackPointer(event, {
       onmove: (moved) => {
-        if (!this.active && Math.hypot(at(moved).x - from.x, at(moved).y - from.y) < DRAG_START) return
         this.active = dragged
         this.#cards = cards
         scrollNearEdge(view, moved.clientY)
@@ -103,12 +100,11 @@ export class GroupDrag {
         this.follow()
       },
       onend: () => {
-        if (!this.active) return
         this.#stop()
         void editor.commitArrangement()
       },
       oncancel: () => {
-        if (this.active) this.#stop()
+        this.#stop()
         editor.cancelArrangement()
       },
     })

@@ -22,10 +22,10 @@ export class FaderDrag {
     const byRows = grip.dataset.grip === 'rows'
     const editor = this.#editor()
     const { group } = editor.host.data().faders[id]
-    this.dragging = id
 
     /** 第一支中線在滑鼠之後的推桿；鎖定的不會移動，不能當作位置。 */
     const move = ({ clientX, clientY }: PointerEvent) => {
+      this.dragging = id
       const { faders } = editor.host.data()
       const next = [...document.querySelectorAll<HTMLElement>('[data-channel]')].find((channel) => {
         const other = faders[channel.dataset.channel!]
@@ -35,7 +35,7 @@ export class FaderDrag {
       })
       editor.moveFader(id, next?.dataset.channel ?? null)
     }
-    trackPointer({
+    trackPointer(event, {
       onmove: move,
       onend: () => {
         this.dragging = null

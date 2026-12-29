@@ -2,9 +2,6 @@ import { tick } from 'svelte'
 import type { Editor } from '../../state/editor.svelte.ts'
 import { trackPointer } from './drag.ts'
 
-/** 移動超過這個距離才算拖曳，否則是切換輸出。 */
-const DRAG_START = 5
-
 /** 同一段的輸出；清單依插件分段，不能拖到別的插件那一段。 */
 const peersOf = (item: HTMLElement) => [...item.parentElement!.querySelectorAll<HTMLElement>(':scope > [data-output]')]
 const idsOf = (items: HTMLElement[]) => items.map((item) => item.dataset.output!)
@@ -23,12 +20,10 @@ export class OutputDrag {
     const item = event.currentTarget as HTMLElement
     const vertical = item.closest('[role=tablist]')!.getAttribute('aria-orientation') === 'vertical'
     const at = ({ clientX, clientY }: MouseEvent) => (vertical ? clientY : clientX)
-    const start = at(event)
     const editor = this.#editor()
 
-    trackPointer({
+    trackPointer(event, {
       onmove: (moved) => {
-        if (this.dragging === null && Math.abs(at(moved) - start) <= DRAG_START) return
         this.dragging = id
         const { groups } = editor.host.data()
         const peers = peersOf(item)
@@ -41,23 +36,14 @@ export class OutputDrag {
         editor.moveOutput(id, next ?? null, idsOf(peers))
       },
       onend: () => {
-        if (this.dragging === null) return
-        this.#stop()
+        this.dragging = null
         void editor.commitOutputs()
       },
       oncancel: () => {
-        if (this.dragging !== null) this.#stop()
+        this.dragging = null
         editor.cancelOutputs()
       },
     })
-  }
-
-  /** 放開後瀏覽器還會送出一次點擊，不能當成切換輸出。 */
-  #stop() {
-    this.dragging = null
-    const ignored = new AbortController()
-    addEventListener('click', (event) => event.stopPropagation(), { capture: true, signal: ignored.signal })
-    setTimeout(() => ignored.abort())
   }
 
   nudge = async (id: string, step: -1 | 1, item: HTMLElement) => {

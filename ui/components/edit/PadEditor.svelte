@@ -16,25 +16,19 @@
   import type { PadView } from '../../state/view.ts'
   import Pad from '../Pad.svelte'
   import PadGrid from '../PadGrid.svelte'
+  import { trackPointer } from './drag.ts'
   import { textFits } from './pad-measure.ts'
 
   let { editor, pads }: { editor: Editor; pads: PadView[] } = $props()
 
   /** 內容區裡推桿區 (至少 270px) 與各層外框要留的高度，剩下的才給按鈕。 */
   const RESERVED = 336
-  /** 移動超過這個距離才算拖曳，手抖不會誤移。 */
-  const DRAG_START = 5
 
   interface Drag {
     pad: PadView
     resizing: boolean
-    element: HTMLElement
-    grid: HTMLElement
-    fromX: number
-    fromY: number
     dx: number
     dy: number
-    moved: boolean
     /** 放開後的位置；null 是不能放在這裡。 */
     result: PlacedPad[] | null
     /** 目前指著的格子。 */
@@ -46,8 +40,6 @@
   let drag = $state.raw<Drag | null>(null)
   /** 已經送出、核心還沒確認的位置；先顯示它，放開時才不會跳回去。 */
   let sent = $state.raw<PlacedPad[]>([])
-  /** 放開拖曳後瀏覽器仍會送出點擊，不能當成選取。 */
-  let ignoreClick = false
 
   const preview = $derived(drag?.resizing ? (drag.result ?? []) : sent)
   const shown = $derived(
@@ -81,61 +73,42 @@
     const element = target.closest<HTMLElement>('[data-pad]')
     const pad = shown.find(({ id }) => id === element?.dataset.pad)
     if (event.button !== 0 || !element || !pad) return
-    drag = {
-      pad,
-      resizing: !!target.closest('[data-resize]'),
-      element,
-      grid: element.parentElement!,
-      fromX: event.clientX,
-      fromY: event.clientY,
-      dx: 0,
-      dy: 0,
-      moved: false,
-      result: null,
-      over: pad,
-      limited: false,
-    }
+    const dragTo = target.closest('[data-resize]') ? resized : moved
+    trackPointer(event, {
+      onmove: ({ clientX, clientY }) => (drag = dragTo(pad, element, clientX - event.clientX, clientY - event.clientY)),
+      onend: () => {
+        const result = drag?.result
+        drag = null
+        if (result) void place(result)
+      },
+      oncancel: () => (drag = null),
+    })
   }
 
-  function onpointermove(event: PointerEvent) {
-    if (!drag) return
-    const [dx, dy] = [event.clientX - drag.fromX, event.clientY - drag.fromY]
-    if (!drag.moved && !drag.resizing && Math.hypot(dx, dy) < DRAG_START) return
-    const { pad, grid, resizing, element } = drag
-    const gap = parseFloat(getComputedStyle(grid).columnGap)
-    const moved = cellsMoved(dx, dy, grid.clientWidth, gap)
-    if (resizing) {
-      const { width, height } = clampSize(pad.w + moved.columns, pad.h + moved.rows)
-      const fits = (w: number, h: number) => textFits(element, { w, h, fontSize: pad.fontSize })
-      const resized = resizePad(pad.id, width, height, pads, limit, fits)
-      const limited = resized?.w !== width || resized.h !== height
-      drag = { ...drag, moved: true, result: resized && [resized], limited }
-      return
-    }
-    const over = insideGrid({ ...pad, x: pad.x + moved.columns, y: pad.y + moved.rows }, rows)
-    drag = { ...drag, dx, dy, moved: true, over, result: movePad(pad.id, over.x, over.y, pads, rows) }
+  function cellsFrom(element: HTMLElement, dx: number, dy: number) {
+    const grid = element.parentElement!
+    return cellsMoved(dx, dy, grid.clientWidth, parseFloat(getComputedStyle(grid).columnGap))
   }
 
-  function onpointerup() {
-    if (!drag) return
-    const { moved, result } = drag
-    drag = null
-    if (!moved) return
-    ignoreClick = true
-    setTimeout(() => (ignoreClick = false))
-    if (result) void place(result)
+  function resized(pad: PadView, element: HTMLElement, dx: number, dy: number): Drag {
+    const { columns, rows } = cellsFrom(element, dx, dy)
+    const { width, height } = clampSize(pad.w + columns, pad.h + rows)
+    const fits = (w: number, h: number) => textFits(element, { w, h, fontSize: pad.fontSize })
+    const result = resizePad(pad.id, width, height, pads, limit, fits)
+    const limited = result?.w !== width || result.h !== height
+    return { pad, resizing: true, dx, dy, over: pad, result: result && [result], limited }
+  }
+
+  function moved(pad: PadView, element: HTMLElement, dx: number, dy: number): Drag {
+    const by = cellsFrom(element, dx, dy)
+    const over = insideGrid({ ...pad, x: pad.x + by.columns, y: pad.y + by.rows }, rows)
+    return { pad, resizing: false, dx, dy, over, result: movePad(pad.id, over.x, over.y, pads, rows), limited: false }
   }
 
   async function place(places: PlacedPad[]) {
     sent = places
     await editor.placePads(places.map(({ id, x, y, w, h }) => ({ id, x, y, w, h })))
     if (sent === places) sent = []
-  }
-
-  function cancel(event: KeyboardEvent) {
-    if (!drag || event.key !== 'Escape') return
-    event.preventDefault()
-    drag = null
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -149,8 +122,6 @@
     if (places) void place(places)
   }
 </script>
-
-<svelte:window {onpointermove} {onpointerup} onpointercancel={() => (drag = null)} onkeydowncapture={cancel} />
 
 <PadGrid {rows} attach={measure} {onpointerdown} {onkeydown}>
   {#each cells as { x, y } (`${x},${y}`)}
@@ -177,15 +148,15 @@
       onmenu={() => {}}
       edit={{
         selected: selectedPad === pad.id,
-        dragging: drag?.moved === true && !drag.resizing && drag.pad.id === pad.id,
+        dragging: drag?.resizing === false && drag.pad.id === pad.id,
         limited: drag?.limited === true && drag.pad.id === pad.id,
-        translate: drag?.moved && !drag.resizing && drag.pad.id === pad.id ? `${drag.dx}px ${drag.dy}px` : undefined,
+        translate: drag?.resizing === false && drag.pad.id === pad.id ? `${drag.dx}px ${drag.dy}px` : undefined,
         handle,
-        onselect: () => !ignoreClick && editor.togglePad(pad.id),
+        onselect: () => editor.togglePad(pad.id),
       }}
     />
   {/each}
-  {#if drag?.moved && !drag.resizing}
+  {#if drag?.resizing === false}
     <span
       class={['drop', { blocked: !drag.result }]}
       style:--x={drag.over.x}
