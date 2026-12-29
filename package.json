@@ -23,7 +23,8 @@
     "check:ui": "svelte-check --tsconfig ./ui/tsconfig.json --fail-on-warnings && tsc -p tsconfig.node.json && tsc -p tests/e2e && tsc -p tests/app && vitest run && playwright test -c tests/e2e",
     "check:app": "playwright test -c tests/app",
     "check:licenses": "node scripts/check-licenses.ts",
-    "check:core-names": "node scripts/check-core-names.ts"
+    "check:core-names": "node scripts/check-core-names.ts",
+    "check:installer": "node scripts/check-installer.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0"

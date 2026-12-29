@@ -153,7 +153,8 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 ```
 
 - 第一次會下載 NSIS，放在 `target/.tauri/`。
-- 安裝與移除時的額外步驟在 `app/installer/hooks.nsh`：結束安裝資料夾內的插件與 `soundfader-mcp.exe`、清掉舊版的檔案、保留或移除開機啟動。
+- 安裝與移除時的額外步驟在 `app/installer/hooks.nsh`：結束安裝資料夾內的插件與 `soundfader-mcp.exe`、在新檔都寫好後刪除新版沒有的舊檔、保留或移除開機啟動。
+- 修改 `hooks.nsh` 後執行 `pnpm check:installer`：在 `target/tmp/` 用假的檔案實際更新、中斷與移除一次。它不在 `pnpm check` 裡，因為需要第一次 `pnpm bundle` 下載的 NSIS。
 - `THIRD-PARTY-NOTICES.txt` 由 `scripts/third-party.ts` 從已安裝的套件產生。WebView2 載入程式的授權另外放在 `scripts/licenses/`，載入程式的版本改變時會停止並要求更新。
 - 有設定環境變數 `TAURI_SIGNING_PRIVATE_KEY` 時，一併簽章並產生 `latest.json`；簽章只寫在 `latest.json` 裡，不另外留下 `.sig`。測試用的金鑰可以用 `pnpm tauri signer generate` 產生，不能用來發布。
 
