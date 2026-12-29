@@ -36,6 +36,8 @@ test.each([
   ['單行推桿夠長但名稱被截斷', true, 110, 400, true, false],
   ['兩行排列、很窄且名稱被截斷', false, 90, 199, true, true],
   ['兩行排列、夠寬', false, 90, 200, true, false],
+  ['拖曳的行程和寬度無關', true, Infinity, 400, true, false],
+  ['拖曳的行程和寬度無關、很窄且名稱被截斷', true, Infinity, 199, true, true],
 ])('橫向%s_是否只留圖示正確', (_case, oneLine, faderWidth, rowWidth, truncated, expected) => {
   expect(showIconsOnly({ layout: 'rows', oneLine, faderWidth, rowWidth, truncated })).toBe(expected)
 })

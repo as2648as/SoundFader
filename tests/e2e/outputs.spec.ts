@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { expect, painted, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 
@@ -30,10 +30,6 @@ async function dragEdge(page: Page, dx: number) {
   await page.mouse.move(box.x + dx, box.y + 100, { steps: 4 })
   return () => page.mouse.up()
 }
-
-/** 改變視窗大小後，下一次繪製才會換擺法並重新量測，所以量版面前要先等。 */
-const painted = (page: Page) =>
-  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
 /** 找出超出視窗、超出所在區塊，或跑到清單底下的內容。 */
 async function findOverflow(page: Page) {

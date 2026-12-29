@@ -3,6 +3,7 @@
   import type { FaderStyleProps } from '../../../ui/style-plugins/api.ts'
   import Title from '../../../ui/style-plugins/kit/Title.svelte'
   import Buttons from '../shared/Buttons.svelte'
+  import Glow from '../shared/Glow.svelte'
   import type { Kind } from './options.ts'
   import Track from './Track.svelte'
 
@@ -27,6 +28,7 @@
     },
   ]}
 >
+  <Glow {...props} />
   {#if !folded}<div class="title"><Title {channel} {controls} /></div>{/if}
   <div class="fader"><Track {...props} {kind} /></div>
   <div class={['level', { silent: channel.silent }]} {@attach controls.level}>{channel.level}</div>
@@ -236,38 +238,12 @@
   }
 
   /* 過載：和直向推桿相同 */
-  .row.full {
-    transition:
-      border-color 0.3s,
-      background-color 0.3s;
+  .row.full .level {
+    transition: color 0.7s ease-in-out;
+  }
 
-    &::after {
-      content: '';
-      position: absolute;
-      inset: -1px;
-      z-index: -1;
-      border: 1px solid var(--hot);
-      border-radius: inherit;
-      background: rgb(255 93 119 / 0.22);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.7s ease-in-out;
-    }
-
-    .level {
-      transition: color 0.7s ease-in-out;
-    }
-
-    &.overload {
-      &::after {
-        opacity: 1;
-        transition-duration: 0.4s;
-      }
-
-      .level {
-        transition-duration: 0.4s;
-      }
-    }
+  .row.full.overload .level {
+    transition-duration: 0.4s;
   }
 
   .row.subtle.overload {

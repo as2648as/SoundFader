@@ -33,9 +33,10 @@ export function fitTitles(view: HTMLElement) {
     const titled = [...groupRows, ...groupStrips]
     const iconKeys = titled.map((channel) => channel.dataset.icon!)
     const hasDefaultIcon = titled.some((channel) => channel.hasAttribute('data-default-icon'))
+    const truncated = groupRows.some(isCut)
     const useIcons =
-      (groupRows.length > 0 &&
-        showIconsOnly({ layout: 'rows', ...measureRow(groupRows[0]), truncated: groupRows.some(isCut) }, iconKeys, hasDefaultIcon)) ||
+      // 樣式不同時，每一列剩下的空間也不同
+      groupRows.some((row) => showIconsOnly({ layout: 'rows', ...measureRow(row), truncated }, iconKeys, hasDefaultIcon)) ||
       (groupStrips.length > 0 &&
         showIconsOnly(
           { layout: 'strips', strips: groupStrips.map((strip) => ({ width: strip.offsetWidth, truncated: isCut(strip) })) },
@@ -56,7 +57,7 @@ function measureRow(row: HTMLElement) {
   const fader = row.querySelector<HTMLElement>('[role=slider]')!
   return {
     oneLine: !title || Math.abs(middle(title) - middle(row)) < 4,
-    faderWidth: fader.offsetWidth,
+    faderWidth: getComputedStyle(fader).getPropertyValue('--drag-length') ? Infinity : fader.offsetWidth,
     rowWidth: row.offsetWidth,
   }
 }

@@ -52,6 +52,10 @@ function update(level: Level, db: number, now: number) {
   }
 }
 
+/** 差距小到看不出來；完全沒有聲音與最大一定要準確。 */
+const looksSame = (level: number, shown: number) =>
+  Math.abs(level - shown) <= VISIBLE_CHANGE && (level === shown || (level !== 0 && level !== 1))
+
 /** 即時音量直接改元素的 transform，不經過 Svelte 狀態，避免每秒 30 次重新計算畫面。 */
 export class MeterBoard {
   #levels = new Map<string, Level>()
@@ -130,8 +134,7 @@ export class MeterBoard {
     return this.#register(() => {
       const level = this.#level(target, 'shown')
       const next = isHorizontal() ? 'X' : 'Y'
-      const isSame = Math.abs(level - shown) <= VISIBLE_CHANGE && (level === shown || (level !== 0 && level !== 1))
-      if (isSame && next === axis) return
+      if (looksSame(level, shown) && next === axis) return
       if (next !== axis) cover.style.transformOrigin = next === 'X' ? 'right' : 'top'
       shown = level
       axis = next
@@ -154,9 +157,15 @@ export class MeterBoard {
     })
   }
 
-  /** 每次更新都呼叫，`level` 是 0 到 1。 */
+  /** 看得出改變時呼叫，`level` 是 0 到 1；一開始會先呼叫一次。 */
   watch(target: MeterTarget, change: (level: number) => void): () => void {
-    return this.#register(() => change(this.#level(target, 'shown')))
+    let shown = -1
+    return this.#register(() => {
+      const level = this.#level(target, 'shown')
+      if (looksSame(level, shown)) return
+      shown = level
+      change(level)
+    })
   }
 
   /** 持續變化的效果。CSS 無限動畫會讓 CPU 從約 1% 升到 4%，所以和音量表一起更新。 */

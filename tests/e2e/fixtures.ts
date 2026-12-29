@@ -39,6 +39,10 @@ export class PanelPage {
   }
 }
 
+/** 改變視窗大小或狀態後，下一次繪製才會重新量測，所以量版面前要先等。 */
+export const painted = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+
 /** 總覽換一種排法；數字是靠左貼齊每列幾組。 */
 export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'grid' | 1 | 2 | 3 | 4) =>
   page.evaluate(

@@ -3,6 +3,7 @@
   import type { FaderStyleProps } from '../../../ui/style-plugins/api.ts'
   import Title from '../../../ui/style-plugins/kit/Title.svelte'
   import Buttons from '../shared/Buttons.svelte'
+  import Glow from '../shared/Glow.svelte'
   import type { Kind } from './options.ts'
   import Track from './Track.svelte'
 
@@ -18,6 +19,7 @@
     { compact: channel.place !== 'single', master: channel.master, absent: channel.absent, overload: channel.overload },
   ]}
 >
+  <Glow {...props} />
   <Title {channel} {controls} />
   <div class={['level', { silent: channel.silent }]} {@attach controls.level}>{channel.level}</div>
   <div class="fader"><Track {...props} {kind} /></div>
@@ -113,38 +115,12 @@
   }
 
   /* 過載：完整特效整支泛紅；簡約只有紅框與紅字；關閉時只有音量表變色 */
-  .strip.full {
-    transition:
-      border-color 0.3s,
-      background-color 0.3s;
+  .strip.full .level {
+    transition: color 0.7s ease-in-out;
+  }
 
-    &::after {
-      content: '';
-      position: absolute;
-      inset: -1px;
-      z-index: -1;
-      border: 1px solid var(--hot);
-      border-radius: inherit;
-      background: rgb(255 93 119 / 0.22);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.7s ease-in-out;
-    }
-
-    .level {
-      transition: color 0.7s ease-in-out;
-    }
-
-    &.overload {
-      &::after {
-        opacity: 1;
-        transition-duration: 0.4s;
-      }
-
-      .level {
-        transition-duration: 0.4s;
-      }
-    }
+  .strip.full.overload .level {
+    transition-duration: 0.4s;
   }
 
   .strip.subtle.overload {

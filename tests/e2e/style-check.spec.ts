@@ -44,7 +44,7 @@ for (const [name, code, reason] of [
   ['看不出靜音', styleModule(plainStyle({ update: 'parts.mute.style.background = ""' })), '靜音和平常看起來一樣'],
   ['使用無限動畫', styleModule(plainStyle({ after: 'root.animate([{ opacity: 1 }, { opacity: 0.9 }], { duration: 500, iterations: Infinity })' })), '無限動畫'],
   ['更新音量時改變高度', styleModule(plainStyle({ after: 'stops.push(meter.watch((level) => (parts.level.style.paddingTop = level * 9 + "px"))(root))' })), '次版面'],
-  ['關閉動畫後仍然閃動', styleModule(plainStyle({ after: 'let n = 0; stops.push(meter.watch(() => (root.style.opacity = n++ % 2 ? "1" : "0.9"))(root))' })), '仍持續變化'],
+  ['關閉動畫後仍然閃動', styleModule(plainStyle({ after: 'let n = 0, next = 0; const blink = () => { root.style.opacity = n++ % 2 ? "1" : "0.9"; next = requestAnimationFrame(blink) }; blink(); stops.push(() => cancelAnimationFrame(next))' })), '仍持續變化'],
   ['用 style 元素加入樣式', styleModule(plainStyle({ after: 'const css = document.createElement("style"); css.textContent = ".x{color:red}"; root.append(css)' })), '內容安全政策'],
   ['移除後留下樣式表', styleModule(plainStyle({ after: 'document.adoptedStyleSheets.push(new CSSStyleSheet())' })), '樣式表還在'],
   ['沒有匯出陣列', 'export const styles = []', 'export default'],

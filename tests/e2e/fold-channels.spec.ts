@@ -1,13 +1,10 @@
 /** 折疊群組和多聲道、可用上限、插件摘要同時出現的情況。 */
 import type { Page } from '@playwright/test'
-import { chooseLayout, expect, test } from './fixtures.ts'
+import { chooseLayout, expect, painted, test } from './fixtures.ts'
 
 const HOT = 'rgb(255, 93, 119)'
 
 const arrow = (page: Page, id: string) => page.locator(`[data-group=${id}] [aria-expanded]`)
-
-const painted = (page: Page) =>
-  page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
 /** 記下之後送到核心的音量，用來確認沒有多餘的寫入。 */
 const recordWrites = (page: Page) =>

@@ -118,7 +118,7 @@ export interface Meter {
   cover: Attachment<HTMLElement>
   /** 移到最高點的峰值線。元素要和音量表一樣長，線畫在上緣 (橫向是右緣)。 */
   peak: Attachment<HTMLElement>
-  /** 自己決定音量改變時要做什麼；`level` 是 0 到 1。只能改不影響版面的樣式，例如 transform 與 opacity。 */
+  /** 自己決定音量改變時要做什麼；`level` 是 0 到 1，放上時先呼叫一次。只能改不影響版面的樣式，例如 transform 與 opacity。 */
   watch: <E extends Element>(change: (level: number, element: E) => void) => Attachment<E>
   /**
    * 持續變化的效果，例如靜音鈕的明暗；`time` 是毫秒。不可用 CSS 的無限動畫，會多用好幾倍的 CPU。
