@@ -186,6 +186,8 @@ async function openPage(debug: number): Promise<[Browser, Page]> {
     'WebView2',
   )
   const page = await until(async () => browser.contexts().flatMap((context) => context.pages())[0], '畫面')
+  // 視窗藏在系統匣時畫面會停好幾秒不更新，播到一半的動畫量不到最後的位置
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   // 一開始是空白頁，等換到自己的畫面
   await page.locator('footer').waitFor()
   return [browser, page]
