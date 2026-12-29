@@ -4,7 +4,6 @@ import {
   freeCells,
   insideGrid,
   isFree,
-  maxRows,
   movePad,
   resizePad,
   shownFontSize,
@@ -41,20 +40,11 @@ test.each([
 })
 
 test('放大到會蓋住旁邊的按鈕_停在最接近又放得下的大小', () => {
-  expect(resizePad('a', 4, 1, [pad('a', 0, 0), pad('b', 3, 0)], 1, always)).toEqual(pad('a', 0, 0, 3))
+  expect(resizePad('a', 4, 1, [pad('a', 0, 0), pad('b', 3, 0)], always)).toEqual(pad('a', 0, 0, 3))
 })
 
 test('縮小到文字放不下_停在文字還放得下的大小', () => {
-  expect(resizePad('a', 1, 1, [pad('a', 0, 0, 4)], 1, (w) => w >= 3)).toEqual(pad('a', 0, 0, 3))
-})
-
-test.each([
-  ['矮視窗', 380, [], 1],
-  ['一般視窗', 440, [], 2],
-  ['很高的視窗', 2000, [], 4],
-  ['已經用到第三列的矮視窗', 380, [pad('a', 0, 2)], 3],
-])('%s_按鈕區列數上限正確', (_case, height, pads, rows) => {
-  expect(maxRows(height, 336, pads)).toBe(rows)
+  expect(resizePad('a', 1, 1, [pad('a', 0, 0, 4)], (w) => w >= 3)).toEqual(pad('a', 0, 0, 3))
 })
 
 test('還沒放按鈕的格子_逐格列出', () => {

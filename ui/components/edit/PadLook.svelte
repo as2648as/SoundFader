@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import { t } from '../../i18n/index.svelte.ts'
-  import { DEFAULT_PAD_COLOR, isFree, padTextColor } from '../../layout/pads.ts'
+  import { DEFAULT_PAD_COLOR, isFree, MAX_ROWS, padTextColor } from '../../layout/pads.ts'
   import type { Pad } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
   import ColorInput from '../base/ColorInput.svelte'
@@ -14,7 +14,6 @@
   let { editor, pad }: { editor: Editor; pad: Pad } = $props()
 
   const FONT = { min: 11, max: 28 }
-  const MAX_ROWS = 4
   const DEFAULT_STYLE: Pad['style'] = {
     size: 14,
     bold: false,

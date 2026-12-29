@@ -5,7 +5,7 @@
     clampSize,
     freeCells,
     insideGrid,
-    maxRows,
+    MAX_ROWS,
     movePad,
     resizePad,
     usedRows,
@@ -21,9 +21,6 @@
 
   let { editor, pads }: { editor: Editor; pads: PadView[] } = $props()
 
-  /** 內容區裡推桿區 (至少 270px) 與各層外框要留的高度，剩下的才給按鈕。 */
-  const RESERVED = 336
-
   interface Drag {
     pad: PadView
     resizing: boolean
@@ -36,7 +33,6 @@
     limited: boolean
   }
 
-  let available = $state(0)
   let drag = $state.raw<Drag | null>(null)
   /** 已經送出、核心還沒確認的位置；先顯示它，放開時才不會跳回去。 */
   let sent = $state.raw<PlacedPad[]>([])
@@ -50,23 +46,12 @@
       return { ...pad, ...area, lamp: 'none' as const, armed: false, enabled: true, failures: 0 }
     }),
   )
-  const limit = $derived(maxRows(available, RESERVED, shown))
-  /** 多留一列空格，才有地方放新的按鈕。 */
-  const rows = $derived(Math.max(usedRows(shown), Math.min(limit, usedRows(shown) + 1)))
+  /** 多留一列空格，才有地方放新的按鈕；視窗太矮時由主畫面捲動。 */
+  const rows = $derived(Math.min(MAX_ROWS, usedRows(shown) + 1))
   const cells = $derived(freeCells(shown, rows))
 
   const selectedPad = $derived(editor.selection?.kind === 'pad' ? editor.selection.id : null)
   const selectedCell = $derived(editor.selection?.kind === 'newPad' ? editor.selection : null)
-
-  function measure(grid: HTMLElement) {
-    const content = grid.closest('[data-workspace]')!
-    const update = () => (available = content.clientHeight)
-    // 觀察器下一個畫面才會通知，先量一次，剛進入編輯時按鈕區才不會跳動
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(content)
-    return () => observer.disconnect()
-  }
 
   function onpointerdown(event: PointerEvent) {
     const target = event.target as Element
@@ -94,7 +79,7 @@
     const { columns, rows } = cellsFrom(element, dx, dy)
     const { width, height } = clampSize(pad.w + columns, pad.h + rows)
     const fits = (w: number, h: number) => textFits(element, { w, h, fontSize: pad.fontSize })
-    const result = resizePad(pad.id, width, height, pads, limit, fits)
+    const result = resizePad(pad.id, width, height, pads, fits)
     const limited = result?.w !== width || result.h !== height
     return { pad, resizing: true, dx, dy, over: pad, result: result && [result], limited }
   }
@@ -123,7 +108,7 @@
   }
 </script>
 
-<PadGrid {rows} attach={measure} {onpointerdown} {onkeydown}>
+<PadGrid {rows} {onpointerdown} {onkeydown}>
   {#each cells as { x, y } (`${x},${y}`)}
     <button
       type="button"

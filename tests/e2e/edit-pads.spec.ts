@@ -117,6 +117,27 @@ test.describe('移動與大小', () => {
   })
 })
 
+for (const [width, height] of [
+  [400, 428],
+  [620, 428],
+  [900, 480],
+] as const) {
+  for (const view of ['single', 'overview'] as const) {
+    test(`${width} × ${height} ${view} 第一列已經排滿_仍有空格可以新增，也能把按鈕移到下一列`, async ({ panel, page }) => {
+      await page.setViewportSize({ width, height })
+      await page.evaluate((to) => window.useView(to), view)
+      await panel.startEditing()
+      await expect(page.locator('[data-cell]')).toHaveCount(8)
+      await panel.pad('micall').press('ArrowDown')
+      await expect.poll(() => place(panel, 'micall')).toEqual([0, 1, 2, 1])
+      await page.locator(cell(4, 1)).click()
+      await panel.inspector().getByRole('button', { name: /^空白按鈕/ }).click()
+      await expect(panel.inspector().getByRole('heading', { name: '按鈕設定' })).toBeVisible()
+      expect(Object.values((await panel.core()).pads).some(({ x, y }) => x === 4 && y === 1)).toBe(true)
+    })
+  }
+}
+
 /** 在空格新增一顆按鈕，開好側欄。 */
 async function newPad(panel: PanelPage, template: string): Promise<string> {
   const before = Object.keys((await panel.core()).pads)

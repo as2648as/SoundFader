@@ -1,5 +1,5 @@
 const COLUMNS = 8
-const MAX_ROWS = 4
+export const MAX_ROWS = 4
 const ROW_HEIGHT = 42
 const ROW_GAP = 8
 
@@ -47,12 +47,6 @@ export const insideGrid = (area: Area, rows: number) => ({
 
 export const usedRows = (pads: readonly Area[]) => Math.max(0, ...pads.map((pad) => pad.y + pad.h))
 
-/** 依面板高度決定最多幾列。`reserved` 是推桿區、外框與標題列至少要留的高度。 */
-export function maxRows(panelHeight: number, reserved: number, pads: readonly Area[]): number {
-  const fitting = Math.floor((panelHeight - reserved) / (ROW_HEIGHT + ROW_GAP))
-  return Math.min(MAX_ROWS, Math.max(1, usedRows(pads), fitting))
-}
-
 export function isFree(area: Area, pads: readonly PlacedPad[], rows: number, ignored: readonly string[] = []): boolean {
   const inside =
     area.x >= 0 && area.y >= 0 && area.w > 0 && area.h > 0 && area.x + area.w <= COLUMNS && area.y + area.h <= rows
@@ -87,7 +81,6 @@ export function resizePad(
   width: number,
   height: number,
   pads: readonly PlacedPad[],
-  rows: number,
   fitsText: (w: number, h: number) => boolean,
 ): PlacedPad | null {
   const pad = pads.find((p) => p.id === id)
@@ -100,7 +93,7 @@ export function resizePad(
   for (const { w, h } of sizes) {
     const resized = { ...pad, w, h }
     const shrinks = w < pad.w || h < pad.h
-    if (isFree(resized, pads, rows, [id]) && (!shrinks || fitsText(w, h))) return resized
+    if (isFree(resized, pads, MAX_ROWS, [id]) && (!shrinks || fitsText(w, h))) return resized
   }
   return null
 }
