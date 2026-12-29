@@ -30,7 +30,7 @@ export const setupZhTW = {
   tourMute: '靜音',
   tourSolo: '只聽這一支',
   'tour.apps': '程式會自己出現',
-  'tour.apps.body': '有聲音的程式會自動加上推桿，關閉後就移除。不想看到的，在推桿上按右鍵選「隱藏」。',
+  'tour.apps.body': '有聲音的程式會自動加上推桿，關閉後就移除。不想看到的，在推桿上按右鍵選「隱藏」，之後可到「設定」的插件頁重新顯示。',
   'tour.outputs': '切換輸出',
   'tour.outputs.body': '每個喇叭、耳機各有一組推桿，從這裡切換。',
   'tour.view': '一次看全部',

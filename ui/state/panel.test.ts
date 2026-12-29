@@ -325,6 +325,13 @@ test('輸出有八個聲道_分開時只畫推桿用到的', async () => {
   expect(fader('recorder').lanes).toEqual([0, 1, 2, 3])
 })
 
+test('選單的隱藏_推桿、輸出與會同時出現在各裝置的程式，都說明去哪裡找回', async () => {
+  connection.core.setWindows(true)
+  await settle()
+  const notes = ['f1', 'dac', 'w1', 'ws'].map((id) => panel.menuFor(id)!.sections.at(-1)!.items[0].detail)
+  expect(notes).toEqual(Array(4).fill('可到「設定」的插件頁重新顯示'))
+})
+
 test('隱藏的項目不列在選單，重新顯示後回到原位', async () => {
   connection.core.setWindows(true)
   await settle()

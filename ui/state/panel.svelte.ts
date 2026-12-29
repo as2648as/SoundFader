@@ -970,8 +970,8 @@ export class Panel {
     }
     const { hidden } = isGroup ? group : fader
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
-    const hideNote = hidden ? '' : t(!isGroup && fader.identity !== null ? 'hideEverywhere' : 'hideHint')
-    sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), note: hideNote }] })
+    const hideNote = hidden ? '' : t('hideHint')
+    sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), detail: hideNote }] })
     return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
   }
 
@@ -1002,7 +1002,7 @@ export class Panel {
           id: `${MENU.listed}\n${id}\n${itemId}`,
           label: say(name),
           detail: note === null ? '' : say(note),
-          kind: 'check',
+          kind: 'box',
           checked: listed,
         })),
       },

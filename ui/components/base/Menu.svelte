@@ -18,7 +18,7 @@
 
   const uid = $props.id()
 
-  const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', action: 'menuitem' } as const
+  const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', box: 'menuitemcheckbox', action: 'menuitem' } as const
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
@@ -56,7 +56,7 @@
     aria-describedby={item.mark && item.id === explained ? `${uid}-mark` : undefined}
     onclick={() => onchoose(item.id)}
   >
-    <i class={item.detail === undefined ? item.kind : 'box'}></i>
+    <i class={item.kind}></i>
     <OptionSymbol name={item.symbol} />
     {#if item.mark || item.detail}
       <span>{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>

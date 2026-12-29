@@ -126,7 +126,8 @@ export interface MenuItem {
   note: string
   /** 名稱前面的小圖示。 */
   symbol?: string | null
-  kind: 'radio' | 'check' | 'action'
+  /** `box` 是勾選清單的項目，沒有勾選時也畫出方框。 */
+  kind: 'radio' | 'check' | 'box' | 'action'
   checked: boolean
   enabled: boolean
   /** 選了只跳到這裡，不執行其他操作。 */

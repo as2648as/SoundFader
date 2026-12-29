@@ -29,7 +29,7 @@ export const setupZhCN = {
   tourMute: '静音',
   tourSolo: '只听这一支',
   'tour.apps': '程序会自己出现',
-  'tour.apps.body': '有声音的程序会自动加上推子，关闭后就移除。不想看到的，在推子上点右键选“隐藏”。',
+  'tour.apps.body': '有声音的程序会自动加上推子，关闭后就移除。不想看到的，在推子上点右键选“隐藏”，之后可到“设置”的插件页重新显示。',
   'tour.outputs': '切换输出',
   'tour.outputs.body': '每个扬声器、耳机各有一组推子，从这里切换。',
   'tour.view': '一次看全部',

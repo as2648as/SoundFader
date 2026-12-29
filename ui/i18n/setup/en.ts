@@ -29,7 +29,7 @@ export const setupEn = {
   tourMute: 'Mute',
   tourSolo: 'Hear only this one',
   'tour.apps': 'Apps show up by themselves',
-  'tour.apps.body': 'Apps that play sound get a fader, and it goes away when they close. To hide one, right-click its fader and choose Hide.',
+  'tour.apps.body': 'Apps that play sound get a fader, and it goes away when they close. To hide one, right-click its fader and choose Hide. You can show it again on its plugin page in Settings.',
   'tour.outputs': 'Switch outputs',
   'tour.outputs.body': 'Each speaker or headset has its own faders. Switch between them here.',
   'tour.view': 'See everything',
