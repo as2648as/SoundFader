@@ -59,6 +59,23 @@ test.describe('不用 Svelte 寫的排法', () => {
     expect((await read(page, 'faders')).f1.disabled).toBe(true)
   })
 
+  test('編輯版面時_自己畫的推桿、靜音與零件都不改變聲音，離開後恢復', async ({ panel, page }) => {
+    await panel.startEditing()
+    const before = (await panel.core()).faders.f1
+    await bar(page, 'f1').click({ position: { x: 150, y: 10 } })
+    await mute(page, 'f1').click()
+    await panel.level('f1').focus()
+    await page.keyboard.type('-20')
+    await page.keyboard.press('Enter')
+    await painted(page)
+    expect((await panel.core()).faders.f1).toEqual(before)
+    // 軟體連線中，外觀不變成停用
+    expect((await read(page, 'faders')).f1.disabled).toBe(false)
+    await page.getByRole('button', { name: '完成' }).click()
+    await mute(page, 'f1').click()
+    await expect.poll(async () => (await panel.core()).faders.f1.mute).toBe(true)
+  })
+
   test('音量表更新_不通知排法重畫，直接改元素', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.holdLevels(null))
     await painted(page)

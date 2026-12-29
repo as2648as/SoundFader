@@ -4,7 +4,7 @@ import { clampDb, dbAt } from '../../layout/fader.ts'
 import type { Direction } from '../../layout-plugins/api.ts'
 import type { Host, HostState } from '../../layout-plugins/view.ts'
 import type { Meter } from '../../style-plugins/api.ts'
-import { isLocked } from '../fader/channel.ts'
+import { canSetLevel } from '../fader/channel.ts'
 import { createMeter } from '../fader/meter.ts'
 import { createParts, type PartsHost } from './parts.svelte.ts'
 import { channelIn } from './state.ts'
@@ -66,7 +66,7 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
 
   const channelOf = (id: string) => channelIn(panel, id)
   const hasGroup = (id: string) => panel.groups.some((group) => group.id === id)
-  const padOf = (id: string) => panel.pads.find((pad) => pad.id === id && pad.enabled)
+  const padOf = (id: string) => panel.pads.find((pad) => pad.id === id && pad.operable)
 
   const meters = new Map<string, Meter>()
   function meter(id: string, direction: Direction = 'vertical'): Meter {
@@ -121,19 +121,19 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
 
     setLevel: act((id, db) => {
       const channel = channelOf(id)
-      if (channel && !isLocked(channel) && typeof db === 'number' && !Number.isNaN(db)) panel.setLevel(id, clampDb(db, channel.maxDb))
+      if (channel && canSetLevel(channel) && typeof db === 'number' && !Number.isNaN(db)) panel.setLevel(id, clampDb(db, channel.maxDb))
     }),
     hold: act((id, isHeld) => {
       const channel = channelOf(id)
-      if (!isHeld || (channel && !isLocked(channel))) hold(id, isHeld)
+      if (!isHeld || (channel && canSetLevel(channel))) hold(id, isHeld)
     }),
     setMute: act((id, mute) => {
       const channel = channelOf(id)
-      if (channel?.enabled && channel.muted !== null) panel.setMute(id, mute)
+      if (channel?.operable && channel.muted !== null) panel.setMute(id, mute)
     }),
     setSolo: act((id, solo) => {
       const channel = channelOf(id)
-      if (channel?.enabled && !channel.isMaster && panel.settings.soloButton) panel.setSolo(id, solo)
+      if (channel?.operable && !channel.isMaster && panel.settings.soloButton) panel.setSolo(id, solo)
     }),
 
     press: act((id) => {

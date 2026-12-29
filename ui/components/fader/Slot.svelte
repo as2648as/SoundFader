@@ -239,11 +239,14 @@
     background: none;
     line-height: 1.5;
     text-align: inherit;
-    cursor: text;
     field-sizing: content;
 
-    &:hover {
-      border-color: var(--line);
+    &:read-write {
+      cursor: text;
+
+      &:hover {
+        border-color: var(--line);
+      }
     }
 
     &:focus {

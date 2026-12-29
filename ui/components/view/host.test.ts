@@ -76,6 +76,23 @@ test('軟體離線_音量、靜音、獨奏與按鈕都不送出', async () => {
   expect(core.sent).toEqual([])
 })
 
+test('編輯版面時_音量、靜音、獨奏與按鈕都不送出，離開後恢復', () => {
+  host.edit()
+  core.sent.length = 0
+  host.setLevel('f1', -3)
+  host.hold('f1', true)
+  host.setMute('f1', true)
+  host.setSolo('f1', true)
+  host.press('restart')
+  host.choose('listen', 1)
+  expect(core.sent).toEqual([])
+  panel.editor.leave()
+  core.sent.length = 0
+  host.setLevel('f1', -3)
+  host.press('restart')
+  expect(core.sent.map(([method]) => method)).toEqual(['fader.set', 'pad.press'])
+})
+
 test('從選單選的按鈕_按下不送出，指定選項才執行', async () => {
   host.press('listen')
   host.choose('listen', 99)

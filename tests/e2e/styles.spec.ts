@@ -163,6 +163,20 @@ test('在外觀頁選外部樣式與它的選項_預覽跟著變，選項各樣�
   expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
 })
 
+test('編輯版面時_外部樣式的無障礙資訊也標示不能操作，離開後恢復', async ({ page, panel }) => {
+  await use(page, styleModule(plainStyle()), 'plain')
+  const states = async () => [
+    await panel.slider('f1').getAttribute('aria-disabled'),
+    await panel.channel('f1').getByRole('button', { name: '靜音' }).getAttribute('aria-disabled'),
+    await panel.level('f1').evaluate((input: HTMLInputElement) => input.readOnly),
+  ]
+  expect(await states()).toEqual(['false', 'false', false])
+  await panel.startEditing()
+  await expect.poll(states).toEqual(['true', 'true', true])
+  await page.getByRole('button', { name: '完成' }).click()
+  await expect.poll(states).toEqual(['false', 'false', false])
+})
+
 test('靜音不是按鈕元素_按住 Enter 或空白鍵只切換一次', async ({ page, panel }) => {
   const before = "const mute = document.createElement('div'); mute.style.cssText = parts.mute.style.cssText; parts.mute.replaceWith(mute); parts.mute = mute"
   await use(page, styleModule(plainStyle({ before })), 'plain')

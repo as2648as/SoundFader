@@ -322,10 +322,17 @@ test.describe('場景', () => {
     const scene = card(panel, '套用場景')
     await scene.getByRole('textbox', { name: '場景名稱' }).fill('錄音')
     await expect(scene.getByRole('combobox')).toHaveText(/錄音/)
-    await panel.slider('f1').press('0')
+    /** 編輯版面時不能調整音量，所以先離開。 */
+    const adjust = async (key: string) => {
+      await finish(panel)
+      await panel.slider('f1').press(key)
+      await panel.startEditing()
+      await panel.pad(id).click()
+    }
+    await adjust('0')
     await scene.getByRole('button', { name: '更新成目前狀態' }).click()
     await expect(scene.getByRole('button', { name: '已更新' })).toBeVisible()
-    await panel.slider('f1').press('End')
+    await adjust('End')
     await scene.getByRole('button', { name: '把目前狀態存成場景' }).click()
     await expect(scene.getByRole('combobox').locator('option:checked')).toHaveText('場景 2')
     await scene.getByRole('combobox').selectOption({ label: '錄音' })

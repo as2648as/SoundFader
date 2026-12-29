@@ -7,7 +7,7 @@ import type { ChannelEvents, ChannelView } from '../../state/view.ts'
 import type { Controls } from '../../style-plugins/api.ts'
 import { arrowStep } from '../edit/drag.ts'
 import { isPanning } from '../panning.ts'
-import { isLocked } from './channel.ts'
+import { canSetLevel, isLocked } from './channel.ts'
 
 export type ControlName = keyof Controls
 
@@ -60,6 +60,8 @@ export class StyleControls {
 
   /** 狀態改變後呼叫，更新元素上的無障礙資訊。 */
   update() {
+    // 樣式還沒放上操作時也要讀取，之後狀態改變才會再呼叫
+    this.#state()
     for (const update of this.#updates.values()) update()
   }
 
@@ -155,6 +157,7 @@ export class StyleControls {
       set(input, 'title', [channel.levelNote, t('levelHint')].filter(Boolean).join('\n'))
       set(input, 'aria-label', `${channel.title} dB`)
       input.disabled = isLocked(channel)
+      input.readOnly = !canSetLevel(channel)
       show()
     }
   }
@@ -168,7 +171,7 @@ export class StyleControls {
 
   #set(db: number) {
     const { channel, events } = this.#state()
-    events.level(channel.id, clampDb(db, channel.maxDb))
+    if (canSetLevel(channel)) events.level(channel.id, clampDb(db, channel.maxDb))
   }
 
   #fader: Setup = (element, on, signal) => {
@@ -178,7 +181,7 @@ export class StyleControls {
     const stepOf = ({ shiftKey }: { shiftKey: boolean }) => (shiftKey ? this.#state().fineStep : this.#state().step)
     const nudge = (db: number) => this.#set(Math.max(MIN_DB, this.#db) + db)
     const along = ({ clientX, clientY }: PointerEvent) => (this.#state().horizontal ? clientX : -clientY)
-    const isDisabled = () => isLocked(this.#state().channel)
+    const isDisabled = () => !canSetLevel(this.#state().channel)
 
     element.tabIndex = 0
     element.style.touchAction = 'none'
@@ -202,7 +205,7 @@ export class StyleControls {
       const at = along(event)
       const moved = ((at - drag.last) / drag.length) * (event.shiftKey ? FINE_DRAG : 1)
       drag.last = at
-      if (moved === 0) return
+      if (moved === 0 || isDisabled()) return
       drag.position = Math.min(1, Math.max(0, drag.position + moved))
       drag.events.level(drag.id, clampDb(dbAt(drag.position), this.#state().channel.maxDb))
     })
@@ -217,7 +220,7 @@ export class StyleControls {
     on('pointercancel', end)
     on('lostpointercapture', end)
     signal.addEventListener('abort', end)
-    on('dblclick', () => !isDisabled() && this.#set(0))
+    on('dblclick', () => this.#set(0))
     on('keydown', (event) => {
       if (isDisabled() || event.ctrlKey || event.altKey || event.metaKey) return
       const step = stepOf(event)
@@ -294,7 +297,7 @@ export class StyleControls {
     asButton(element, on)
     on('click', () => {
       const { channel, events } = this.#state()
-      if (channel.enabled) button.press(channel, events)
+      if (channel.operable) button.press(channel, events)
     })
     return () => {
       const { channel } = this.#state()
@@ -302,7 +305,7 @@ export class StyleControls {
       set(element, 'aria-label', `${channel.title} ${button.name()}`)
       set(element, 'aria-pressed', String(button.isOn(channel)))
       if (element instanceof HTMLButtonElement) element.disabled = !channel.enabled
-      else set(element, 'aria-disabled', String(!channel.enabled))
+      set(element, 'aria-disabled', String(!channel.operable))
     }
   }
 }

@@ -168,6 +168,7 @@ export interface PadState {
 
 /**
  * 核心接口。操作和內建畫面走同一條路：相同的音量上限、檢查與復原；不能做的操作不會執行，也不會拋出錯誤。
+ * 編輯版面時 (`editing.active`)，音量、靜音、獨奏與自訂按鈕都沒有作用；`disabled` 不變。
  * 排法移除之後，所有操作都沒有作用。
  */
 export interface Host extends HostState {

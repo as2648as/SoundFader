@@ -26,8 +26,11 @@ export const iconOf = (icon: Icon): Channel['icon'] =>
 export const levelText = ({ db, missing }: Pick<ChannelView, 'db' | 'missing'>) =>
   missing === 'unbound' ? t('unbound') : db === null ? '—' : formatDb(db)
 
-/** 不能調整音量：軟體離線，或還沒有音量。 */
+/** 沒有音量可以調整：軟體離線，或還沒有音量。 */
 export const isLocked = ({ enabled, db }: Pick<ChannelView, 'enabled' | 'db'>) => !enabled || db === null
+
+/** 現在可以調整音量；編輯版面時不行，但外觀不變。 */
+export const canSetLevel = ({ operable, db }: Pick<ChannelView, 'operable' | 'db'>) => operable && db !== null
 
 export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situation): Channel => {
   const { db, missing, isMaster } = view

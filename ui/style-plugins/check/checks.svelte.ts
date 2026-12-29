@@ -27,6 +27,7 @@ const CHANNEL: Omit<ChannelView, 'style' | 'styleOptions'> = {
   soloed: false,
   silent: false,
   enabled: true,
+  operable: true,
   idle: false,
   pending: false,
   missing: null,

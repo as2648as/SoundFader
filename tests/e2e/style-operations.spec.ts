@@ -57,6 +57,50 @@ async function operate(panel: PanelPage, horizontal: boolean) {
 }
 
 for (const direction of ['vertical', 'horizontal'] as const) {
+  test(`${direction} 每種樣式_編輯版面時操作推桿不改變聲音，音量表照常跳動，離開後恢復`, async ({ page, panel }) => {
+    await page.evaluate((to) => window.useView('single', to), direction)
+    const styles = await page.evaluate(() => window.panel.styles.map(({ id }) => id))
+    await page.evaluate(() => window.fakeCore.holdLevels(null))
+    const sounds = async () => {
+      const { faders } = await panel.core()
+      return Object.values(faders).map(({ id, db, mute, solo }) => [id, db, mute, solo])
+    }
+    const before = await sounds()
+    const looks = () => panel.frame('f2').evaluate((frame) => frame.innerHTML)
+    for (const style of styles) {
+      await page.evaluate((id) => window.panel.updateSettings({ style: id }), style)
+      await panel.startEditing()
+      await painted(page)
+      const move = await panel.grab('f1')
+      await move(60, -60)
+      await page.mouse.up()
+      // 標示為不能操作，所以要略過等它能操作的檢查，照樣點下去
+      const force = { force: true }
+      await panel.slider('f1').dblclick(force)
+      for (const key of ['ArrowDown', 'Home', 'End', '0', 'PageUp']) await panel.slider('f1').press(key)
+      await page.mouse.wheel(0, -300)
+      await panel.level('f1').click(force)
+      await page.keyboard.type('-30')
+      await page.keyboard.press('Enter')
+      for (const name of ['靜音', '獨奏']) {
+        await panel.channel('f1').getByRole('button', { name }).click(force)
+        await panel.channel('f1').getByRole('button', { name }).press('Enter')
+      }
+      await painted(page)
+      expect(await sounds(), style).toEqual(before)
+      const drawn = await looks()
+      await expect.poll(looks, style).not.toBe(drawn)
+      await page.getByRole('button', { name: '完成' }).click()
+    }
+    await panel.slider('f1').press('ArrowDown')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-13)
+    await panel.level('f1').fill('-20')
+    await panel.level('f1').press('Enter')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-20)
+    await panel.channel('f1').getByRole('button', { name: '靜音' }).click()
+    await expect.poll(async () => (await panel.core()).faders.f1.mute).toBe(true)
+  })
+
   test(`${direction} 每種樣式_拖曳、滾輪、鍵盤、雙擊、輸入數值、靜音與獨奏的結果都相同`, async ({ page, panel }) => {
     await page.evaluate((to) => window.useView('single', to), direction)
     const styles = await page.evaluate(() => window.panel.styles.map(({ id }) => id))

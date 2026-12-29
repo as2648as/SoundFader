@@ -33,7 +33,7 @@
   onDestroy(letGo)
 
   function hold() {
-    if (holding || !pad.enabled || edit) return
+    if (holding || !pad.operable) return
     holding = true
     onpress()
   }
@@ -46,20 +46,20 @@
 
   function onclick(event: MouseEvent & { currentTarget: HTMLElement }) {
     if (edit) return edit.onselect()
-    if (pad.mode === 'hold') return
+    if (pad.mode === 'hold' || !pad.operable) return
     if (pad.opensMenu) onmenu(event.currentTarget)
     else onpress()
   }
 
   function onpointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (pad.mode !== 'hold' || event.button !== 0 || edit) return
+    if (pad.mode !== 'hold' || event.button !== 0 || !pad.operable) return
     // 按住後滑出按鈕再放開，也要收到放開的事件
     event.currentTarget.setPointerCapture(event.pointerId)
     hold()
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (pad.mode !== 'hold' || edit || (event.key !== ' ' && event.key !== 'Enter')) return
+    if (pad.mode !== 'hold' || !pad.operable || (event.key !== ' ' && event.key !== 'Enter')) return
     event.preventDefault()
     hold()
   }

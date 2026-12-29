@@ -109,6 +109,8 @@ export interface Channel {
  * - `fader`：拖曳、滾輪、鍵盤與雙擊。拖曳的行程是元素扣掉 padding 的長度；
  *   需要不同的長度時，在元素的 CSS 寫 `--drag-length: 160px`。
  * - `mute`、`solo`：建議用 `<button>`。
+ *
+ * 編輯版面時，除了 `title` 都沒有作用，外觀不變。
  */
 export type Controls = Record<'title' | 'level' | 'fader' | 'mute' | 'solo', Attachment<HTMLElement>>
 

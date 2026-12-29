@@ -567,6 +567,9 @@ export class Panel {
     )
   }
 
+  /** 編輯版面時只能選取與移動，所有會改變聲音的操作都沒有作用。 */
+  #isOperable = (enabled: boolean) => enabled && !this.editor.active
+
   #channelView(fader: Fader): ChannelView {
     const adjusting = this.#levels.get(fader.id)
     const style = this.#styleFor(fader.style)
@@ -590,6 +593,7 @@ export class Panel {
       soloed: fader.solo,
       silent: fader.silent,
       enabled: fader.enabled,
+      operable: this.#isOperable(fader.enabled),
       idle: fader.availability === 'idle',
       pending: this.#optionsOf(fader.id).some((option) => option.pending),
       missing: fader.availability === 'absent' ? 'removed' : fader.bound ? null : 'unbound',
@@ -619,6 +623,7 @@ export class Panel {
       mutes: pad.mode !== 'multi' && pad.actions.some((action) => action.type === 'mute' && action.value === 'on'),
       armed: pad.armed,
       enabled: pad.enabled,
+      operable: this.#isOperable(pad.enabled),
       failures: this.#failures.get(pad.id) ?? 0,
       options: pad.options.map((option) => option.name.trim() || t('name.untitled')),
       current: pad.current,
@@ -904,8 +909,9 @@ export class Panel {
 
     if (!isGroup) {
       const items: MenuItem[] = []
-      if (fader.mute !== null) items.push(item('check', MENU.mute, t('mute'), fader.mute, fader.enabled))
-      if (this.settings.soloButton) items.push(item('check', MENU.solo, t('solo'), fader.solo, fader.enabled))
+      const operable = this.#isOperable(fader.enabled)
+      if (fader.mute !== null) items.push(item('check', MENU.mute, t('mute'), fader.mute, operable))
+      if (this.settings.soloButton) items.push(item('check', MENU.solo, t('solo'), fader.solo, operable))
       if (items.length > 0) sections.push({ heading: null, items })
     }
     for (const option of this.#optionsOf(id)) {
@@ -917,7 +923,7 @@ export class Panel {
             `${MENU.option}\n${option.id}\n${itemId}`,
             this.#texts.say(name),
             itemId === option.value,
-            option.enabled,
+            this.#isOperable(option.enabled),
           ),
           ...(option.displaySet && { waiting: option.pending }),
           ...(mark && { mark: this.#markView(mark) }),
@@ -928,7 +934,7 @@ export class Panel {
       const items = this.#deviceItems(group).map(({ option, item: { id: itemId } }) => {
         const current = option.value === itemId
         const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
-        const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, option.enabled)
+        const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, this.#isOperable(option.enabled))
         return { ...choice, symbol: option.symbol }
       })
       if (items.length > 0) sections.push({ heading: null, items })

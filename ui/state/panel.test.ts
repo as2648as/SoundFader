@@ -294,6 +294,20 @@ test('預設輸出與通訊裝置_標題分別標示，同一個裝置時都顯�
   expect(badges()).toEqual([[], ['預設', '通訊']])
 })
 
+test('編輯版面時_選單裡會改變聲音的項目不能選，離開後恢復', async () => {
+  connection.core.setWindows(true)
+  await settle()
+  const disabled = (id: string) =>
+    panel.menuFor(id)!.sections.flatMap(({ items }) => items).filter(({ enabled }) => !enabled).map(({ label }) => label)
+  expect([...disabled('f1'), ...disabled('ws2')]).toEqual([])
+  panel.editor.enter()
+  expect(disabled('f1')).toEqual(['靜音', '獨奏'])
+  expect(disabled('ws2')).toContain('設為Windows 預設輸出')
+  expect(disabled('ws2')).not.toContain('隱藏群組')
+  panel.editor.leave()
+  expect([...disabled('f1'), ...disabled('ws2')]).toEqual([])
+})
+
 test('標題的選項顯示短名稱，關閉時顯示選項名稱，提示一律用完整名稱', async () => {
   connection.core.setWindows(true)
   await settle()

@@ -183,6 +183,7 @@
 - `fader`：拖曳、滾輪、鍵盤與雙擊。整段行程是元素扣掉 `padding` 的長度；長度和元素無關時，例如旋鈕，在元素的 CSS 寫 `--drag-length: 160px`。
 - `level`：元素裡只放 `channel.level` 的文字。主程式換成輸入框，沿用元素的字型、顏色與對齊；要限制寬度時寫 `--level-width`。
 - `title`：開啟選單，編輯版面時改成選取。
+- 編輯版面時，除了 `title` 以外的操作都沒有作用，主程式會處理；`channel.disabled` 不變，音量也照常更新，所以外觀維持平常的樣子。
 - `mute`、`solo`：用 `<button>`。依 `channel.hasMute` 與 `channel.hasSolo` 決定要不要畫。
 
 ### 音量

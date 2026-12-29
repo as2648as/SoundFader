@@ -32,7 +32,10 @@ export interface ChannelView {
   soloed: boolean
   /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */
   silent: boolean
+  /** 軟體連線中；沒有時變淡。 */
   enabled: boolean
+  /** 現在可以改變聲音：`enabled`，而且不是在編輯版面。只決定操作有沒有作用，不影響外觀。 */
+  operable: boolean
   idle: boolean
   /** 選項正在套用，例如移到別的裝置。 */
   pending: boolean
@@ -94,6 +97,8 @@ export interface PadView {
   mutes: boolean
   armed: boolean
   enabled: boolean
+  /** 按下會執行，見 `ChannelView.operable`。 */
+  operable: boolean
   /** 失敗次數；增加時閃動。 */
   failures: number
   options: string[]
