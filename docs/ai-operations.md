@@ -34,7 +34,7 @@
   - 只限 `removable` 的推桿，其他的改用 `hidden`。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`
 - `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
-  - `folded` 讓群組並列的排法只顯示這個輸出的名稱與總推桿。
+  - `folded` 讓群組並列的排法只顯示這個輸出的名稱與總推桿。沒有其他推桿的輸出一直是這樣，改它的 `folded` 會略過，不算錯誤。
 - `group.order`：`{"ids": [依順序的輸出]}`
 - `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}}`
   - 一次換好輸出的順序、折疊、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只折疊一個輸出時用 `group.update`。

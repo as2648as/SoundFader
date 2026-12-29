@@ -16,9 +16,21 @@ use crate::settings::Settings;
 pub(crate) struct State {
     pub core: Core,
     pub settings: Settings,
+    /// 有視窗正在編輯版面，隱藏的推桿也看得到
+    pub editing: bool,
+    /// 有群組不能折疊，所以略過了；沒有其他改變時也不算錯誤
+    pub skipped: bool,
 }
 
 impl State {
+    /// 只有總輸出的群組不能折疊或展開，存的狀態不變。找不到的群組留給核心回報。
+    fn accepts_fold(&mut self, group: &str) -> bool {
+        let accepts = !self.core.layout().groups.contains_key(group)
+            || self.core.can_fold(group, self.editing);
+        self.skipped |= !accepts;
+        accepts
+    }
+
     pub fn edit(&mut self, by: By, operation: Operation, time: Time) -> Result<Json, ApiError> {
         let core = &mut self.core;
         match operation {
@@ -44,7 +56,10 @@ impl State {
                 name,
                 hidden,
                 folded,
-            } => core.update_group(&id, name, hidden, folded)?,
+            } => {
+                let folded = folded.filter(|_| self.accepts_fold(&id));
+                self.core.update_group(&id, name, hidden, folded)?;
+            }
             Operation::OptionItemUpdate { id, item, hidden } => {
                 core.update_option_item(&id, &item, hidden)?;
             }
@@ -54,8 +69,12 @@ impl State {
                 order,
                 data,
                 shared,
-                folded,
-            } => core.arrange_groups(&layout, &order, data, shared, &folded)?,
+                mut folded,
+            } => {
+                folded.retain(|id, _| self.accepts_fold(id));
+                self.core
+                    .arrange_groups(&layout, &order, data, shared, &folded)?;
+            }
             Operation::PadAdd(pad) => return Ok(json!({ "id": core.add_pad(pad)? })),
             Operation::PadUpdate(params) => {
                 let (id, patch): (String, Map<String, Json>) = split_id(params)?;

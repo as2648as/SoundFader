@@ -27,14 +27,14 @@ pub(super) enum Decision {
 }
 
 impl Api {
-    /// 版面與設定的改動一律由使用者在視窗按同意，沒有自動套用。
+    /// 版面與設定的改動一律由使用者在視窗按同意，沒有自動套用。只有略過的項目時不必同意，直接算完成。
     pub(super) fn propose(
         &mut self,
         connection: ConnectionId,
         client: &Client,
         change: Change,
         time: Time,
-    ) -> Result<String, ApiError> {
+    ) -> Result<Json, ApiError> {
         let waiting = self.proposals.values();
         if waiting
             .filter(|other| other.client == client.name())
@@ -51,6 +51,9 @@ impl Api {
         let next = self.plan(&change, by, time)?;
         let items = self.proposal_items(&next);
         if items.is_empty() {
+            if next.skipped {
+                return Ok(json!({ "status": "applied" }));
+            }
             return Err(ApiError::invalid("這份清單不會改變任何東西"));
         }
         let title = Say::key("change.proposal").with("client", Client::say(client.name()));
@@ -68,7 +71,7 @@ impl Api {
                 change,
             },
         );
-        Ok(id)
+        Ok(json!({ "status": "pending", "message": id }))
     }
 
     /// 套用後的狀態；目前的狀態不變。
@@ -76,13 +79,16 @@ impl Api {
         match change {
             Change::Ops(ops) => {
                 let mut next = self.state.clone();
+                next.skipped = false;
                 changes::run(&mut next, by, ops, time)?;
                 Ok(next)
             }
             Change::Undo(id) => {
                 let record = self.undos.iter().find(|undo| undo.id == *id);
                 let record = record.ok_or_else(|| ApiError::not_found(id))?;
-                Ok(self.reverted(by, record)?.0)
+                let mut next = self.reverted(by, record)?.0;
+                next.skipped = false;
+                Ok(next)
             }
         }
     }
@@ -188,8 +194,7 @@ impl Api {
             if access != AccessLevel::Ask {
                 return Err(ApiError::new(ErrorCode::Denied, "這個連線不能改版面"));
             }
-            let message = self.propose(caller.connection, client, Change::Undo(id), time)?;
-            return Ok(json!({ "status": "pending", "message": message }));
+            return self.propose(caller.connection, client, Change::Undo(id), time);
         }
         self.finish_undo(&id, next);
         Ok(json!({ "status": "done" }))

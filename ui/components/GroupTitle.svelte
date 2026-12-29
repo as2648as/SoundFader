@@ -23,7 +23,7 @@
   let { group, concealed, soloButton, onmenu, ontoggle, edit }: Props = $props()
 
   const board = useMeters()
-  const { folded } = $derived(group)
+  const { folded, foldable } = $derived(group)
   const soloed = $derived(soloButton && concealed.some((fader) => fader.soloed))
   const action = $derived(t(folded ? 'unfoldGroup' : 'foldGroup'))
   const count = $derived(concealed.length > 0 ? concealed.length : null)
@@ -51,18 +51,20 @@
 
 <!-- 點標題任何地方只是捷徑，鍵盤用箭頭操作 -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class={['group-title', { folded, counted: count !== null, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
-  <button
-    type="button"
-    class="arrow"
-    aria-expanded={!folded}
-    aria-label="{group.name}：{action}{note && ` (${note})`}"
-    title={folded || !note ? action : `${action} (${note})`}
-    {@attach (folded || count !== null) && overload}
-  >
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" /></svg>
-    {#if count !== null}<span>{count}</span>{/if}
-  </button>
+<div class={['group-title', { folded, foldable, counted: count !== null, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
+  {#if foldable}
+    <button
+      type="button"
+      class="arrow"
+      aria-expanded={!folded}
+      aria-label="{group.name}：{action}{note && ` (${note})`}"
+      title={folded || !note ? action : `${action} (${note})`}
+      {@attach (folded || count !== null) && overload}
+    >
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" /></svg>
+      {#if count !== null}<span>{count}</span>{/if}
+    </button>
+  {/if}
   {#if edit?.move}
     <button
       type="button"
@@ -112,7 +114,10 @@
     height: 24px;
     margin-bottom: 6px;
     padding: 0 26px;
-    cursor: pointer;
+
+    &.foldable {
+      cursor: pointer;
+    }
 
     &.folded {
       margin-bottom: var(--folded-title-margin, 2px);

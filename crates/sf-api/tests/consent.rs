@@ -292,6 +292,7 @@ fn arrange(group: &str, data: Json) -> Json {
 fn AI修改排列_同意後順序_折疊與內容一起生效_復原一次就回到原本() {
     let mut rig = Rig::new();
     rig.start(MIXER);
+    rig.add("music", "main");
     let main = rig.group("main");
     let order = rig.state()["groupOrder"].clone();
     let mut reversed = order.as_array().unwrap().clone();
@@ -384,9 +385,44 @@ fn AI第一次選排法的選項_逐項說明() {
 }
 
 #[test]
+fn AI折疊只有總輸出的群組_略過而且不算錯誤_同一批的其他群組照樣折疊() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let (main, phones) = (rig.group("main"), rig.group("phones"));
+    let ai = rig.ai();
+    let fold = json!({ "id": main, "folded": true });
+    let done = rig.call(ai, "group.update", fold.clone()).unwrap();
+    assert_eq!(done, json!({ "status": "applied" }));
+    assert!(rig.messages("change.proposal").is_empty());
+
+    let music = rig.add("music", "phones");
+    let ops = json!({ "ops": [
+        { "method": "group.update", "params": fold },
+        { "method": "group.arrange", "params": { "layout": "test.layouts/demo", "folded": { &main: true, &phones: true } } },
+    ]});
+    let preview = rig.call(ai, "changes.preview", ops.clone()).unwrap();
+    assert_eq!(preview["items"].as_array().unwrap().len(), 1);
+    let pending = rig.call(ai, "changes.apply", ops).unwrap();
+    press(&mut rig, pending["message"].as_str().unwrap(), "accept").unwrap();
+    let folded = |rig: &mut Rig, id: &str| rig.state()["groups"][id]["folded"].clone();
+    assert_eq!(folded(&mut rig, &main), false);
+    assert_eq!(folded(&mut rig, &phones), true);
+
+    // 推桿隱藏後看不到，存的狀態留著；編輯版面時又看得到
+    rig.run("fader.update", json!({ "id": music, "hidden": true }));
+    let unfold = json!({ "id": phones, "folded": false });
+    rig.run("group.update", unfold.clone());
+    assert_eq!(folded(&mut rig, &phones), true);
+    rig.run("edit.begin", json!({}));
+    rig.run("group.update", unfold);
+    assert_eq!(folded(&mut rig, &phones), false);
+}
+
+#[test]
 fn AI折疊群組_使用者同意後才折疊並說明改了什麼() {
     let mut rig = Rig::new();
     rig.start(MIXER);
+    rig.add("music", "main");
     let group = rig.group("main");
     let ai = rig.ai();
     let folded = |rig: &mut Rig| rig.state()["groups"][&group]["folded"].clone();

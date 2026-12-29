@@ -534,6 +534,12 @@ impl Core {
         (order, hidden)
     }
 
+    /// 除了總輸出，還看得到其他推桿的群組才能折疊。`with_hidden` 是編輯版面時，隱藏的也看得到。
+    pub fn can_fold(&self, group: &str, with_hidden: bool) -> bool {
+        let (shown, hidden) = self.split_order(group);
+        shown.into_iter().any(|id| id != group) || (with_hidden && !hidden.is_empty())
+    }
+
     /// 選項屬於哪些推桿或群組。屬於系統裝置時，所有對應到同一個裝置的群組都算，包含其他插件的群組。
     pub fn scope_strips(&self, plugin: &str, scope: &Scope) -> Vec<Id> {
         let groups = |matches: &dyn Fn(&GroupLayout) -> bool| {

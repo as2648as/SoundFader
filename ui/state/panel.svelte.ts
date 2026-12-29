@@ -499,6 +499,7 @@ export class Panel {
       absent: group.availability === 'absent',
       hidden: group.hidden,
       folded: this.#isFolded(group),
+      foldable: this.#canFold(group),
       layoutData: this.#layoutData(group),
       channels,
       hasMaster: group.faders.includes(group.id),
@@ -530,9 +531,14 @@ export class Panel {
     }
   }
 
-  #isFolded({ id, folded }: Group): boolean {
+  /** 只有總輸出的群組沒有東西可以收起來。編輯版面時看得到的隱藏推桿也算。 */
+  #canFold = (group: Group) => this.#visibleFaders(group).some(({ master }) => !master)
+
+  /** 不能折疊的固定是折疊後的樣子；存的狀態不變，之後有其他推桿時照著顯示。 */
+  #isFolded(group: Group): boolean {
+    if (!this.#canFold(group)) return true
     const { arrangement } = this.editor
-    return (arrangement?.layout === this.layout.id ? arrangement.folded?.[id] : undefined) ?? folded
+    return (arrangement?.layout === this.layout.id ? arrangement.folded?.[group.id] : undefined) ?? group.folded
   }
 
   #layoutData({ id, layoutData }: Group): Json {
@@ -757,9 +763,10 @@ export class Panel {
   setStyleOption = (key: string, value: OptionValue) =>
     this.updateSettings({ styleOptions: { [this.style.id]: { [key]: value } } })
 
+  /** 不能折疊的群組略過。 */
   setFolded(ids: readonly string[], folded: boolean) {
     const { groups } = this.#data
-    const changed = ids.filter((id) => this.#isFolded(groups[id]) !== folded)
+    const changed = ids.filter((id) => this.#canFold(groups[id]) && this.#isFolded(groups[id]) !== folded)
     // 先套用再送出，展開後才能立刻捲到裡面的推桿
     const next = Object.fromEntries(changed.map((id) => [id, { ...groups[id], folded }]))
     this.#snapshot = { ...this.#data, groups: { ...groups, ...next } }
@@ -768,6 +775,7 @@ export class Panel {
 
   /** 使用者折疊或展開一個群組；排法可以自己決定結果。 */
   toggleFolded(id: string) {
+    if (!this.#canFold(this.#data.groups[id])) return
     if (!this.actOnLayout?.({ kind: 'toggle', id })) this.setFolded([id], !this.#isFolded(this.#data.groups[id]))
   }
 
@@ -927,13 +935,14 @@ export class Panel {
       if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup && this.#folds) {
-      const others = this.#visibleGroups.filter((other) => other.id !== id)
-      const items = [item('action', MENU.fold, t(this.#isFolded(group) ? 'unfoldGroup' : 'foldGroup'), false, true)]
+      const others = this.#visibleGroups.filter((other) => other.id !== id && this.#canFold(other))
+      const items: MenuItem[] = []
+      if (this.#canFold(group)) items.push(item('action', MENU.fold, t(this.#isFolded(group) ? 'unfoldGroup' : 'foldGroup'), false, true))
       if (others.length > 0) {
         const kind = others.every((other) => this.#isFolded(other)) ? 'unfoldAll' : 'foldOthers'
         items.push(item('action', MENU[kind], t(kind), false, true))
       }
-      sections.push({ heading: null, items })
+      if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup) {
       const actions = group.hidden ? [] : (this.layout.actions ?? []).filter(({ scope }) => scope === 'group')

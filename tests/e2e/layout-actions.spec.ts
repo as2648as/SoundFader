@@ -70,6 +70,17 @@ test('排法決定不變_不送出；算不出來時主程式照原本的方式�
   await expect.poll(() => folded(page)).toEqual(['vmic'])
 })
 
+test('點只有總輸出的群組_排法不會收到動作，其他群組不受影響', async ({ page }) => {
+  await page.evaluate(async () => {
+    for (const id of ['f5', 'f6', 'f7', 'f8']) await window.fakeCore.request('fader.update', { id, hidden: true })
+  })
+  await expect(arrow(page, 'win')).toHaveCount(0)
+  const sent = await recordRequests(page)
+  await title(page, 'win').click()
+  await arranged(page)
+  expect(await arranges(sent)).toEqual([])
+})
+
 test('編輯版面時隱藏的群組_不交給排法，仍可以折疊，也沒有排法的動作', async ({ panel, page }) => {
   await panel.startEditing()
   await page.evaluate(() => window.panel.editor.setHidden('win', true))

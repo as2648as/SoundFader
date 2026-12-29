@@ -31,9 +31,9 @@ const chooseFromMenu = async (page: Page, id: string, item: string) => {
 }
 
 /** 找出重疊、超出群組或視窗，以及擠不下的內容。 */
-async function findProblems(page: Page) {
+async function findProblems(page: Page, masterOnly = ['m1', 'ws4', 'ws5']) {
   await arranged(page)
-  return page.evaluate(() => {
+  return page.evaluate((masterOnly) => {
     const problems: string[] = []
     const view = document.querySelector('.view')!
     if (view.scrollWidth > view.clientWidth + 1) problems.push('出現橫向捲軸')
@@ -50,9 +50,11 @@ async function findProblems(page: Page) {
     cards.forEach((element, index) => {
       const box = boxes[index]
       const where = `${element.getAttribute('aria-label')} ${Math.round(box.width)}`
-      const toggle = element.querySelector('[aria-expanded]')!
+      const toggle = element.querySelector('[aria-expanded]')
       const name = element.querySelector('h3')!
-      if (name.getBoundingClientRect().left < toggle.getBoundingClientRect().right - 1) problems.push(`${where}：箭頭蓋到名稱`)
+      // 只有總輸出的群組沒有箭頭
+      if (!toggle && !masterOnly.includes(element.dataset.group!)) problems.push(`${where}：沒有箭頭`)
+      if (toggle && name.getBoundingClientRect().left < toggle.getBoundingClientRect().right - 1) problems.push(`${where}：箭頭蓋到名稱`)
       for (const item of element.querySelectorAll('.group-title *, [data-folded], [data-folded] *')) {
         const inner = item.getBoundingClientRect()
         if (inner.width === 0 || item.closest('[role=slider]') !== null) continue
@@ -64,7 +66,7 @@ async function findProblems(page: Page) {
       if (slider?.ariaOrientation === 'horizontal' && slider.offsetWidth < box.width * 0.3) problems.push(`${where}：推桿太短 ${slider.offsetWidth}`)
     })
     return problems
-  })
+  }, masterOnly)
 }
 
 for (const direction of ['vertical', 'horizontal'] as const) {
@@ -251,9 +253,10 @@ test('沒有應用程式的群組_直向並排，不會一列一組', async ({ p
     }
   })
   await expect(page.locator('.view [data-channel]')).toHaveCount(12)
+  const all = await page.evaluate(() => window.panel.groups.map(({ id }) => id))
   for (const [width, perRow] of [[1180, 7], [620, 3]]) {
     await page.setViewportSize({ width, height: 800 })
-    expect(await findProblems(page)).toEqual([])
+    expect(await findProblems(page, all)).toEqual([])
     const tops = await page.locator('.card').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().top))
     expect(tops.filter((top) => top === tops[0])).toHaveLength(perRow)
   }

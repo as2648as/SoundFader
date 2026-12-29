@@ -21,6 +21,7 @@ export interface Wanted {
     id: string
     hidden: boolean
     folded: boolean
+    foldable: boolean
     faders: Fader[]
     data: Json
   }[]
@@ -133,7 +134,7 @@ export class OverviewLayout {
           options,
           groups: groups
             .filter(({ hidden }) => hidden === isHidden)
-            .map(({ id, folded, faders, data }) => ({ id, folded, faders, data: plugin === chosen ? data : null })),
+            .map(({ id, folded, foldable, faders, data }) => ({ id, folded, foldable, faders, data: plugin === chosen ? data : null })),
           shared: plugin === chosen && !isHidden ? saved : null,
           pads: plugin === chosen && !isHidden ? pads : null,
         },

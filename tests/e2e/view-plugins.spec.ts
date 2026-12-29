@@ -196,6 +196,24 @@ test.describe('零件', () => {
     await expect.poll(async () => (await holder(page).getByRole('slider').first().boundingBox())!.height).toBe(120)
   })
 
+  test('只有總輸出的輸出_零件沒有箭頭，排法看得出不能折疊，折疊它也沒有作用', async ({ page }) => {
+    await openWithViews(page, withPart('group', "{ id: 'dac', framed: true }"))
+    const state = async () => {
+      const { folded, foldable } = (await read(page, 'groups')).find(({ id }) => id === 'dac')!
+      return [folded, foldable]
+    }
+    expect(await state()).toEqual([false, true])
+    await page.evaluate(async () => {
+      for (const id of ['f1', 'f2', 'f3', 'f4']) await window.fakeCore.request('fader.update', { id, hidden: true })
+    })
+    await expect(holder(page).locator('[data-channel]')).toHaveCount(1)
+    await expect(holder(page).locator('[aria-expanded]')).toHaveCount(0)
+    await page.evaluate(() => window.viewHost.fold('dac', false))
+    await holder(page).getByRole('heading').click()
+    expect(await state()).toEqual([true, false])
+    expect(await page.evaluate(async () => (await window.fakeCore.request('state.get', {})).groups.dac.folded)).toBe(false)
+  })
+
   test('title_名稱與折疊，只要選項時沒有名稱', async ({ page }) => {
     await openWithViews(page, withPart('title', "{ id: 'dac' }"))
     await holder(page).getByRole('heading', { name: 'Topping DAC' }).click()

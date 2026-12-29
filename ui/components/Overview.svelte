@@ -61,6 +61,7 @@
         id: group.id,
         hidden: group.hidden,
         folded: group.folded,
+        foldable: group.foldable,
         faders: steadyFaders(group),
         data: group.layoutData,
       })),
@@ -145,7 +146,7 @@
       plugin.id,
       moving,
       panel.layoutShared,
-      panel.groups.map(({ id, folded, hidden, layoutData }) => [id, folded, hidden, layoutData]),
+      panel.groups.map(({ id, folded, foldable, hidden, layoutData }) => [id, folded, foldable, hidden, layoutData]),
     ]),
   )
   /** 其他會影響排列的內容。轉成文字比較，音量改變時就不會重新排列。 */

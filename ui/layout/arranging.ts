@@ -113,7 +113,7 @@ export function prepare(
     ...group,
     shown: picked[group.id] ?? defaultShown(group),
     forms: formsOf(contents.get(group.id)!),
-    ...(group.folded && { openForms: formsOf(contentOf(group.id, undefined, false)) }),
+    ...(group.folded && { openForms: formsOf(contentOf(group.id, undefined, !group.foldable)) }),
   }))
   return { input: { ...rest, groups: complete }, picked, problems, contents }
 }
@@ -247,8 +247,10 @@ export function runChange(plugin: LayoutPlugin, input: Input, action: Action): C
     if (!ids.includes(id)) throw new Error(`沒有 ${id}`)
     if (typeof value !== 'boolean') throw new Error(`${id} 的 folded 要是 true 或 false`)
   }
+  const accepted = Object.entries(folded ?? {}).filter(([id]) => input.groups.find((group) => group.id === id)!.foldable)
+  const change = { data, shared, order, folded: accepted.length > 0 ? Object.fromEntries(accepted) : undefined }
   // 沒寫的欄位與 undefined 在存檔後都會不見，先去掉才和重新開啟後相同
-  return JSON.parse(JSON.stringify({ data, shared, order, folded })) as Change
+  return JSON.parse(JSON.stringify(change)) as Change
 }
 
 /** 整個排法共用的內容能不能存檔；不行時拋出原因。 */

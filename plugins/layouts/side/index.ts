@@ -27,7 +27,7 @@ const NOTES: Record<'left' | 'right' | 'top', Text> = {
   },
 }
 
-/** 收合側欄：折疊的群組在側邊排成一欄，展開的填滿其餘的空間。全部折疊時仍留在側欄，其餘的空間說明怎麼展開。 */
+/** 收合側欄：折疊的群組在側邊排成一欄，展開的填滿其餘的空間。全部折疊時仍留在側欄，其餘的空間說明怎麼展開；沒有可以展開的群組時不說明。 */
 export const side: LayoutPlugin = {
   api: 1,
   id: 'side',
@@ -62,7 +62,8 @@ export const side: LayoutPlugin = {
     }
     const { boxes, rest, at } = placeBeside(input, aside)
     const height = bottomOf(boxes)
-    if (aside.length < groups.length || rest.height < NOTE_HEIGHT) return { height, boxes }
+    const canOpen = aside.some(({ foldable }) => foldable)
+    if (aside.length < groups.length || !canOpen || rest.height < NOTE_HEIGHT) return { height, boxes }
     // 說明放在看得到的高度內，側欄比畫面高時也一樣
     return { height: Math.max(height, area.height), boxes, note: { text: NOTES[at], ...rest } }
   },

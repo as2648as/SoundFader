@@ -81,6 +81,7 @@ impl Api {
     pub(super) fn end_editing(&mut self, connection: ConnectionId) {
         if self.is_editing(connection) {
             self.editing = None;
+            self.state.editing = false;
         }
     }
 

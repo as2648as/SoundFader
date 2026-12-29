@@ -71,7 +71,12 @@ for (const direction of ['vertical', 'horizontal'] as const) {
         expect(await findProblems(page), `${width} 折疊 ${folded}`).toEqual([])
         const covered = await page.locator('.card').evaluateAll((cards) =>
           cards
-            .filter((one) => one.querySelector('h3')!.getBoundingClientRect().left < one.querySelector('[aria-expanded]')!.getBoundingClientRect().right - 1)
+            .filter((one) => {
+              const arrow = one.querySelector('[aria-expanded]')
+              // 只有總輸出的群組沒有箭頭
+              if (!arrow) return !['m1', 'ws4', 'ws5'].includes((one as HTMLElement).dataset.group!)
+              return one.querySelector('h3')!.getBoundingClientRect().left < arrow.getBoundingClientRect().right - 1
+            })
             .map((one) => one.getAttribute('aria-label')),
         )
         expect(covered, `${width} 折疊 ${folded}`).toEqual([])

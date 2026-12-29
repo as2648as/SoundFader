@@ -564,6 +564,7 @@ fn 存檔有不認得的排法_原樣保留() {
 fn 舊的版面檔沒有排法的內容_其他內容不變_之後存的重新開啟後維持() {
     let mut rig = Rig::new();
     rig.start(MIXER);
+    rig.add("music", "main");
     let main = rig.group("main");
     rig.run("group.update", json!({ "id": main, "folded": true }));
     let old = serde_json::to_value(rig.api.layout()).unwrap();

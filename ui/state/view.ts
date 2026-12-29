@@ -57,8 +57,10 @@ export interface GroupView {
   /** 裝置停止或已移除。 */
   absent: boolean
   hidden: boolean
-  /** 總覽只顯示名稱與總推桿。 */
+  /** 總覽只顯示名稱與總推桿；沒有其他推桿的群組一直是這樣。 */
   folded: boolean
+  /** 除了總輸出還有其他推桿，才能折疊與展開。 */
+  foldable: boolean
   /** 目前的排法替它存的內容；拖曳時是還沒存檔的。 */
   layoutData: Json
   channels: ChannelView[]

@@ -22,6 +22,7 @@ const sizes = (min: number, natural: [number, number], max: [number, number]): S
 const group = (id: string, { width = 200, height = 200, folded = false } = {}): Group => ({
   id,
   folded,
+  foldable: true,
   shown: [],
   faders: Array.from({ length: Math.round((height - 58) / 46) }, (_, index) => ({
     id: `${id}-${index}`,
@@ -261,6 +262,12 @@ test('收合側欄的群組比畫面高_說明仍在一開始看得到的高度�
   const { height, note } = arrange(side, groups, { area: { width: 700, height: 450 } })
   expect(note).toMatchObject({ y: 0, height: 450 })
   expect(height).toBe(1070)
+})
+
+test('收合側欄只剩不能展開的群組_仍在側欄，不顯示說明也不增加整體高度', () => {
+  const fixed = [shut('a'), shut('b')].map((one) => ({ ...one, foldable: false }))
+  expect(arrange(side, fixed)).toEqual({ height: 170, boxes: arrange(side, [shut('a'), shut('b')]).boxes })
+  expect(arrange(side, [...fixed, shut('c')]).note).toMatchObject({ x: 240, height: 650 })
 })
 
 test('收合側欄的說明_四種語言都有', () => {

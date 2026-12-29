@@ -156,8 +156,10 @@ export interface SelectInput extends Pick<Input, 'options' | 'shared'> {
 
 export interface Group {
   id: string
-  /** 使用者折疊了這個群組。 */
+  /** 使用者折疊了這個群組。不能折疊的固定是 true。 */
   folded: boolean
+  /** 能不能折疊與展開：除了總輸出，還有其他推桿，包含編輯版面時看得到的隱藏推桿。 */
+  foldable: boolean
   /** 依畫面順序，包含總輸出。折疊時仍列出全部，不含使用者隱藏的。 */
   faders: Fader[]
   /** 目前顯示哪些推桿：`select` 挑選的，沒有挑選時是預設的。 */
@@ -166,7 +168,7 @@ export interface Group {
   forms: Partial<Record<Form, Sizes>>
   /**
    * 展開並顯示全部推桿時的大小，用來預留位置；高度是估計值，沒有 `line`。
-   * 折疊的群組才有，展開的看 `forms`。
+   * 折疊的群組才有，展開的看 `forms`。不能展開的和 `forms` 相同。
    */
   openForms?: Partial<Record<Form, Sizes>>
   /** 這個插件上次替它存的內容；看不懂時要自行補上合理的結果。 */
@@ -236,7 +238,7 @@ export type Action =
   | { kind: 'step'; id: string; dx: -1 | 0 | 1; dy: -1 | 0 | 1; resize: boolean }
   | { kind: 'direction'; id: string; direction: Direction }
   | { kind: 'reset' }
-  /** 使用者要折疊或展開這個群組；目前的狀態見 `folded`。 */
+  /** 使用者要折疊或展開這個群組；目前的狀態見 `folded`。不能折疊的群組不會收到。 */
   | { kind: 'toggle'; id: string }
   /** 排法自己的動作；`group` 範圍的才有 `id`。 */
   | { kind: 'action'; key: string; id?: string }
@@ -248,6 +250,6 @@ export interface Change {
   shared?: Json | null
   /** 要換順序時才給，必須是同一批群組。 */
   order?: string[]
-  /** 只列要折疊或展開的群組；要宣告 `edit.toggle` 才能用。 */
+  /** 只列要折疊或展開的群組；要宣告 `edit.toggle` 才能用。不能折疊的會略過。 */
   folded?: Record<string, boolean>
 }

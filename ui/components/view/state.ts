@@ -25,6 +25,7 @@ const groupOf = (group: GroupView): GroupState => ({
   icon: iconOf(group.icon),
   source: group.source,
   folded: group.folded,
+  foldable: group.foldable,
   hidden: group.hidden,
   offline: !group.online || group.absent,
   faders: group.channels.map(({ id }) => id),

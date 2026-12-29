@@ -23,6 +23,7 @@ const group = (id: string, { count = 4, folded = false, data = null as unknown }
   return {
     id,
     folded,
+    foldable: true,
     data: data as Group['data'],
     faders: Array.from({ length: count }, (_, index) => ({
       id: `${id}-${index}`,

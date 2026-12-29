@@ -52,7 +52,9 @@ function group(index: number, count: number, folded: boolean): Unsized['groups']
     missing: order % 7 === 4 ? ('removed' as const) : null,
     hidden: false,
   }))
-  return { id: `g${index}`, folded, faders: fadersOf({ absent: false, channels }), data: null }
+  // 只有總輸出的不能展開
+  const foldable = count > 1
+  return { id: `g${index}`, folded: folded || !foldable, foldable, faders: fadersOf({ absent: false, channels }), data: null }
 }
 
 const isMasterOnly = ({ folded, faders, shown }: Pick<Group, 'folded' | 'faders' | 'shown'>) =>
@@ -84,7 +86,7 @@ export function sized(plugin: LayoutPlugin, input: Unsized): Input {
 export const selectInputOf = ({ options, shared, groups }: Unsized): SelectInput => ({
   options,
   shared,
-  groups: groups.map(({ id, folded, faders, data }) => ({ id, folded, faders, data })),
+  groups: groups.map(({ id, folded, foldable, faders, data }) => ({ id, folded, foldable, faders, data })),
 })
 
 /** 選項的每一種組合；數字用兩端與預設值。沒有列出來的選項用預設值，不必再各試一次。 */
@@ -159,8 +161,8 @@ export function actionsFor(plugin: LayoutPlugin, input: Input): Action[] {
   const actions: Action[] = edit.reset ? [{ kind: 'reset' }] : []
   const keysOf = (wanted: ActionItem['scope']) => own.filter(({ scope }) => scope === wanted).map(({ key }) => key)
   for (const key of keysOf('overview')) actions.push({ kind: 'action', key })
-  for (const { id } of groups) {
-    if (edit.toggle) actions.push({ kind: 'toggle', id })
+  for (const { id, foldable } of groups) {
+    if (edit.toggle && foldable) actions.push({ kind: 'toggle', id })
     for (const key of keysOf('group')) actions.push({ kind: 'action', key, id })
     if (edit.move === 'free') {
       for (const [x, y] of [[0, 0], [area.width / 2, 130], [-500, -500], [9000, 9000]]) actions.push({ kind: 'move', id, x, y })

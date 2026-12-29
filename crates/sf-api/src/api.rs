@@ -351,6 +351,8 @@ impl Api {
             state: State {
                 core,
                 settings: files.settings.settings,
+                editing: false,
+                skipped: false,
             },
             plugins: plugins
                 .into_iter()
@@ -751,9 +753,8 @@ impl Api {
                         alias: None,
                     };
                     let change = Change::Ops(vec![op]);
-                    let message = self.propose(connection, &client, change, time)?;
                     return Ok(Answer::Now(
-                        json!({ "status": "pending", "message": message }),
+                        self.propose(connection, &client, change, time)?,
                     ));
                 }
                 (Level::Control, _) => {}
@@ -899,8 +900,7 @@ impl Api {
                     if self.access_of(client) != Some(AccessLevel::Ask) {
                         return Err(ApiError::new(ErrorCode::Denied, "這個連線不能改版面"));
                     }
-                    let message = self.propose(connection, client, Change::Ops(ops), time)?;
-                    json!({ "status": "pending", "message": message })
+                    self.propose(connection, client, Change::Ops(ops), time)?
                 } else {
                     let undo = self.apply_batch(client.name(), by, &ops, time)?;
                     json!({ "status": "applied", "undo": undo })
@@ -973,6 +973,7 @@ impl Api {
             }
             Operation::EditBegin {} => {
                 self.editing = Some(Editing::new(connection));
+                self.state.editing = true;
                 json!({})
             }
             Operation::EditEnd {} => {

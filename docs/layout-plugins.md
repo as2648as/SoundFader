@@ -192,7 +192,7 @@ look: ({ direction, height }) => ({
 | `rows` | 橫向推桿，一支一列 | 全部 |
 | `line` | 名稱與總輸出縮成窄的一格，適合放在側欄 | 折疊後只顯示總輸出的 |
 
-`folded` 是使用者折疊的群組。有沒有折疊由主程式記住，換排法時不變；折疊後用哪一種 `form` 由排法決定。沒有挑選推桿時，折疊的群組只顯示總輸出，用 `strips` 或 `rows` 時也只畫一支。
+`folded` 是使用者折疊的群組。沒有來源推桿、只有總輸出的群組不能折疊與展開，`foldable` 是 false，`folded` 固定是 true，所以排法不用另外處理。有沒有折疊由主程式記住，換排法時不變；折疊後用哪一種 `form` 由排法決定。沒有挑選推桿時，折疊的群組只顯示總輸出，用 `strips` 或 `rows` 時也只畫一支。
 
 不是每個群組都有 `line`，使用前先確認 `forms.line` 存在。
 
@@ -217,6 +217,7 @@ look: ({ direction, height }) => ({
 const { natural } = (group.openForms ?? group.forms)[form]
 ```
 
+- 不能展開的群組 (`foldable` 是 false) 和 `forms` 相同。
 - 高度一直是估計值，因為沒有畫出來。
 - 沒有 `line`。
 - 排法用 `select` 在展開時少顯示幾支推桿的話，實際的大小會比較小。
@@ -287,7 +288,7 @@ sections: [{ id: 'live', title: { en: 'Live', 'zh-TW': '直播' }, x: 0, y: 0, w
 
 ### 說明文字
 
-排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如內建的「收合側欄」 (`plugins/layouts/side/index.ts`) 把折疊的群組都放在左側，沒有展開的群組時，右邊是空的：
+排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如內建的「收合側欄」 (`plugins/layouts/side/index.ts`) 把折疊的群組都放在左側，沒有展開的群組時，右邊是空的。沒有任何群組的 `foldable` 是 true 時，點了也不會展開，就不要寫：
 
 ```js
 note: { text: { en: 'Click a group on the left to open it here', 'zh-TW': '點左側的群組，展開到這裡' }, x: 240, y: 0, width: 460, height: 650 }

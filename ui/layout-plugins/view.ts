@@ -79,6 +79,8 @@ export interface GroupState {
   /** 提供這個輸出的插件。 */
   readonly source: { readonly id: string; readonly name: string }
   readonly folded: boolean
+  /** 能不能折疊與展開。只有總輸出的不能，`folded` 固定是 true，`fold` 也沒有作用。 */
+  readonly foldable: boolean
   /** 使用者隱藏了；只有編輯版面時會列出。 */
   readonly hidden: boolean
   /** 裝置停止、已移除，或插件沒有連線。 */

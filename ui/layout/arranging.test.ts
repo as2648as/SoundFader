@@ -9,7 +9,7 @@ const sizes: Sizes = {
   natural: { width: 200, height: 100 },
   max: { width: 400, height: 300 },
 }
-const group = (id: string) => ({ id, folded: false, faders: [], shown: [], forms: { strips: sizes, rows: sizes }, data: null })
+const group = (id: string) => ({ id, folded: false, foldable: true, faders: [], shown: [], forms: { strips: sizes, rows: sizes }, data: null })
 const input: Input = {
   area: { width: 500, height: 300 },
   gap: 10,
@@ -99,7 +99,7 @@ test.each<[string, unknown, RegExp]>([
 
 test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折疊的不附', () => {
   const faders = ['x', 'y', 'm'].map((id) => ({ id, master: id === 'm' }) as Fader)
-  const groups = [true, false].map((folded) => ({ id: folded ? 'shut' : 'open', folded, faders, data: null }))
+  const groups = [true, false].map((folded) => ({ id: folded ? 'shut' : 'open', folded, foldable: true, faders, data: null }))
   const strip: StripSize = (situation) => barSize({ ...situation, master: false, iconOnly: false })
   const master: StripSize = (situation) => barSize({ ...situation, master: true, iconOnly: false })
   const { input: prepared } = prepare(plugin(good), { ...input, groups }, (_id, _picked, folded) => ({
@@ -117,7 +117,7 @@ test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折�
 
 test('挑選推桿_不正確的群組用預設的並列出原因，其他群組照用', () => {
   const faders = ['x', 'y'].map((id) => ({ id }) as Fader)
-  const groups = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, folded: false, faders, data: null }))
+  const groups = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id, folded: false, foldable: true, faders, data: null }))
   const input: SelectInput = { options: {}, shared: null, groups }
   const run = (select: () => unknown) => runSelect({ ...plugin(good), select: select as LayoutPlugin['select'] }, input)
   const { picked, problems } = run(() => ({ a: ['y', 'x'], b: [], c: ['x', 'x'], d: ['z'], e: 'x', f: ['x'] }))
@@ -153,10 +153,15 @@ test.each<[string, unknown, RegExp]>([
   expect(() => runChange(plugin(good, change), input, { kind: 'reset' })).toThrow(reason)
 })
 
-test('自行處理折疊_只能改看得到的群組，要是開或關', () => {
+test('自行處理折疊_只能改看得到的群組，要是開或關；不能折疊的略過', () => {
   const run = (folded: unknown) =>
     runChange({ ...plugin(good, { folded }), edit: { toggle: true } }, input, { kind: 'toggle', id: 'a' })
   expect(run({ a: true, b: false })).toHaveProperty('folded', { a: true, b: false })
+  const [a, b] = input.groups
+  const fixed = { ...input, groups: [{ ...a, foldable: false }, b] }
+  const change = (folded: object) => runChange({ ...plugin(good, { folded }), edit: { toggle: true } }, fixed, { kind: 'reset' })
+  expect(change({ a: false, b: true })).toHaveProperty('folded', { b: true })
+  expect(change({ a: false })).not.toHaveProperty('folded')
   expect(() => run({ c: true })).toThrow(/沒有 c/)
   expect(() => run({ a: 1 })).toThrow(/true 或 false/)
 })
