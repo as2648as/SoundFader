@@ -28,9 +28,9 @@ for (const direction of ['vertical', 'horizontal'] as const) {
   for (const style of ['inside', 'knob']) {
     // 最小的視窗側欄在上面，四組放完後下面剩不到兩行
     for (const [width, height, text] of [
-      [1180, 800, '點左側的群組，展開到這裡'],
-      [620, 428, '點左側的群組，展開到這裡'],
-      [400, 700, '點上方的群組，展開到這裡'],
+      [1180, 800, '點左側的輸出，展開到這裡'],
+      [620, 428, '點左側的輸出，展開到這裡'],
+      [400, 700, '點上方的輸出，展開到這裡'],
       [400, 428, null],
     ] as const) {
       test(`${width}×${height} ${direction} ${style}_逐一折疊時已在側欄的不動，全部折疊才出現說明，展開後消失`, async ({ page }) => {
@@ -113,7 +113,7 @@ for (const [width, height] of [[1180, 800], [620, 428], [400, 428]] as const) {
     const { layout, layoutOptions } = (await panel.core()).settings
     expect([layout, layoutOptions['soundfader.layouts/side']]).toEqual(['soundfader.layouts/side', { direction: 'vertical', side: 'right' }])
     // 視窗太窄時側欄在上面，左右沒有差別
-    if (width > 400) await expect(note(page)).toHaveText('點右側的群組，展開到這裡')
+    if (width > 400) await expect(note(page)).toHaveText('點右側的輸出，展開到這裡')
     expect(await findProblems(page)).toEqual([])
   })
 }

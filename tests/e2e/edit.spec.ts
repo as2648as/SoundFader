@@ -196,11 +196,11 @@ test.describe('推桿與總推桿', () => {
     test(`${view} 隱藏群組_排在最後並可重新顯示`, async ({ panel, page }) => {
       await page.evaluate((v) => window.useView(v), view)
       await panel.editChannel('dac')
-      await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示這個群組' }).uncheck()
-      await expect(page.getByText('這個群組已隱藏')).toBeVisible()
+      await panel.inspector().getByRole('checkbox', { name: '在主畫面顯示這個輸出' }).uncheck()
+      await expect(page.getByText('這個輸出已隱藏')).toBeVisible()
       expect((await panel.core()).groupOrder.at(-1)).toBe('dac')
       await page.getByRole('main').getByRole('button', { name: '重新顯示' }).click()
-      await expect(page.getByText('這個群組已隱藏')).toHaveCount(0)
+      await expect(page.getByText('這個輸出已隱藏')).toHaveCount(0)
       expect((await panel.core()).groupOrder[0]).toBe('dac')
     })
   }

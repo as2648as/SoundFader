@@ -99,7 +99,7 @@
   const SUMMARY: Choices<SummaryPlace> = [
     { value: 'off', label: '不顯示' },
     { value: 'lamp', label: '指示燈旁' },
-    { value: 'group', label: '群組標題' },
+    { value: 'group', label: '輸出標題' },
   ]
   const ACCENTS = ['#35e0c2', '#58a6ff', '#a78bfa', '#ff7ad9', '#ffb454', '#8fd14f']
 
@@ -163,7 +163,7 @@
     {@render choice('語言', LANGUAGES, settings.language, (language) => panel.updateSettings({ language }))}
     {@render choice('推桿樣式', styles, panel.style.id, panel.chooseStyle)}
     <StyleOptions style={panel.style} options={panel.styleOptionsOf(panel.style)} onoption={panel.setStyleOption} />
-    {@render choice('推桿標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
+    {@render choice('標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     {@render choice('Hz 與延遲', SUMMARY, settings.summaries.matrix ?? 'off', (to) => panel.updateSettings({ summaries: { matrix: to } }))}
     <SwitchRow

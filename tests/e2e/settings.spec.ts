@@ -194,7 +194,7 @@ test.describe('插件', () => {
     await expect(items).toHaveText([/麥克風\s*Topping DAC/])
     await page.getByRole('tab', { name: 'Windows' }).click()
     // 同一個程式在三個裝置都有，只列一次
-    await expect(items).toHaveText([/耳機\s*群組/, /Steam\s*喇叭、耳機、VBMatrix In 1/, /OBS\s*喇叭/])
+    await expect(items).toHaveText([/耳機\s*輸出/, /Steam\s*喇叭、耳機、VBMatrix In 1/, /OBS\s*喇叭/])
     await page.getByRole('button', { name: '重新顯示 Steam' }).click()
     await page.getByRole('button', { name: '重新顯示 耳機' }).click()
     await expect(items).toHaveCount(1)
@@ -384,7 +384,7 @@ test.describe('插件', () => {
     await page.getByRole('button', { name: '指示燈旁' }).click()
     // 接在自己的插件後面，不是全部的最後
     await expect(footer).toHaveText(/Matrix\s*48 kHz · 1\.3 ms\s*Windows/)
-    await page.getByRole('button', { name: '群組標題' }).click()
+    await page.getByRole('button', { name: '輸出標題' }).click()
     await expect(footer).not.toContainText('48 kHz')
     await page.keyboard.press('Escape')
     await page.evaluate(() => window.useView('overview'))

@@ -59,7 +59,7 @@ test('關閉選項_展開的群組離開側欄；在面板打開後列回來', a
 test('點側欄那一格或主要區域的標題_都能收合；用鍵盤從側欄收合與展開時焦點留在同一個箭頭', async ({ page }) => {
   await useSide(page)
   await foldAll(page)
-  const arrow = page.getByRole('button', { name: /^螢幕：(展開|折疊)群組 \(/ })
+  const arrow = page.getByRole('button', { name: /^螢幕：(展開|收合)輸出 \(/ })
   await expect(arrow).toHaveAttribute('aria-expanded', 'false')
   await arrow.press('Enter')
   await expect(copy(page, 'win')).toBeVisible()
@@ -120,8 +120,8 @@ test('從訊息跳到推桿_捲到主要區域裡的那一支；在側欄那一�
   await expect(panel.channel('ai')).toBeInViewport({ ratio: 1 })
   await expect(copy(page, 'vmic')).toBeVisible()
   await copy(page, 'vmic').getByRole('heading').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: '折疊群組' })).toBeVisible()
-  await page.getByRole('menuitem', { name: '折疊群組' }).click()
+  await expect(page.getByRole('menuitem', { name: '收合輸出' })).toBeVisible()
+  await page.getByRole('menuitem', { name: '收合輸出' }).click()
   await expect(copy(page, 'vmic')).toHaveCount(0)
 })
 

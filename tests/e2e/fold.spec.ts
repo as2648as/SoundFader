@@ -96,7 +96,7 @@ test('全部折疊時切換方向_每個總輸出都跟著改', async ({ page })
 
 test('用鍵盤操作箭頭_切換折疊，焦點留在箭頭', async ({ page }) => {
   await arrow(page, 'win').press('Enter')
-  await expect(arrow(page, 'win')).toHaveAccessibleName('螢幕：展開群組 (4 支推桿)')
+  await expect(arrow(page, 'win')).toHaveAccessibleName('螢幕：展開輸出 (4 支推桿)')
   await expect(arrow(page, 'win')).toBeFocused()
   await arrow(page, 'win').press('Space')
   await expect(arrow(page, 'win')).toHaveAttribute('aria-expanded', 'true')
@@ -157,17 +157,17 @@ test('折疊再展開_所有群組回到原本的位置與大小', async ({ page
 
 test('右鍵選單折疊其他群組_只留目前的展開；其他都折疊後改成展開全部', async ({ page }) => {
   await fold(page, 'win')
-  await chooseFromMenu(page, 'win', '折疊其他群組')
+  await chooseFromMenu(page, 'win', '收合其他輸出')
   await expect.poll(() => foldedGroups(page)).toEqual(['dac', 'vmic', 'phone'])
 
   await title(page, 'win').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: '折疊其他群組' })).toHaveCount(0)
-  await page.getByRole('menuitem', { name: '折疊群組' }).click()
+  await expect(page.getByRole('menuitem', { name: '收合其他輸出' })).toHaveCount(0)
+  await page.getByRole('menuitem', { name: '收合輸出' }).click()
   await expect.poll(() => foldedGroups(page)).toEqual(['dac', 'win', 'vmic', 'phone'])
 
   await title(page, 'dac').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: '展開群組' })).toBeVisible()
-  await page.getByRole('menuitem', { name: '展開全部群組' }).click()
+  await expect(page.getByRole('menuitem', { name: '展開輸出' })).toBeVisible()
+  await page.getByRole('menuitem', { name: '展開全部輸出' }).click()
   await expect.poll(() => foldedGroups(page)).toEqual([])
 })
 
@@ -176,7 +176,7 @@ test('單一輸出_仍顯示全部推桿，選單沒有折疊；切回總覽維�
   await page.evaluate(() => window.useView('single'))
   await expect(page.locator('.view [data-channel]')).toHaveCount(5)
   await panel.channel('dac').locator('[data-title-text]').click({ button: 'right' })
-  await expect(page.getByRole('menuitemcheckbox', { name: /隱藏群組/ })).toBeVisible()
+  await expect(page.getByRole('menuitemcheckbox', { name: /隱藏輸出/ })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /折疊|展開/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.evaluate(() => window.useView('overview'))

@@ -46,7 +46,7 @@ test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒�
   const layouts = await openLayouts(app.page)
   await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格'])
   await expect(layouts.nth(1)).toHaveAttribute('aria-pressed', 'true')
-  await expect(app.page.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(app.page.getByRole('group', { name: '每列幾個輸出' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
   expect(app.errors).toEqual([])
 })
 
@@ -90,7 +90,7 @@ test('收合側欄_重新開啟後保留選擇、側欄位置與折疊，說明�
   await app.page.getByRole('group', { name: '側欄位置' }).getByRole('button', { name: '右側' }).click()
   await app.page.keyboard.press('Escape')
   for (const title of await app.page.locator('.card h3').all()) await title.click()
-  const note = (page: Page) => page.getByText('點右側的群組，展開到這裡')
+  const note = (page: Page) => page.getByText('點右側的輸出，展開到這裡')
   await expect(note(app.page)).toBeVisible()
   const before = await lefts(app.page)
   expect(before).toHaveLength(1)

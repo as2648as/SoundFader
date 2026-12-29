@@ -265,18 +265,18 @@ test('收合側欄全部折疊_仍在側欄排成一欄，其餘空間說明點�
     [0, 90, 230, 80],
     [0, 180, 230, 80],
   ])
-  expect(left.note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點左側的群組，展開到這裡' }), x: 240, y: 0, width: 460, height: 650 })
+  expect(left.note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點左側的輸出，展開到這裡' }), x: 240, y: 0, width: 460, height: 650 })
   expect(left.height).toBe(650)
   const right = { options: { side: 'right' } }
   expect(places(side, groups, right).map(([x]) => x)).toEqual([470, 470, 470])
-  expect(arrange(side, groups, right).note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點右側的群組，展開到這裡' }), x: 0, y: 0, width: 460, height: 650 })
+  expect(arrange(side, groups, right).note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點右側的輸出，展開到這裡' }), x: 0, y: 0, width: 460, height: 650 })
 })
 
 test('收合側欄只有一組而且視窗太窄_折疊後在上面，說明在下面', () => {
   const change = { area: { width: 500, height: 650 }, options: { side: 'right' } }
   expect(places(side, [shut('a')], change)).toEqual([[0, 0, 245, 80]])
   const { height, note } = arrange(side, [shut('a')], change)
-  expect(note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點上方的群組，展開到這裡' }), x: 0, y: 90, width: 500, height: 560 })
+  expect(note).toEqual({ text: expect.objectContaining({ 'zh-TW': '點上方的輸出，展開到這裡' }), x: 0, y: 90, width: 500, height: 560 })
   expect(height).toBe(650)
 })
 

@@ -50,7 +50,7 @@ test('點標題、鍵盤與選單折疊_都由排法決定，一次送出', asyn
   await expect.poll(() => folded(page)).toEqual(['win', 'vmic', 'phone'])
   await expect(card(page, 'dac').locator('[data-channel]')).toHaveCount(5)
   await title(page, 'win').click({ button: 'right' })
-  await page.getByRole('menuitem', { name: '展開群組' }).click()
+  await page.getByRole('menuitem', { name: '展開輸出' }).click()
   await expect.poll(() => folded(page)).toEqual(['dac', 'vmic', 'phone'])
   expect(await arranges(sent)).toEqual([
     { layout: 'soundfader.layouts/test-hooks', data: {}, folded: { dac: true, win: true, vmic: true, phone: true } },

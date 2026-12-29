@@ -51,11 +51,11 @@ test('右鍵選單_沒有自己的收合與展開；收合其他與全部展開�
   const sent = await recordRequests(page)
   await title(page, 'phone').click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: /^(折疊|展開)群組$/ })).toHaveCount(0)
-  await expect(page.getByRole('menuitemcheckbox', { name: /隱藏群組/ })).toBeVisible()
-  await page.getByRole('menuitem', { name: '折疊其他群組' }).click()
+  await expect(page.getByRole('menuitemcheckbox', { name: /隱藏輸出/ })).toBeVisible()
+  await page.getByRole('menuitem', { name: '收合其他輸出' }).click()
   await expect.poll(() => savedFolds(page)).toEqual(['dac', 'win', 'vmic'])
   await title(page, 'dac').click({ button: 'right' })
-  await page.getByRole('menuitem', { name: '展開全部群組' }).click()
+  await page.getByRole('menuitem', { name: '展開全部輸出' }).click()
   await expect.poll(() => savedFolds(page)).toEqual([])
   const changed = (await sent.jsonValue()).filter(({ method }) => method === 'group.update').map(({ params }) => (params as { id: string }).id)
   expect(changed).toEqual(['dac', 'win', 'vmic', 'dac', 'win', 'vmic'])
@@ -69,7 +69,7 @@ test('只剩一個群組有來源推桿_選單沒有收合其他與全部展開'
     }
   })
   await title(page, 'dac').click({ button: 'right' })
-  await expect(page.getByRole('menuitem', { name: '折疊群組' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: '收合輸出' })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: /其他群組|全部群組/ })).toHaveCount(0)
 })
 

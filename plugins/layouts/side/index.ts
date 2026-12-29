@@ -8,22 +8,22 @@ const NOTE_HEIGHT = 42
 
 const NOTES: Record<'left' | 'right' | 'top', Text> = {
   left: {
-    en: 'Click a group on the left to expand it here',
-    'zh-TW': '點左側的群組，展開到這裡',
-    'zh-CN': '点左侧的群组，展开到这里',
-    ja: '左のグループをクリックすると、ここに展開します',
+    en: 'Click an output on the left to expand it here',
+    'zh-TW': '點左側的輸出，展開到這裡',
+    'zh-CN': '点左侧的输出，展开到这里',
+    ja: '左の出力をクリックすると、ここに展開します',
   },
   right: {
-    en: 'Click a group on the right to expand it here',
-    'zh-TW': '點右側的群組，展開到這裡',
-    'zh-CN': '点右侧的群组，展开到这里',
-    ja: '右のグループをクリックすると、ここに展開します',
+    en: 'Click an output on the right to expand it here',
+    'zh-TW': '點右側的輸出，展開到這裡',
+    'zh-CN': '点右侧的输出，展开到这里',
+    ja: '右の出力をクリックすると、ここに展開します',
   },
   top: {
-    en: 'Click a group above to expand it here',
-    'zh-TW': '點上方的群組，展開到這裡',
-    'zh-CN': '点上方的群组，展开到这里',
-    ja: '上のグループをクリックすると、ここに展開します',
+    en: 'Click an output above to expand it here',
+    'zh-TW': '點上方的輸出，展開到這裡',
+    'zh-CN': '点上方的输出，展开到这里',
+    ja: '上の出力をクリックすると、ここに展開します',
   },
 }
 
@@ -50,7 +50,7 @@ export const side: LayoutPlugin = {
     {
       key: 'keepOpen',
       label: {
-        en: 'Keep expanded groups in the sidebar',
+        en: 'Keep expanded outputs in the sidebar',
         'zh-TW': '展開時保留在側欄',
         'zh-CN': '展开时保留在侧栏',
         ja: '展開してもサイドに残す',

@@ -317,17 +317,17 @@ test.describe('右鍵選單', () => {
 
   test('在分頁按右鍵_可以隱藏群組', async ({ page }) => {
     await page.getByRole('tab', { name: '螢幕' }).click({ button: 'right' })
-    await page.getByRole('menuitemcheckbox', { name: '隱藏群組' }).click()
+    await page.getByRole('menuitemcheckbox', { name: '隱藏輸出' }).click()
     await expect(page.getByRole('tab', { name: '螢幕' })).toHaveCount(0)
   })
 
   test('隱藏全部群組_顯示說明', async ({ page }) => {
     for (const name of ['Topping DAC', '螢幕', '虛擬麥克風', '手機']) {
       await page.getByRole('tab', { name }).click({ button: 'right' })
-      await page.getByRole('menuitemcheckbox', { name: '隱藏群組' }).click()
+      await page.getByRole('menuitemcheckbox', { name: '隱藏輸出' }).click()
       await expect(page.getByRole('tab', { name })).toHaveCount(0)
     }
-    await expect(page.getByText('所有群組都已隱藏')).toBeVisible()
+    await expect(page.getByText('所有輸出都已隱藏')).toBeVisible()
   })
 
   test('選擇插件提供的選項_推桿移到另一個群組', async ({ panel, page }) => {

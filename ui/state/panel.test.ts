@@ -303,7 +303,7 @@ test('編輯版面時_選單裡會改變聲音的項目不能選，離開後恢�
   panel.editor.enter()
   expect(disabled('f1')).toEqual(['靜音', '獨奏'])
   expect(disabled('ws2')).toContain('設為Windows 預設輸出')
-  expect(disabled('ws2')).not.toContain('隱藏群組')
+  expect(disabled('ws2')).not.toContain('隱藏輸出')
   panel.editor.leave()
   expect([...disabled('f1'), ...disabled('ws2')]).toEqual([])
 })

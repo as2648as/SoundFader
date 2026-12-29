@@ -40,7 +40,7 @@ export const pack: LayoutPlugin = {
     },
     {
       key: 'columns',
-      label: { en: 'Groups per row', 'zh-TW': '每列幾組', 'zh-CN': '每行几组', ja: '横に並べる数' },
+      label: { en: 'Outputs per row', 'zh-TW': '每列幾個輸出', 'zh-CN': '每行几个输出', ja: '横に並べる出力の数' },
       type: 'choice',
       choices: [
         { value: 'auto', label: { en: 'Auto', 'zh-TW': '自動', 'zh-CN': '自动', ja: '自動' } },

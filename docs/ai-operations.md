@@ -34,15 +34,15 @@
   - 只限 `removable` 的推桿，其他的改用 `hidden`。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`
 - `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
-  - `folded` 讓群組並列的排法只顯示這個輸出的名稱與總推桿。沒有其他推桿的輸出一直是這樣，改它的 `folded` 會略過，不算錯誤。
+  - `folded` 收合這個輸出，多個輸出並列的排法只顯示它的名稱與總輸出。沒有其他推桿的輸出一直是這樣，改它的 `folded` 會略過，不算錯誤。
 - `group.order`：`{"ids": [依順序的輸出]}`
 - `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}}`
-  - 一次換好輸出的順序、折疊、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只折疊一個輸出時用 `group.update`。
+  - 一次換好輸出的順序、收合、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只收合一個輸出時用 `group.update`。
   - 內容的格式由排法決定。內建的「單一輸出」「靠左貼齊」「填滿空間」「收合側欄」沒有內容可以改，「自由網格」見下面。
   - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
   - 「自由網格」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，直向與橫向各一份，沒寫的方向會清掉。
     - 排列是 `{"x", "y", "w"?, "h"?, "turn"?, "form"?: "strips|rows", "sizes"?}`。寬度分成 12 欄，一列 48px，`x`、`y` 從 0 開始。
-    - `w`、`h` 是目前看到的格數，用來判斷折疊後誰要靠回來，不會改變大小。要改大小時寫 `sizes`：`{"strips"|"rows"|"strips-folded"|"rows-folded": [寬, 高]}`，`null` 是依內容決定。
+    - `w`、`h` 是目前看到的格數，用來判斷收合後誰要靠回來，不會改變大小。要改大小時寫 `sizes`：`{"strips"|"rows"|"strips-folded"|"rows-folded": [寬, 高]}`，`null` 是依內容決定。
     - `form` 單獨決定這個輸出的方向：`strips` 直向、`rows` 橫向，沒寫就用這種排法的 `direction` 選項。
     - 位置重疊時 `turn` 大的留在原位，其他的移到空位。改動時一次寫出所有輸出的位置，並讓 `turn` 大於 `shared` 的 `turn`。
     - 所有輸出的 `data` 與 `shared` 都寫 `null` 就重新依順序排好。
@@ -85,7 +85,7 @@
   - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式和排法相同。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
   - `summaries` 是各插件的摘要 (例如取樣率) 顯示在哪裡：`{"<插件代號>":"off|lamp|group"}`。
-    - `off` 不顯示，`lamp` 在指示燈旁，`group` 在群組標題。
+    - `off` 不顯示，`lamp` 在指示燈旁，`group` 在輸出的標題。
 
 ## 動作
 

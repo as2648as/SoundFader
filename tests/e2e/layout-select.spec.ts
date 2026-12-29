@@ -26,7 +26,7 @@ for (const direction of ['vertical', 'horizontal'] as const) {
     expect(await shown(page, 'dac')).toEqual(['dac', 'f3', 'f1'])
     expect(await shown(page, 'win')).toHaveLength(5)
     await expect(arrow(page, 'dac')).toHaveText('2')
-    await expect(arrow(page, 'dac')).toHaveAccessibleName(/：折疊群組 \(2 支沒有顯示\)$/)
+    await expect(arrow(page, 'dac')).toHaveAccessibleName(/：收合輸出 \(2 支沒有顯示\)$/)
     await expect(arrow(page, 'win')).toHaveText('')
     expect(await findProblems(page)).toEqual([])
     const before = await size()

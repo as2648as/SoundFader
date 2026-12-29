@@ -10,7 +10,7 @@ const ROW = 38
 const NARROW = 560
 
 const LOCKED: Text = {
-  en: 'The window is too narrow, so groups are stacked for now',
+  en: 'The window is too narrow, so outputs are stacked for now',
   'zh-TW': '視窗太窄，暫時依序往下排',
   'zh-CN': '窗口太窄，暂时依序往下排',
   ja: '幅が狭いため、一時的に順番に並べています',

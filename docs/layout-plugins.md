@@ -314,7 +314,7 @@ sections: [{ id: 'live', title: { en: 'Live', 'zh-TW': '直播' }, x: 0, y: 0, w
 排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如內建的「收合側欄」 (`plugins/layouts/side/index.ts`) 把折疊的群組都放在左側，沒有展開的群組時，右邊是空的。沒有任何群組的 `foldable` 是 true 時，點了也不會展開，就不要寫：
 
 ```js
-note: { text: { en: 'Click a group on the left to open it here', 'zh-TW': '點左側的群組，展開到這裡' }, x: 240, y: 0, width: 460, height: 650 }
+note: { text: { en: 'Click an output on the left to open it here', 'zh-TW': '點左側的輸出，展開到這裡' }, x: 240, y: 0, width: 460, height: 650 }
 ```
 
 - 主程式在這個區域的正中央畫一段淡色文字，放不下時換行。沒有外框與背景，不能點，也不會成為焦點；螢幕閱讀器讀得到。

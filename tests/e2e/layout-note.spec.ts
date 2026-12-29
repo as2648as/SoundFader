@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1180, height: 800 } })
 /** 在群組右邊放一塊窄的說明。 */
 function finish({ height, boxes }: Result): Result {
   const x = Math.max(...Object.values(boxes).map(({ width }) => width)) + 10
-  const text = { en: 'Click a group on the left to open it here', 'zh-TW': '點左側的群組，展開到這裡' }
+  const text = { en: 'Click a group on the left to open it here', 'zh-TW': '點左側的輸出，展開到這裡' }
   return { height, boxes, note: { text, x, y: 40, width: 120, height: 200 } }
 }
 
@@ -30,7 +30,7 @@ const measure = (page: Page) =>
 
 test('說明_依語言顯示在區域中央並換行，換成沒有說明的排法後消失', async ({ page }) => {
   await openWithHooks(page, 'horizontal', `{ finish: ${finish} }`)
-  await expect(note(page)).toHaveText('點左側的群組，展開到這裡')
+  await expect(note(page)).toHaveText('點左側的輸出，展開到這裡')
   expect(await findProblems(page)).toEqual([])
   for (const language of ['zh-TW', 'ja'] as const) {
     await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)

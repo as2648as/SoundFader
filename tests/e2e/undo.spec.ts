@@ -50,7 +50,7 @@ test('編輯中換排法、方向、折疊其他群組_每個動作一步並依�
   await page.getByRole('button', { name: '直向', exact: true }).click()
   await arranged(page)
   await card(page, 'dac').locator('h3').click({ button: 'right' })
-  await page.getByRole('menuitem', { name: '折疊其他群組' }).click()
+  await page.getByRole('menuitem', { name: '收合其他輸出' }).click()
   const folded = () => page.evaluate(async () => Object.values((await window.fakeCore.request('state.get', {})).groups).filter((group) => group.folded).length)
   expect(await folded()).toBe(3)
   expect(await steps(page)).toBe(3)
@@ -169,7 +169,7 @@ test('改變的地方目前看不到_復原後切換過去', async ({ panel, pag
 
   await page.getByRole('button', { name: '填滿空間', exact: true }).click()
   await card(page, 'win').locator('h3').click({ button: 'right' })
-  await page.getByRole('menuitem', { name: '折疊群組' }).click()
+  await page.getByRole('menuitem', { name: '收合輸出' }).click()
   await page.getByRole('button', { name: '單一輸出' }).click()
   await expect(card(page, 'win')).toHaveCount(0)
   // 換排法本身是一步，先換回看得到折疊的排法

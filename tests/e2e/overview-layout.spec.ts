@@ -90,7 +90,7 @@ test.describe('排法面板', () => {
     const popup = layoutsPopup(page)
     await expect(popup.getByRole('button', { name: '填滿空間', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await popup.getByRole('button', { name: '靠左貼齊', exact: true }).click()
-    await popup.getByRole('group', { name: '每列幾組' }).getByRole('button', { name: '1' }).click()
+    await popup.getByRole('group', { name: '每列幾個輸出' }).getByRole('button', { name: '1' }).click()
     await popup.getByRole('group', { name: '對齊', exact: true }).getByRole('button', { name: '靠右' }).click()
     await arranged(page)
     const lefts = await page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
