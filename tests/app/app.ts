@@ -68,7 +68,7 @@ export class World {
   addPlugin(id: string, name: string, ability: 'layouts' | 'styles', script: string) {
     const dir = path.join(this.data, 'plugins', id)
     mkdirSync(dir, { recursive: true })
-    const manifest = { id, name, version: '1.0.0', protocol: '0.1', [ability]: `${ability}.js` }
+    const manifest = { id, name, version: '1.0.0', [ability]: `${ability}.js` }
     writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(manifest))
     writeFileSync(path.join(dir, `${ability}.js`), script)
   }

@@ -20,7 +20,6 @@
      "id": "com.example.my-layouts",
      "name": "My layouts",
      "version": "0.1.0",
-     "protocol": "0.1",
      "layouts": "layouts.js"
    }
    ```

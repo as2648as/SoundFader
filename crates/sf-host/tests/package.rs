@@ -26,28 +26,27 @@ fn folder(test: &str, protocol: &str, run: &str) -> PathBuf {
     dir
 }
 
-/// 只有排法的插件；`file` 是 `plugin.json` 寫的檔案。
-fn layouts(test: &str, file: &str) -> Result<PluginPackage, PackageError> {
+/// 只有排法的插件；`file` 是 `plugin.json` 寫的檔案，`more` 是其他欄位。
+fn layouts(test: &str, file: &str, more: &str) -> Result<PluginPackage, PackageError> {
     let dir = folder(test, "0.1", "");
     fs::write(dir.join("layouts.js"), "").unwrap();
     fs::write(dir.join("../outside.js"), "").unwrap();
-    let json = format!(
-        r#"{{"id":"test.package","name":"a","version":"1","protocol":"0.1","layouts":"{file}"}}"#
-    );
+    let json =
+        format!(r#"{{"id":"test.package","name":"a","version":"1","layouts":"{file}"{more}}}"#);
     fs::write(dir.join("plugin.json"), json).unwrap();
     PluginPackage::load(&dir)
 }
 
 #[test]
 fn 只有排法的插件_檔案在資料夾內才能載入() {
-    let package = layouts("layouts", "./layouts.js").unwrap();
+    let package = layouts("layouts", "./layouts.js", "").unwrap();
     assert!(!package.has_device());
     for (test, file) in [
         ("layouts-parent", "../outside.js"),
         ("layouts-missing", "none.js"),
         ("layouts-folder", "bin"),
     ] {
-        let result = layouts(test, file);
+        let result = layouts(test, file, "");
         assert!(matches!(result, Err(PackageError::Invalid(_))), "{file}");
     }
 }
@@ -73,6 +72,16 @@ fn 執行檔在插件資料夾外_拒絕() {
 fn 找不到執行檔_拒絕() {
     let result = PluginPackage::load(&folder("missing", "0.1", "none.exe"));
     assert!(matches!(result, Err(PackageError::Invalid(_))));
+}
+
+#[test]
+fn 沒有執行檔的插件_不看協定版本() {
+    for (test, protocol) in [
+        ("layouts-same", r#","protocol":"0.1""#),
+        ("layouts-newer", r#","protocol":"9.0""#),
+    ] {
+        assert!(layouts(test, "layouts.js", protocol).is_ok(), "{protocol}");
+    }
 }
 
 #[test]

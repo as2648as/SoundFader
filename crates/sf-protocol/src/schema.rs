@@ -64,6 +64,7 @@ pub fn schema() -> Json {
         .map(|(name, schema)| (name, schema.into_object().into_json()))
         .collect();
     definitions.extend(messages);
+    definitions["Manifest"]["dependencies"] = json!({ "run": ["protocol"] });
     definitions.insert(
         "HostMessage".to_owned(),
         json!({ "description": "SoundFader 送給插件的一行", "anyOf": host }),

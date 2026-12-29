@@ -28,8 +28,9 @@ pub struct Manifest {
     /// 需要翻譯時寫成 `{ "key": "語言檔裡的代號" }`
     pub name: Label,
     pub version: String,
-    /// 使用的協定版本，例如 `0.1`
-    pub protocol: String,
+    /// 使用的協定版本，例如 `0.1`。有 `run` 時必填；沒有 `run` 時不使用協定，不必寫也不檢查
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protocol: Option<String>,
     /// 裝置：第一個是插件資料夾內的執行檔，其餘是啟動參數
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub run: Vec<String>,
@@ -69,6 +70,9 @@ impl Manifest {
         }
         if manifest.abilities().next().is_none() {
             return Err("run、layouts 與 styles 至少要有一個".to_owned());
+        }
+        if !manifest.run.is_empty() && manifest.protocol.is_none() {
+            return Err("有 run 時要寫 protocol".to_owned());
         }
         Ok(manifest)
     }
@@ -150,6 +154,12 @@ mod tests {
             abilities(r#","run":["a.exe"],"styles":"styles.js","layouts":"layouts.js""#),
             Ok(vec![Ability::Device, Ability::Layouts, Ability::Styles])
         );
+    }
+
+    #[test]
+    fn 有執行檔而沒有寫協定版本_拒絕() {
+        let json = r#"{"id":"a.b","name":"a","version":"1","run":["a.exe"],"layouts":"a.js"}"#;
+        assert!(Manifest::parse(json.as_bytes()).is_err());
     }
 
     #[test]

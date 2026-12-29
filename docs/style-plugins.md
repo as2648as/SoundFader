@@ -19,7 +19,6 @@
      "id": "com.example.my-styles",
      "name": "My styles",
      "version": "0.1.0",
-     "protocol": "0.1",
      "styles": "styles.js"
    }
    ```

@@ -52,9 +52,13 @@ impl PluginPackage {
         // 啟動時會切換到插件資料夾，相對路徑會因此指到別的地方
         let dir = std::path::absolute(dir).map_err(PackageError::Unreadable)?;
         let manifest = Manifest::parse(json).map_err(PackageError::Invalid)?;
-        if !is_compatible(&manifest.protocol) {
+        // 只有獨立執行的程式使用協定；排法與樣式各自宣告接口的版本
+        if let Some(protocol) = &manifest.protocol
+            && !manifest.run.is_empty()
+            && !is_compatible(protocol)
+        {
             return Err(PackageError::Incompatible {
-                protocol: manifest.protocol,
+                protocol: protocol.clone(),
             });
         }
         let find = |name: &str| find_file(&dir, name).map_err(PackageError::Invalid);

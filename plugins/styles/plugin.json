@@ -2,7 +2,6 @@
   "id": "soundfader.styles",
   "name": { "key": "name" },
   "version": "0.1.0",
-  "protocol": "0.1",
   "styles": "styles.js",
   "locale": "en"
 }

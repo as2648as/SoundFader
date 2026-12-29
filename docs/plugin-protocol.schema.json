@@ -1004,6 +1004,11 @@
       "type": "object"
     },
     "Manifest": {
+      "dependencies": {
+        "run": [
+          "protocol"
+        ]
+      },
       "description": "`plugin.json` 的內容。至少要有 `run`、`layouts` 或 `styles`。",
       "properties": {
         "id": {
@@ -1027,8 +1032,11 @@
           "description": "需要翻譯時寫成 `{ \"key\": \"語言檔裡的代號\" }`"
         },
         "protocol": {
-          "description": "使用的協定版本，例如 `0.1`",
-          "type": "string"
+          "description": "使用的協定版本，例如 `0.1`。有 `run` 時必填；沒有 `run` 時不使用協定，不必寫也不檢查",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "run": {
           "description": "裝置：第一個是插件資料夾內的執行檔，其餘是啟動參數",
@@ -1051,7 +1059,6 @@
       "required": [
         "id",
         "name",
-        "protocol",
         "version"
       ],
       "type": "object"
