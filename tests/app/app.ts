@@ -50,7 +50,8 @@ export class World {
   constructor(test: string, isNew = false) {
     if (!existsSync(program)) throw new Error('找不到正式版，請先執行 pnpm build')
     const dir = path.join(targetDir, 'app-tests', test)
-    rmSync(dir, { recursive: true, force: true })
+    // 同一個測試重複執行時，上一次的 WebView2 會比程式晚一點結束，這段時間資料夾刪不掉
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     this.data = path.join(dir, 'data')
     this.#plugins = path.join(dir, 'plugins')
     mkdirSync(path.join(this.data, 'plugins'), { recursive: true })
