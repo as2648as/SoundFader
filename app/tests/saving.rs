@@ -163,7 +163,11 @@ fn 存檔停住時連續調整_恢復後存的是最後的內容() {
     drop(stall);
     let path = world.dir.join("data/layout.json");
     app.until(|_| {
-        let layout: Json = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        // 停在第一次存檔時，檔案要等放開後才會出現
+        let Ok(json) = fs::read(&path) else {
+            return false;
+        };
+        let layout: Json = serde_json::from_slice(&json).unwrap();
         layout["faders"][&system]["level"]["db"] == -20.0
     });
     app.close();
