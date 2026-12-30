@@ -1,7 +1,9 @@
 /** 正式版從插件資料夾載入排法。預覽頁不經過主程式，也沒有相同的內容安全政策，所以要另外測。 */
 import { expect, test, type Page } from '@playwright/test'
+import { availableParallelism } from 'node:os'
+import { Worker } from 'node:worker_threads'
 import { plainView } from '../fixtures/plain-view.ts'
-import { enable, openPlugin, World } from './app.ts'
+import { enable, expectWithheld, openPlugin, World } from './app.ts'
 
 let world: World
 test.afterEach(() => world.close())
@@ -209,8 +211,7 @@ for (const [when, layout, script] of [
     await app.closeWindow()
 
     const again = await world.open()
-    // 提示只顯示一段時間，倒數時其他內容會比較晚出現，見 app.ts 的 BROWSER_ARGS
-    await expect(again.page.getByText('先不載入外部的排法、樣式與小工具')).toBeVisible()
+    await expectWithheld(again.page, 'Loop')
     await again.page.locator('.card').first().waitFor()
     await expect(again.page.locator('[data-stage]')).toHaveCount(0)
     expect(await lefts(again.page)).not.toEqual([7])
@@ -231,6 +232,22 @@ for (const [when, layout, script] of [
     await expect(again.page.getByText('先不載入外部的排法、樣式與小工具')).toHaveCount(0)
   })
 }
+
+test('畫面停住時電腦也很忙_關閉後重新開啟仍先不載入', async () => {
+  world = new World('loop-busy')
+  world.addPlugin('com.example.loop', 'Loop', 'layouts', `${LATER} ${stack()}`)
+  const app = await world.open()
+  await app.page.locator('.card').first().waitFor()
+  void enable(app.page, 'Loop').catch(() => {})
+  await world.saved('settings.json', 'com.example.loop')
+  await new Promise((resolve) => setTimeout(resolve, 3000))
+  // 看不到的畫面優先權最低，處理器全部忙碌時分不到時間
+  const busy = Array.from({ length: availableParallelism() }, () => new Worker('for (;;);', { eval: true }))
+  await app.closeWindow().finally(() => Promise.all(busy.map((worker) => worker.terminate())))
+
+  const again = await world.open()
+  await expectWithheld(again.page, 'Loop')
+})
 
 test('畫面當掉_第一次照常使用外部排法，再當掉就先不載入並說明，可以再試一次', async () => {
   world = new World('crash')

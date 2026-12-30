@@ -22,8 +22,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use webview2_com::{ContextMenuRequestedEventHandler, ProcessFailedEventHandler, take_pwstr};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows::Win32::System::Threading::{
-    GetProcessTimes, OpenProcess, PROCESS_ACCESS_RIGHTS, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_TERMINATE, TerminateProcess,
+    GetProcessTimes, NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_ACCESS_RIGHTS,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_TERMINATE,
+    SetPriorityClass, TerminateProcess,
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -231,6 +232,14 @@ pub async fn page_time(window: &WebviewWindow) -> Option<Duration> {
     times.sum::<Result<Duration>>().ok()
 }
 
+/// 讓畫面程序以一般的優先權執行。看不到視窗時，瀏覽器會把它降成閒置，系統忙碌時就完全分不到時間。
+pub async fn hurry_page(window: &WebviewWindow) {
+    for id in page_processes(window).await.unwrap_or_default() {
+        // 程序可能剛好結束
+        let _ = Process::open(id, PROCESS_SET_INFORMATION).and_then(|process| process.hurry());
+    }
+}
+
 /// 結束停住的畫面程序；停住時不能重新載入，結束後才可以。沒有結束任何程序時是 `false`。
 pub async fn end_page(window: &WebviewWindow) -> bool {
     let ids = page_processes(window).await.unwrap_or_default();
@@ -281,6 +290,11 @@ impl Process {
     fn open(id: u32, access: PROCESS_ACCESS_RIGHTS) -> Result<Self> {
         // SAFETY: 沒有指標參數；handle 由 Drop 關閉。
         unsafe { OpenProcess(access, false, id) }.map(Self)
+    }
+
+    fn hurry(&self) -> Result<()> {
+        // SAFETY: handle 有效，並且有設定程序的權限。
+        unsafe { SetPriorityClass(self.0, NORMAL_PRIORITY_CLASS) }
     }
 
     fn used(&self) -> Result<Duration> {

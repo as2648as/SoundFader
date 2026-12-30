@@ -4,6 +4,7 @@
 //! 系統忙碌、螢幕關閉與偵錯中斷時同樣沒有回覆，但畫面程序沒有在執行。
 
 use std::future::pending;
+use std::pin::pin;
 use std::time::Duration;
 
 use tokio::sync::watch;
@@ -29,6 +30,8 @@ pub trait Page: Sync {
     fn ask(&self) -> bool;
     /// 畫面程序到目前為止用掉的處理器時間；讀不到時是 `None`。
     fn used(&self) -> impl Future<Output = Option<Duration>> + Send;
+    /// 讓畫面程序以一般的優先權執行；看不到視窗時它的優先權最低。
+    fn hurry(&self) -> impl Future<Output = ()> + Send;
 }
 
 /// 兩次讀取之間用掉的處理器時間；讀不到，或畫面程序已經換掉時是零。
@@ -87,6 +90,58 @@ async fn is_stuck(
     true
 }
 
+/// 結束程式時怎麼判斷畫面停住了。
+pub struct Ending {
+    /// 先等這麼久；正常的畫面不到幾十毫秒就會送完
+    pub first: Duration,
+    /// 還不能確定時，每隔多久再看一次
+    pub tick: Duration,
+    /// 用掉多少處理器時間還沒有送完，才算停住
+    pub patience: Duration,
+    /// 最多等這麼久，結束不能一直卡住
+    pub most: Duration,
+}
+
+pub const ENDING: Ending = Ending {
+    first: Duration::from_secs(2),
+    tick: Duration::from_millis(500),
+    patience: Duration::from_millis(500),
+    most: Duration::from_secs(10),
+};
+
+/// 結束前等畫面送完操作 (`flushed`)，傳回它是不是停住了。
+///
+/// 視窗已經隱藏，系統忙碌時畫面會完全分不到時間執行，所以先提高優先權，還不夠時再多等一下；
+/// 分不出來的話，下次開啟又會載入讓它停住的插件。
+/// `may_wait` 是 `false` 時不多等，例如 Windows 正在關機。
+pub async fn is_stuck_at_end(
+    page: &impl Page,
+    flushed: impl Future<Output = ()>,
+    may_wait: impl Fn() -> bool,
+    ending: &Ending,
+) -> bool {
+    let mut flushed = pin!(flushed);
+    let start = Instant::now();
+    let before = page.used().await;
+    let mut wait = ending.first;
+    loop {
+        // 隱藏視窗後瀏覽器過一會兒才降低優先權，所以每次都要提高
+        page.hurry().await;
+        tokio::select! {
+            () = &mut flushed => return false,
+            () = sleep(wait) => {}
+        }
+        if spent(before, page.used().await) >= ending.patience {
+            return true;
+        }
+        if start.elapsed() >= ending.most || !may_wait() {
+            eprintln!("畫面沒有回報操作已經送完");
+            return false;
+        }
+        wait = ending.tick;
+    }
+}
+
 async fn turned(needed: &mut watch::Receiver<bool>, to: bool) {
     if needed.wait_for(|on| *on == to).await.is_err() {
         // 程式正在結束
@@ -97,7 +152,7 @@ async fn turned(needed: &mut watch::Receiver<bool>, to: bool) {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use tokio::time::timeout;
 
@@ -115,6 +170,9 @@ mod tests {
         answers: Option<watch::Sender<u64>>,
         /// 畫面程序有多少時間在執行
         load: f64,
+        /// 提高優先權後才開始執行
+        is_starved: bool,
+        hurried: AtomicBool,
         started: Mutex<Instant>,
     }
 
@@ -124,6 +182,8 @@ mod tests {
                 asked: AtomicUsize::new(0),
                 answers: None,
                 load,
+                is_starved: false,
+                hurried: AtomicBool::new(false),
                 started: Mutex::new(Instant::now()),
             }
         }
@@ -139,7 +199,13 @@ mod tests {
         }
 
         async fn used(&self) -> Option<Duration> {
-            Some(self.started.lock().unwrap().elapsed().mul_f64(self.load))
+            let is_running = !self.is_starved || self.hurried.load(Ordering::Relaxed);
+            let load = if is_running { self.load } else { 0.0 };
+            Some(self.started.lock().unwrap().elapsed().mul_f64(load))
+        }
+
+        async fn hurry(&self) {
+            self.hurried.store(true, Ordering::Relaxed);
         }
     }
 
@@ -185,6 +251,52 @@ mod tests {
     #[tokio::test]
     async fn 停住時系統也很忙_比較晚但仍然看得出來() {
         assert!(is_stuck_within(&Fake::new(0.5), true).await);
+    }
+
+    const QUICK_ENDING: Ending = Ending {
+        first: Duration::from_millis(20),
+        tick: Duration::from_millis(5),
+        patience: Duration::from_millis(50),
+        most: Duration::from_millis(400),
+    };
+
+    #[tokio::test]
+    async fn 結束時停住而系統也很忙_多等一下就看得出來() {
+        // 先等的 20 毫秒裡只執行了 5 毫秒
+        let page = Fake::new(0.25);
+        assert!(is_stuck_at_end(&page, pending(), || true, &QUICK_ENDING).await);
+    }
+
+    #[tokio::test]
+    async fn 結束時停住而優先權太低分不到時間_提高後就看得出來() {
+        let page = Fake {
+            is_starved: true,
+            ..Fake::new(1.0)
+        };
+        assert!(is_stuck_at_end(&page, pending(), || true, &QUICK_ENDING).await);
+    }
+
+    #[tokio::test]
+    async fn 結束時送完了操作_馬上結束而且不算停住() {
+        let page = Fake::new(1.0);
+        let start = Instant::now();
+        assert!(!is_stuck_at_end(&page, async {}, || true, &QUICK_ENDING).await);
+        assert!(start.elapsed() < QUICK_ENDING.first);
+    }
+
+    #[tokio::test]
+    async fn 結束時幾乎沒有在執行_等到上限就結束_不算停住() {
+        let page = Fake::new(0.0);
+        let work = is_stuck_at_end(&page, pending(), || true, &QUICK_ENDING);
+        assert_eq!(timeout(LONG, work).await, Ok(false));
+    }
+
+    #[tokio::test]
+    async fn 正在關機_不多等() {
+        let page = Fake::new(0.0);
+        let start = Instant::now();
+        assert!(!is_stuck_at_end(&page, pending(), || false, &QUICK_ENDING).await);
+        assert!(start.elapsed() < QUICK_ENDING.most);
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { clockWidget } from '../fixtures/clock-widget.ts'
-import { enable, openPlugin, World } from './app.ts'
+import { enable, expectWithheld, openPlugin, World } from './app.ts'
 
 let world: World
 test.afterEach(() => world.close())
@@ -51,7 +51,7 @@ test('小工具讓畫面停住_仍能結束程式，重新開啟後先不載入�
   await app.closeWindow()
 
   const again = await world.open()
-  await expect(again.page.getByText('先不載入外部的排法、樣式與小工具')).toBeVisible()
+  await expectWithheld(again.page, 'Loop kit')
   await openPlugin(again.page, 'Loop kit')
   const pane = again.page.getByRole('tabpanel')
   await expect(pane).toContainText('無法使用「Loop kit」的小工具')

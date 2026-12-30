@@ -13,13 +13,12 @@ use serde_json::json;
 use sf_api::{BackgroundSource, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
-use soundfader_app::page_watch::{Page, TIMING, spent, until_stuck};
+use soundfader_app::page_watch::{ENDING, Page, TIMING, is_stuck_at_end, until_stuck};
 use soundfader_app::storage::WindowPlace;
 use soundfader_app::update::restart_arguments;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window, Wry};
 use tokio::sync::{Notify, watch};
-use tokio::time::timeout;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
 
 use crate::bridge::Bridge;
@@ -31,11 +30,6 @@ use crate::updater::AppUpdater;
 use crate::{failure, window_frame};
 
 pub const MAIN: &str = "main";
-
-/// 結束前最多等多久讓畫面送出剩下的操作；沒有反應時不能卡住。
-const FLUSH_LIMIT: Duration = Duration::from_secs(2);
-/// 這段時間畫面程序執行這麼久都沒有回報，就是停住了；正常時不到幾十毫秒就會完成。
-const FLUSH_WORK: Duration = Duration::from_millis(500);
 
 /// 通知畫面和視窗有關的事。
 #[derive(Clone, Serialize)]
@@ -379,6 +373,12 @@ impl Page for MainPage {
     async fn used(&self) -> Option<Duration> {
         browser::page_time(&self.0.get_webview_window(MAIN)?).await
     }
+
+    async fn hurry(&self) {
+        if let Some(window) = self.0.get_webview_window(MAIN) {
+            browser::hurry_page(&window).await;
+        }
+    }
 }
 
 /// 看得到畫面，而且有外部的排法、樣式或小工具，或 WebView2 發現沒有回應時才需要詢問；其他時候完全不執行。
@@ -533,12 +533,9 @@ fn finish(app: &AppHandle, ending: Ending) {
         let hub = app.state::<Bridge>().hub.clone();
         if is_asked {
             let page = MainPage(app.clone());
-            let before = page.used().await;
-            if timeout(FLUSH_LIMIT, flushed.notified()).await.is_err() {
-                eprintln!("畫面沒有回報操作已經送完");
-                if spent(before, page.used().await) >= FLUSH_WORK {
-                    hub.page_stuck();
-                }
+            let may_wait = || !is_system_closing();
+            if is_stuck_at_end(&page, flushed.notified(), may_wait, &ENDING).await {
+                hub.page_stuck();
             }
         }
         let may_install = !is_system_closing();
