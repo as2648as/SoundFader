@@ -6,10 +6,9 @@ use std::time::Duration;
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
-    Direction, DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master,
-    Meter, MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, SetFailure,
-    SetItem, State, StateItem, Status, SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent,
-    Withdraw,
+    DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master, Meter,
+    MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, SetFailure, SetItem,
+    State, StateItem, Status, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
 };
 
 use crate::audio::{
@@ -1392,7 +1391,7 @@ impl<A: Audio> Mixer<A> {
                     name: Text::new("option.default").into(),
                     short_name: Some(Text::new("option.default.short").into()),
                     symbol: Some("check".to_owned()),
-                    items: self.system_device_items(),
+                    items: self.default_items(),
                     ..Choice::default()
                 });
             }
@@ -1404,7 +1403,7 @@ impl<A: Audio> Mixer<A> {
                     name: Text::new("option.communications").into(),
                     short_name: Some(Text::new("option.communications.short").into()),
                     symbol: Some("phone".to_owned()),
-                    items: self.system_device_items(),
+                    items: self.default_items(),
                     ..Choice::default()
                 });
             }
@@ -1412,9 +1411,10 @@ impl<A: Audio> Mixer<A> {
         view
     }
 
-    fn system_device_items(&self) -> Vec<ChoiceItem> {
+    /// 每一項代表一個裝置的群組，群組才會標示自己是不是預設。
+    fn default_items(&self) -> Vec<ChoiceItem> {
         let items = self.device_items().map(|item| ChoiceItem {
-            system_device: Some(item.id.clone()),
+            group: Some(group_id(&item.id)),
             ..item
         });
         items.collect()
@@ -1450,10 +1450,6 @@ impl<A: Audio> Mixer<A> {
                 },
             }),
             meters,
-            system_device: Some(SystemDevice {
-                id: id.clone(),
-                direction: Direction::Playback,
-            }),
             when_absent: WhenAbsent::Unlisted,
             id: group,
             ..Group::default()
@@ -1490,7 +1486,7 @@ impl<A: Audio> Mixer<A> {
                 id: option,
                 name: Text::new("option.spatial").into(),
                 symbol: Some("spatial".to_owned()),
-                scope: Scope::SystemDevice { id: id.clone() },
+                scope: Scope::Group { id: group_id(id) },
                 items: std::iter::once(off)
                     .chain(formats.into_iter().map(|format| self.format_item(format)))
                     .collect(),

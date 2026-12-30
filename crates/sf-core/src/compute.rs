@@ -540,26 +540,11 @@ impl Core {
         shown.into_iter().any(|id| id != group) || (with_hidden && !hidden.is_empty())
     }
 
-    /// 選項屬於哪些推桿或群組。屬於系統裝置時，所有對應到同一個裝置的群組都算，包含其他插件的群組。
+    /// 選項屬於這個插件的哪些推桿或群組。
     pub fn scope_strips(&self, plugin: &str, scope: &Scope) -> Vec<Id> {
-        let groups = |matches: &dyn Fn(&GroupLayout) -> bool| {
-            self.layout
-                .groups
-                .iter()
-                .filter(|(_, group)| matches(group))
-                .map(|(id, _)| id.clone())
-                .collect()
-        };
         match scope {
             Scope::Plugin => Vec::new(),
-            Scope::Group { id } => groups(&|group| group.plugin == plugin && group.last.id == *id),
-            Scope::SystemDevice { id } => groups(&|group| {
-                group
-                    .last
-                    .system_device
-                    .as_ref()
-                    .is_some_and(|device| device.id == *id)
-            }),
+            Scope::Group { id } => self.group_id(plugin, id).into_iter().collect(),
             Scope::Fader { id } => self.strips_with_part(plugin, id),
         }
     }

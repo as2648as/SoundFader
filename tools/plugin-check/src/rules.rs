@@ -136,7 +136,7 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         if option.items.iter().filter(|item| item.off).count() > 1 {
             problems.push(format!("選項「{id}」有多個項目代表關閉"));
         }
-        let mut devices = BTreeSet::new();
+        let mut groups = BTreeSet::new();
         for item in &option.items {
             if item.id.is_empty() || item.id == "-inf" {
                 problems.push(format!("選項「{id}」的項目代號不能是空的或 -inf"));
@@ -157,10 +157,16 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
                     item.id
                 ));
             }
-            if let Some(device) = &item.system_device
-                && !devices.insert(device)
-            {
-                problems.push(format!("選項「{id}」有多個項目對應到系統裝置「{device}」"));
+            if let Some(group) = &item.group {
+                if !catalog.groups.iter().any(|other| other.id == *group) {
+                    problems.push(format!(
+                        "選項「{id}」的項目「{}」指向不存在的群組「{group}」",
+                        item.id
+                    ));
+                }
+                if !groups.insert(group) {
+                    problems.push(format!("選項「{id}」有多個項目代表群組「{group}」"));
+                }
             }
         }
         if !scope_exists(catalog, &option.scope) {
@@ -176,7 +182,7 @@ fn ids<T>(items: &[T], id: impl Fn(&T) -> &String) -> Vec<&str> {
 
 fn scope_exists(catalog: &Catalog, scope: &Scope) -> bool {
     match scope {
-        Scope::Plugin | Scope::SystemDevice { .. } => true,
+        Scope::Plugin => true,
         Scope::Group { id } => catalog.groups.iter().any(|group| group.id == *id),
         Scope::Fader { id } => catalog.faders.iter().any(|fader| fader.id == *id),
     }

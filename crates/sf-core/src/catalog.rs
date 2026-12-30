@@ -270,7 +270,8 @@ impl Core {
         }
     }
 
-    fn group_id(&self, plugin: &str, id: &str) -> Option<Id> {
+    /// 插件的群組代號對應到版面的哪一個。
+    pub fn group_id(&self, plugin: &str, id: &str) -> Option<Id> {
         self.layout
             .groups
             .iter()

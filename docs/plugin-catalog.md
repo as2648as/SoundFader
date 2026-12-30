@@ -28,8 +28,7 @@
   "id": "speakers",
   "name": "Speakers",
   "master": { "by": "plugin", "volume": "speakers.volume", "mute": "speakers.mute", "range": { "max": 0 } },
-  "meters": ["speakers.left", "speakers.right"],
-  "systemDevice": { "id": "{0.0.0.00000000}.{…}", "direction": "playback" }
+  "meters": ["speakers.left", "speakers.right"]
 }
 ```
 
@@ -39,8 +38,6 @@
 - `meters`：整組的電平，每個聲道一個，全部列出，順序和 `channels` 相同。
   - 合併的音量表顯示最大聲的聲道；分開時只畫底下的推桿用到的；沒有 `channels` 時，依電平最多的推桿決定畫幾個。
 - `channels`：可以接收來源的聲道，見「路由」。
-- `systemDevice`：對應的 Windows 裝置，`direction` 是 `playback` 或 `recording`。其他插件可以藉此補上選項。
-  - SoundFader 只比對 `id`；同一個裝置出現在多個群組時，選項顯示同一個值。
 - `icon`：切換輸出的清單與總推桿共用；使用者另選圖示時以使用者的為準，都沒有時顯示喇叭。
 - `availability`、`whenAbsent`、`hidden`：和推桿相同。
 
@@ -100,7 +97,7 @@
 }
 ```
 
-- `scope`：屬於誰，`plugin` (預設)、`group`、`fader` 或 `systemDevice`；後三者要加上 `id`。
+- `scope`：屬於誰，`plugin` (預設)、`group` 或 `fader`；後兩者要加上 `id`，只能是自己的群組或推桿。
 - `moves`：改變後推桿會換到另一組；確定移動後送出 `changed`。
 - `inTitle`：直接顯示在群組標題。
   - 項目的 `shortName`：標題空間小，名稱很長時提供短的；選單與提示仍用 `name`。
@@ -112,8 +109,8 @@
 - 項目的 `note`：補充說明，顯示在勾選清單的名稱下方。
 - 項目的 `mark`：嘗試後可能出現的狀態，見「項目的狀態標示」。
 - `risky`：有風險，要再按一次確認；指令也可以使用。
-- 項目的 `systemDevice`：這一項代表的 Windows 裝置識別碼，可以不寫。例如「Windows 預設輸出」列出所有裝置。
-  - SoundFader 會在對應同一個裝置的群組顯示「目前是這一項」或「改選這一項」，其他插件的群組也一樣。
+- 項目的 `group`：這一項代表自己的哪個群組，可以不寫。例如「Windows 預設輸出」的每一項是一個裝置。
+  - 那個群組會顯示「目前是這一項」或「改選這一項」。
   - 裝置移除時，項目要跟著移除並送出 `changed`。
 - 開關與指令只有 `id` 與 `name`；項目代號不能是 `-inf`。
 

@@ -423,7 +423,6 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       online: true,
       faders: [...faders.filter((f) => f.group === id).map((f) => f.id), id],
       channels: plugin === 'matrix' ? channelList(2) : [],
-      systemDevice: plugin === 'windows' ? { id: `device-${id}`, direction: 'playback' } : null,
     })),
     faders: [...faders, ...masters],
   }
@@ -598,7 +597,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     enabled: true,
     ...change,
   })
-  const item = (id: string, name: Say, systemDevice: string | null = null) => ({
+  const item = (id: string, name: Say, group: string | null = null) => ({
     id,
     name,
     shortName: null,
@@ -607,7 +606,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     listed: true,
     note: null,
     mark: null,
-    systemDevice,
+    group,
   })
   const devices = groups.map((group) => item(group.id, group.defaultName))
   return [
@@ -632,7 +631,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
         id,
         id,
         [],
-        groups.map((group) => item(group.id, group.defaultName, group.systemDevice!.id)),
+        groups.map((group) => item(group.id, group.defaultName, group.id)),
         { ...change, shortName: say('windows', `${id}Short`) },
       ),
     ),
@@ -662,7 +661,7 @@ export const extraFormats = (): OptionItem[] =>
     listed,
     note: listed ? say('windows', 'from', { app: 'DTS Sound Unbound' }) : say('windows', 'manufacturer'),
     mark: null,
-    systemDevice: null,
+    group: null,
   }))
 
 /** 沒有授權時的標示；製造商的授權不能在 App 裡取得。 */

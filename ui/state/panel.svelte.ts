@@ -504,7 +504,7 @@ export class Panel {
       layoutData: this.#layoutData(group),
       channels,
       hasMaster: group.faders.includes(group.id),
-      badges: this.#deviceItems(group)
+      badges: this.#itemsOf(group)
         .filter(({ option, item }) => option.value === item.id)
         .map(({ option }) => ({
           id: option.id,
@@ -947,12 +947,10 @@ export class Panel {
     return Object.values(this.#data.options).filter((option) => option.targets.includes(id))
   }
 
-  /** 項目對應的系統裝置就是這個群組的裝置，例如預設輸出。 */
-  #deviceItems(group: Group) {
-    if (!group.systemDevice) return []
-    const device = group.systemDevice.id
+  /** 代表這個群組的項目，例如預設輸出。 */
+  #itemsOf(group: Group) {
     return Object.values(this.#data.options).flatMap((option) => {
-      const item = option.items.find(({ systemDevice, hidden }) => systemDevice === device && !hidden)
+      const item = option.items.find((item) => item.group === group.id && !item.hidden)
       return item ? [{ option, item }] : []
     })
   }
@@ -1002,7 +1000,7 @@ export class Panel {
       })
     }
     if (isGroup) {
-      const items = this.#deviceItems(group).map(({ option, item: { id: itemId } }) => {
+      const items = this.#itemsOf(group).map(({ option, item: { id: itemId } }) => {
         const current = option.value === itemId
         const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
         const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, this.#isOperable(option.enabled))

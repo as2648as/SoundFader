@@ -6,8 +6,8 @@ use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
 use sf_protocol::{
-    Ability, Availability, Catalog, ChannelPair, Db, ItemMark, Label, Range, SettingValues,
-    SystemDevice, Text, Value,
+    Ability, Availability, Catalog, ChannelPair, Db, ItemMark, Label, Range, SettingValues, Text,
+    Value,
 };
 
 use crate::api::PluginInfo;
@@ -111,7 +111,6 @@ pub struct GroupView {
     pub online: bool,
     pub faders: Vec<Id>,
     pub channels: Vec<ChannelView>,
-    pub system_device: Option<SystemDevice>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -255,7 +254,8 @@ pub struct OptionItemView {
     pub note: Option<Say>,
     /// 目前的狀態標示，例如需要授權；仍可選擇
     pub mark: Option<ItemMarkView>,
-    pub system_device: Option<String>,
+    /// 這一項代表的群組；那個群組會直接顯示這一項
+    pub group: Option<Id>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -413,7 +413,6 @@ impl Snapshot {
                 online: online(&group.plugin),
                 faders: core.strip_order(id),
                 channels: channels(&group.plugin, &group.last.channels),
-                system_device: group.last.system_device.clone(),
             };
             if group.last.master.is_some() {
                 let master = FaderView {
@@ -516,7 +515,11 @@ impl Snapshot {
                                 mark: mark
                                     .filter(|_| core.is_item_marked(plugin, option, item))
                                     .map(|mark| mark_view(plugin, catalog, mark)),
-                                system_device: item.system_device.clone(),
+                                group: item
+                                    .group
+                                    .as_ref()
+                                    .and_then(|group| core.group_id(plugin, group))
+                                    .filter(|group| snapshot.groups.contains_key(group)),
                             }
                         })
                         .collect(),

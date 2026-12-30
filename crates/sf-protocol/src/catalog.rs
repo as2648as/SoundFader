@@ -44,9 +44,6 @@ pub struct Group {
     /// 可以接收來源的聲道；不支援路由時不用填
     #[serde(default, skip_serializing_if = "is_default")]
     pub channels: Vec<Channel>,
-    /// 對應的系統裝置，讓其他插件能替同一個裝置補上選項
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub system_device: Option<SystemDevice>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub availability: Availability,
     #[serde(default, skip_serializing_if = "is_default")]
@@ -156,25 +153,6 @@ pub enum WhenAbsent {
     Unlisted,
 }
 
-/// Windows 的音效裝置。
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SystemDevice {
-    /// Windows 裝置識別碼；SoundFader 只比對是否相同
-    pub id: String,
-    pub direction: Direction,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum Direction {
-    /// 播放裝置
-    Playback,
-    /// 錄音裝置
-    Recording,
-}
-
 /// 可以接到群組的聲音來源。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -249,9 +227,9 @@ pub struct DisplaySet {
 pub struct ChoiceItem {
     pub id: String,
     pub name: Label,
-    /// 這一項代表的系統裝置識別碼；對應同一個裝置的群組會直接顯示這一項
+    /// 這一項代表的群組，只能是自己的；那個群組會直接顯示這一項
     #[serde(default, skip_serializing_if = "is_default")]
-    pub system_device: Option<String>,
+    pub group: Option<String>,
     /// 直接顯示在群組標題時使用；沒寫時用 `name`
     #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Option<Label>,
@@ -299,17 +277,27 @@ pub struct Command {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Scope {
-    /// 整個插件
-    #[default]
-    Plugin,
     Group {
         id: String,
     },
     Fader {
         id: String,
     },
-    /// 系統裝置；所有對應到這個裝置的群組都會出現，包括其他插件的群組
-    SystemDevice {
-        id: String,
-    },
+    /// 整個插件。不認得的也當成這一種，協定拿掉某一種時，舊的插件仍能使用
+    #[default]
+    #[serde(other)]
+    Plugin,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 舊插件的選項屬於系統裝置_清單仍能讀取且當成屬於整個插件() {
+        let scope = r#"{"type":"systemDevice","id":"speakers"}"#;
+        assert_eq!(serde_json::from_str(scope).ok(), Some(Scope::Plugin));
+        let own = r#"{"type":"plugin"}"#;
+        assert_eq!(serde_json::from_str(own).ok(), Some(Scope::Plugin));
+    }
 }

@@ -911,14 +911,20 @@ fn 按鈕選了不能用的項目_同一則訊息可以重新顯示() {
 }
 
 #[test]
-fn 選項的項目對應系統裝置_介面取得裝置識別碼() {
+fn 選項的項目代表群組_只對應到自己插件的群組() {
     let mut rig = Rig::new();
-    let software = rig.software.get_mut(APPS).unwrap();
-    software.catalog.options[0].items[1].system_device = Some("{hall}".to_owned());
+    rig.start(MIXER);
+    let options = &mut rig.software.get_mut(APPS).unwrap().catalog.options;
+    let ids = ["speakers", "phones", "missing"];
+    for (item, group) in options[0].items.iter_mut().zip(ids) {
+        item.group = Some(group.to_owned());
+    }
     rig.start(APPS);
+    let speakers = rig.group("Speakers");
     let items = &rig.state()["options"][format!("{APPS}/effect")]["items"];
-    assert_eq!(items[0]["systemDevice"], Json::Null);
-    assert_eq!(items[1]["systemDevice"], "{hall}");
+    assert_eq!(items[0]["group"], speakers);
+    // 這是另一個插件的群組
+    assert_eq!(items[1]["group"], Json::Null);
 }
 
 #[test]

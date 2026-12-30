@@ -215,7 +215,7 @@ impl Plugin for Faulty {
                     items: ["a", "b"]
                         .map(|id| ChoiceItem {
                             id: id.into(),
-                            system_device: Some("same-device".into()),
+                            group: Some("same-group".into()),
                             hidden: true,
                             mark: Some(ItemMark {
                                 label: Text::new("missing.mark").into(),

@@ -284,10 +284,6 @@ fn 列出裝置與程式_沒在播放的程式閒置() {
     let catalog = serde_json::to_value(world.list()).unwrap();
     let group = &catalog["groups"][0];
     assert_eq!(group["name"], "Speakers");
-    assert_eq!(
-        group["systemDevice"],
-        json!({"id":SPEAKERS,"direction":"playback"})
-    );
     assert_eq!(group["master"]["range"], json!({"min":-65.25,"max":0.0}));
     assert_eq!(
         catalog["faders"][0],
@@ -347,16 +343,12 @@ fn 裝置新增與移除_群組和預設輸出的項目跟著增減() {
     let mut world = World::new(FakeWindows::default());
     let devices = |world: &World| -> Vec<Option<String>> {
         let option = world.option("defaultDevice").unwrap();
-        option
-            .items
-            .into_iter()
-            .map(|item| item.system_device)
-            .collect()
+        option.items.into_iter().map(|item| item.group).collect()
     };
     world.windows().add_device("usb", "USB");
     world.signal(Event::DevicesChanged);
     assert_eq!(world.list().groups.len(), 3);
-    assert_eq!(devices(&world)[2].as_deref(), Some("usb"));
+    assert_eq!(devices(&world)[2].as_deref(), Some("device:usb"));
 
     world.windows().remove_device("usb");
     world.messages();
@@ -947,7 +939,7 @@ fn both(general: &str, communications: &str) -> (Option<String>, Option<String>)
 fn 單獨設定通訊裝置_不動預設輸出並回報讀回的裝置() {
     let mut world = World::new(FakeWindows::default());
     let option = world.option(COMMUNICATIONS).unwrap();
-    assert_eq!(option.items[1].system_device.as_deref(), Some(HEADPHONES));
+    assert_eq!(option.items[1].group, Some(format!("device:{HEADPHONES}")));
     world.messages();
     assert_eq!(world.choose(COMMUNICATIONS, HEADPHONES), [""; 0]);
     assert_eq!(
@@ -1082,8 +1074,8 @@ fn 切換虛擬音效_完成後回報並補上重新建立的連線() {
     let option = world.option(&spatial(SPEAKERS)).unwrap();
     assert_eq!(
         option.scope,
-        Scope::SystemDevice {
-            id: SPEAKERS.into()
+        Scope::Group {
+            id: format!("device:{SPEAKERS}")
         }
     );
     let titles: Vec<_> = option

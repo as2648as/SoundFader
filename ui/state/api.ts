@@ -120,7 +120,6 @@ export interface Group {
   online: boolean
   faders: string[]
   channels: { id: string; name: Say }[]
-  systemDevice: { id: string; direction: 'playback' | 'recording' } | null
 }
 
 /** 包含總推桿；總推桿的識別碼就是群組的識別碼。 */
@@ -173,7 +172,8 @@ export interface OptionItem {
   note: Say | null
   /** 狀態標示，例如需要授權；仍可選擇。`command` 用 `command.run` 執行。 */
   mark: { label: Say; body: Say | null; command: { id: string; name: Say } | null } | null
-  systemDevice: string | null
+  /** 這一項代表的群組；那個群組會直接顯示這一項。 */
+  group: string | null
 }
 
 export interface Option {

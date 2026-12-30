@@ -260,10 +260,6 @@ impl Core {
             layout,
             ..Self::default()
         };
-        // 插件連上後會重新回報。存檔的可能是舊版插件寫的，不能在連上之前拿來配對選項
-        for group in core.layout.groups.values_mut() {
-            group.last.system_device = None;
-        }
         core.missing = core
             .layout
             .faders

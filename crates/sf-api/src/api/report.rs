@@ -182,7 +182,7 @@ impl Api {
         let kind = match scope {
             Scope::Plugin => return Some(Jump::new(JumpKind::Plugin, plugin)),
             Scope::Fader { .. } => JumpKind::Fader,
-            Scope::Group { .. } | Scope::SystemDevice { .. } => JumpKind::Group,
+            Scope::Group { .. } => JumpKind::Group,
         };
         let strips = self.state.core.scope_strips(plugin, scope);
         strips.into_iter().next().map(|id| Jump::new(kind, id))

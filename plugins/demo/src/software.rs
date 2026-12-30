@@ -3,10 +3,9 @@
 use std::collections::BTreeMap;
 
 use sf_protocol::{
-    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Direction, Fader, Field,
-    FieldChoice, FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master,
-    Range, Scope, SetItem, SettingValue, SettingValues, Source, Summary, Switch, SystemDevice,
-    Text, Value, WhenAbsent,
+    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Fader, Field, FieldChoice,
+    FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master, Range, Scope,
+    SetItem, SettingValue, SettingValues, Source, Summary, Switch, Text, Value, WhenAbsent,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
@@ -331,10 +330,6 @@ impl Software {
                         range: Range::default(),
                     }),
                     meters: vec!["speakers.meter.left".into(), "speakers.meter.right".into()],
-                    system_device: Some(SystemDevice {
-                        id: "demo-speakers".into(),
-                        direction: Direction::Playback,
-                    }),
                     ..Group::default()
                 },
                 Group {

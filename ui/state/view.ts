@@ -70,7 +70,7 @@ export interface GroupView {
   layoutData: Json
   channels: ChannelView[]
   hasMaster: boolean
-  /** 目前符合的系統裝置選項，例如預設輸出。 */
+  /** 目前選到這個群組的選項，例如預設輸出。 */
   badges: { id: string; label: string; note: string; symbol: string | null }[]
   /** 插件要求直接顯示在標題的選項。 */
   titleOptions: { id: string; label: string; note: string; symbol: string | null; off: boolean }[]

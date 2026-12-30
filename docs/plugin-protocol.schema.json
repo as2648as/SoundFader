@@ -212,6 +212,13 @@
     },
     "ChoiceItem": {
       "properties": {
+        "group": {
+          "description": "這一項代表的群組，只能是自己的；那個群組會直接顯示這一項",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "hidden": {
           "description": "預設不列在選單，只適用有 `displaySet` 的選項；使用者勾選過之後以使用者的為準",
           "type": "boolean"
@@ -258,13 +265,6 @@
             }
           ],
           "description": "直接顯示在群組標題時使用；沒寫時用 `name`"
-        },
-        "systemDevice": {
-          "description": "這一項代表的系統裝置識別碼；對應同一個裝置的群組會直接顯示這一項",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
@@ -326,24 +326,6 @@
         }
       ],
       "description": "音量或電平，單位是 dB；負無限大寫成 \"-inf\""
-    },
-    "Direction": {
-      "oneOf": [
-        {
-          "description": "播放裝置",
-          "enum": [
-            "playback"
-          ],
-          "type": "string"
-        },
-        {
-          "description": "錄音裝置",
-          "enum": [
-            "recording"
-          ],
-          "type": "string"
-        }
-      ]
     },
     "DisplaySet": {
       "description": "多個選項共用的顯示設定。這些選項裡代號相同的項目視為同一項。",
@@ -717,17 +699,6 @@
         },
         "name": {
           "$ref": "#/definitions/Label"
-        },
-        "systemDevice": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/SystemDevice"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "對應的系統裝置，讓其他插件能替同一個裝置補上選項"
         },
         "whenAbsent": {
           "$ref": "#/definitions/WhenAbsent"
@@ -1466,21 +1437,6 @@
       "description": "選項屬於誰、提醒影響誰，或點了提醒要跳到哪裡。",
       "oneOf": [
         {
-          "description": "整個插件",
-          "properties": {
-            "type": {
-              "enum": [
-                "plugin"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "type"
-          ],
-          "type": "object"
-        },
-        {
           "properties": {
             "id": {
               "type": "string"
@@ -1517,20 +1473,16 @@
           "type": "object"
         },
         {
-          "description": "系統裝置；所有對應到這個裝置的群組都會出現，包括其他插件的群組",
+          "description": "整個插件。不認得的也當成這一種，協定拿掉某一種時，舊的插件仍能使用",
           "properties": {
-            "id": {
-              "type": "string"
-            },
             "type": {
               "enum": [
-                "systemDevice"
+                "plugin"
               ],
               "type": "string"
             }
           },
           "required": [
-            "id",
             "type"
           ],
           "type": "object"
@@ -1825,23 +1777,6 @@
       "required": [
         "id",
         "name"
-      ],
-      "type": "object"
-    },
-    "SystemDevice": {
-      "description": "Windows 的音效裝置。",
-      "properties": {
-        "direction": {
-          "$ref": "#/definitions/Direction"
-        },
-        "id": {
-          "description": "Windows 裝置識別碼；SoundFader 只比對是否相同",
-          "type": "string"
-        }
-      },
-      "required": [
-        "direction",
-        "id"
       ],
       "type": "object"
     },
