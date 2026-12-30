@@ -138,6 +138,17 @@ operations! {
     }
     "pad.place" Edit PadsPlace { pads: Vec<PadPlace> }
     "pad.remove" Edit PadRemove { id: Id }
+    // `keys` 是 null 時清除；`replace` 是按鍵已經有別的用途時換過來
+    "shortcut.set" Edit ShortcutSet {
+        id: String,
+        #[serde(default, deserialize_with = "written")]
+        keys: Option<Option<String>>,
+        // 在其他程式中也有效
+        #[serde(default)]
+        global: Option<bool>,
+        #[serde(default)]
+        replace: bool,
+    }
     "plugin.enable" Edit PluginEnable { id: String }
     "plugin.disable" Edit PluginDisable { id: String }
 
@@ -177,6 +188,8 @@ operations! {
         #[serde(default)]
         names: BTreeMap<Id, String>,
     }
+    // 使用者正在指定新的快捷鍵，這時先不登記，才不會按了就執行。連線結束時自動恢復
+    "shortcut.record" Window ShortcutRecord { on: bool }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
     // 程式記得的事：看過某一項說明，以及收合或展開某個區域

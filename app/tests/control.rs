@@ -83,6 +83,26 @@ fn 在Matrix改音量與靜音_半秒內更新面板() {
 }
 
 #[test]
+fn 按住時電腦鎖定或睡眠_恢復原本的靜音() {
+    let world = World::new("away");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let system = app.fader("Matrix In 1", DAC);
+    app.run("fader.mute", json!({ "id": system, "mute": true }));
+    app.until(|_| point(&world, "VAIO1", 1).1);
+    let pad = json!({
+        "text": "說話", "x": 0, "y": 0, "w": 1, "h": 1,
+        "function": { "type": "set", "until": "release", "items": [{ "faders": [system], "mute": false }] },
+    });
+    let pad = app.run("pad.add", pad)["id"].clone();
+    app.run("pad.press", json!({ "id": pad }));
+    app.until(|_| !point(&world, "VAIO1", 1).1);
+    app.leave_computer();
+    app.until(|_| point(&world, "VAIO1", 1).1);
+    app.close();
+}
+
+#[test]
 fn 獨奏中關閉_還原靜音且音量不變() {
     let world = World::new("close-solo");
     let mut app = world.open();

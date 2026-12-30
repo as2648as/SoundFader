@@ -128,6 +128,8 @@ export class Panel {
   canActOnLayout: ((key: string, id: string) => boolean) | null = null
   /** 請自己畫的排法讓這支推桿出現在畫面上；做不到時回傳 false。沒有顯示這種排法時是 null。 */
   revealOnLayout: ((id: string) => boolean) | null = null
+  /** 在其他程式中按了快捷鍵，要由畫面執行這個功能；`opens` 是同時叫出了視窗。 */
+  onshortcut: ((id: string, opens: boolean) => void) | null = null
   /** 選的排法出錯，或顯示不了要跳到的推桿，先用備用的代替；再選一次排法時重試。 */
   #unusable = $state.raw<Layout | null>(null)
   /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
@@ -187,6 +189,7 @@ export class Panel {
       changed: (change) => this.#apply(change),
       meterTable: (table) => this.meters.setTable(table),
       meters: (frame) => this.meters.receive(frame, this.#options.now()),
+      shortcut: ({ id, opens }) => this.onshortcut?.(id, opens),
     })
     void this.#load('state.subscribe')
     return stop
@@ -663,6 +666,7 @@ export class Panel {
       second,
       wait: wait && { seconds: wait.seconds, ends: wait.ends - this.#ahead },
       broken: pad.problems.length > 0,
+      keys: pad.shortcut?.keys ?? null,
       aiMark: this.#aiMarks('pad', pad.id),
     }
   }
@@ -1344,7 +1348,7 @@ export class Panel {
       })
     const isPadChanged = differs(({ pads }) =>
       Object.values(pads).map((pad) =>
-        [pad.id, pad.x, pad.y, pad.w, pad.h, pad.text, pad.style, pad.function]),
+        [pad.id, pad.x, pad.y, pad.w, pad.h, pad.text, pad.style, pad.function, pad.shortcut]),
     )
     if (isPadChanged) this.fold('pads', false)
 

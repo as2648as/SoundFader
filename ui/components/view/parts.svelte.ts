@@ -197,6 +197,11 @@ function attachControls(element: HTMLElement, props: () => ControlsPart, ui: Par
       }),
       { hovered: () => {}, dragging: (on) => element.toggleAttribute('data-dragging', on) },
     )
+    // 任何一個操作都認得出是哪一支，快捷鍵才找得到滑鼠指著的推桿
+    $effect(() => {
+      element.dataset.fader = id
+      return () => element.removeAttribute('data-fader')
+    })
     $effect(() => {
       const [wanted, shown] = [kind, id]
       if (!exists) return

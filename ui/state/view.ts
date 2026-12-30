@@ -107,6 +107,8 @@ export interface PadView {
   /** 正在等人選的多選一。 */
   menu: Path | null
   opensMenu: boolean
+  /** 快捷鍵；沒有設定時是 null。 */
+  keys: string | null
   /** 文字下方的第二行：插件回報的，或最外層的多選一目前是哪一個。 */
   second: { text: string; dim: boolean } | null
   /** 正在等待；`ends` 和 `performance.now()` 是同一個時鐘。 */

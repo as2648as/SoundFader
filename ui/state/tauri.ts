@@ -9,10 +9,14 @@ import {
   type Method,
   type Params,
   type Result,
+  type ShortcutRun,
 } from './api.ts'
 
-type Reply = { id: number; result: unknown } | { id: number; error: { code: ErrorCode; message: string } }
-type Notification = { method: 'state.changed'; params: Changed } | { method: 'meters.table'; params: MeterTable }
+type Reply = { id: number; result: unknown } | { id: number; error: { code: ErrorCode; message: string; target?: string } }
+type Notification =
+  | { method: 'state.changed'; params: Changed }
+  | { method: 'meters.table'; params: MeterTable }
+  | { method: 'shortcut.run'; params: ShortcutRun }
 /** 回覆與通知是 JSON，即時音量是二進位；全部走同一條通道，順序和核心送出的相同。 */
 type Incoming = Reply | Notification | ArrayBuffer
 
@@ -82,8 +86,10 @@ export class TauriConnection implements Connection {
     } else if ('method' in message) {
       if (message.method === 'state.changed') this.#handlers?.changed(message.params)
       else if (message.method === 'meters.table') this.#handlers?.meterTable(message.params)
+      else if (message.method === 'shortcut.run') this.#handlers?.shortcut(message.params)
     } else if ('error' in message) {
-      this.#take(message.id)?.reject(new ApiError(message.error.code, message.error.message))
+      const { code, message: text, target } = message.error
+      this.#take(message.id)?.reject(new ApiError(code, text, target))
     } else {
       this.#take(message.id)?.resolve(message.result as never)
     }

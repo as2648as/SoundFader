@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value as Json};
 use sf_core::{
-    Amount, By, Core, FaderLayout, Function, GroupLayout, Id, Item, Key, Pad, Receipt, ShownLevel,
-    Target, Until, display_key,
+    Amount, By, Core, FEATURES, FaderLayout, Function, GroupLayout, Id, Item, Key, Layout, Pad,
+    Receipt, ShownLevel, Target, Until, display_key,
 };
 use sf_protocol::{Db, Value};
 
@@ -93,14 +93,17 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
     let mut items = Vec::new();
 
     for (id, pad) in &new.pads {
+        let shortcut = shortcut_changes(old, new, id);
         let name = Say::key(match old.pads.get(id) {
             None => "change.pad.add",
-            Some(old) if old != pad => "change.pad.update",
+            Some(old) if old != pad || !shortcut.is_empty() => "change.pad.update",
             Some(_) => continue,
         });
+        let mut body = pad_changes(core, old.pads.get(id), pad);
+        body.extend(shortcut);
         items.push(MessageItem {
             title: name.with("pad", pad_name(pad)),
-            body: pad_changes(core, old.pads.get(id), pad),
+            body,
             target: Some(Jump::new(JumpKind::Pad, id)),
         });
     }
@@ -110,6 +113,16 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         .filter(|(id, _)| !new.pads.contains_key(*id))
     {
         items.push(removed("change.pad.remove", "pad", pad_name(pad)));
+    }
+    for feature in FEATURES {
+        let changes = shortcut_changes(old, new, feature.id);
+        if !changes.is_empty() {
+            items.push(MessageItem {
+                title: Say::key("change.shortcut").with("feature", feature_name(feature.id)),
+                body: changes,
+                target: None,
+            });
+        }
     }
 
     for (id, fader) in &new.faders {
@@ -264,6 +277,38 @@ pub(crate) fn pad_name(pad: &Pad) -> Say {
     } else {
         pad.text.clone().into()
     }
+}
+
+/// 功能的名稱；切換到第幾個排法只有數字不同，所以共用一句。
+pub(crate) fn feature_name(id: &str) -> Say {
+    match id.strip_prefix("layout").map(str::parse) {
+        Some(Ok(number)) => Say::key("shortcut.layout").with_number("number", number),
+        _ => Say::key(format!("shortcut.{id}")),
+    }
+}
+
+/// 改了按鍵，或改了要不要在其他程式中也有效；沒有改變時是空的。
+fn shortcut_changes(old: &Layout, new: &Layout, id: &str) -> Vec<Say> {
+    let global = new.is_global(id);
+    let scope = (old.is_global(id) != global).then(|| {
+        Say::key(if global {
+            "field.shortcut.global"
+        } else {
+            "field.shortcut.local"
+        })
+    });
+    keys_change(old, new, id).into_iter().chain(scope).collect()
+}
+
+fn keys_change(old: &Layout, new: &Layout, id: &str) -> Option<Say> {
+    let keys = new.keys_of(id);
+    (old.keys_of(id) != keys).then(|| match keys {
+        // 按鍵的名稱依鍵盤配置而不同，由畫面決定
+        Some(keys) => {
+            Say::key("field.shortcut").with("keys", Say::key("keys").with("keys", keys.to_string()))
+        }
+        None => Say::key("field.shortcut.none"),
+    })
 }
 
 pub(crate) fn group_name(group: &GroupLayout) -> Say {

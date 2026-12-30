@@ -5,6 +5,7 @@
   import { timeLeft } from '../state/pad-texts.ts'
   import type { PadView } from '../state/view.ts'
   import AiMark from './AiMark.svelte'
+  import { withKeys } from '../shortcuts/keyboard.svelte.ts'
   import { pressing } from './pressing.ts'
 
   interface Props {
@@ -93,7 +94,7 @@
     { mutes: pad.mutes, armed: armed && !edit, two: hasSecond, waiting: wait, broken: edit && pad.broken },
     edit && ['editing', { selected: edit.selected, dragging: edit.dragging, limited: edit.limited }],
   ]}
-  title={[pad.text, hint].filter(Boolean).join('\n')}
+  title={[withKeys(pad.text, pad.keys), hint].filter(Boolean).join('\n')}
   aria-pressed={pressed}
   aria-haspopup={pad.opensMenu && !edit ? 'menu' : undefined}
   aria-expanded={pad.opensMenu && !edit ? menuOpen : undefined}

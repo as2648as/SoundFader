@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{
-    Core, FaderLayout, Id, Key, Lamp, Layout, Look, Needs, Pad, Path, Phase, Problem, Reason, Title,
+    Core, FEATURES, FaderLayout, Id, Key, KeyProblem, Keys, Lamp, Layout, Look, Needs, Pad, Path,
+    Phase, Problem, Title,
 };
 use sf_protocol::{
     Ability, Availability, Catalog, Db, ItemState, Label, Range, Scope, SettingValues, Text,
@@ -13,6 +14,8 @@ use sf_protocol::{
 };
 
 use crate::api::PluginInfo;
+use crate::changes::feature_name;
+use crate::hotkey::HotkeyProblem;
 use crate::message::Message;
 use crate::module::{ModuleState, ModuleView};
 use crate::page::PageView;
@@ -42,6 +45,8 @@ pub struct Snapshot {
     pub update: UpdateView,
     /// 編輯版面的修改還可以復原幾步；離開編輯後仍保留到程式關閉
     pub undo_steps: usize,
+    /// 可以用快捷鍵執行的功能，依設定頁的順序
+    pub features: Vec<FeatureView>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -208,6 +213,37 @@ pub struct PadView {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub picks: Vec<PickView>,
     pub problems: Vec<ProblemView>,
+    pub shortcut: Option<ShortcutView>,
+}
+
+/// 按鈕的快捷鍵；沒有設定時整個是 `None`。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ShortcutView {
+    pub keys: String,
+    #[serde(flatten)]
+    pub reach: Reach,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Reach {
+    /// 在其他程式中也有效
+    pub global: bool,
+    /// 用目前的按鍵時，不能在其他程式中也有效的原因
+    pub blocked: Option<&'static str>,
+    /// 向 Windows 登記時沒有成功的原因
+    pub problem: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FeatureView {
+    pub id: &'static str,
+    pub name: Say,
+    pub keys: Option<String>,
+    /// 預設的按鍵
+    pub default: Option<String>,
+    pub fixed: bool,
+    #[serde(flatten)]
+    pub reach: Reach,
 }
 
 /// 選單的一項，見 [`sf_core::Pick`]。
@@ -369,6 +405,8 @@ pub(crate) struct Inputs<'a> {
     pub access: &'a BTreeMap<String, AccessLevel>,
     pub update: UpdateView,
     pub undo_steps: usize,
+    /// 在其他程式中沒有生效的快捷鍵，以及當時的按鍵
+    pub hotkey_problems: &'a BTreeMap<Id, (Keys, HotkeyProblem)>,
     /// 連線的名稱，用來顯示誰正在拖曳
     pub clients: &'a dyn Fn(ConnectionId) -> Option<String>,
 }
@@ -387,6 +425,7 @@ impl Snapshot {
             access: from.access.clone(),
             update: from.update.clone(),
             undo_steps: from.undo_steps,
+            features: features(from),
             ..Self::default()
         };
 
@@ -522,6 +561,10 @@ impl Snapshot {
                     })
                     .collect(),
                 problems: state.problems.into_iter().map(problem_view).collect(),
+                shortcut: layout.keys_of(id).map(|keys| ShortcutView {
+                    keys: keys.to_string(),
+                    reach: reach(from, id),
+                }),
             };
             snapshot.pads.insert(id.clone(), view);
         }
@@ -701,6 +744,7 @@ impl Snapshot {
         whole(&mut state, "access", &old.access, &self.access)?;
         whole(&mut state, "update", &old.update, &self.update)?;
         whole(&mut state, "undoSteps", &old.undo_steps, &self.undo_steps)?;
+        whole(&mut state, "features", &old.features, &self.features)?;
         Ok((!state.is_empty()).then(|| json!(state)))
     }
 }
@@ -709,12 +753,7 @@ fn problem_view(problem: Problem) -> ProblemView {
     ProblemView {
         at: problem.at,
         item: problem.item,
-        reason: match problem.reason {
-            Reason::Missing => "missing",
-            Reason::Confirm => "confirm",
-            Reason::Hold => "hold",
-            Reason::Menu => "menu",
-        },
+        reason: problem.reason.code(),
     }
 }
 
@@ -745,6 +784,35 @@ fn plugin_icon(plugin: &str, icon: Option<&String>) -> Option<IconView> {
         plugin: plugin.to_owned(),
         id: icon.clone(),
     })
+}
+
+/// 能不能、有沒有在其他程式中也有效。
+fn reach(from: &Inputs, id: &str) -> Reach {
+    let keys = from.core.layout().keys_of(id);
+    let blocked = from.core.global_problem(id);
+    let global = from.core.layout().is_global(id);
+    let refused = from.hotkey_problems.get(id);
+    let refused = refused.filter(|(refused, _)| Some(*refused) == keys);
+    Reach {
+        global,
+        blocked: blocked.map(KeyProblem::code),
+        problem: refused
+            .filter(|_| global && blocked.is_none())
+            .map(|(_, problem)| problem.code()),
+    }
+}
+
+fn features(from: &Inputs) -> Vec<FeatureView> {
+    let layout = from.core.layout();
+    let features = FEATURES.iter().map(|feature| FeatureView {
+        id: feature.id,
+        name: feature_name(feature.id),
+        keys: layout.keys_of(feature.id).map(|keys| keys.to_string()),
+        default: feature.default_keys().map(|keys| keys.to_string()),
+        fixed: feature.fixed,
+        reach: reach(from, feature.id),
+    });
+    features.collect()
 }
 
 /// 沒有自訂名稱時使用；總推桿沒有來源，由介面顯示。

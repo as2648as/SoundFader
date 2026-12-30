@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { fill, isMessageKey, locale, t } from '../i18n/index.svelte.ts'
 import { textOf } from '../layout/arranging.ts'
+import { keysLabel } from '../shortcuts/keyboard.svelte.ts'
 import type { Connection, Say } from './api.ts'
 
 /** 把代號換成目前語言的句子。插件的語言檔用到時才取得，換語言後舊的仍保留，切回來不必重新詢問。 */
@@ -35,6 +36,7 @@ export class Texts {
     for (const [name, value] of Object.entries(say.args ?? {})) {
       args[name] = typeof value === 'number' ? value : this.say(value)
     }
+    if (say.key === 'keys') return keysLabel(String(args.keys))
     if (say.plugin === undefined) return isMessageKey(say.key) ? t(say.key, args) : say.key
     return fill(this.#plugins.get(`${say.plugin}\n${locale.current}`)?.[say.key] ?? say.key, args)
   }

@@ -24,6 +24,7 @@ mod press;
 mod readback;
 mod receipt;
 mod revert;
+mod shortcut;
 
 pub use crate::core::{
     Core, Effect, EngagedPad, Event, Failed, Failure, Owner, Restore, Session, Stopped,
@@ -43,8 +44,9 @@ pub use old_pads::{Converted, convert_pads};
 pub use operate::By;
 pub use pad::{Align, Change, Pad, PadStyle, Prop, PropKind, Shift, Subject, Target};
 pub use plugin::{Phase, PluginEvent};
-pub use press::Pressed;
+pub use press::{ELSEWHERE, Pressed};
 pub use receipt::{Obstacle, Receipt, Unapplied};
+pub use shortcut::{Elsewhere, FEATURES, Feature, KEYS, KeyProblem, Keys, Shortcut, ShortcutPatch};
 
 /// 操作不能執行的原因。
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +61,8 @@ pub enum Error {
     Held(String),
     Conflict(String),
     Invalid(&'static str),
+    /// 這組按鍵不能當成快捷鍵
+    Shortcut(KeyProblem),
 }
 
 impl std::fmt::Display for Error {
@@ -70,6 +74,7 @@ impl std::fmt::Display for Error {
             Self::LocalOnly => f.write_str("只能在 SoundFader 視窗操作"),
             Self::Held(id) => write!(f, "{id} 正在被拖曳"),
             Self::Conflict(id) => write!(f, "和 {id} 衝突"),
+            Self::Shortcut(problem) => f.write_str(problem.text()),
         }
     }
 }

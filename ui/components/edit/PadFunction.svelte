@@ -2,6 +2,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte'
   import { t } from '../../i18n/index.svelte.ts'
+  import { padItem } from '../../shortcuts/items.ts'
+  import ShortcutField from '../../shortcuts/ShortcutField.svelte'
   import type { Fn, Pad, Path } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
   import { nextFree } from '../../layout/pads.ts'
@@ -172,6 +174,7 @@
       {#if required}<small>{t(required === 'risky' ? 'confirmRisky' : 'confirmInside')}</small>{/if}
     </div>
     {#if !parent}
+      <ShortcutField host={editor.host} item={padItem(pad)} label={t('shortcut')} />
       <div class="whole">
         <button type="button" disabled={!copyPlace} onclick={() => void editor.addPad({ ...copyPlace!, text: pad.text, style: pad.style, function: whole })}>
           {t('copyPad')}

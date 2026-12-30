@@ -46,17 +46,10 @@
   function onactivity() {
     if (ready && performance.now() - reportedAt >= ACTIVITY_MS) reportActivity()
   }
-
-  /** 重新載入畫面。瀏覽器自己的快捷鍵在正式版全部關閉，只有這個由我們提供；核心不受影響。 */
-  function onkeydown(event: KeyboardEvent) {
-    onactivity()
-    if (!event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || event.key.toLowerCase() !== 'r') return
-    event.preventDefault()
-    if (!event.repeat) void panel.flush().finally(() => location.reload())
-  }
 </script>
 
-<svelte:window {onkeydown} onpointerdown={onactivity} onwheel={onactivity} />
+<!-- 快捷鍵會攔下按鍵，所以要先接收 -->
+<svelte:window onkeydowncapture={onactivity} onpointerdown={onactivity} onwheel={onactivity} />
 
 <App {panel} {scenery} {controls} />
 {#if controls.closing}

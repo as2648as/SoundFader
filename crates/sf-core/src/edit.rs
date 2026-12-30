@@ -475,6 +475,7 @@ impl Core {
     fn discard_pad(&mut self, id: &str) {
         self.clear_pad(id);
         self.layout.pads.remove(id);
+        self.layout.shortcuts.remove(id);
         self.layout_changed = true;
     }
 
@@ -574,7 +575,9 @@ impl Core {
     }
 
     /// 復原用：換成另一份版面。沒有變的推桿保留目前的音量。
-    pub fn replace_layout(&mut self, mut layout: Layout) -> Result<(), Error> {
+    ///
+    /// 回傳快捷鍵已經有別的用途，所以沒有恢復的功能與按鈕。
+    pub fn replace_layout(&mut self, mut layout: Layout) -> Result<Vec<Id>, Error> {
         for pad in layout.pads.values() {
             pad.check()?;
         }
@@ -596,6 +599,12 @@ impl Core {
             .collect();
         for id in pads {
             self.clear_pad(&id);
+        }
+        let lost = layout.yield_shortcuts(&self.layout);
+        let rebound = self.layout.pads.keys();
+        let rebound = rebound.filter(|id| layout.keys_of(id) != self.layout.keys_of(id));
+        for id in rebound.cloned().collect::<Vec<_>>() {
+            self.drop_holds(Some(&id));
         }
         let changed: Vec<Id> = self
             .layout
@@ -654,7 +663,7 @@ impl Core {
             // 只查詢，不重新建立
             self.request_list(&plugin);
         }
-        Ok(())
+        Ok(lost)
     }
 
     /// 放回的推桿和目前的重複時：對方是後來自動列出、使用者沒有改過外觀的，就讓出位置；否則不能復原。

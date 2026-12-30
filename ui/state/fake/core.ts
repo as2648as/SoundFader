@@ -28,6 +28,7 @@ import {
   type Say,
   type Settings,
   type SettingValue,
+  type ShortcutReach,
   type Snapshot,
   type Update,
   type LookChange,
@@ -49,6 +50,7 @@ import {
   pluginIcon,
   extraSections,
   fader as createFader,
+  FEATURES,
   matrixPage,
   matrixSection,
   matrixSources,
@@ -86,9 +88,11 @@ const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches
 /** 裝置用自己的曲線回報百分比，和程式的振幅不同；-10 dB 大約是 50%。 */
 const DEVICE_CURVE = 34
 
-const WHOLES = ['groupOrder', 'layoutShared', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps'] as const
+const WHOLES = ['groupOrder', 'layoutShared', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps', 'features'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
+/** 功能或按鈕 → 快捷鍵；`keys` 是 null 時是清除了。 */
+type SavedShortcuts = Record<string, { keys: string | null; global: boolean }>
 
 /** 每支推桿各聲道的 dB。 */
 export type StillLevels = Record<string, readonly number[]>
@@ -151,6 +155,12 @@ export class FakeCore implements Connection {
   #steps = new Steps<ReturnType<FakeCore['layout']>>()
   /** 只有編輯版面時的修改算步驟，也只有這時才能復原。 */
   #isEditing = false
+  /** 使用者改過的快捷鍵。 */
+  #shortcuts: SavedShortcuts = {}
+  /** 其他程式已經使用的按鍵。 */
+  readonly takenKeys = new Set<string>()
+  /** 畫面說正在指定新的快捷鍵。 */
+  isRecording = false
   /** 刪除的推桿與按鈕，復原時放回去。 */
   #removed = new Map<string, Fader | Pad>()
   /** 可以復原的刪除。 */
@@ -203,6 +213,7 @@ export class FakeCore implements Connection {
         ...{ version: null, beta: false, notes: null, percent: null, problem: null },
       },
       undoSteps: 0,
+      features: [],
     }
     this.#derive()
     this.#sent = structuredClone(this.#state)
@@ -260,6 +271,7 @@ export class FakeCore implements Connection {
       pads: each(pads, ({ x, y, w, h, text, style, function: fn }) => ({ x, y, w, h, text, style, function: fn })),
       hiddenItems: each(options, ({ items }) => Object.fromEntries(items.map(({ id, listed }) => [id, listed]))),
       layoutShared,
+      shortcuts: this.#shortcuts,
       settings: { layout, layoutOptions, style, styleOptions },
     })
   }
@@ -287,6 +299,73 @@ export class FakeCore implements Connection {
     this.#order = new Map(Object.entries(next.order))
     this.#state.layoutShared = next.layoutShared
     Object.assign(settings, next.settings)
+    this.#returnShortcuts(next.shortcuts)
+  }
+
+  // ---- 快捷鍵 ----
+
+  /** 可以有快捷鍵的功能與按鈕。 */
+  get #shortcutUsers() {
+    return [...FEATURES.map(({ id }) => id), ...Object.keys(this.#state.pads)]
+  }
+
+  #keysOf(id: string, saved = this.#shortcuts): string | null {
+    return id in saved ? saved[id].keys : (FEATURES.find((one) => one.id === id)?.default ?? null)
+  }
+
+  #isGlobal = (id: string) => this.#shortcuts[id]?.global === true
+
+  /** 為什麼不能在其他程式中也有效。 */
+  #blockedOf(id: string, keys: string): ShortcutReach['blocked'] {
+    const pad = this.#state.pads[id]
+    if (pad?.needs.person) return 'confirm'
+    if (pad?.needs.menu) return 'menu'
+    const isReserved = /^(Ctrl|Alt|Win)\+|\+Win\+|^(Shift\+)?(F1[3-9]|F2\d|Media\w+|Audio\w+)$/.test(keys)
+    return FEATURES.find((one) => one.id === id)?.blocked ?? (isReserved ? null : 'typing')
+  }
+
+  #reachOf(id: string): ShortcutReach {
+    const [keys, global] = [this.#keysOf(id), this.#isGlobal(id)]
+    const blocked = keys === null ? null : this.#blockedOf(id, keys)
+    return { global, blocked, problem: global && !blocked && keys && this.takenKeys.has(keys) ? 'taken' : null }
+  }
+
+  /** 在其他程式中按了快捷鍵；`opens` 是主程式同時叫出了視窗。 */
+  pressElsewhere(id: string, opens: boolean) {
+    this.#handlers?.shortcut({ id, opens })
+  }
+
+  /** 快捷鍵改變後，按住的按鈕要放開。 */
+  #letGo(id: string) {
+    this.#runners.get(id)?.release()
+  }
+
+  /** 換成復原後的快捷鍵；按鍵已經有別的用途的留空並說明。 */
+  #returnShortcuts(next: SavedShortcuts) {
+    const before = this.#shortcuts
+    this.#shortcuts = { ...next }
+    const users = this.#shortcutUsers
+    const lost = users.filter((id) => {
+      const keys = this.#keysOf(id)
+      if (keys === this.#keysOf(id, before)) return false
+      this.#letGo(id)
+      if (keys === null || !users.some((other) => other !== id && this.#keysOf(other) === keys)) return false
+      this.#shortcuts[id] = { keys: null, global: false }
+      return true
+    })
+    if (lost.length === 0) return
+    this.#post({
+      kind: 'shortcut.lost',
+      level: 'info',
+      title: { key: 'shortcut.lost' },
+      body: { key: 'shortcut.lost.body' },
+      items: lost.map((id) => {
+        const pad = this.#state.pads[id]
+        const title = pad ? pad.text : FEATURES.find((one) => one.id === id)!.name
+        return { title, body: [], target: pad ? { type: 'pad', id } : null }
+      }),
+      attention: true,
+    })
   }
 
   // ---- 狀態 ----
@@ -331,6 +410,11 @@ export class FakeCore implements Connection {
       Object.assign(pad, this.#runnerOf(pad).state, { armed: this.#armedAt(pad.id) })
       if (this.scenario.padFails && pad.id === 'micall') Object.assign(pad, { lamp: 'half', mutes: true })
     }
+    for (const pad of Object.values(pads)) {
+      const keys = this.#keysOf(pad.id)
+      pad.shortcut = keys === null ? null : { keys, ...this.#reachOf(pad.id) }
+    }
+    this.#state.features = FEATURES.map((one) => ({ ...one, keys: this.#keysOf(one.id), ...this.#reachOf(one.id) }))
   }
 
   /** 設定頁的內容；插件沒有執行時是空的。 */
@@ -1195,7 +1279,36 @@ export class FakeCore implements Connection {
       this.#stop(id)
       delete this.#state.pads[id]
       this.#removed.set(id, pad)
-      return this.#undoable(pad && (() => (this.#state.pads[id] = pad)))
+      const shortcuts = { ...this.#shortcuts }
+      delete this.#shortcuts[id]
+      return this.#undoable(pad && (() => {
+        this.#state.pads[id] = pad
+        this.#returnShortcuts({ ...this.#shortcuts, ...(id in shortcuts && { [id]: shortcuts[id] }) })
+      }))
+    },
+    'shortcut.set': ({ id, keys = this.#keysOf(id), global: wanted, replace = false }) => {
+      const global = (wanted ?? this.#isGlobal(id)) && keys !== null
+      if (!this.#shortcutUsers.includes(id)) throw new ApiError('notFound', id)
+      if (FEATURES.some((one) => one.id === id && one.fixed)) throw new ApiError('unsupported', id)
+      if (keys !== null) {
+        if (/^(Shift\+)?(Arrow\w+|Tab|Enter|NumpadEnter|Space|Escape)$/.test(keys)) throw new ApiError('invalidParams', keys, 'navigation')
+        if (/Alt\+.*F4$/.test(keys)) throw new ApiError('invalidParams', keys, 'system')
+        const blocked = global ? this.#blockedOf(id, keys) : null
+        if (blocked && (wanted !== undefined || blocked === 'typing')) throw new ApiError('invalidParams', keys, blocked)
+        const user = this.#shortcutUsers.find((other) => other !== id && this.#keysOf(other) === keys)
+        if (user !== undefined) {
+          if (!replace || FEATURES.some((one) => one.id === user && one.fixed)) throw new ApiError('conflict', user, user)
+          this.#shortcuts[user] = { keys: null, global: false }
+          this.#letGo(user)
+        }
+      }
+      this.#shortcuts[id] = { keys, global }
+      this.#letGo(id)
+      return {}
+    },
+    'shortcut.record': ({ on }) => {
+      this.isRecording = on
+      return {}
     },
     'pad.press': ({ id, at }) => {
       const pad = this.#pad(id)

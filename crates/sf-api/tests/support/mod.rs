@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde_json::{Value as Json, json};
 use sf_api::{
-    AccessLevel, Api, ApiError, AppAction, Client, ConnectionId, Files, Output, PluginInfo,
+    AccessLevel, Api, ApiError, AppAction, Client, ConnectionId, Files, Hotkey, Output, PluginInfo,
     PluginRequest, Request, SessionFile, SettingsFile, Time, UpdateAction,
 };
 use sf_core::{Effect, PluginEvent};
@@ -30,6 +30,10 @@ pub struct Rig {
     pub asked: Vec<PluginRequest>,
     /// 要主程式做的更新工作；由測試回報結果
     pub updates: Vec<UpdateAction>,
+    /// 目前要登記的快捷鍵
+    pub hotkeys: Vec<Hotkey>,
+    /// 叫出視窗的次數
+    pub shown: usize,
     pub session: SessionFile,
     /// 存檔停住，只留最新的一次
     pub is_disk_paused: bool,
@@ -94,6 +98,8 @@ impl Rig {
             closed: Vec::new(),
             asked: Vec::new(),
             updates: Vec::new(),
+            hotkeys: Vec::new(),
+            shown: 0,
             session,
             is_disk_paused: false,
             unsaved: None,
@@ -191,6 +197,8 @@ impl Rig {
                 Output::App { ticket, action } => self.app.push((ticket, action)),
                 Output::Update(action) => self.updates.push(action),
                 Output::Disconnect(connection) => self.closed.push(connection),
+                Output::Hotkeys(hotkeys) => self.hotkeys = hotkeys,
+                Output::ShowWindow => self.shown += 1,
                 Output::Plugin { plugin, request } => {
                     let name = plugin.clone();
                     if let PluginRequest::Configure { .. } | PluginRequest::Open { .. } = request {

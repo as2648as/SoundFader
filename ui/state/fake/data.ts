@@ -23,6 +23,7 @@ import {
   type Say,
   type SettingValue,
   type Settings,
+  type ShortcutFeature,
   type Source,
 } from '../api.ts'
 
@@ -746,6 +747,7 @@ export const pad = (id: string, x: number, y: number, locale: Locale, change: Pa
   enabled: true,
   needs: { person: false, hold: false, confirm: false, menu: false },
   problems: [],
+  shortcut: null,
   ...change,
 })
 
@@ -773,6 +775,25 @@ export const meetingPad = (locale: Locale) =>
   pad('meeting', 2, 1, locale, {
     function: { type: 'set', until: 'press', items: [{ faders: ['f4'], mute: true }, { faders: ['f2'], db: -20 }] },
   })
+
+const blockedFeatures: Record<string, ShortcutFeature['blocked']> = { undo: 'window', mute: 'pointer', solo: 'pointer', reload: 'window' }
+const shortcutFeature = (id: string, name: ShortcutFeature['name'], keys: string | null = null, fixed = false) => ({
+  id,
+  name,
+  default: keys,
+  fixed,
+  /** 和按鍵無關，這個功能在其他程式中沒有意義。 */
+  blocked: blockedFeatures[id] ?? null,
+})
+
+/** 可以用快捷鍵執行的功能，和核心的清單相同。 */
+export const FEATURES: Omit<ShortcutFeature, 'keys' | 'global' | 'problem'>[] = [
+  ...['edit', 'undo', 'settings', 'mute', 'solo'].map((id) =>
+    shortcutFeature(id, { key: `shortcut.${id}` }, id === 'undo' ? 'Ctrl+KeyZ' : null)),
+  ...Array.from({ length: 9 }, (_, index) =>
+    shortcutFeature(`layout${index + 1}`, { key: 'shortcut.layout', args: { number: index + 1 } })),
+  shortcutFeature('reload', { key: 'shortcut.reload' }, 'Ctrl+KeyR', true),
+]
 
 export const DEFAULT_SETTINGS: Settings = {
   language: 'system',

@@ -5,7 +5,10 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{By, Core, FaderPatch, Function, Key, Layout, Pad, Pressed, SourcePatch, Until};
+use sf_core::{
+    By, Core, FaderPatch, Function, Id, Key, Layout, Pad, Pressed, ShortcutPatch, SourcePatch,
+    Until,
+};
 use sf_protocol::Db;
 
 use crate::ApiError;
@@ -25,6 +28,8 @@ pub(crate) struct State {
     pub editing: bool,
     /// 有群組不能折疊，所以略過了；沒有其他改變時也不算錯誤
     pub skipped: bool,
+    /// 復原後，因為按鍵已經有別的用途而沒有恢復快捷鍵的功能與按鈕；還沒告訴使用者
+    pub lost_shortcuts: Vec<Id>,
 }
 
 impl State {
@@ -123,6 +128,19 @@ impl State {
             }
             Operation::PadsPlace { pads } => core.place_pads(&pads)?,
             Operation::PadRemove { id } => core.remove_pad(&id)?,
+            Operation::ShortcutSet {
+                id,
+                keys,
+                global,
+                replace,
+            } => {
+                let patch = ShortcutPatch {
+                    keys,
+                    global,
+                    replace,
+                };
+                core.set_shortcut(&id, patch)?;
+            }
             Operation::SettingsUpdate(patch) => {
                 self.settings = self.settings.patched(&patch, &self.declared)?;
                 if !self.settings.solo_button {

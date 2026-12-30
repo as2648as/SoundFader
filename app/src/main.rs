@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use sf_api::Language;
 use sf_host::{Logs, Timing};
 use soundfader_app::autostart::UserStartup;
+use soundfader_app::hotkeys;
 use soundfader_app::hub::{Config, Hub};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::{modules, pipe, plugins, report, usage};
@@ -217,6 +218,13 @@ fn open(
         },
     ));
     app.manage(updater.clone());
+    // 測試用的副本不能搶走使用者正在用的按鍵
+    let keyboard = (!options.is_isolated()).then(hotkeys::system);
+    let handle = app.handle().clone();
+    let show_window = Arc::new(move || {
+        let app = handle.clone();
+        let _ = handle.run_on_main_thread(move || desktop::open(&app));
+    });
     let hub = tauri::async_runtime::block_on(async {
         let data = options.data.clone();
         let hub = Hub::start(Config {
@@ -227,6 +235,8 @@ fn open(
             timing: Timing::default(),
             picker,
             updater: Some(updater),
+            keyboard,
+            show_window,
         })?;
         pipe::start(&hub, &data, logs.log("connections"));
         let usage = usage::follow(hub.settings(), logs.log("usage"), usage::INTERVAL);

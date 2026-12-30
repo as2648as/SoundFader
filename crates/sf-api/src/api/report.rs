@@ -9,7 +9,9 @@ use sf_protocol::{Ability, Label, Scope, Text};
 
 use super::{Api, PluginInfo, Time};
 use crate::Say;
-use crate::changes::{command_name, group_name, item_name, option_name, pad_name, strip_name};
+use crate::changes::{
+    command_name, feature_name, group_name, item_name, option_name, pad_name, strip_name,
+};
 use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
 use crate::module::ModuleProblem;
 
@@ -434,6 +436,28 @@ impl Api {
         message.attention = true;
         message.body = Some(Say::key("plugin.changed.body"));
         message.target = Some(Jump::new(JumpKind::Plugin, plugin));
+        self.messages.post(message, time.utc);
+    }
+
+    /// 復原後沒有恢復的快捷鍵：按鍵已經有別的用途，所以留空。
+    pub(super) fn post_lost_shortcuts(&mut self, time: Time) {
+        let lost = std::mem::take(&mut self.state.lost_shortcuts);
+        if lost.is_empty() {
+            return;
+        }
+        let pads = &self.state.core.layout().pads;
+        let items = lost.iter().map(|id| {
+            let pad = pads.get(id);
+            MessageItem {
+                title: pad.map_or_else(|| feature_name(id), pad_name),
+                body: Vec::new(),
+                target: pad.map(|_| Jump::new(JumpKind::Pad, id)),
+            }
+        });
+        let mut message = Message::new("shortcut.lost", Say::key("shortcut.lost"));
+        message.attention = true;
+        message.body = Some(Say::key("shortcut.lost.body"));
+        message.items = items.collect();
         self.messages.post(message, time.utc);
     }
 

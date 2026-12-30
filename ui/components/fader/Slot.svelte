@@ -156,6 +156,7 @@
     },
   ]}
   data-channel={isCompact ? undefined : id}
+  data-fader={id}
   data-strip={horizontal ? undefined : ''}
   data-row={isRow ? '' : undefined}
   data-master={isRow && channel.isMaster ? '' : undefined}

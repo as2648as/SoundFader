@@ -5,11 +5,15 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
-use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, Session};
+use sf_core::{
+    By, Core, ELSEWHERE, Effect, Elsewhere, Failure, Feature, Id, Key, Keys, Layout, Phase,
+    PluginEvent, Session,
+};
 use sf_protocol::{Ability, Catalog, Configure, Label, List, Run, Set, SettingValues, Text, Watch};
 
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
+use crate::hotkey::{Hotkey, HotkeyEvent, HotkeyProblem};
 use crate::message::{Messages, MessagesFile};
 use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
@@ -115,6 +119,10 @@ pub enum Output {
     App { ticket: u64, action: AppAction },
     /// 結果用 [`Api::update_event`] 交回來
     Update(UpdateAction),
+    /// 向 Windows 登記的快捷鍵換成這些，原本的取消；結果、按下與放開用 [`Api::hotkey`] 交回來
+    Hotkeys(Vec<Hotkey>),
+    /// 叫出視窗並帶到最上層
+    ShowWindow,
     /// 權限被關閉，要中斷連線
     Disconnect(ConnectionId),
 }
@@ -356,6 +364,12 @@ pub struct Api {
     recent: Recent,
     updates: Updates,
     last_number: u64,
+    /// 最後一次交給主程式登記的快捷鍵
+    hotkeys: Vec<Hotkey>,
+    /// 沒有生效的快捷鍵；按鍵改變後就不算
+    hotkey_problems: BTreeMap<Id, (Keys, HotkeyProblem)>,
+    /// 正在指定新的快捷鍵的連線
+    recording: Option<ConnectionId>,
     outputs: Vec<Output>,
     /// 稍後才有結果的回覆；排在變更通知之後
     answers: Vec<Output>,
@@ -431,6 +445,7 @@ impl Api {
                 declared: Arc::default(),
                 editing: false,
                 skipped: false,
+                lost_shortcuts: Vec::new(),
             },
             remembered: files.settings.remembered,
             plugins: plugins
@@ -466,6 +481,9 @@ impl Api {
             settings_changed: false,
             recent: Recent::default(),
             updates,
+            hotkeys: Vec::new(),
+            hotkey_problems: BTreeMap::new(),
+            recording: None,
             outputs: Vec::new(),
             answers: Vec::new(),
         };
@@ -630,6 +648,7 @@ impl Api {
             self.meters.unsubscribe(&mut self.state.core, connection);
             self.set_busy(connection, false);
             self.end_editing(connection);
+            self.recording.take_if(|current| *current == connection);
             self.tickets
                 .retain(|_, ticket| ticket.connection != connection);
         }
@@ -815,6 +834,79 @@ impl Api {
         !(self.tickets.is_empty() && self.asked.is_empty())
     }
 
+    /// 在其他程式中也有效的快捷鍵：登記的結果，以及按下與放開。
+    pub fn hotkey(&mut self, event: HotkeyEvent, time: Time) -> Vec<Output> {
+        match event {
+            HotkeyEvent::Registered(results) => {
+                for (Hotkey { id, keys }, problem) in results {
+                    match problem {
+                        Some(problem) => self.hotkey_problems.insert(id, (keys, problem)),
+                        None => self.hotkey_problems.remove(&id),
+                    };
+                }
+            }
+            // 送出後才取消的不算
+            HotkeyEvent::Pressed { id, .. } if self.hotkeys.iter().all(|one| one.id != id) => {}
+            HotkeyEvent::Pressed { id, in_front } => {
+                self.note_activity(time);
+                if let Some(feature) = Feature::find(&id) {
+                    self.run_feature(feature, in_front);
+                } else if self
+                    .state
+                    .core
+                    .press_pad(ELSEWHERE, &id, &[], time.ticks)
+                    .is_ok()
+                {
+                    // 軟體離線等不能操作的時候，和按下變灰的按鈕相同，不做任何事
+                    self.retire_failures(&id);
+                    let method = "pad.press".to_owned();
+                    self.record(Client::Window.name(), method, Some(id), time.utc);
+                }
+            }
+            // 按住時刪除的按鈕已經放開
+            HotkeyEvent::Released { id } => drop(self.state.core.release_pad(ELSEWHERE, &id)),
+        }
+        self.flush(time)
+    }
+
+    /// 本身的功能由畫面執行。`in_front` 是正在使用 SoundFader 的視窗。
+    fn run_feature(&mut self, feature: &Feature, in_front: bool) {
+        let opens = feature.elsewhere == Elsewhere::Open && !in_front;
+        if opens {
+            self.outputs.push(Output::ShowWindow);
+        }
+        for (id, connection) in &self.connections {
+            if connection.client == Client::Window {
+                self.outputs.push(Output::Notify {
+                    connection: *id,
+                    method: "shortcut.run",
+                    params: json!({ "id": feature.id, "opens": opens }),
+                });
+            }
+        }
+    }
+
+    /// 需要登記的有變時交給主程式。
+    fn sync_hotkeys(&mut self) {
+        let wanted = match self.recording {
+            Some(_) => Vec::new(),
+            None => self.state.core.global_shortcuts(),
+        };
+        let same = |(old, new): (&Hotkey, &(Id, Keys))| (&old.id, old.keys) == (&new.0, new.1);
+        if self.hotkeys.len() == wanted.len() && self.hotkeys.iter().zip(&wanted).all(same) {
+            return;
+        }
+        let wanted = wanted.into_iter().map(|(id, keys)| Hotkey { id, keys });
+        self.hotkeys = wanted.collect();
+        self.outputs.push(Output::Hotkeys(self.hotkeys.clone()));
+    }
+
+    /// 放開所有「按住」的按鈕。電腦鎖定或睡眠後收不到放開的通知，不能讓麥克風一直開著。
+    pub fn release_pads(&mut self, time: Time) -> Vec<Output> {
+        self.state.core.drop_holds(None);
+        self.flush(time)
+    }
+
     /// 結束程式前解除獨奏與「按住」。主程式要等插件確認或逾時才關閉插件。
     pub fn shutdown(&mut self, time: Time) -> Vec<Output> {
         self.state.core.release_temporary(None);
@@ -973,6 +1065,14 @@ impl Api {
                 press_result(core.run_function(by, function, time.ticks)?)
             }
 
+            Operation::ShortcutRecord { on } => {
+                if on {
+                    self.recording = Some(connection);
+                } else {
+                    self.recording.take_if(|current| *current == connection);
+                }
+                json!({})
+            }
             Operation::MessageRead { ids } => {
                 self.messages.read(ids.as_deref());
                 json!({})
@@ -1258,6 +1358,8 @@ impl Api {
             self.notify_table(connection, &table);
         }
         self.flush_effects(time);
+        self.post_lost_shortcuts(time);
+        self.sync_hotkeys();
         self.messages.sync_conditions(self.conditions(), time.utc);
         if self.connections.values().any(|other| other.subscribed) {
             self.refresh_snapshot(time);
@@ -1367,6 +1469,7 @@ impl Api {
             access: &self.access,
             update: self.updates.view(&self.state.settings),
             undo_steps: self.editing.len(),
+            hotkey_problems: &self.hotkey_problems,
             clients: &|connection| {
                 let connection = self.connections.get(&connection)?;
                 Some(connection.client.name().to_owned())

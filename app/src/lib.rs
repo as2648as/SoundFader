@@ -2,6 +2,7 @@
 //!
 //! - [`diagnostics`]：匯出診斷資料。
 //! - [`external`]：外部插件的檔案。
+//! - [`hotkeys`]：在其他程式中也有效的快捷鍵。
 //! - [`hub`]：把控制接口、插件管理員與存檔接起來。
 //! - [`pick`]：請使用者選檔案。
 //! - [`plugins`]：內建插件，以及和插件管理員之間的訊息轉換。
@@ -23,6 +24,7 @@ pub mod autostart;
 pub mod backdrop;
 pub mod diagnostics;
 pub mod external;
+pub mod hotkeys;
 pub mod hub;
 mod links;
 pub mod modules;

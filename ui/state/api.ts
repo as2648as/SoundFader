@@ -323,6 +323,8 @@ export interface Pad {
   /** 這一次按下需要什麼。 */
   needs: { person: boolean; hold: boolean; confirm: boolean; menu: boolean }
   problems: Problem[]
+  /** 用快捷鍵按下它；null 是沒有設定。 */
+  shortcut: ({ keys: string } & ShortcutReach) | null
 }
 
 export interface Jump {
@@ -481,6 +483,33 @@ export interface Collections {
   messages: Record<string, Message>
 }
 
+/** 可以用快捷鍵執行的功能；按鍵寫成 `Ctrl+Alt+Shift+Win+KeyM`，沒有設定時是 null。 */
+export interface ShortcutFeature extends ShortcutReach {
+  id: string
+  name: Say
+  keys: string | null
+  /** 預設的按鍵。 */
+  default: string | null
+  /** 不能更改。 */
+  fixed: boolean
+}
+
+/** 在其他程式中也有效的設定。 */
+export interface ShortcutReach {
+  global: boolean
+  /** 用目前的按鍵時，不能在其他程式中也有效的原因。 */
+  blocked: 'typing' | 'confirm' | 'menu' | 'pointer' | 'window' | null
+  /** 向 Windows 登記時沒有成功的原因。 */
+  problem: 'taken' | 'unavailable' | null
+}
+
+/** 在其他程式中按了快捷鍵，要由畫面執行的功能。 */
+export interface ShortcutRun {
+  id: string
+  /** 原本不是正在使用 SoundFader，主程式已經叫出視窗。 */
+  opens: boolean
+}
+
 /** 有變時整份送出的項目。 */
 export interface Wholes {
   groupOrder: string[]
@@ -493,6 +522,8 @@ export interface Wholes {
   update: Update
   /** 編輯版面的修改還可以復原幾步；離開編輯後仍保留到程式關閉。 */
   undoSteps: number
+  /** 可以用快捷鍵執行的功能，依設定頁的順序。 */
+  features: ShortcutFeature[]
 }
 
 export interface Snapshot extends Collections, Wholes {
@@ -600,6 +631,10 @@ export interface Methods {
   'pad.remove': [params: ById, result: { undo: string }]
   /** 按下時就送出。`at` 是選單的項目：`Pad.menu` 再加上第幾個。 */
   'pad.press': [params: ById & { at?: Path }, result: PadPressed]
+  /** `id` 是功能或按鈕。`keys` 是 null 時清除；`replace` 是按鍵已經有別的用途時換過來。 */
+  'shortcut.set': [params: ById & { keys?: string | null; global?: boolean; replace?: boolean }, result: Nothing]
+  /** 正在等使用者按下新的快捷鍵，這時在其他程式中也有效的都先停用。 */
+  'shortcut.record': [params: { on: boolean }, result: Nothing]
   /** 手放開時就送出，不管是哪一種功能。 */
   'pad.release': [params: ById, result: Nothing]
   /** 選單關掉而沒有選；沒有開著時沒有作用。 */
@@ -678,21 +713,26 @@ export const EDITS: ReadonlySet<Method> = new Set<Method>([
   'pad.update',
   'pad.place',
   'pad.remove',
+  'shortcut.set',
   'settings.update',
 ])
 
 export class ApiError extends Error {
   readonly code: ErrorCode
+  /** 有關的項目或原因的代號，例如已經使用這組按鍵的按鈕。 */
+  readonly target: string | undefined
 
-  constructor(code: ErrorCode, message: string) {
+  constructor(code: ErrorCode, message: string, target?: string) {
     super(message)
     this.code = code
+    this.target = target
   }
 }
 
 export interface ConnectionHandlers {
   changed: (change: Changed) => void
   meterTable: (table: MeterTable) => void
+  shortcut: (run: ShortcutRun) => void
   /** 二進位格式：u32 版本，後面每個聲道一個 f32，都是 little-endian。 */
   meters: (frame: ArrayBuffer) => void
 }

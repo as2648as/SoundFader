@@ -10,6 +10,7 @@ use crate::Key;
 use crate::function::PadChoice;
 use crate::level::add;
 use crate::pad::{Pad, Target};
+use crate::shortcut::Shortcut;
 
 /// 推桿 `f1`、群組 `g1`、按鈕 `p1`。總推桿和其他推桿相同，舊存檔轉換來的沿用群組的識別碼。
 pub type Id = String;
@@ -34,6 +35,8 @@ pub struct Layout {
     /// 總覽的各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_shared: BTreeMap<String, Json>,
+    /// 功能或按鈕的代號 → 快捷鍵。0.1.0 不接受按鈕有多的欄位，所以不放在按鈕裡
+    pub shortcuts: BTreeMap<String, Shortcut>,
     /// 由舊版轉換來的群組，更新前沒有顯示的推桿還沒找完，找到時先隱藏。
     /// 值是還要等哪些來源，沒有值是全部
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]

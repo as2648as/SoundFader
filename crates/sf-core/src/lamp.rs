@@ -56,6 +56,18 @@ pub struct Countdown {
     pub seconds: u32,
 }
 
+impl Reason {
+    /// 畫面用來選擇說明文字。
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Confirm => "confirm",
+            Self::Hold => "hold",
+            Self::Menu => "menu",
+        }
+    }
+}
+
 /// 這一次按下需要什麼。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Needs {
@@ -77,15 +89,16 @@ pub struct Problem {
     pub reason: Reason,
 }
 
+/// 按鈕或其中一步不能執行的原因。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     /// 找不到對象
     Missing,
-    /// 放在等待之後，但要有人在場
+    /// 要有人看著畫面
     Confirm,
-    /// 放在等待之後，但要按住
+    /// 要按住
     Hold,
-    /// 放在等待之後，但要有人選
+    /// 要有人從選單選
     Menu,
 }
 

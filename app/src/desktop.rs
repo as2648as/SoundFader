@@ -232,6 +232,8 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
         }
     };
     window_frame::on_display_change(notify(app.clone()));
+    let hub = app.state::<Bridge>().hub.clone();
+    window_frame::on_away(move || hub.release_pads());
     backdrop::watch(notify(app.clone()));
 
     update_needs_answer(app);

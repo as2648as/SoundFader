@@ -8,6 +8,7 @@ mod api;
 mod changes;
 mod error;
 mod execute;
+mod hotkey;
 mod message;
 mod meters;
 mod module;
@@ -25,6 +26,7 @@ pub use api::{
     SessionFile, SettingsFile, Time,
 };
 pub use error::{ApiError, ErrorCode};
+pub use hotkey::{Hotkey, HotkeyEvent, HotkeyProblem};
 pub use message::{Button, Jump, JumpKind, Message, MessageItem, MessagesFile, Outcome};
 pub use meters::{Column, MeterFormat, MeterTable};
 pub use module::{ModuleFile, ModuleItem, ModuleProblem};

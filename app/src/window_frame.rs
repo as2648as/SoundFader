@@ -15,13 +15,17 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DefWindowProcW, GetForegroundWindow, GetWindowPlacement, IsIconic, PostMessageW,
-    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMAXIMIZED, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WINDOWPOS, WM_DISPLAYCHANGE,
-    WM_NCACTIVATE, WM_NCDESTROY, WM_WINDOWPOSCHANGING,
+    DefWindowProcW, GetForegroundWindow, GetWindowPlacement, IsIconic, PBT_APMSUSPEND,
+    PostMessageW, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMAXIMIZED, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WINDOWPOS,
+    WM_DISPLAYCHANGE, WM_NCACTIVATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_WINDOWPOSCHANGING,
+    WM_WTSSESSION_CHANGE,
 };
 use windows::core::Result;
 
@@ -33,6 +37,7 @@ const SUBCLASS_ID: usize = 1;
 
 static IS_ACRYLIC: AtomicBool = AtomicBool::new(false);
 static DISPLAY_CHANGED: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+static AWAY: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 /// 必須在建立視窗的執行緒呼叫。
 pub fn apply(hwnd: HWND) -> Result<()> {
@@ -53,6 +58,8 @@ pub fn apply(hwnd: HWND) -> Result<()> {
             (&raw const dark).cast(),
             size_of_val(&dark) as u32,
         )?;
+        // 收不到鎖定的通知時，其他功能照常使用
+        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         SetWindowSubclass(hwnd, Some(handle_message), SUBCLASS_ID, 0).ok()
     }
 }
@@ -74,6 +81,11 @@ pub fn set_acrylic(window: &WebviewWindow, on: bool) -> tauri::Result<()> {
 /// 螢幕數量、解析度或排列改變時執行；只有第一次呼叫有效。
 pub fn on_display_change(changed: impl Fn() + Send + Sync + 'static) {
     let _ = DISPLAY_CHANGED.set(Box::new(changed));
+}
+
+/// 電腦鎖定、切換使用者或進入睡眠時執行，這之後收不到按鍵放開；只有第一次呼叫有效。
+pub fn on_away(away: impl Fn() + Send + Sync + 'static) {
+    let _ = AWAY.set(Box::new(away));
 }
 
 /// 視窗內容左上角在桌面上的位置，單位是實際像素。
@@ -193,7 +205,11 @@ unsafe extern "system" fn handle_message(
                     position.cy = position.cy.max(MIN_HEIGHT * dpi / 96);
                 }
             }
+            // 解鎖與登入時沒有按住的按鈕，所以不必分辨
+            WM_WTSSESSION_CHANGE => tell_away(),
+            WM_POWERBROADCAST if wparam.0 == PBT_APMSUSPEND as usize => tell_away(),
             WM_NCDESTROY => {
+                let _ = WTSUnRegisterSessionNotification(hwnd);
                 let _ = RemoveWindowSubclass(hwnd, Some(handle_message), SUBCLASS_ID);
             }
             _ => {}
@@ -202,12 +218,20 @@ unsafe extern "system" fn handle_message(
     }
 }
 
+fn tell_away() {
+    if let Some(away) = AWAY.get() {
+        away();
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::AtomicUsize;
+
     use windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, GetWindowRect, IsWindowVisible, SWP_NOMOVE,
-        WINDOW_EX_STYLE, WS_POPUP,
+        CreateWindowExW, DestroyWindow, GetWindowRect, IsWindowVisible, PBT_APMPOWERSTATUSCHANGE,
+        SWP_NOMOVE, SendMessageW, WINDOW_EX_STYLE, WS_POPUP, WTS_SESSION_LOCK,
     };
     use windows::core::w;
 
@@ -288,6 +312,28 @@ mod tests {
             assert!(!IsWindowVisible(hwnd).as_bool());
             DestroyWindow(hwnd).unwrap();
         }
+    }
+
+    #[test]
+    fn 電腦鎖定或進入睡眠_通知一次() {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        on_away(|| {
+            COUNT.fetch_add(1, Ordering::SeqCst);
+        });
+        let hwnd = hidden_window();
+        apply(hwnd).unwrap();
+        let told = |message, reason: u32| {
+            let before = COUNT.load(Ordering::SeqCst);
+            // SAFETY: 只送給這個執行緒自己建立的視窗。
+            unsafe { SendMessageW(hwnd, message, Some(WPARAM(reason as usize)), None) };
+            COUNT.load(Ordering::SeqCst) - before
+        };
+        assert_eq!(told(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK), 1);
+        assert_eq!(told(WM_POWERBROADCAST, PBT_APMSUSPEND), 1);
+        // 接上或拔除電源也用同一種訊息
+        assert_eq!(told(WM_POWERBROADCAST, PBT_APMPOWERSTATUSCHANGE), 0);
+        // SAFETY: 視窗由這個執行緒建立、使用並銷毀。
+        unsafe { DestroyWindow(hwnd).unwrap() };
     }
 
     #[test]

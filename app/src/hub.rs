@@ -14,9 +14,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value as Json, json};
 use sf_api::{
-    Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, ModuleFile,
-    ModuleProblem, Output, PluginRequest, Remembered, Request, SessionFile, Settings, Time,
-    UpdateAction, UpdateEvent,
+    Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, HotkeyEvent, MeterFormat,
+    ModuleFile, ModuleProblem, Output, PluginRequest, Remembered, Request, SessionFile, Settings,
+    Time, UpdateAction, UpdateEvent,
 };
 use sf_core::{Id, Phase, PluginEvent};
 use sf_host::{
@@ -27,6 +27,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
+use crate::hotkeys::{Hotkeys, OpenKeyboard};
 use crate::links::Links;
 use crate::modules::Modules;
 use crate::pick::Picker;
@@ -66,6 +67,10 @@ pub struct Config {
     pub picker: Arc<dyn Picker>,
     /// 沒有時不提供更新
     pub updater: Option<Arc<dyn Updater>>,
+    /// 沒有時不登記在其他程式中也有效的快捷鍵，並說明不能使用
+    pub keyboard: Option<OpenKeyboard>,
+    /// 叫出視窗並帶到最上層；不能等它完成
+    pub show_window: Arc<dyn Fn() + Send + Sync>,
 }
 
 /// 一條連線的另一端，例如視窗。內容會依序送達。
@@ -104,6 +109,8 @@ enum Input {
     PageAnswered,
     PageStuck,
     SkipViews,
+    ReleasePads,
+    Hotkey(HotkeyEvent),
     Shutdown(bool, oneshot::Sender<bool>),
 }
 
@@ -171,6 +178,11 @@ impl Hub {
     /// 結束程式時畫面停住了，下次先不載入外部的排法、樣式與小工具。
     pub fn page_stuck(&self) {
         let _ = self.inputs.send(Input::PageStuck);
+    }
+
+    /// 電腦鎖定或進入睡眠，收不到按鍵放開：放開所有「按住」的按鈕。
+    pub fn release_pads(&self) {
+        let _ = self.inputs.send(Input::ReleasePads);
     }
 
     /// 使用者要求先不使用外部的排法、樣式與小工具，重新開啟後仍然有效。
@@ -272,6 +284,8 @@ struct Worker {
     inputs: mpsc::UnboundedSender<Input>,
     picker: Arc<dyn Picker>,
     updater: Option<Arc<dyn Updater>>,
+    hotkeys: Hotkeys,
+    show_window: Arc<dyn Fn() + Send + Sync>,
     /// 正在下載的更新
     download: Option<AbortHandle>,
     data: PathBuf,
@@ -348,6 +362,7 @@ impl Worker {
             .map(|installed| (installed.info.id.clone(), Slot::new(installed)))
             .collect();
         let reports = inputs.clone();
+        let pressed = inputs.clone();
         let saver = Saver::start(
             move |content| storage.write(content),
             move |saved| drop(reports.send(Input::Saved(saved))),
@@ -373,6 +388,10 @@ impl Worker {
             inputs,
             picker: config.picker,
             updater: config.updater,
+            hotkeys: Hotkeys::new(config.keyboard, move |event| {
+                let _ = pressed.send(Input::Hotkey(event));
+            }),
+            show_window: config.show_window,
             download: None,
             data: config.data,
             unsaved: loaded.unsaved,
@@ -440,6 +459,9 @@ impl Worker {
             // 還沒有插件連線，不會有要送給插件的要求
             worker.perform(outputs);
         }
+        // 沒有任何插件時，也要登記存檔的快捷鍵
+        let outputs = worker.api.tick(worker.time());
+        worker.perform(outputs);
         Ok(worker)
     }
 
@@ -473,6 +495,8 @@ impl Worker {
     }
 
     async fn shutdown(mut self, mut inputs: mpsc::UnboundedReceiver<Input>) {
+        // 之後按下的不算；按住的由下面放開
+        self.hotkeys.set(Vec::new());
         let save_limit = Instant::now() + SAVE_LIMIT;
         let time = self.time();
         let outputs = self.api.shutdown(time);
@@ -649,6 +673,8 @@ impl Worker {
                 return;
             }
             Input::SkipViews => self.withhold(ModuleProblem::Skipped),
+            Input::ReleasePads => self.api.release_pads(time),
+            Input::Hotkey(event) => self.api.hotkey(event, time),
             // 結束由 `run` 處理
             Input::Shutdown(..) => return,
         };
@@ -761,6 +787,8 @@ impl Worker {
                 Output::Plugin { plugin, request } => requests.push((plugin, request)),
                 Output::App { ticket, action } => queue.extend(self.act(ticket, action)),
                 Output::Update(action) => self.update(action),
+                Output::Hotkeys(wanted) => self.hotkeys.set(wanted),
+                Output::ShowWindow => (self.show_window)(),
                 Output::Disconnect(connection) => {
                     self.ports.remove(&connection);
                 }

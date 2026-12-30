@@ -352,6 +352,7 @@ export interface ControlsPart {
   direction?: Direction
   /**
    * `channel` 放在整支推桿的外框：右鍵選單、從訊息跳過來，以及換順序時的位置都看它。
+   * 「對滑鼠指著的推桿靜音與獨奏」的快捷鍵也看它；沒有外框時，看滑鼠指著哪一個操作。
    * `output` 放在代表一個輸出的元素，`id` 是輸出：右鍵選單、放下推桿，以及編輯版面時拖曳或按 Alt + 方向鍵換順序；
    * 同一段的元素要在同一個上層元素裡。過載時有 `data-overload` 屬性，拖曳中有 `data-dragging`。
    * 其他的和推桿樣式的 `controls` 相同；拖曳中的 `fader` 有 `data-dragging` 屬性。

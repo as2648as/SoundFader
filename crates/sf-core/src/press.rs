@@ -28,6 +28,28 @@ const NOBODY: By = By {
     can_hold: false,
 };
 
+/// 從其他程式用快捷鍵按：看不到畫面，但收得到放開。沒有連線使用這個編號，斷線時才不會放開別人按的。
+pub const ELSEWHERE: By = By {
+    actor: 0,
+    local: false,
+    can_hold: true,
+};
+
+impl By {
+    /// 這個來源做不到的事；都做得到時是 `None`。
+    pub(crate) fn lacks(self, needs: Needs) -> Option<Reason> {
+        if needs.person && !self.local {
+            Some(Reason::Confirm)
+        } else if needs.hold && !self.can_hold {
+            Some(Reason::Hold)
+        } else if needs.menu && !self.local {
+            Some(Reason::Menu)
+        } else {
+            None
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pressed {
     Done,
@@ -252,18 +274,14 @@ impl Core {
 
     /// 唯一的檢查：這個來源能不能執行。推桿的靜音也用它。
     pub(crate) fn check(&self, by: By, needs: Needs) -> Result<(), Error> {
-        if needs.person && !by.local {
-            return Err(Error::LocalOnly);
-        }
-        if needs.hold && !by.can_hold {
-            return Err(Error::Unsupported(
+        match by.lacks(needs) {
+            Some(Reason::Confirm) => Err(Error::LocalOnly),
+            Some(Reason::Hold) => Err(Error::Unsupported(
                 "要按住才有作用，請在 SoundFader 視窗按住按鈕",
-            ));
+            )),
+            Some(Reason::Menu) => Err(Error::Unsupported("要用 at 指定選哪一項")),
+            None | Some(Reason::Missing) => Ok(()),
         }
-        if needs.menu && !by.local {
-            return Err(Error::Unsupported("要用 at 指定選哪一項"));
-        }
-        Ok(())
     }
 
     /// 同一個人在時限內第二次要求同一件事才算確認；別人的第一次不能代替。
@@ -412,6 +430,17 @@ impl Core {
     pub(crate) fn let_go(&mut self, actor: u64, owner: Option<&Owner>) {
         let held = self.runs.iter().filter(|run| {
             run.holder == Some(actor) && owner.is_none_or(|owner| run.owner == *owner)
+        });
+        for owner in held.map(|run| run.owner.clone()).collect::<Vec<_>>() {
+            self.release(&owner);
+        }
+    }
+
+    /// 放開按鈕，不論由誰按著；沒有指定時全部放開。電腦鎖定或睡眠後收不到放開，所以那時也要呼叫。
+    pub fn drop_holds(&mut self, pad: Option<&str>) {
+        let held = self.runs.iter().filter(|run| {
+            let is_own = |pad| matches!(&run.owner, Owner::Pad(id) if id == pad);
+            run.holder.is_some() && pad.is_none_or(is_own)
         });
         for owner in held.map(|run| run.owner.clone()).collect::<Vec<_>>() {
             self.release(&owner);

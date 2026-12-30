@@ -58,6 +58,10 @@ pub fn say(text: &Json, texts: &Texts) -> String {
             .and_then(|texts| texts[key].as_str());
         return clean(&fill(sentence.unwrap_or(key)));
     }
+    // 按鍵的名稱依鍵盤配置而不同，這裡用存檔的寫法
+    if key == "keys" {
+        return fill("{keys}");
+    }
     if let Some(sentence) = language::sentence(&texts.language, key) {
         return fill(sentence);
     }
@@ -224,6 +228,9 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         set(&mut entry, "current", &pad["current"], &Json::Null);
         set(&mut entry, "needs_at", &pad["needs"]["menu"], &json!(false));
         operable(&mut entry, pad);
+        if pad["shortcut"].is_object() {
+            entry["shortcut"] = shortcut(&pad["shortcut"]);
+        }
         entry
     });
     let options = entries(state, "options").map(|option| {
@@ -291,9 +298,29 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         summary["layouts"] = choices(state, "layouts", texts);
         summary["styles"] = choices(state, "styles", texts);
         summary["widgets"] = choices(state, "widgets", texts);
+        summary["shortcuts"] = list(&state["features"])
+            .iter()
+            .map(|feature| {
+                let mut entry = shortcut(feature);
+                entry["id"] = feature["id"].clone();
+                set(&mut entry, "default", &feature["default"], &Json::Null);
+                set(&mut entry, "fixed", &feature["fixed"], &json!(false));
+                entry
+            })
+            .collect();
         summary["update"] = update(&state["update"]);
     }
     summary
+}
+
+/// 功能或按鈕的快捷鍵；沒有打開或沒有問題的不寫。
+fn shortcut(from: &Json) -> Json {
+    let mut entry = json!({ "keys": from["keys"] });
+    set(&mut entry, "global", &from["global"], &json!(false));
+    for name in ["blocked", "problem"] {
+        set(&mut entry, name, &from[name], &Json::Null);
+    }
+    entry
 }
 
 /// 執行中的版本，以及上次檢查更新的結果。
@@ -435,6 +462,40 @@ mod tests {
                 {
                     "id": "hall", "name": "Hall", "hidden": true, "state": "needsAction",
                     "status": "需要授權", "status_detail": "再次選擇即可使用。",
+                },
+            ])
+        );
+    }
+
+    #[test]
+    fn 快捷鍵_按鈕的一律列出_功能的在讀取設定時才列出() {
+        let snapshot = json!({
+            "pads": {
+                "p1": { "id": "p1", "text": "A", "shortcut": { "keys": "Ctrl+KeyM" } },
+                "p2": { "id": "p2", "text": "B", "shortcut": null },
+            },
+            "features": [
+                {
+                    "id": "edit", "name": "", "keys": null, "default": null, "fixed": false,
+                    "global": false, "blocked": null, "problem": null,
+                },
+                {
+                    "id": "reload", "name": "", "keys": "Ctrl+KeyR", "default": "Ctrl+KeyR",
+                    "fixed": true, "global": true, "blocked": null, "problem": "taken",
+                },
+            ],
+        });
+        let brief = state(&snapshot, &Texts::default(), false);
+        assert_eq!(brief["pads"][0]["shortcut"], json!({ "keys": "Ctrl+KeyM" }));
+        assert_eq!(brief["pads"][1].get("shortcut"), None);
+        assert_eq!(brief.get("shortcuts"), None);
+        assert_eq!(
+            state(&snapshot, &Texts::default(), true)["shortcuts"],
+            json!([
+                { "id": "edit", "keys": null },
+                {
+                    "id": "reload", "keys": "Ctrl+KeyR", "default": "Ctrl+KeyR", "fixed": true,
+                    "global": true, "problem": "taken",
                 },
             ])
         );

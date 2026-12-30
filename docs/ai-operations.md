@@ -4,7 +4,7 @@
 - 內容索引：
   - 「格式」：每一項的寫法與代號。
   - 「套用的結果」：什麼時候算成功，以及沒有生效時怎麼看是哪幾項。
-  - 「推桿與輸出」「按鈕」「選項與設定」：每個操作的參數。
+  - 「推桿與輸出」「按鈕」「快捷鍵」「選項與設定」：每個操作的參數。
   - 「功能」：按鈕按下時做什麼，以及可以直接用的例子。
 
 `?` 代表可以省略。
@@ -86,6 +86,21 @@
 - `pad.place`：`{"pads": [{"id", "x", "y", "w"?, "h"?}]}`
   - 一次移動多顆，可以互換位置。
 - `pad.remove`：`{"id"}`
+
+## 快捷鍵
+
+- `shortcut.set`：`{"id": 按鈕或功能, "keys"?: "Ctrl+Alt+KeyM"|null, "global"?: true|false, "replace"?: true}`
+  - `null` 是清除。同一組按鍵只能指定一次；已經有別的用途時，錯誤會指出是誰，寫 `replace` 就換過來，原本的變成沒有設定。
+  - `keys` 是零個以上的 `Ctrl`、`Alt`、`Shift`、`Win`，加上一個按鍵在鍵盤上的位置：`KeyA`、`Digit1`、`F13`、`Numpad1`、`Comma`、`MediaPlayPause` 等，和瀏覽器的 `KeyboardEvent.code` 相同。
+  - 方向鍵、Tab、Enter、空白鍵與 Esc 用來操作畫面，要加上 Ctrl、Alt 或 Win。
+  - 按鈕的快捷鍵等於用滑鼠按下與放開它，目前的內容在 `get_state` 的 `pads`。
+  - `global` 是在其他程式中也有效，按鈕與功能都可以，沒寫就不變。按鍵要包含 Ctrl、Alt 或 Win，或使用 F13 到 F24、媒體鍵。
+    - `get_state` 列出 `blocked` 的現在不能從其他程式按，也不能打開：`confirm` 要在視窗確認、`menu` 要從選單選、`pointer` 要用滑鼠指著、`window` 只在視窗內有用、`typing` 是打字用的按鍵。
+    - `problem` 是設定了但沒有生效：`taken` 已經由 Windows 或其他程式使用。
+  - 功能的代號與目前的按鍵，在 `get_state` 帶 `settings: true` 時列在 `shortcuts`，`fixed` 的不能改：
+    - `edit` 進入或離開編輯版面、`undo` 復原上一步、`settings` 開啟設定、`reload` 重新載入介面。
+    - `mute`、`solo` 對滑鼠指著的推桿靜音與獨奏。
+    - `layout1` 到 `layout9` 切換到第幾個排法，順序和 `layouts` 相同。
 
 ## 選項與設定
 

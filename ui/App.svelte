@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte'
+  import { onDestroy, tick, untrack } from 'svelte'
   import Backdrop from './components/Backdrop.svelte'
   import { CONFIRM_MS } from './components/confirming.svelte.ts'
   import ContextMenu from './components/ContextMenu.svelte'
@@ -22,14 +22,19 @@
   import { locale, t } from './i18n/index.svelte.ts'
   import Tour from './tour/Tour.svelte'
   import type { Popups } from './components/view/events.svelte.ts'
-  import { channelIn } from './components/view/state.ts'
   import { HostStates, provideHostStates } from './components/view/host-states.svelte.ts'
+  import { channelIn } from './components/view/state.ts'
   import WidgetMenu from './components/WidgetMenu.svelte'
   import type { Layout } from './layout-plugins/api.ts'
   import { textOf } from './layout/arranging.ts'
   import { placeMenu } from './layout/popup.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import SetupView from './setup/SetupView.svelte'
+  import type { Stage } from './shortcuts/features.ts'
+  import { readKeyboard } from './shortcuts/keyboard.svelte.ts'
+  import { isTyping } from './shortcuts/keys.ts'
+  import { recording } from './shortcuts/recording.svelte.ts'
+  import { Shortcuts } from './shortcuts/shortcuts.svelte.ts'
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
   import type { Scenery } from './state/scenery.svelte.ts'
@@ -195,10 +200,21 @@
     open({ kind: 'widgetMenu', x: event.clientX - root.getBoundingClientRect().left })
   }
 
-  async function pressPad(id: string, pad: HTMLElement) {
-    if ((await panel!.pressPad(id)) !== 'menu') return
+  /** 用快捷鍵按下時沒有 `pad`，要開啟選單才把按鈕露出來。 */
+  async function pressPad(id: string, pad: HTMLElement | null) {
+    const status = await panel!.pressPad(id)
+    if (status !== 'menu') return status
+    if (!pad) {
+      panel!.reveal({ type: 'pad', id })
+      await tick()
+      pad = padElement(id)
+      pad?.scrollIntoView({ block: 'nearest' })
+    }
     // 等結果的時候按鈕可能已經移除，或已經進入編輯版面
-    if (!pad.isConnected || panel!.editor.active) return panel!.closePad(id)
+    if (!pad?.isConnected || panel!.editor.active) {
+      panel!.closePad(id)
+      return status
+    }
     const [box, { left, top, width, height }] = [root.getBoundingClientRect(), pad.getBoundingClientRect()]
     open({
       kind: 'pad',
@@ -206,6 +222,7 @@
       anchor: { left: left - box.left, top: top - box.top, width, height },
       panel: { width: root.clientWidth, height: root.clientHeight },
     })
+    return status
   }
 
   // 看不到選單時，核心也不再等人選；自己畫的排法開啟的也算
@@ -230,11 +247,6 @@
     if (popup.kind === 'layout' && target.closest('[data-region] [data-channel], [data-cards]')) return
     close()
   }
-
-  /** 自己會處理 Ctrl+Z 的輸入框。 */
-  const isTyping = (target: EventTarget | null) =>
-    target instanceof HTMLElement &&
-    target.matches('textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio], [type=color], [type=button])')
 
   /** 按著滑鼠，可能正在拖曳。 */
   let pressing = false
@@ -272,12 +284,6 @@
 
   /** Esc 一次只關最上面的一層。 */
   function onkeydown(event: KeyboardEvent) {
-    const isUndo = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'z'
-    if (isUndo && panel?.editor.active && !inSettings && !isTyping(event.target)) {
-      event.preventDefault()
-      if (!pressing && dialogs.count === 0) void undoStep()
-      return
-    }
     if (event.key !== 'Escape' || event.defaultPrevented) return
     if (popup) close(true)
     else if (panel?.ready && panel.touring) void endTour()
@@ -343,7 +349,56 @@
     flash(element)
     return true
   }
+
+  // ---- 快捷鍵 ----
+
+  /** 看得到哪個畫面；null 是被對話框、選單或教學蓋住，這時不能在看不到的地方改音量或版面。 */
+  const stage: Stage = $derived.by(() => {
+    if (!settings || !panel?.hasSeen('setup') || panel.touring || dialogs.count > 0) return null
+    // 選排法時可以同時操作推桿
+    if (popup && popup.kind !== 'layout') return null
+    return inSettings ? 'settings' : 'main'
+  })
+
+  function toggleEditing() {
+    if (panel?.editor.active && !inSettings) return panel.editor.leave()
+    close()
+    inSettings = false
+    panel?.editor.enter()
+  }
+
+  const padElement = (id: string) => root.querySelector<HTMLElement>(`[data-pad=${CSS.escape(id)}]`)
+
+  // svelte-ignore state_referenced_locally
+  const shortcuts = panel && new Shortcuts({
+    panel,
+    stage: () => stage,
+    pointed: () => {
+      const hovered = [...root.querySelectorAll<HTMLElement>('[data-fader]:hover')].at(-1)
+      const id = (hovered ?? document.activeElement?.closest<HTMLElement>('[data-fader]'))?.dataset.fader
+      return id === undefined ? undefined : channelIn(panel, id)
+    },
+    pressing: () => pressing,
+    toggleEditing,
+    toggleSettings,
+    undoStep: () => void undoStep(),
+    // 核心與插件不受影響
+    reload: () => void panel.flush().finally(() => location.reload()),
+    menuPad: () => padPopup?.id ?? null,
+    pressPad: (id) => pressPad(id, null),
+    showsPad: (id) => padElement(id)?.checkVisibility() === true,
+  })
+  $effect(() => shortcuts?.check())
+  // svelte-ignore state_referenced_locally
+  if (panel && shortcuts) panel.onshortcut = shortcuts.run
+  onDestroy(() => {
+    shortcuts?.releaseAll()
+    if (panel) panel.onshortcut = null
+  })
+  void readKeyboard()
 </script>
+
+<svelte:document onvisibilitychange={() => document.hidden && shortcuts?.releaseAll()} />
 
 <!-- 按下的按鈕消失後焦點會離開面板，所以 Esc 由整個視窗接收 -->
 <svelte:window
@@ -353,12 +408,16 @@
   onkeydowncapture={(event) => {
     ignoreHeldKey(event)
     startStep(event)
+    if (!event.defaultPrevented && !recording.active) shortcuts?.onkeydown(event)
   }}
   onfocusout={startStep}
   onpointerup={() => (pressing = false)}
   onpointercancel={() => (pressing = false)}
   onpointermove={(event) => event.buttons === 0 && (pressing = false)}
+  onkeyup={(event) => shortcuts?.onkeyup(event)}
+  onfocus={() => void readKeyboard()}
   onblur={() => {
+    shortcuts?.releaseAll()
     if (popup?.kind !== 'messages') close()
     panel?.closePads()
   }}
@@ -394,6 +453,7 @@
       <EditTools
         onadd={() => panel.editor.select({ kind: 'newFader' })}
         canUndo={panel.editor.canUndo}
+        undoKeys={panel.snapshot.features.find(({ id }) => id === 'undo')?.keys}
         onundo={() => void undoStep()}
         ondone={() => panel.editor.leave()}
       />
@@ -426,10 +486,7 @@
       unreadWarning={panel.unread.warning}
       messagesOpen={popup?.kind === 'messages'}
       {layoutTools}
-      onedit={() => {
-        inSettings = false
-        panel.editor.enter()
-      }}
+      onedit={toggleEditing}
       editTools={panel.editor.active && !inSettings ? editTools : undefined}
       onsettings={toggleSettings}
       onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}

@@ -67,13 +67,15 @@ test('回覆的順序和送出不同_各自得到自己的結果', async () => {
 
 test('收到通知與二進位的音量_交給對應的處理', () => {
   const connection = new TauriConnection()
-  const handlers = { changed: vi.fn(), meterTable: vi.fn(), meters: vi.fn() }
+  const handlers = { changed: vi.fn(), meterTable: vi.fn(), meters: vi.fn(), shortcut: vi.fn() }
   connection.listen(handlers)
   const frame = new ArrayBuffer(8)
   tauri.receive({ method: 'state.changed', params: { rev: 2, state: {} } })
   tauri.receive({ method: 'meters.table', params: { version: 1, columns: [] } })
+  tauri.receive({ method: 'shortcut.run', params: { id: 'settings', opens: true } })
   tauri.receive(frame)
   expect(handlers.changed).toHaveBeenCalledWith({ rev: 2, state: {} })
   expect(handlers.meterTable).toHaveBeenCalledWith({ version: 1, columns: [] })
+  expect(handlers.shortcut).toHaveBeenCalledWith({ id: 'settings', opens: true })
   expect(handlers.meters).toHaveBeenCalledWith(frame)
 })

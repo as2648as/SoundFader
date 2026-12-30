@@ -5,19 +5,22 @@
 
 pub mod updater;
 
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
-use sf_api::{ApiError, Client, ConnectionId, Request};
+use sf_api::{ApiError, Client, ConnectionId, HotkeyProblem, Request};
+use sf_core::Keys;
 use sf_host::{Logs, Timing};
 use sf_matrix_sim::{Matrix, Server};
+use soundfader_app::hotkeys::{Keyboard, OpenKeyboard, Waker};
 use soundfader_app::hub::{Config, Hub, Port};
 use soundfader_app::pick::Picker;
 use soundfader_app::tray_pads::TrayPads;
@@ -68,6 +71,121 @@ pub fn write_module(dir: &Path, id: &str, ability: &str, script: &str) {
     fs::write(dir.join(file), script).unwrap();
 }
 
+/// 假的鍵盤：記住登記了哪些快捷鍵，由測試決定按著哪一組。
+#[derive(Default)]
+pub struct FakeKeyboard {
+    state: Mutex<Pressing>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct Pressing {
+    registered: BTreeMap<i32, Keys>,
+    /// 別的程式已經使用的按鍵
+    taken: Vec<String>,
+    down: Option<String>,
+    pressed: VecDeque<i32>,
+    is_in_front: bool,
+    is_awake: bool,
+    /// 正在使用這個鍵盤的執行緒
+    users: usize,
+}
+
+impl FakeKeyboard {
+    fn opener(self: Arc<Self>) -> OpenKeyboard {
+        Arc::new(move || {
+            self.state.lock().unwrap().users += 1;
+            Box::new(KeyboardUser(self.clone()))
+        })
+    }
+
+    pub fn take(&self, keys: &str) {
+        self.state.lock().unwrap().taken.push(keys.to_owned());
+    }
+
+    pub fn set_in_front(&self, is_in_front: bool) {
+        self.state.lock().unwrap().is_in_front = is_in_front;
+    }
+
+    pub fn registered(&self) -> Vec<String> {
+        let state = self.state.lock().unwrap();
+        let mut keys: Vec<_> = state.registered.values().map(Keys::to_string).collect();
+        keys.sort();
+        keys
+    }
+
+    /// 有沒有任何執行緒在等按鍵。
+    pub fn is_in_use(&self) -> bool {
+        self.state.lock().unwrap().users > 0
+    }
+
+    /// 按著一組已經登記的快捷鍵。
+    #[track_caller]
+    pub fn press(&self, keys: &str) {
+        let mut state = self.state.lock().unwrap();
+        let registered = &state.registered;
+        let slot = registered.iter().find(|(_, own)| own.to_string() == keys);
+        let slot = *slot.expect("沒有登記這組快捷鍵").0;
+        state.down = Some(keys.to_owned());
+        state.pressed.push_back(slot);
+        self.changed.notify_all();
+    }
+
+    /// 放開其中一個鍵。
+    pub fn release(&self) {
+        self.state.lock().unwrap().down = None;
+    }
+}
+
+struct KeyboardUser(Arc<FakeKeyboard>);
+
+impl Drop for KeyboardUser {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().users -= 1;
+    }
+}
+
+impl Keyboard for KeyboardUser {
+    fn register(&mut self, slot: i32, keys: Keys) -> Result<(), HotkeyProblem> {
+        let mut state = self.0.state.lock().unwrap();
+        if state.taken.contains(&keys.to_string()) {
+            return Err(HotkeyProblem::Taken);
+        }
+        state.registered.insert(slot, keys);
+        Ok(())
+    }
+
+    fn unregister(&mut self, slot: i32) {
+        self.0.state.lock().unwrap().registered.remove(&slot);
+    }
+
+    fn is_down(&self, keys: Keys) -> bool {
+        self.0.state.lock().unwrap().down == Some(keys.to_string())
+    }
+
+    fn is_in_front(&self) -> bool {
+        self.0.state.lock().unwrap().is_in_front
+    }
+
+    fn wait(&mut self, limit: Option<Duration>) -> Option<i32> {
+        let state = self.0.state.lock().unwrap();
+        let is_idle = |state: &mut Pressing| state.pressed.is_empty() && !state.is_awake;
+        let limit = limit.unwrap_or(WATCHDOG * 10);
+        let waited = self.0.changed.wait_timeout_while(state, limit, is_idle);
+        let mut state = waited.unwrap().0;
+        state.is_awake = false;
+        state.pressed.pop_front()
+    }
+
+    fn waker(&self) -> Waker {
+        let keyboard = self.0.clone();
+        Box::new(move || {
+            keyboard.state.lock().unwrap().is_awake = true;
+            keyboard.changed.notify_all();
+        })
+    }
+}
+
 /// 一份設定、一組插件資料夾與一個假的 Matrix；可以重複開啟主程式。
 pub struct World {
     pub server: Server,
@@ -75,6 +193,10 @@ pub struct World {
     /// 選檔視窗的答案；沒有時是取消
     pub chosen: Arc<Chosen>,
     pub updater: Option<Arc<dyn Updater>>,
+    /// 沒有時和測試用的副本相同，不能登記快捷鍵
+    pub keyboard: Option<Arc<FakeKeyboard>>,
+    /// 叫出視窗的次數
+    pub shown: Arc<AtomicUsize>,
     pub environment: String,
 }
 
@@ -121,6 +243,8 @@ impl World {
             dir,
             chosen: Arc::default(),
             updater: None,
+            keyboard: None,
+            shown: Arc::default(),
             environment: "SoundFader".to_owned(),
         };
         // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
@@ -187,6 +311,13 @@ impl World {
                 timing: Timing::default(),
                 picker: self.chosen.clone(),
                 updater: self.updater.clone(),
+                keyboard: self.keyboard.clone().map(FakeKeyboard::opener),
+                show_window: {
+                    let shown = self.shown.clone();
+                    Arc::new(move || {
+                        shown.fetch_add(1, Ordering::SeqCst);
+                    })
+                },
             })
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));
@@ -410,6 +541,21 @@ impl App {
         self.call(method, params).unwrap()
     }
 
+    /// 等到畫面收到 `method` 這種通知，回傳它的內容。
+    pub fn note(&mut self, method: &str) -> Json {
+        loop {
+            if let Some(at) = self.notes.iter().position(|(name, _)| name == method) {
+                return self.notes.remove(at).1;
+            }
+            self.next();
+        }
+    }
+
+    /// 電腦鎖定或進入睡眠。
+    pub fn leave_computer(&self) {
+        self.hub.release_pads();
+    }
+
     /// 完成第一次開啟，使用兩個插件與全部推桿。
     pub fn finish_setup(&mut self) {
         self.run("setup.finish", json!({ "plugins": [MATRIX, WINDOWS] }));
@@ -596,6 +742,7 @@ fn merge(state: &mut Json, change: &Json) {
             "access",
             "update",
             "undoSteps",
+            "features",
         ];
         if wholes.contains(&name.as_str()) {
             state[name] = value.clone();

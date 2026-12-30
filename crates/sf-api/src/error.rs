@@ -66,6 +66,7 @@ impl From<Error> for ApiError {
             Error::Unsupported(_) => (ErrorCode::Unsupported, None),
             Error::LocalOnly => (ErrorCode::LocalOnly, None),
             Error::Invalid(_) => (ErrorCode::InvalidParams, None),
+            Error::Shortcut(problem) => (ErrorCode::InvalidParams, Some(problem.code().to_owned())),
         };
         Self {
             code,

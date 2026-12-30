@@ -17,6 +17,7 @@
   import Icon from './parts/Icon.svelte'
   import type { SettingIcon } from './parts/icons.ts'
   import PluginPage from './PluginPage.svelte'
+  import Shortcuts from './Shortcuts.svelte'
   import StylesPage from './StylesPage.svelte'
 
   interface Props {
@@ -39,11 +40,12 @@
     appearance: { icon: 'palette', page: Appearance },
     layoutsPage: { icon: 'view-dashboard-outline', page: LayoutsPage },
     stylesPage: { icon: 'tune-vertical', page: StylesPage },
+    shortcuts: { icon: 'keyboard-outline', page: Shortcuts },
     aiPage: { icon: 'creation', page: AiAccess },
     about: { icon: 'information-outline', page: About },
   } as const satisfies Partial<Record<MessageKey, { icon: SettingIcon; page: Component<any> }>>
   type Fixed = keyof typeof PAGES
-  const ABOVE: Fixed[] = ['general', 'appearance', 'layoutsPage', 'stylesPage']
+  const ABOVE: Fixed[] = ['general', 'appearance', 'layoutsPage', 'stylesPage', 'shortcuts']
   const BELOW: Fixed[] = ['aiPage', 'about']
   const ADD = 'addPlugin'
   /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */

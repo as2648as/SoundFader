@@ -23,6 +23,13 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。按 Ctrl+R 可以重新載入畫面，核心與插件不受影響。
 
+快捷鍵的功能清單在 `crates/sf-core/src/shortcut.rs`，設定頁、按鍵處理與 AI 工具都讀它。增加功能時：
+
+- 加一列，並用 `Elsewhere` 決定在其他程式中按下時怎麼執行：`Run` 直接執行，視窗縮在系統匣時也一樣；`Open` 先叫出視窗；`Never` 不能設成在其他程式中也有效，並附原因。
+- 在 `ui/shortcuts/features.ts` 寫執行方式，並在語言檔加上名稱。
+
+用 `--data` 開啟的副本不會向 Windows 登記快捷鍵，才不會搶走正在使用的 SoundFader 的按鍵。
+
 `settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`，內容和最近一份相同就不重複：
 
 - 損壞或不見時，用最近的一份恢復，並馬上寫回。

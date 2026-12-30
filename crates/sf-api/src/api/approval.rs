@@ -219,7 +219,7 @@ impl Api {
         let edited = record.revert(next.core.layout(), &next.settings)?;
         let is_edit = edited.is_some();
         if let Some((layout, settings)) = edited {
-            next.core.replace_layout(layout)?;
+            next.lost_shortcuts = next.core.replace_layout(layout)?;
             next.settings = settings;
         }
         next.core.track(0);
