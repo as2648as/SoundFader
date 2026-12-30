@@ -52,9 +52,10 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Double-click a fader | Resets to 0 dB |
 | Click the volume value | Enters an exact value |
 | Right-click a fader | Opens a menu with mute, solo, the output device and other options |
+| Drag a fader's name to another output | Moves it to that output, if the plugin supports it |
 | Click an output title | Collapses or expands the output in the overview |
 
-Closing the window keeps the app running in the system tray. This can be changed in Settings > General.
+Closing the window keeps the app running in the system tray. This can be changed in Settings > General, where you can also choose to open SoundFader hidden in the tray.
 
 ### Plugins
 
