@@ -89,11 +89,6 @@
     { value: 'ja', label: '日文' },
     { value: 'en', label: 'EN' },
   ]
-  const TITLES: Choices<NonNullable<Settings['title']>> = [
-    { value: 'text', label: '文字' },
-    { value: 'icon', label: '圖示' },
-    { value: 'both', label: '兩者' },
-  ]
   const AI_MARKS: Choices<Settings['aiMark']> = [
     { value: 'flash', label: '閃三下' },
     { value: 'tag', label: '只有標籤' },
@@ -161,7 +156,6 @@
     {@render choice('語言', LANGUAGES, settings.language, (language) => panel.updateSettings({ language }))}
     {@render choice('推桿樣式', styles, panel.style.id, panel.chooseStyle)}
     <SettingFields fields={panel.style.options} values={panel.styleOptionsOf(panel.style)} say={panel.say} live onchange={panel.setStyleOption} />
-    {@render choice('標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     <SwitchRow
       label="顯示獨奏按鈕 (S)"

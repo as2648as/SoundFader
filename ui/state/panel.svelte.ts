@@ -158,6 +158,7 @@ export class Panel {
       icons: this.#icons,
       channelName: this.#channelName,
       styleField: (own) => this.styleField(own),
+      titleStyle: (fader) => this.#titleStyle(fader),
       groupName: this.#groupName,
       shownGroup: () => this.selectedGroup?.id ?? null,
       showGroup: (id) => this.selectGroup(id),
@@ -510,7 +511,7 @@ export class Panel {
       id: group.id,
       name: this.#groupName(group),
       icon: this.#icons.view(icon),
-      titleStyle: this.#titleStyle(masterOf(faders, group) ?? { title: null, icon }),
+      titleStyle: this.#titleStyle(masterOf(faders, group) ?? { title: null, icon, style: null }),
       source: { id: group.plugin, name: this.#texts.say(plugins[group.plugin].name) },
       online: group.online,
       absent: group.availability === 'absent',
@@ -568,9 +569,11 @@ export class Panel {
     return (id in changed ? changed[id] : layoutData[layout]) ?? null
   }
 
-  /** 自己的設定優先，其次是整體設定；都沒有時，有插件圖示的顯示圖示加文字。 */
-  #titleStyle({ title, icon }: Pick<Fader, 'title' | 'icon'>): TitleStyle {
-    return title ?? this.settings.title ?? (icon !== null && 'plugin' in icon ? 'both' : 'text')
+  /** 自己的設定優先，其次是樣式的選項；都沒有決定時，有插件圖示的顯示圖示加文字。 */
+  #titleStyle = ({ title, icon, style }: Pick<Fader, 'title' | 'icon' | 'style'>): TitleStyle => {
+    const { title: shared } = this.#styleOptions(this.#styleFor(style))
+    const isChosen = shared === 'text' || shared === 'icon' || shared === 'both'
+    return title ?? (isChosen ? shared : icon !== null && 'plugin' in icon ? 'both' : 'text')
   }
 
   /** 編輯版面時只能選取與移動，所有會改變聲音的操作都沒有作用。 */
@@ -729,6 +732,9 @@ export class Panel {
   updateSettings(change: SettingsChange) {
     const { settings } = this.#data
     if (change.layout !== undefined) this.#unusable = null
+    const isSame = (kind: 'layout' | 'style') => change[kind] === undefined || change[kind] === settings[kind]
+    // 換排法或樣式時由核心決定沿用哪些選項，等它回覆才不會先閃過預設的樣子
+    if (!isSame('layout') || !isSame('style')) return this.#send(this.#request('settings.update', change))
     // 先套用再送出，拖動高度拉桿時畫面才跟得上
     this.#snapshot = {
       ...this.#data,
@@ -831,6 +837,10 @@ export class Panel {
   }
 
   chooseStyle = (style: string) => this.updateSettings({ style })
+
+  /** 目前這一種的選項全部還原，其他種不變。 */
+  resetLayout = () => this.updateSettings({ layoutOptions: { [this.layout.id]: null } })
+  resetStyle = () => this.updateSettings({ styleOptions: { [this.style.id]: null } })
 
   /** 改全部推桿目前這種樣式的選項；每種樣式各記一份。 */
   setStyleOption = (key: string, value: OptionValue) => this.#setOption('styleOptions', this.style, key, value)
@@ -1388,8 +1398,8 @@ export class Panel {
 /** 排法、樣式與小工具的選項，格式相同。 */
 type SavedOptions = Record<string, Record<string, OptionValue>>
 
-function mergeOptions(options: SavedOptions, change: Partial<SavedOptions> = {}): SavedOptions {
-  const changed = Object.entries(change).map(([id, values]) => [id, { ...options[id], ...values }])
+function mergeOptions(options: SavedOptions, change: Record<string, SavedOptions[string] | null> = {}): SavedOptions {
+  const changed = Object.entries(change).map(([id, values]) => [id, values ? { ...options[id], ...values } : {}])
   return { ...options, ...Object.fromEntries(changed) }
 }
 

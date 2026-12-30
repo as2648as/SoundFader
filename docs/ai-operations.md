@@ -90,6 +90,8 @@
   - `startHidden` 是開啟時隱藏到系統匣，預設是 `false`。下次開啟時生效，不影響目前的視窗。
     - 設為 `true` 後，開機自動啟動與使用者自己開啟都不顯示視窗。按系統匣圖示或再開啟一次才會顯示。
   - `layout` 是主畫面的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。方向、推桿高度、對齊與輸出位置都是排法的選項，每種排法各記一份。
+    - 第一次換到一種排法時，代號相同的選項沿用原本那一種目前的值，其他用預設值；用過的恢復上次的選項。
+    - 還原一種排法的預設值：`{"layoutOptions": {"soundfader.layouts/fill": null}}`。
     - 排法由插件提供，識別碼像 `soundfader.layouts/fill`。`get_state` 帶 `settings: true` 時，`layouts` 列出目前可以選的排法、選項與可以填的值。
       - `items` 的 `id` 是可以填的值；數字在 `min` 與 `max` 之間並從 `min` 起對齊 `step`，有 `auto` 時也可以填 `"auto"`。
       - 沒有這個選項，或值不符合時，整批都不套用。
@@ -97,7 +99,7 @@
     - 一次看一個輸出並改成橫向：`{"layout": "soundfader.layouts/single", "layoutOptions": {"soundfader.layouts/single": {"direction": "horizontal"}}}`。
     - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/fill": {"direction": "vertical", "verticalHeight": 300}}}`。
   - `pinnedLayouts` 是工具列上可以直接切換的排法，依排法的順序顯示；要寫出全部，目前的排法一定會顯示。
-  - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式和排法相同。
+  - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式、沿用與還原都和排法相同。推桿標題是樣式的選項 `title`。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
   - `widgets` 是狀態列的小工具要不要顯示：`{"<小工具>": true}`；沒有寫的都顯示。
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。

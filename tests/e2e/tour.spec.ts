@@ -20,7 +20,7 @@ async function start(page: Page) {
 const TARGETS: Record<string, string> = {
   fader: '.view [data-channel]:first-child',
   apps: '[data-channel=w1], [data-channel=w2], [data-channel=w3]',
-  outputs: '.picker, .list:not(.option), .tabs',
+  outputs: '.list, [role=tablist]',
   view: 'footer [data-tour=view]',
   edit: 'footer button[aria-label="編輯版面"], footer button[aria-label="Edit layout"], footer button[aria-label="编辑布局"], footer button[aria-label="レイアウトを編集"]',
   settings: 'footer button[data-tour=settings]',
@@ -101,6 +101,15 @@ for (const [width, height] of [[900, 700], [620, 428], [400, 428]] as const) {
   }
 }
 
+for (const [width, height] of [[900, 700], [620, 428], [400, 428]] as const) {
+  test(`${width}×${height} 分頁_每一步都圈住目標，卡片看得到完整內容`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(() => window.useLayout('tabs'))
+    await start(page)
+    expect(await walk(page)).toEqual(FIVE)
+  })
+}
+
 test('400×520 換排法那一步_圈住選項與切換的按鈕，卡片不蓋住也不超出', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 520 })
   await start(page)
@@ -131,7 +140,7 @@ test('外部的樣式_第一步圈住推桿本身的位置', async ({ page }) =>
   expect(await problems(page)).toEqual([])
 })
 
-for (const layout of ['fill', 'pack', 'side', 'grid'] as const) {
+for (const layout of ['flow', 'grid'] as const) {
   for (const direction of ['vertical', 'horizontal'] as const) {
     test(`總覽 ${layout} ${direction}_回到第一步時圈住總覽裡的推桿`, async ({ page, panel }) => {
       await page.evaluate(() => {
@@ -252,27 +261,23 @@ test('可以操作的目標直接試用_其他地方點不到，也不會開啟�
   }
 })
 
-test('切換輸出的步驟_窄視窗展開清單後可以選', async ({ page }) => {
-  await page.setViewportSize({ width: 620, height: 428 })
-  await start(page)
-  await press(page, '下一步')
-  await page.locator('.picker > .current').click()
-  await arranged(page)
-  await page.locator('.popup [data-output=win]').click()
-  await expect(page.locator('.picker > .current')).toContainText('螢幕')
-  await expect(at(page, 'outputs')).toBeVisible()
-  // 焦點回到開啟清單的按鈕，它也是可以操作的目標
-  await expect(page.locator('.picker > .current')).toBeFocused()
-  expect(await problems(page, { focus: false })).toEqual([])
-  // Esc 先關清單，再按才結束教學
-  await page.locator('.picker > .current').click()
-  await expect(page.locator('.popup')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(page.locator('.popup')).toHaveCount(0)
-  await expect(at(page, 'outputs')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(card(page)).toHaveCount(0)
-})
+for (const layout of ['list', 'tabs']) {
+  test(`切換輸出的步驟 ${layout}_窄視窗也能直接選，焦點留在按下的輸出，Esc 結束教學`, async ({ page }) => {
+    await page.setViewportSize({ width: 620, height: 428 })
+    await page.evaluate((to) => window.useLayout(to), layout)
+    await start(page)
+    await press(page, '下一步')
+    const target = layout === 'list' ? page.locator('.list [data-name=win]') : page.locator('[role=tab][data-output=win]')
+    await target.click()
+    await expect(target).toHaveAttribute(layout === 'list' ? 'aria-pressed' : 'aria-selected', 'true')
+    await expect(page.locator('.view [data-channel=f5]')).toBeVisible()
+    await expect(at(page, 'outputs')).toBeVisible()
+    await expect(target).toBeFocused()
+    expect(await problems(page, { focus: false })).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(card(page)).toHaveCount(0)
+  })
+}
 
 test('只用鍵盤_焦點只到卡片與可以操作的目標', async ({ page }) => {
   await start(page)
@@ -333,13 +338,13 @@ test('教學期間自己換排法_步驟數跟著變，回上一步略過沒有�
   await start(page)
   await press(page, '下一步')
   await press(page, '下一步')
-  await page.locator('footer').getByRole('button', { name: '填滿空間' }).click()
+  await page.locator('footer').getByRole('button', { name: '依序排列' }).click()
   await expect(page.locator('.card').first()).toBeVisible()
   await expect(at(page, 'view')).toContainText('2 / 4')
   await press(page, '上一步')
   await expect(at(page, 'fader')).toContainText('1 / 4')
   expect(await problems(page, { target: '.card [data-channel=f1]' })).toEqual([])
-  expect((await settings(page)).layout).toBe('soundfader.layouts/fill')
+  expect((await settings(page)).layout).toBe('soundfader.layouts/flow')
   await press(page, '略過')
   await expect(page.locator('.card').first()).toBeVisible()
 })
@@ -432,7 +437,7 @@ test('重看時換成有切換輸出的排法_多出那一步，外框跟著移�
   await start(page)
   await press(page, '下一步')
   await expect(at(page, 'view')).toContainText('2 / 4')
-  await page.locator('footer').getByRole('button', { name: '單一輸出' }).click()
+  await page.locator('footer').getByRole('button', { name: '清單' }).click()
   await expect(at(page, 'view')).toContainText('3 / 5')
   // 焦點留在剛按的按鈕
   expect(await problems(page, { focus: false })).toEqual([])

@@ -106,6 +106,40 @@ impl Declared {
     }
 }
 
+impl Declared {
+    /// 第一次使用 `to` 時的選項：代號和 `from` 相同，而且接受目前的值才沿用，其他用預設值。
+    /// 沒改過的選項也算，否則從「預設直向」換到「預設橫向」時不會沿用。
+    /// 不知道 `to` 有哪些選項時是 `None`。
+    pub fn inherit(
+        &self,
+        ability: Ability,
+        from: &str,
+        saved: &BTreeMap<String, Json>,
+        to: &str,
+    ) -> Option<BTreeMap<String, Json>> {
+        let own = |item: &str| self.0.get(&(ability, item.to_owned()));
+        let before = own(from);
+        let read = |value: &Json| SettingValue::deserialize(value).ok();
+        let shown = |id: &str| {
+            // 不知道 `from` 的宣告時，只看得到改過的
+            let Some(fields) = before else {
+                return saved.get(id).cloned();
+            };
+            let field = fields.iter().find(|field| field.id == id)?;
+            let is_valid = |value: &&Json| read(value).is_some_and(|value| field.accepts(&value));
+            let saved = saved.get(id).filter(is_valid).cloned();
+            Some(saved.unwrap_or_else(|| json!(field.default_value())))
+        };
+        let taken = own(to)?.iter().filter_map(|field| {
+            let value = shown(&field.id)?;
+            let is_changed = read(&value)
+                .is_some_and(|value| field.accepts(&value) && value != field.default_value());
+            is_changed.then(|| (field.id.clone(), value))
+        });
+        Some(taken.collect())
+    }
+}
+
 impl ModuleView {
     pub(crate) fn new(file: ModuleFile) -> Self {
         match file {

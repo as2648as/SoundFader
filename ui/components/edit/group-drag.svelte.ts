@@ -46,6 +46,8 @@ export class GroupDrag {
   #cards: HTMLElement | null = null
   /** 滑鼠帶著群組的左上角到哪裡。 */
   #position: { x: number; y: number } | null = null
+  /** 按住時群組多寬，以及按在寬度的幾分之幾。 */
+  #held = { width: 0, part: 0 }
 
   constructor(host: Host) {
     this.#host = host
@@ -67,6 +69,7 @@ export class GroupDrag {
     const editor = this.#host.editor()
     const base = editor.arrangement
     const isFree = start.plugin.edit?.move === 'free'
+    this.#held = { width: box.width, part: (from.x - box.x) / box.width }
     let over: string | undefined
 
     trackPointer(event, {
@@ -113,7 +116,10 @@ export class GroupDrag {
     if (!box) return
     if (placed.plugin.edit?.move === 'free') this.drop = box
     const card = this.#cardOf(active.id)
-    if (card) card.style.translate = `${this.#position.x - box.x}px ${this.#position.y - box.y}px`
+    // 換順序後寬度可能跟著同一列的其他群組改變，仍要按在同樣的比例上，才不會離開滑鼠
+    const { width, part } = this.#held
+    const x = this.#position.x + part * (width - box.width)
+    if (card) card.style.translate = `${x - box.x}px ${this.#position.y - box.y}px`
   }
 
   #cardOf = (id: string) => this.#cards?.querySelector<HTMLElement>(`:scope > [data-card="${CSS.escape(id)}"]`)

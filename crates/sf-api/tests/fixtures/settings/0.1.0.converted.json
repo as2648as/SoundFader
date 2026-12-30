@@ -59,26 +59,31 @@
       }
     },
     "accent": "#58a6ff",
-    "title": "both",
     "style": "soundfader.styles/beside",
     "styleOptions": {
       "soundfader.styles/beside": {
         "cap": "line",
         "channels": "split",
         "effects": "subtle",
-        "ticks": false
+        "ticks": false,
+        "title": "both"
       },
       "soundfader.styles/inside": {
         "cap": "line",
         "channels": "split",
         "effects": "subtle",
-        "ticks": false
+        "ticks": false,
+        "title": "both"
+      },
+      "soundfader.styles/knob": {
+        "title": "both"
       },
       "soundfader.styles/meter": {
         "cap": "line",
         "channels": "split",
         "effects": "subtle",
-        "ticks": false
+        "ticks": false,
+        "title": "both"
       }
     },
     "soloButton": false,

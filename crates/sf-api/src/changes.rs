@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json};
 use sf_core::{
     Amount, By, Core, FaderLayout, Function, GroupLayout, Id, Item, Key, Pad, Receipt, ShownLevel,
     Target, Until, display_key,
@@ -570,6 +570,13 @@ fn setting_changes(before: &State, after: &State) -> Vec<Say> {
 
 /// 巢狀的設定逐項列出，例如 `image.dim`；第一次選的也一樣。
 fn list_settings(prefix: &str, old: &Json, new: &Json, body: &mut Vec<Say>) {
+    // 還原成預設值的選項不再有紀錄
+    for name in old.as_object().into_iter().flat_map(Map::keys) {
+        if new.get(name).is_none() {
+            let say = Say::key("field.setting").with("name", format!("{prefix}{name}"));
+            body.push(say.with("value", Say::key("field.setting.default")));
+        }
+    }
     for (name, value) in new.as_object().into_iter().flatten() {
         let before = &old[name];
         let name = format!("{prefix}{name}");

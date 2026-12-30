@@ -72,7 +72,7 @@ test('被藏起來的推桿獨奏或過載_標題亮出提示，恢復後消失'
   await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3] }))
   await expect.poll(color).not.toBe(usual)
   await page.evaluate(() => (window.layoutHooks = {}))
-  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/fill' }))
+  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))
   await expect.poll(color).toBe(usual)
 })
 

@@ -334,6 +334,7 @@ export const en: Messages = {
   'field.item.hidden': 'Hide “{item}”',
   'field.item.shown': 'Show “{item}” again',
   'field.setting': 'Setting {name}: {value}',
+  'field.setting.default': 'default',
   'field.newRoute': 'Creates a new route for “{source}”, muted at first',
   'action.mute.on': 'Mute {target}',
   'action.mute.off': 'Unmute {target}',

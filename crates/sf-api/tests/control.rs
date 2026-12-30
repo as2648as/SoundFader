@@ -43,8 +43,11 @@ fn 訂閱後依序合併變更_和完整快照相同() {
     rig.run("pad.press", json!({ "id": pad }));
     rig.run("fader.solo", json!({ "id": mic, "solo": true }));
     rig.run("settings.update", json!({ "step": 2 }));
-    rig.run("settings.update", json!({ "title": "both" }));
-    rig.run("settings.update", json!({ "title": null }));
+    rig.run("settings.update", json!({ "layout": "test.layouts/a" }));
+    rig.run(
+        "settings.update",
+        json!({ "layoutOptions": { "test.layouts/a": null } }),
+    );
     rig.unlink("music>main");
     rig.run("fader.remove", json!({ "id": music }));
     rig.status(MIXER, Connection::Offline);

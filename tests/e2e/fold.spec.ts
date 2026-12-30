@@ -254,11 +254,12 @@ test('沒有應用程式的群組_直向並排，不會一列一組', async ({ p
   })
   await expect(page.locator('.view [data-channel]')).toHaveCount(12)
   const all = await page.evaluate(() => window.panel.groups.map(({ id }) => id))
-  for (const [width, perRow] of [[1180, 7], [620, 3]]) {
+  // 寬度依名稱決定，每一列至少放得下幾組
+  for (const [width, least] of [[1180, 4], [620, 2]]) {
     await page.setViewportSize({ width, height: 800 })
     expect(await findProblems(page, all)).toEqual([])
     const tops = await page.locator('.card').evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().top))
-    expect(tops.filter((top) => top === tops[0])).toHaveLength(perRow)
+    for (const row of new Set(tops)) expect(tops.filter((top) => top === row).length, `${width} ${row}`).toBeGreaterThanOrEqual(least)
   }
 })
 
@@ -280,14 +281,14 @@ for (const language of LANGUAGES) {
       }, open)
       for (const direction of ['vertical', 'horizontal'] as const) {
         for (const [width, layout] of [
-          [400, 'fill'],
-          [400, 'side'],
+          [400, 'flow'],
+          [400, 'grid'],
           [400, 4],
-          [620, 'side'],
+          [620, 'grid'],
           [620, 4],
           [1180, 3],
-          [1180, 'side'],
-          [1400, 'pack'],
+          [1180, 'grid'],
+          [1400, 'flow'],
         ] as const) {
           await page.setViewportSize({ width, height: 520 })
           await page.evaluate((overview) => window.useView('overview', overview), direction)

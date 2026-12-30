@@ -1,6 +1,6 @@
 /** 單獨替某一支推桿指定樣式：指定的方式，以及同一個畫面混用時的排列與操作。 */
 import type { Page } from '@playwright/test'
-import { chooseLayout, expect, painted, test, type PanelPage } from './fixtures.ts'
+import { expect, painted, test, type PanelPage } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -47,19 +47,12 @@ const problems = (page: Page) =>
 for (const direction of ['vertical', 'horizontal'] as const) {
   test(`${direction} 混用三種樣式_各種畫面都不重疊，每一支都能操作`, async ({ page, panel }) => {
     await assign(page, { f1: KNOB, f3: 'soundfader.styles/meter', f6: KNOB, win: KNOB, f9: KNOB })
-    await page.evaluate((to) => {
-      window.useView('overview', to)
-      window.useView('single', to)
-    }, direction)
-    for (const view of ['single', 'overview'] as const) {
-      await page.evaluate((to) => window.useView(to), view)
-      for (const layout of view === 'single' ? (['fill'] as const) : (['fill', 'pack', 'side', 'grid'] as const)) {
-        await chooseLayout(page, layout)
-        for (const [width, height] of [[400, 428], [620, 560], [1180, 800]]) {
-          await page.setViewportSize({ width, height })
-          await painted(page)
-          expect(await problems(page), `${view} ${layout} ${width}`).toEqual([])
-        }
+    for (const layout of ['list', 'tabs', 'flow', 'grid']) {
+      await page.evaluate(([to, turned]) => window.useLayout(to, { direction: turned }), [layout, direction] as const)
+      for (const [width, height] of [[400, 428], [620, 560], [1180, 800]]) {
+        await page.setViewportSize({ width, height })
+        await painted(page)
+        expect(await problems(page), `${layout} ${width}`).toEqual([])
       }
     }
     await expect(panel.channel('f1').locator('.dial')).toBeVisible()

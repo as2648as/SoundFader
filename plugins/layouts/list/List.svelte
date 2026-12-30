@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick } from 'svelte'
   import type { ViewProps } from '../../../ui/layout-plugins/view.ts'
   import Main from '../shared/Main.svelte'
   import { sectionsOf } from '../shared/sections.ts'
@@ -44,9 +44,10 @@
 
   // 主程式不記得上次選到哪一個，同時顯示的從第一個開始選，才不會多出別的
   $effect(() => {
-    if (!isFirst) return
+    if (!isFirst || host.groups.length === 0) return
     isFirst = false
-    untrack(() => {
+    // 第一次繪製途中改變選到的輸出，已經算好的內容不會跟著更新，所以等這次繪製結束
+    void tick().then(() => {
       const [first] = host.groups
       const open = host.groups.find(({ id }) => saved.open.includes(id))
       if (open && host.selected === first.id && !saved.open.includes(first.id)) host.select(open.id)

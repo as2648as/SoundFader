@@ -10,6 +10,9 @@ export interface Mockup {
   syncWindows: (on: boolean) => void
   addManyOutputs: () => void
   press: (pad: any) => void
+  /** 選一種排法並改它的選項；沒寫的沿用切換前的。 */
+  layout: (kind: 'list' | 'tabs' | 'flow' | 'free', options?: Record<string, unknown>) => void
+  style: (kind: 'in' | 'split' | 'slim' | 'knob', options?: Record<string, unknown>) => void
   render: () => void
 }
 
@@ -60,7 +63,7 @@ const OVERLOAD: StillLevels = { ...LEVELS, f2: [2, -6], f4: [1, 1], dac: [6, 3] 
 
 const nothing = () => {}
 
-/** 選擇列與分頁上的其他輸出也要有音量。 */
+/** 清單與分頁上的其他輸出也要有音量。 */
 const MANY: StillLevels = { ...LEVELS, m2: [-26, -29], ws: [-13, -15], ws2: [-31, -28], ws4: [-40, -44] }
 
 const many = {
@@ -72,109 +75,196 @@ const many = {
 }
 
 export const SCENES: Scene[] = [
-  { name: 'single-vertical', width: 900, height: 700, levels: LEVELS, mockup: nothing, ours: nothing },
+  { name: 'list-vertical', width: 900, height: 700, levels: LEVELS, mockup: nothing, ours: nothing },
   {
-    name: 'single-horizontal',
+    name: 'list-horizontal',
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => (window.mockup.state.dirs.focus = 'h'),
+    mockup: () => window.mockup.layout('list', { dir: 'h' }),
     ours: () => window.useView('single', 'horizontal'),
   },
+  { name: 'list-vertical-smallest', width: 400, height: 520, levels: LEVELS, mockup: nothing, ours: nothing },
   {
-    name: 'overview-horizontal',
-    width: 1180,
-    height: 800,
-    levels: LEVELS,
-    mockup: () => (window.mockup.state.view = 'all'),
-    ours: () => window.useView('overview'),
-  },
-  {
-    name: 'overview-vertical',
-    width: 1180,
-    height: 800,
-    levels: LEVELS,
-    mockup: () => {
-      window.mockup.state.view = 'all'
-      window.mockup.state.dirs.all = 'v'
-    },
-    ours: () => window.useView('overview', 'vertical'),
-  },
-  { name: 'single-vertical-smallest', width: 400, height: 520, levels: LEVELS, mockup: nothing, ours: nothing },
-  {
-    name: 'single-horizontal-smallest',
+    name: 'list-horizontal-smallest',
     width: 400,
     height: 520,
     levels: LEVELS,
-    mockup: () => (window.mockup.state.dirs.focus = 'h'),
+    mockup: () => window.mockup.layout('list', { dir: 'h' }),
     ours: () => window.useView('single', 'horizontal'),
   },
+  { name: 'list-many', width: 1180, height: 800, levels: MANY, ...many },
   {
-    name: 'overview-horizontal-narrow',
-    width: 640,
-    height: 700,
-    levels: LEVELS,
-    mockup: () => (window.mockup.state.view = 'all'),
-    ours: () => window.useView('overview'),
+    // 放不下的排法按鈕，正式版會收起來
+    name: 'list-many-smallest',
+    width: 400,
+    height: 520,
+    levels: MANY,
+    withoutToolbar: true,
+    mockup: () => window.mockup.addManyOutputs(),
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+    },
   },
   {
-    // 三欄卡片放不下夠長的推桿，整個畫面改成只留圖示
-    name: 'overview-horizontal-icons-only',
-    width: 940,
+    name: 'list-right-icons-only',
+    width: 960,
     height: 700,
-    levels: LEVELS,
-    mockup: () => (window.mockup.state.view = 'all'),
-    ours: () => window.useView('overview'),
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.layout('list', { pos: 'right', lw: 64 })
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+      window.useLayout('list', { side: 'right', listWidth: 64 })
+    },
   },
   {
-    name: 'overview-horizontal-pack',
+    name: 'list-together',
+    width: 1180,
+    height: 800,
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.actions.add62(0, 'win')
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+      window.panel.saveShared('soundfader.layouts/list', { version: 1, open: ['dac', 'win'], folded: [] })
+    },
+  },
+  {
+    // 收起來的輸出過載時，分段標題也變紅
+    name: 'list-section-folded',
+    width: 900,
+    height: 700,
+    levels: { ...MANY, ws2: [2, 1] },
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.actions.sec61(0, 'Windows')
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+      window.panel.saveShared('soundfader.layouts/list', { version: 1, open: [], folded: ['windows'] })
+    },
+  },
+  {
+    name: 'list-muted-overload',
+    width: 900,
+    height: 700,
+    levels: { ...LEVELS, f5: [2, 1], win: [3, 3] },
+    mockup: () => {
+      const { outs } = window.mockup.state
+      for (const output of outs) output.mute = output.id === 'phone'
+    },
+    ours: () => window.panel.setMute('phone', true),
+  },
+  {
+    name: 'flow-horizontal',
     width: 1180,
     height: 800,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { view: 'all', lay: 'pack' }),
-    ours: () => window.useLayout('pack'),
+    mockup: () => window.mockup.layout('flow', { dir: 'h' }),
+    ours: () => window.useView('overview'),
   },
   {
-    name: 'overview-vertical-narrow',
-    width: 520,
-    height: 700,
+    name: 'flow-vertical',
+    width: 1180,
+    height: 800,
     levels: LEVELS,
-    mockup: () => {
-      window.mockup.state.view = 'all'
-      window.mockup.state.dirs.all = 'v'
-    },
+    mockup: () => window.mockup.layout('flow', { dir: 'v' }),
     ours: () => window.useView('overview', 'vertical'),
   },
   {
-    name: 'overview-vertical-pack',
-    width: 760,
-    height: 900,
+    name: 'flow-horizontal-narrow',
+    width: 640,
+    height: 700,
     levels: LEVELS,
-    mockup: () => {
-      Object.assign(window.mockup.state, { view: 'all', lay: 'pack' })
-      window.mockup.state.dirs.all = 'v'
-    },
-    ours: () => window.useLayout('pack', { direction: 'vertical' }),
+    mockup: () => window.mockup.layout('flow', { dir: 'h' }),
+    ours: () => window.useView('overview'),
   },
   {
-    name: 'overview-vertical-fixed-height',
+    name: 'flow-vertical-narrow',
+    width: 520,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => window.mockup.layout('flow', { dir: 'v' }),
+    ours: () => window.useView('overview', 'vertical'),
+  },
+  {
+    name: 'flow-horizontal-one-column',
     width: 1180,
     height: 800,
     levels: LEVELS,
-    mockup: () => {
-      Object.assign(window.mockup.state, { view: 'all', hv: 300 })
-      window.mockup.state.dirs.all = 'v'
-    },
-    ours: () =>
-      window.useLayout('fill', { direction: 'vertical', verticalHeight: 300 }),
+    mockup: () => window.mockup.layout('flow', { dir: 'h', cols: 1 }),
+    ours: () => window.useLayout('flow', { columns: '1' }),
   },
   {
-    name: 'overview-horizontal-fixed-height',
+    // 放不下時往下捲動，最後一列露出一部分
+    name: 'flow-vertical-many',
+    width: 1180,
+    height: 800,
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.layout('flow', { dir: 'v' })
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.useView('overview', 'vertical')
+    },
+  },
+  {
+    name: 'flow-vertical-fixed-height',
     width: 1180,
     height: 800,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { view: 'all', hr: 80 }),
-    ours: () => window.useLayout('fill', { horizontalHeight: 80 }),
+    mockup: () => window.mockup.layout('flow', { dir: 'v', hv: 300 }),
+    ours: () => window.useLayout('flow', { direction: 'vertical', verticalHeight: 300 }),
+  },
+  {
+    name: 'flow-horizontal-fixed-height',
+    width: 1180,
+    height: 800,
+    levels: LEVELS,
+    mockup: () => window.mockup.layout('flow', { dir: 'h', hr: 80 }),
+    ours: () => window.useLayout('flow', { horizontalHeight: 80 }),
+  },
+  {
+    name: 'grid-horizontal',
+    width: 1180,
+    height: 800,
+    levels: LEVELS,
+    mockup: () => window.mockup.layout('free', { dir: 'h' }),
+    ours: () => window.useLayout('grid'),
+  },
+  {
+    name: 'tabs-horizontal',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => window.mockup.layout('tabs', { dir: 'h' }),
+    ours: () => window.useLayout('tabs', { direction: 'horizontal' }),
+  },
+  {
+    name: 'tabs-many',
+    width: 900,
+    height: 700,
+    levels: MANY,
+    mockup: () => {
+      window.mockup.addManyOutputs()
+      window.mockup.layout('tabs')
+    },
+    ours: () => {
+      window.fakeCore.addManyOutputs()
+      window.panel.selectGroup('dac')
+      window.useLayout('tabs')
+    },
   },
   {
     name: 'fold-horizontal',
@@ -184,7 +274,7 @@ export const SCENES: Scene[] = [
     mockup: () => {
       window.mockup.syncWindows(true)
       const { state } = window.mockup
-      state.view = 'all'
+      window.mockup.layout('flow', { dir: 'h' })
       for (const output of state.outs) output.fold = ['dac', 'phone'].includes(output.id)
     },
     ours: () => {
@@ -201,8 +291,7 @@ export const SCENES: Scene[] = [
     levels: { ...LEVELS, f2: [2, 1], f6: [3, 3] },
     mockup: () => {
       const { state } = window.mockup
-      state.view = 'all'
-      state.dirs.all = 'v'
+      window.mockup.layout('flow', { dir: 'v' })
       for (const output of state.outs) output.fold = output.id !== 'vmic'
       state.fad[1].solo = true
     },
@@ -219,66 +308,12 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => {
       const { state } = window.mockup
-      state.view = 'all'
-      state.dirs.all = 'v'
+      window.mockup.layout('flow', { dir: 'v' })
       for (const output of state.outs) output.fold = true
     },
     ours: () => {
       window.useView('overview', 'vertical')
       window.panel.setFolded(['dac', 'win', 'vmic', 'phone'], true)
-    },
-  },
-  {
-    name: 'fold-horizontal-side',
-    width: 1180,
-    height: 800,
-    levels: LEVELS,
-    mockup: () => {
-      const { state } = window.mockup
-      Object.assign(state, { view: 'all', lay: 'side' })
-      for (const output of state.outs) output.fold = ['dac', 'vmic'].includes(output.id)
-    },
-    ours: () => {
-      window.useLayout('side')
-      window.panel.setFolded(['dac', 'vmic'], true)
-    },
-  },
-  {
-    // 側欄的折疊群組固定是橫向的一行，和旁邊的直向推桿同時出現
-    name: 'fold-vertical-side',
-    width: 1180,
-    height: 800,
-    levels: MANY,
-    // 同時有直向與橫向的音量表，邊緣的平滑差異比平常多
-    allowedPixels: 230,
-    mockup: () => {
-      window.mockup.addManyOutputs()
-      const { state } = window.mockup
-      Object.assign(state, { view: 'all', lay: 'side' })
-      state.dirs.all = 'v'
-      for (const output of state.outs) output.fold = !['dac', 'win', 'ws'].includes(output.id)
-    },
-    ours: () => {
-      window.fakeCore.addManyOutputs()
-      window.useLayout('side', { direction: 'vertical' })
-      const shown = ['dac', 'win', 'ws']
-      window.panel.setFolded(window.panel.groups.map(({ id }) => id).filter((id) => !shown.includes(id)), true)
-    },
-  },
-  {
-    // 視窗太窄時，側欄改放在上面
-    name: 'fold-side-narrow',
-    width: 540,
-    height: 700,
-    levels: LEVELS,
-    mockup: () => {
-      const { state } = window.mockup
-      Object.assign(state, { view: 'all', lay: 'side' })
-      for (const output of state.outs) output.fold = output.id !== 'win'
-    },
-    ours: () => {
-      window.useLayout('side')
-      window.panel.setFolded(['dac', 'vmic', 'phone'], true)
     },
   },
   {
@@ -290,8 +325,8 @@ export const SCENES: Scene[] = [
     withoutToolbar: true,
     mockup: () => {
       const { state } = window.mockup
-      Object.assign(state, { view: 'all', edit: true })
-      state.dirs.all = 'v'
+      window.mockup.layout('flow', { dir: 'v' })
+      state.edit = true
     },
     ours: () => {
       window.useView('overview', 'vertical')
@@ -305,7 +340,7 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => {
       const { state } = window.mockup
-      state.view = 'all'
+      window.mockup.layout('flow', { dir: 'h' })
       for (const output of state.outs) output.fold = output.id !== 'win'
     },
     ours: () => {
@@ -320,7 +355,7 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => {
       const { state } = window.mockup
-      state.view = 'all'
+      window.mockup.layout('flow', { dir: 'h' })
       for (const output of state.outs) output.fold = output.id !== 'dac'
     },
     ours: () => {
@@ -334,7 +369,7 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { fs: 'split', mc: 'lr' }),
+    mockup: () => window.mockup.style('split', { channels: 'split' }),
     ours: () => window.useStyle('beside', { channels: 'split' }),
   },
   {
@@ -343,8 +378,8 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => {
-      Object.assign(window.mockup.state, { fs: 'split', mc: 'lr' })
-      window.mockup.state.dirs.focus = 'h'
+      window.mockup.style('split', { channels: 'split' })
+      window.mockup.layout('list', { dir: 'h' })
     },
     ours: () => {
       window.useStyle('beside', { channels: 'split' })
@@ -356,7 +391,7 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { fs: 'slim', mc: 'lr' }),
+    mockup: () => window.mockup.style('slim', { channels: 'split' }),
     ours: () => window.useStyle('meter', { channels: 'split' }),
   },
   {
@@ -365,8 +400,8 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => {
-      window.mockup.state.fs = 'slim'
-      window.mockup.state.dirs.focus = 'h'
+      window.mockup.style('slim')
+      window.mockup.layout('list', { dir: 'h' })
     },
     ours: () => {
       window.useStyle('meter')
@@ -379,8 +414,8 @@ export const SCENES: Scene[] = [
     height: 800,
     levels: LEVELS,
     mockup: () => {
-      Object.assign(window.mockup.state, { view: 'all', fs: 'split' })
-      window.mockup.state.dirs.all = 'v'
+      window.mockup.style('split')
+      window.mockup.layout('flow', { dir: 'v' })
     },
     ours: () => {
       window.useStyle('beside')
@@ -392,7 +427,10 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { kn: 'line', tk: false, so: false }),
+    mockup: () => {
+      window.mockup.style('in', { cap: 'line', ticks: false })
+      window.mockup.state.so = false
+    },
     ours: () => {
       window.useStyle('inside', { cap: 'line', ticks: false })
       window.panel.updateSettings({ soloButton: false })
@@ -404,8 +442,8 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => {
-      window.mockup.state.kn = 'ptr'
-      window.mockup.state.dirs.focus = 'h'
+      window.mockup.style('in', { cap: 'arrows' })
+      window.mockup.layout('list', { dir: 'h' })
     },
     ours: () => {
       window.useStyle('inside', { cap: 'arrows' })
@@ -417,7 +455,7 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => (window.mockup.state.kn = 'ptr'),
+    mockup: () => window.mockup.style('in', { cap: 'arrows' }),
     ours: () => window.useStyle('inside', { cap: 'arrows' }),
   },
   {
@@ -425,17 +463,20 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { tm: 'both', tmU: true }),
-    ours: () => window.panel.updateSettings({ title: 'both' }),
+    mockup: () => window.mockup.style('in', { title: 'both' }),
+    ours: () => window.panel.setStyleOption('title', 'both'),
   },
   {
     name: 'title-icon-overview',
     width: 1180,
     height: 800,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { tm: 'icon', tmU: true, view: 'all' }),
+    mockup: () => {
+      window.mockup.style('in', { title: 'icon' })
+      window.mockup.layout('flow', { dir: 'h' })
+    },
     ours: () => {
-      window.panel.updateSettings({ title: 'icon' })
+      window.panel.setStyleOption('title', 'icon')
       window.useView('overview')
     },
   },
@@ -461,8 +502,8 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: OVERLOAD,
     mockup: () => {
-      window.mockup.state.fx = 'lite'
-      window.mockup.state.dirs.focus = 'h'
+      window.mockup.style('in', { effects: 'subtle' })
+      window.mockup.layout('list', { dir: 'h' })
     },
     ours: () => {
       window.useStyle('inside', { effects: 'subtle' })
@@ -474,7 +515,7 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: OVERLOAD,
-    mockup: () => (window.mockup.state.fx = 'off'),
+    mockup: () => window.mockup.style('in', { effects: 'off' }),
     ours: () => window.useStyle('inside', { effects: 'off' }),
   },
   {
@@ -601,7 +642,7 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => {
       window.mockup.syncWindows(true)
-      window.mockup.state.view = 'all'
+      window.mockup.layout('flow', { dir: 'h' })
     },
     ours: () => {
       window.fakeCore.setWindows(true)
@@ -738,102 +779,30 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
-    mockup: () => Object.assign(window.mockup.state, { acc: '#a78bfa', sal: 'right' }),
+    mockup: () => {
+      window.mockup.state.acc = '#a78bfa'
+      window.mockup.layout('list', { al: 'right' })
+    },
     ours: () => {
       window.panel.updateSettings({ accent: '#a78bfa' })
-      window.useLayout('single', { faderAlign: 'right' })
-    },
-  },
-  { name: 'outputs-list', width: 1180, height: 800, levels: MANY, ...many },
-  {
-    name: 'outputs-list-right-icons-only',
-    width: 960,
-    height: 700,
-    levels: MANY,
-    mockup: () => {
-      window.mockup.addManyOutputs()
-      Object.assign(window.mockup.state, { pos: 'right', lw: 64 })
-    },
-    ours: () => {
-      window.fakeCore.addManyOutputs()
-      window.panel.selectGroup('dac')
-      window.useLayout('single', { outputs: 'right', listWidth: 64 })
-    },
-  },
-  { name: 'outputs-picker', width: 620, height: 520, levels: MANY, ...many },
-  { name: 'outputs-picker-smallest', width: 400, height: 520, levels: MANY, ...many },
-  {
-    name: 'outputs-picker-open',
-    width: 620,
-    height: 520,
-    levels: MANY,
-    ...many,
-    click: { mockup: '.pc', ours: '[data-opens=outputs]' },
-    // 清單的陰影蓋到畫面切換按鈕，圖示的位置差異有 224 個像素
-    allowedPixels: 250,
-  },
-  {
-    // 目前的輸出沒有過載，其他輸出過載時顯示紅點
-    name: 'outputs-picker-other-overload',
-    width: 620,
-    height: 520,
-    levels: { ...MANY, f5: [2, 1] },
-    ...many,
-  },
-  {
-    // Windows 的輸出多一行選項，最小的視窗仍不用捲動
-    name: 'outputs-picker-windows',
-    width: 620,
-    height: 520,
-    levels: MANY,
-    mockup: () => {
-      window.mockup.addManyOutputs()
-      window.mockup.state.out = 'ws'
-    },
-    ours: () => {
-      window.fakeCore.addManyOutputs()
-      window.panel.selectGroup('ws')
-    },
-  },
-  {
-    name: 'outputs-tabs',
-    width: 900,
-    height: 700,
-    levels: MANY,
-    mockup: () => {
-      window.mockup.addManyOutputs()
-      window.mockup.state.pos = 'top'
-    },
-    ours: () => {
-      window.fakeCore.addManyOutputs()
-      window.panel.selectGroup('dac')
-      window.useLayout('single', { outputs: 'top' })
+      window.useLayout('list', { faderAlign: 'right' })
     },
   },
   {
     // 模擬頁的分頁只看各輸出自己的標題設定，所以逐一設定；推桿也跟著設定
-    name: 'outputs-tabs-icon-and-text',
+    name: 'tabs-icon-and-text',
     width: 1180,
     height: 700,
     levels: LEVELS,
     mockup: () => {
-      const { state } = window.mockup
-      Object.assign(state, { pos: 'top', tm: 'both', tmU: true })
-      for (const output of state.outs) output.tm = 'both'
+      window.mockup.style('in', { title: 'both' })
+      window.mockup.layout('tabs')
+      for (const output of window.mockup.state.outs) output.tm = 'both'
     },
     ours: () => {
-      window.panel.updateSettings({ title: 'both' })
-      window.useLayout('single', { outputs: 'top' })
+      window.panel.setStyleOption('title', 'both')
+      window.useLayout('tabs')
     },
-  },
-  {
-    name: 'outputs-position',
-    width: 620,
-    height: 520,
-    levels: LEVELS,
-    mockup: nothing,
-    ours: nothing,
-    click: { mockup: '[data-act=hp]', ours: '[data-opens=layout]' },
   },
   // 使用教學的每一步；數字是按幾次「下一步」
   {
@@ -856,7 +825,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => {
-      window.mockup.state.dirs.focus = 'h'
+      window.mockup.layout('list', { dir: 'h' })
       window.mockup.actions.tour()
       window.mockup.render()
     },
