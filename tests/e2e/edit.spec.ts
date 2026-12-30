@@ -140,6 +140,39 @@ test.describe('推桿與總推桿', () => {
     expect((await panel.core()).faders.f2.name).toBeNull()
   })
 
+  test('改名稱_同一個來源在每個輸出一起改；只改這一支時其他不變，關掉就回到跟著來源', async ({ panel }) => {
+    // f2 是 DAC 的 System，f6 是螢幕的
+    const names = async () => {
+      const { f2, f6 } = (await panel.core()).faders
+      return [f2.name, f6.name]
+    }
+    await panel.editChannel('f2')
+    const name = panel.inspector().getByRole('textbox', { name: '名稱與顏色' })
+    const only = panel.inspector().getByRole('checkbox', { name: '只改這一支' })
+    await name.fill('系統')
+    await expect.poll(names).toEqual(['系統', '系統'])
+    await only.check()
+    await name.fill('遊戲')
+    await expect.poll(names).toEqual(['遊戲', '系統'])
+    await only.uncheck()
+    await expect.poll(names).toEqual(['系統', '系統'])
+    await expect(only).not.toBeChecked()
+  })
+
+  test('來源只有一支推桿或是總推桿_沒有「只改這一支」', async ({ panel, page }) => {
+    const only = panel.inspector().getByRole('checkbox', { name: '只改這一支' })
+    await panel.editChannel('dac')
+    await expect(panel.inspector().getByRole('textbox', { name: '總輸出名稱與顏色' })).toBeVisible()
+    await expect(only).toHaveCount(0)
+    await page.evaluate(() => {
+      window.fakeCore.setWindows(true)
+      window.panel.selectGroup('ws')
+    })
+    await panel.editChannel('w1')
+    await expect(panel.inspector().getByRole('textbox', { name: '名稱與顏色' })).toBeVisible()
+    await expect(only).toHaveCount(0)
+  })
+
   test('更改總輸出與輸出的名稱_各自顯示', async ({ panel, page }) => {
     await panel.editChannel('dac')
     await panel.inspector().getByRole('textbox', { name: '總輸出名稱與顏色' }).fill('總音量')

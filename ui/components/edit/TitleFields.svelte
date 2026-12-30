@@ -22,7 +22,7 @@
       : {
           label: t('originalIcon'),
           icon: fromPlugin ? editor.host.icons.view(fader.icon) : null,
-          onselect: () => void editor.updateFader(fader.id, { icon: null }),
+          onselect: () => void editor.updateLook(fader, { icon: null }),
         },
   )
 </script>
@@ -37,14 +37,14 @@
       { value: 'both', label: t('titleBoth') },
     ]}
     value={fader.title ?? DEFAULT}
-    onchange={(title) => void editor.updateFader(fader.id, { title: title === DEFAULT ? null : title })}
+    onchange={(title) => void editor.updateLook(fader, { title: title === DEFAULT ? null : title })}
   />
   <div class="icons">
     <IconPicker
       label={t('icon')}
       value={builtin}
       {original}
-      onchange={(icon) => void editor.updateFader(fader.id, { icon })}
+      onchange={(icon) => void editor.updateLook(fader, { icon })}
     />
   </div>
   {#if shown === 'text'}<small>{t('iconHint')}</small>{/if}

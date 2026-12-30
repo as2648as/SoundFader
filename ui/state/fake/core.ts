@@ -30,6 +30,7 @@ import {
   type SettingValue,
   type Snapshot,
   type Update,
+  type LookChange,
 } from '../api.ts'
 import {
   DEFAULT_REMEMBERED,
@@ -249,8 +250,8 @@ export class FakeCore implements Connection {
       groups: each(groups, ({ name, hidden, folded, layoutData }) => ({ name, hidden, folded, layoutData })),
       faders: each(
         faders,
-        ({ name, defaultNames, color, icon, title, style, hidden, slot, source, channels }) =>
-          ({ name, defaultNames, color, icon, title, style, hidden, slot, source, channels }),
+        ({ name, defaultNames, color, icon, title, style, ownLook, hidden, slot, source, channels }) =>
+          ({ name, defaultNames, color, icon, title, style, ownLook, hidden, slot, source, channels }),
       ),
       pads: each(pads, ({ x, y, w, h, text, style, function: fn }) => ({ x, y, w, h, text, style, function: fn })),
       hiddenItems: each(options, ({ items }) => Object.fromEntries(items.map(({ id, listed }) => [id, listed]))),
@@ -1071,17 +1072,14 @@ export class FakeCore implements Connection {
           removable: false,
         })
       }
-      if (name !== undefined) fader.name = name?.trim() || null
-      if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
-      if (icon !== undefined) fader.icon = icon === null ? this.#originalIcon(fader) : { builtin: icon }
-      if (title !== undefined) fader.title = title
-      if (style !== undefined) {
-        const { settings } = this.#state
-        if (style !== null) {
-          settings.styleOptions[settings.style] ??= {}
-          switchOptions(settings.styleOptions, fader.style ?? settings.style, style, this.#declared('styles'))
-        }
-        fader.style = style
+      const looks = { name, color, icon, title, style }
+      const written = Object.values(looks).filter((value) => value !== undefined)
+      if (written.length > 0) {
+        this.#changeLook([fader], looks)
+        const isCleared = written.length === 5 && written.every((value) => value === null)
+        fader.ownLook = fader.source !== null && !isCleared
+        const same = isCleared && Object.values(faders).find((other) => other !== fader && other.source === fader.source && !other.ownLook)
+        if (same) Object.assign(fader, { name: same.name, color: same.color, icon: same.icon, title: same.title, style: same.style })
       }
       if (locked !== undefined) {
         const { faders: shown } = this.#state.groups[fader.group]
@@ -1090,6 +1088,10 @@ export class FakeCore implements Connection {
         fader.slot = locked ? shown.indexOf(id) : null
       }
       if (hidden !== undefined) fader.hidden = hidden
+      return {}
+    },
+    'source.update': ({ id, ...looks }) => {
+      this.#changeLook(Object.values(this.#state.faders).filter(({ source, ownLook }) => source === id && !ownLook), looks)
       return {}
     },
     'fader.remove': ({ id }) => {
@@ -1399,6 +1401,21 @@ export class FakeCore implements Connection {
 
   #checkPlace(place: Pick<Pad, 'id' | 'x' | 'y' | 'w' | 'h'>) {
     if (!isFree(place, Object.values(this.#state.pads), 4, [place.id])) throw new ApiError('conflict', place.id)
+  }
+
+  #changeLook(faders: Fader[], { name, color, icon, title, style }: LookChange) {
+    const { settings } = this.#state
+    if (style != null && faders.length > 0) {
+      settings.styleOptions[settings.style] ??= {}
+      switchOptions(settings.styleOptions, faders[0].style ?? settings.style, style, this.#declared('styles'))
+    }
+    for (const fader of faders) {
+      if (name !== undefined) fader.name = name?.trim() || null
+      if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
+      if (icon !== undefined) fader.icon = icon === null ? this.#originalIcon(fader) : { builtin: icon }
+      if (title !== undefined) fader.title = title
+      if (style !== undefined) fader.style = style
+    }
   }
 
   /** 程式用插件提供的圖示，其他的沒有預設圖示。 */

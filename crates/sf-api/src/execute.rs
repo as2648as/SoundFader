@@ -75,7 +75,14 @@ impl State {
             Operation::SourceUpdate(params) => {
                 let (id, patch): (_, SourcePatch) = split_id(params)?;
                 let key = Key::parse(&id).ok_or_else(|| ApiError::not_found(&id))?;
+                let own = patch.style.clone().flatten();
+                let source = core.layout().sources.get(&key);
+                let from = source.and_then(|source| source.look.style.clone());
                 core.update_source(&key, patch)?;
+                if let Some(own) = own {
+                    let from = from.unwrap_or_else(|| self.settings.style.clone());
+                    self.settings.use_style(&from, &own, &self.declared);
+                }
             }
             Operation::FaderRemove { id } => core.remove_fader(&id)?,
             Operation::FaderOrder { group, ids } => core.order_faders(&group, &ids)?,

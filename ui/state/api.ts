@@ -540,8 +540,8 @@ export type PadSetup = Pick<Pad, 'x' | 'y' | 'w' | 'h' | 'text' | 'style' | 'fun
 /** 外觀也只要寫要改的欄位。 */
 export type PadChange = Partial<Omit<PadSetup, 'style'>> & { style?: Partial<Pad['style']> }
 
-export interface FaderChange {
-  /** null 恢復預設。 */
+/** 名稱、顏色、圖示、標題與樣式；null 恢復預設。 */
+export interface LookChange {
   name?: string | null
   color?: string | null
   /** 內建圖示的名稱。 */
@@ -549,6 +549,9 @@ export interface FaderChange {
   title?: Fader['title']
   /** 單獨指定的樣式。 */
   style?: string | null
+}
+
+export interface FaderChange extends LookChange {
   hidden?: boolean
   locked?: boolean
   /** 只有可以接收來源的群組能換；和目前相同時是重新接通。 */
@@ -573,6 +576,8 @@ export interface Methods {
   'fader.add': [params: { group: string; source: string; name?: string }, result: ById]
   'fader.update': [params: ById & FaderChange, result: Nothing]
   'fader.remove': [params: ById, result: { undo: string }]
+  /** 沒有自己設定的每一支都跟著變。 */
+  'source.update': [params: ById & LookChange, result: Nothing]
   /** 只要列出畫面上的推桿，沒列出的留在原位。 */
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
@@ -653,6 +658,7 @@ export type Result<M extends Method> = Methods[M][1]
 export const EDITS: ReadonlySet<Method> = new Set<Method>([
   'fader.add',
   'fader.update',
+  'source.update',
   'fader.remove',
   'fader.order',
   'group.order',

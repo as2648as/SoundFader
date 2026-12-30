@@ -76,8 +76,9 @@ for (const direction of ['vertical', 'horizontal'] as const) {
 }
 
 /** 編輯側欄的樣式欄位。 */
-const field = (panel: PanelPage, name = '這支推桿的樣式') => panel.inspector().getByRole('group', { name })
+const field = (panel: PanelPage, name = '推桿的樣式') => panel.inspector().getByRole('group', { name })
 const chosen = (panel: PanelPage, name?: string) => field(panel, name).locator('[aria-pressed=true]')
+const onlyThis = (panel: PanelPage) => panel.inspector().getByRole('checkbox', { name: '只改這一支' })
 const clear = (panel: PanelPage) => panel.inspector().getByRole('button', { name: /取消單獨指定/ })
 
 test('在編輯側欄指定樣式_只有這一支改變，改全部推桿時不變，可以用鍵盤取消', async ({ page, panel }) => {
@@ -86,6 +87,7 @@ test('在編輯側欄指定樣式_只有這一支改變，改全部推桿時不�
   await expect(field(panel).getByRole('button')).toHaveText(['音量表在內', '分開', '音量表為主', '旋鈕'])
   await expect(chosen(panel)).toHaveText('音量表在內')
   await expect(clear(panel)).toHaveCount(0)
+  await onlyThis(panel).check()
   await field(panel).getByRole('button', { name: '旋鈕' }).press('Enter')
   await expect(panel.channel('f2').locator('.dial')).toBeVisible()
   await expect(panel.channel('f1').locator('.dial')).toHaveCount(0)
@@ -111,6 +113,7 @@ test('沒有單獨指定時選目前用的那一種_不算指定；指定過的�
   await field(panel).getByRole('button', { name: '音量表在內' }).click()
   await expect(clear(panel)).toHaveCount(0)
   expect(await styles(page)).toEqual({})
+  await onlyThis(panel).check()
   await field(panel).getByRole('button', { name: '旋鈕' }).click()
   await expect(chosen(panel)).toHaveText('旋鈕')
   await field(panel).getByRole('button', { name: '音量表在內' }).click()
@@ -120,6 +123,17 @@ test('沒有單獨指定時選目前用的那一種_不算指定；指定過的�
   await page.evaluate(() => window.useStyle('knob'))
   await expect(panel.channel('f2').locator('.dial')).toBeVisible()
   await expect(panel.channel('f1').locator('.cap')).toBeVisible()
+})
+
+test('沒有打開「只改這一支」_同一個來源在每個輸出一起換樣式', async ({ page, panel }) => {
+  await panel.startEditing()
+  await panel.editChannel('f2')
+  await field(panel).getByRole('button', { name: '旋鈕' }).click()
+  await expect(panel.channel('f2').locator('.dial')).toBeVisible()
+  expect(await styles(page)).toEqual({ f2: KNOB, f6: KNOB, f10: KNOB, f11: KNOB })
+  await clear(panel).click()
+  await expect(clear(panel)).toHaveCount(0)
+  expect(await styles(page)).toEqual({})
 })
 
 test('總輸出也能單獨指定_標題是總輸出的樣式', async ({ page, panel }) => {
