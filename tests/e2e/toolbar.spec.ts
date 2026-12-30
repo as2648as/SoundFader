@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import { enableExternal } from './fake-layouts.ts'
-import { arranged, expect, openLayouts, statusBarProblems, test } from './fixtures.ts'
+import { arranged, expect, openLayouts, recordRequests, statusBarProblems, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
 const BUILTIN = ['list', 'tabs', 'flow', 'grid'] as const
@@ -104,7 +104,7 @@ test('排法面板_顯示提供的插件，選項只列出目前有作用的', a
   await expect(popup.getByRole('slider', { name: '推桿高度' })).toHaveCount(0)
 })
 
-test('在排法面板換推桿樣式_立即套用而且面板不關，「選項與預覽」開到提供它的插件頁', async ({ panel, page }) => {
+test('在排法面板換推桿樣式_立即套用而且面板不關，「選項與預覽」開到樣式頁', async ({ panel, page }) => {
   await page.setViewportSize({ width: 1180, height: 800 })
   const popup = await openLayouts(page)
   const styles = popup.getByRole('group', { name: '推桿樣式' })
@@ -115,19 +115,24 @@ test('在排法面板換推桿樣式_立即套用而且面板不關，「選項�
   await expect(styles.getByRole('button', { name: '旋鈕' })).toHaveAttribute('aria-pressed', 'true')
   expect((await settings(page)).style).toBe('soundfader.styles/knob')
   await popup.getByRole('button', { name: '選項與預覽' }).press('Enter')
-  await expect(page.getByRole('heading', { name: '基本樣式', level: 2 })).toBeVisible()
-  await expect(page.getByRole('group', { name: '預覽' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '樣式', level: 2 })).toBeVisible()
+  await expect(page.getByRole('group', { name: '預覽的狀態' })).toBeVisible()
   // 從齒輪開啟時仍是「一般」
   await page.keyboard.press('Escape')
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
   await expect(page.getByRole('heading', { name: '一般', level: 2 })).toBeVisible()
 })
 
-test('沒有可用的樣式_面板說明原因，也沒有地方可以開', async ({ page }) => {
+test('沒有可用的樣式_面板說明原因，到樣式頁可以重新啟動', async ({ page }) => {
   await page.evaluate(() => window.fakeCore.breakModules('soundfader.styles'))
   const popup = await openLayouts(page)
   await expect(popup).toContainText('目前沒有可用的樣式')
-  await expect(popup.getByRole('button', { name: '選項與預覽' })).toHaveCount(0)
+  await popup.getByRole('button', { name: '選項與預覽' }).click()
+  const pane = page.getByRole('tabpanel')
+  await expect(pane).toContainText('無法使用')
+  const sent = await recordRequests(page)
+  await pane.getByRole('button', { name: '重新啟動' }).click()
+  await expect.poll(() => sent.jsonValue()).toContainEqual(expect.objectContaining({ method: 'plugin.restart', params: { id: 'soundfader.styles' } }))
 })
 
 for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {

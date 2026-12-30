@@ -65,6 +65,15 @@ test('只有精簡形式的樣式_主畫面用基本樣式，小空間用它自�
   await expect(panel.channel('f1').locator('.well .cap')).toBeVisible()
   expect((await panel.core()).settings.style).toBe('external/digits')
   await expect(page.locator('.notice')).toHaveCount(0)
+
+  await page.getByRole('button', { name: '設定', exact: true }).click()
+  await page.getByRole('tab', { name: '樣式', exact: true }).click()
+  const pane = page.getByRole('tabpanel')
+  await expect(pane.getByRole('group', { name: '樣式' }).locator('[aria-pressed=true]')).toContainText('只有精簡')
+  await expect(pane).toContainText('主畫面的推桿使用「基本樣式」')
+  // 預覽只有精簡形式
+  await expect(pane.locator('.stage [data-channel]')).toHaveCount(0)
+  await expect(pane.locator('.stage b')).toHaveText(/\d/)
 })
 
 test('不支援獨奏的樣式_獨奏中由主程式標出 S，按下就解除', async ({ page, panel }) => {

@@ -1,9 +1,11 @@
 //! 接孔怎麼切成來源與輸出，接通的點怎麼分給推桿。
 #![allow(non_snake_case)]
 
-use sf_plugin_matrix::devices::ActiveSide;
+use sf_plugin_matrix::devices::{ActiveSide, Devices};
 use sf_plugin_matrix::split::{Sound, Sounds, Spans, Split, Splits, auto, learn};
 use sf_plugin_matrix::vban::{Point, Side};
+use sf_plugin_matrix::{Target, page};
+use sf_protocol::FieldKind;
 
 fn side(id: &str) -> Side {
     Side::parse(id).unwrap()
@@ -315,4 +317,35 @@ fn 新增路由_單聲道接左右兩個_其他的依序接到較窄的一邊() 
             .collect();
         assert_eq!(jacks, expected, "{source} → {output}");
     }
+}
+
+#[test]
+fn 設定頁的切分_只列ASIO與使用者切過的插槽() {
+    let devices = Devices {
+        sides: ["ASIO32.IN", "ASIO32.OUT", "VAIO1.IN", "VAIO2.IN"]
+            .map(|id| device(id, 8))
+            .into(),
+        ..Devices::default()
+    };
+    let chosen = Split {
+        chosen: Spans::parse("1-2,3-4").unwrap(),
+        learned: None,
+    };
+    let splits = Splits::from([(side("VAIO2.IN"), chosen)]);
+    let target = Target {
+        port: 1,
+        is_real: false,
+    };
+    let form = page::form(target, &devices, &splits);
+    let listed: Vec<&str> = form
+        .groups
+        .iter()
+        .flat_map(|group| &group.fields)
+        .filter(|field| matches!(field.kind, FieldKind::Split { .. }))
+        .map(|field| field.id.as_str())
+        .collect();
+    assert_eq!(
+        listed,
+        ["split.ASIO32.IN", "split.ASIO32.OUT", "split.VAIO2.IN"]
+    );
 }

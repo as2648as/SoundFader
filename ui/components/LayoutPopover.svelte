@@ -34,8 +34,8 @@
     /** 全部推桿目前的樣式。 */
     style: string
     onstyle: (id: string) => void
-    /** 開啟樣式的選項與預覽；沒有地方可以開時沒有。 */
-    onstyleoptions?: () => void
+    /** 開啟樣式的選項與預覽。 */
+    onstyleoptions: () => void
   }
 
   let {
@@ -90,7 +90,7 @@
     <div class="section">
       <div class="header">
         <span>{t('faderStyle')}</span>
-        {#if onstyleoptions}<button type="button" class="link" onclick={onstyleoptions}>{t('optionsAndPreview')} ›</button>{/if}
+        <button type="button" class="link" onclick={onstyleoptions}>{t('optionsAndPreview')} ›</button>
       </div>
       {#if styles.length === 0}
         <small>{t('noStyles')}</small>

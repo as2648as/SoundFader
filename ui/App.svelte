@@ -79,8 +79,10 @@
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
-  /** 設定要停在哪個插件的頁面；從齒輪開啟時沒有。 */
-  let settingsPlugin = $state<string>()
+  /** 設定要停在哪一頁；從齒輪開啟時沒有。 */
+  let settingsPage = $state<string>()
+  /** 開啟設定前推桿的高度；設定頁看不到主畫面，要先量好。 */
+  let faderHeight = $state<number>()
   /** 排不出來、已經改用備援的排法。 */
   let failedLayout = $state.raw<Layout | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
@@ -285,14 +287,15 @@
 
   /** 編輯到一半也可以開設定，回來時照原本的樣子繼續。 */
   function toggleSettings() {
+    if (!inSettings) return openSettings()
     close()
-    settingsPlugin = undefined
-    inSettings = !inSettings
+    inSettings = false
   }
 
-  function openPluginPage(plugin: string) {
+  function openSettings(page?: string) {
     close()
-    settingsPlugin = plugin
+    settingsPage = page
+    faderHeight = measureHeight(root) || undefined
     inSettings = true
   }
 
@@ -381,7 +384,7 @@
     {#if !panel.hasSeen('setup')}
       <SetupView {panel} />
     {:else if inSettings}
-      <SettingsView {panel} {scenery} plugin={settingsPlugin} onback={toggleSettings} ontour={startTour} />
+      <SettingsView {panel} {scenery} page={settingsPage} {faderHeight} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
     {/if}
@@ -452,7 +455,6 @@
         onclose={() => close(true)}
       />
     {:else if popup?.kind === 'layout'}
-      {const styleSource = $derived(panel.styleSource)}
       <LayoutPopover
         layouts={panel.layouts}
         layout={panel.layout}
@@ -468,7 +470,7 @@
         styles={panel.usesStyles ? panel.styles : undefined}
         style={panel.style.id}
         onstyle={panel.chooseStyle}
-        onstyleoptions={styleSource === null ? undefined : () => openPluginPage(styleSource)}
+        onstyleoptions={() => openSettings('stylesPage')}
       />
     {:else if popup?.kind === 'messages'}
       <MessageCenter

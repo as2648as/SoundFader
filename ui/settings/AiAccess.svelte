@@ -1,8 +1,10 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
-  import SelectField from '../components/base/SelectField.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import Card from './parts/Card.svelte'
+  import Pick from './parts/Pick.svelte'
+  import Section from './parts/Section.svelte'
 
   let { panel }: { panel: Panel } = $props()
 
@@ -28,19 +30,20 @@
   }
 </script>
 
-<SelectField
-  label={t('aiTools')}
-  options={LEVELS.map((value) => ({ value, label: t(`access.${value}`) }))}
-  value={level}
-  onchange={(to) => panel.setAiAccess(to)}
-/>
-<small class="note">{t(`accessNote.${level}`)}</small>
-{#if level !== 'off'}
-  <button type="button" onclick={copy}>{t(result ?? 'copySetup')}</button>
-{/if}
-
-<style>
-  button {
-    margin-top: 10px;
-  }
-</style>
+<Section>
+  <Card icon="creation" title={t('aiTools')} note={t(`accessNote.${level}`)}>
+    {#snippet control()}
+      <Pick
+        label={t('aiTools')}
+        options={LEVELS.map((value) => ({ value, label: t(`access.${value}`) }))}
+        value={level}
+        onchange={(to) => panel.setAiAccess(to)}
+      />
+    {/snippet}
+  </Card>
+  <Card icon="content-copy" title={t('copySetup')} disabled={level === 'off'}>
+    {#snippet control()}
+      <button type="button" aria-label={result ? undefined : t('copySetup')} onclick={copy}>{t(result ?? 'copy')}</button>
+    {/snippet}
+  </Card>
+</Section>

@@ -1,28 +1,39 @@
-<!-- 用一支推桿與一支總輸出預覽樣式；要預覽哪些狀態由樣式宣告 -->
+<!--
+  卡片裡的推桿預覽，插件頁以外只有這一份：選一支現有的推桿，照它的名稱與顏色畫出來。
+  不接受操作，不會影響實際的音量。
+-->
+<script lang="ts" module>
+  /** 選來示範的推桿；換頁後仍是同一支。 */
+  let chosen = $state('')
+</script>
+
 <script lang="ts">
-  import Segmented from '../components/base/Segmented.svelte'
-  import { locale, t } from '../i18n/index.svelte.ts'
-  import { textOf } from '../layout/arranging.ts'
+  import { t } from '../i18n/index.svelte.ts'
   import { MIN_DB } from '../layout/fader.ts'
+  import type { AiMark } from '../state/ai-marks.ts'
   import { MeterBoard } from '../state/meters.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelView } from '../state/view.ts'
-  import type { PreviewState, ReadyStyle } from '../style-plugins/api.ts'
-  import PreviewCard from './PreviewCard.svelte'
+  import type { Preview, PreviewState, ReadyStyle } from '../style-plugins/api.ts'
+  import Pick from './parts/Pick.svelte'
+  import Row from './parts/Row.svelte'
+  import Wide from './parts/Wide.svelte'
+  import PreviewStage from './PreviewStage.svelte'
 
   interface Props {
     panel: Panel
-    style: ReadyStyle
-    /** 目前的狀態，是樣式的 `previews` 的 `key`；不在裡面時是「正常」。 */
-    state: string
+    /** 要預覽的樣式；沒寫時照推桿自己的。 */
+    style?: ReadyStyle
+    /** 樣式宣告的狀態；沒有時是「正常」。 */
+    shown?: Preview
+    aiMark?: AiMark | null
   }
 
-  let { panel, style, state = $bindable() }: Props = $props()
+  let { panel, style, shown, aiMark = null }: Props = $props()
 
-  const SAMPLE: Omit<ChannelView, 'style' | 'styleOptions'> = {
+  const SAMPLE: Omit<ChannelView, 'title' | 'style' | 'styleOptions'> = {
     id: 'preview',
     isMaster: false,
-    title: 'SoundFader',
     icon: { kind: 'builtin', name: 'volume-high' },
     iconIsDefault: true,
     titleStyle: 'text',
@@ -46,18 +57,24 @@
 
   const FRAME_MS = 33
 
-  const open = $derived(!panel.isFolded('preview'))
-  const previews = $derived(style.previews ?? [])
-  /** 「正常」沒有宣告，用實際的音量。 */
-  const shown = $derived(previews.find(({ key }) => key === state))
+  const sample = $derived({ ...SAMPLE, title: t('sampleFader'), style: panel.style, styleOptions: panel.styleOptionsOf(panel.style) })
+  const faders = $derived(
+    panel.groups.flatMap((group) => group.channels.filter(({ isMaster }) => !isMaster).map((channel) => ({ channel, group }))),
+  )
+  const choice = $derived(faders.find(({ channel }) => channel.id === chosen) ?? faders[0])
+  const options = $derived(
+    choice
+      ? faders.map(({ channel, group }) => ({ value: channel.id, label: `${channel.title} · ${group.name}` }))
+      : [{ value: sample.id, label: sample.title }],
+  )
 
   const changed = (channel: ChannelView, { muted = false, soloed = false, disabled, idle, absent, db }: PreviewState = {}): ChannelView => ({
     ...channel,
-    style,
-    styleOptions: panel.styleOptionsOf(style),
+    ...(style && { style, styleOptions: panel.styleOptionsOf(style) }),
     muted: channel.muted === null ? null : muted,
     soloed,
     silent: muted,
+    aiMark: null,
     ...(disabled !== undefined && { enabled: !disabled }),
     ...(idle !== undefined && { idle }),
     ...(absent !== undefined && { missing: absent ? 'removed' : null }),
@@ -65,18 +82,15 @@
   })
 
   const channels = $derived.by((): [fader: ChannelView, master: ChannelView] => {
-    const sample = { ...SAMPLE, style, styleOptions: {} }
-    const faders = panel.groups.flatMap((group) => group.channels.filter((channel) => !channel.isMaster))
-    const fader = faders.find((channel) => !channel.silent) ?? faders[0] ?? sample
-    const group = panel.groups.find((group) => group.channels.includes(fader))
-    const master = group?.channels.find((channel) => channel.isMaster) ?? {
+    const fader = choice?.channel ?? sample
+    const master = choice?.group.channels.find(({ isMaster }) => isMaster) ?? {
       ...sample,
       id: 'preview-master',
       isMaster: true,
       title: t('master'),
       color: '#dfe6f2',
     }
-    return [changed(fader, shown?.fader), changed(master, shown?.master)]
+    return [{ ...changed(fader, shown?.fader), aiMark }, changed(master, shown?.master)]
   })
   /** 每個聲道要畫幾 dB；內容相同時不重新開始。 */
   const sounds = $derived(
@@ -91,7 +105,7 @@
   /** 宣告的音量是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
   $effect(() => {
-    if (!shown || !open) return
+    if (!shown) return
     const columns = JSON.parse(sounds) as { id: string; channel: number; sound: number }[]
     demo.setTable({ version: 0, columns })
     const frame = new DataView(new ArrayBuffer(4 + columns.length * 4))
@@ -103,93 +117,12 @@
   })
 </script>
 
-<div class="preview">
-  <div class="header">
-    <button
-      type="button"
-      class="toggle"
-      aria-expanded={open}
-      onclick={() => panel.fold('preview', open)}
-    >
-      {t('preview')}
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
-    </button>
-    {#if open && previews.length > 0}
-      <Segmented
-        label={t('preview')}
-        options={[
-          { value: '', label: t('previewNormal') },
-          ...previews.map(({ key, name }) => ({ value: key, label: textOf(name, locale.current) })),
-        ]}
-        value={shown?.key ?? ''}
-        onchange={(key) => (state = key)}
-      />
-    {/if}
-  </div>
-  {#if open}
-    {#key shown}
-      <PreviewCard {panel} board={shown ? demo : panel.meters} {channels} showMasterRow={shown?.master !== undefined} />
-    {/key}
-  {/if}
-</div>
-
-<style>
-  .preview {
-    position: sticky;
-    top: 0;
-    display: grid;
-    gap: 8px;
-  }
-
-  .header {
-    --segment-height: 28px;
-
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px;
-
-    :global(.segmented button) {
-      padding: 2px 8px;
-      font-size: 12px;
-    }
-  }
-
-  .toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 28px;
-    margin-left: -4px;
-    padding: 0 4px;
-    border: 0;
-    background: none;
-    color: var(--dim);
-    font-size: 13px;
-
-    &[aria-expanded='false'] svg {
-      rotate: 180deg;
-    }
-  }
-
-  svg {
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-  }
-
-  /* 窄視窗固定在上方，不遮住選項 */
-  @container pane (max-width: 440px) {
-    .preview {
-      order: -1;
-      top: -16px;
-      z-index: 1;
-      gap: 4px;
-      margin-inline: -16px;
-      padding: 6px 16px;
-      border-bottom: 1px solid var(--line);
-      background: #141926;
-    }
-  }
-</style>
+<Row title={t('demoFader')} note={t('demoNote')}>
+  <Pick list label={t('demoFader')} {options} value={choice?.channel.id ?? sample.id} onchange={(id) => (chosen = id)} />
+</Row>
+<Wide>
+  <!-- 閃過的標示要重新建立才會再播一次 -->
+  {#key `${shown?.key} ${aiMark?.since}`}
+    <PreviewStage {panel} board={shown ? demo : panel.meters} {channels} compact={style !== undefined} />
+  {/key}
+</Wide>

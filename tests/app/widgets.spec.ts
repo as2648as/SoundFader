@@ -23,7 +23,7 @@ test('時鐘_同意後立即顯示並自己走，沒有被內容安全政策擋�
   const first = await clock.innerText()
   await expect.poll(() => clock.innerText()).not.toBe(first)
   await expect(widget(app.page, SUMMARY)).toContainText('kHz')
-  await app.page.getByRole('checkbox', { name: '時鐘' }).click()
+  await app.page.getByRole('switch', { name: '時鐘' }).click()
   await expect(clock).toHaveCount(0)
   expect(app.errors).toEqual([])
   await world.saved('settings.json', CLOCK)
@@ -33,7 +33,7 @@ test('時鐘_同意後立即顯示並自己走，沒有被內容安全政策擋�
   await expect(widget(again.page, SUMMARY)).toContainText('kHz')
   await expect(widget(again.page, CLOCK)).toHaveCount(0)
   await openPlugin(again.page, 'Clock kit')
-  await again.page.getByRole('checkbox', { name: '時鐘' }).click()
+  await again.page.getByRole('switch', { name: '時鐘' }).click()
   await expect(widget(again.page, CLOCK)).toHaveText(/^\d\d:\d\d:\d\d$/)
 })
 
@@ -69,6 +69,6 @@ for (const [place, shown] of [['off', false], ['group', true]] as const) {
     await expect(app.page.locator('.lamp.ok')).toBeVisible()
     await expect(widget(app.page, SUMMARY)).toHaveCount(shown ? 1 : 0)
     await openPlugin(app.page, 'Matrix')
-    await expect(app.page.getByRole('checkbox', { name: '取樣率與延遲' })).toBeChecked({ checked: shown })
+    await expect(app.page.getByRole('switch', { name: '取樣率與延遲' })).toBeChecked({ checked: shown })
   })
 }

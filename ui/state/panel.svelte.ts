@@ -391,12 +391,6 @@ export class Panel {
     return this.#styleFor(null)
   }
 
-  /** 提供目前的樣式的插件；備用的樣式沒有。 */
-  get styleSource(): string | null {
-    const plugin = ownerOf(this.style.id)
-    return plugin in this.#data.plugins ? plugin : null
-  }
-
   /** 目前的排法使用推桿樣式；自己畫推桿外觀的不用。 */
   get usesStyles(): boolean {
     const { layout } = this

@@ -597,8 +597,8 @@ test.describe('外部插件的排法', () => {
 
   test('加入、同意、使用、停用後換回上一個還在的、再啟用仍記得選項，和內建相同代號的互不影響', async ({ panel, page }) => {
     await openSettings(page)
-    await page.getByRole('tab', { name: '＋ 加入插件' }).click()
-    await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
+    await page.getByRole('tab', { name: '加入插件' }).click()
+    await page.getByRole('button', { name: '選擇資料夾…' }).click()
     await page.getByLabel('啟用').click()
     const dialog = page.getByRole('dialog')
     // 只有排法，沒有獨立執行的程式

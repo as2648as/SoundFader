@@ -272,10 +272,10 @@ if ($window -eq [IntPtr]::Zero) { throw '找不到 SoundFader 的視窗' }
 [void][Console]::In.ReadLine()
 [void][Win]::PostMessage($window, ${code}, [IntPtr]1, [IntPtr]::Zero)`
 
-/** 開啟設定的插件頁。 */
+/** 開啟設定的一頁，例如插件的名稱或「樣式」。 */
 export async function openPlugin(page: Page, name: string) {
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
-  await page.getByRole('tab', { name }).click()
+  await page.getByRole('tab', { name, exact: true }).click()
 }
 
 /** 在設定頁同意並啟用。 */

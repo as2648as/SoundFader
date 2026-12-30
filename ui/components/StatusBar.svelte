@@ -118,6 +118,7 @@
     height: 30px;
     padding: 0 6px;
     border-top: 1px solid var(--line);
+    background: var(--bar);
     color: var(--dim);
     font-size: 12px;
     white-space: nowrap;

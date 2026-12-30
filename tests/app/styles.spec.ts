@@ -18,10 +18,9 @@ const sheets = (page: Page, name: string) =>
     `.${name}`,
   )
 
-/** 外部插件的名稱和它提供的樣式相同。 */
 async function chooseStyle(page: Page, name: string) {
-  await page.getByRole('tab', { name }).click()
-  await page.getByRole('group', { name: '推桿樣式' }).getByRole('button', { name }).click()
+  await page.getByRole('tab', { name: '樣式', exact: true }).click()
+  await page.getByRole('tabpanel').getByRole('group', { name: '樣式' }).getByRole('button', { name }).click()
 }
 
 test('內建樣式_從插件資料夾載入並沿用舊版的設定，樣式表沒有被內容安全政策擋下', async () => {
@@ -31,10 +30,10 @@ test('內建樣式_從插件資料夾載入並沿用舊版的設定，樣式表�
   await app.page.locator('[data-channel] .body > .row').first().waitFor()
   expect(await sheets(app.page, 'row')).toBe(1)
   await expect(app.page.locator('[data-channel] .ticks')).toHaveCount(0)
-  await openPlugin(app.page, '基本樣式')
-  const styles = app.page.getByRole('group', { name: '推桿樣式' })
+  await openPlugin(app.page, '樣式')
+  const styles = app.page.getByRole('tabpanel').getByRole('group', { name: '樣式' })
   await expect(styles.getByRole('button', { name: '分開' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(app.page.getByLabel('顯示刻度')).not.toBeChecked()
+  await expect(app.page.getByRole('switch', { name: '顯示刻度' })).not.toBeChecked()
   const loaded = await app.page.evaluate(() => performance.getEntriesByType('resource').map(({ name }) => name))
   expect(loaded.some((name) => name.includes('plugin.localhost/soundfader.styles/styles/'))).toBe(true)
   expect(app.errors).toEqual([])
@@ -67,8 +66,8 @@ test('外部樣式_同意後使用，重新開啟後直接使用，停用後移�
 test('外部樣式放到畫面後無窮迴圈_仍能結束程式，重新開啟後用預設樣式並說明', async () => {
   world = new World('styles-loop')
   // 選好的樣式存檔之後才停住
-  const loop = `export default [{ api: 1, id: 'loop', name: { en: 'Loop' },
-    size: () => ({ min: [60, 200], natural: [90, 240] }), mount() { setTimeout(() => { for (;;); }, 1500); } }]`
+  const loop = `export default [{ api: 1, id: 'loop', name: { en: 'Loop' }, solo: 'button',
+    full: { size: () => ({ min: [60, 200], natural: [90, 240] }), mount() { setTimeout(() => { for (;;); }, 1500); } } }]`
   world.addPlugin('com.example.loop', 'Loop', 'styles', loop)
   const app = await world.open()
   await app.page.locator('[data-channel]').first().waitFor()

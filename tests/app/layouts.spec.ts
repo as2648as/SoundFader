@@ -215,10 +215,11 @@ for (const [when, layout, script] of [
     await expect(again.page.locator('[data-stage]')).toHaveCount(0)
     expect(await lefts(again.page)).not.toEqual([7])
     await operable(again.page)
-    const level = again.page.locator('[data-channel]').first().getByRole('textbox')
-    const before = await level.inputValue()
-    await again.page.getByRole('slider').first().press('ArrowDown')
-    await expect(level).not.toHaveValue(before)
+    // 只有總輸出的群組很窄，不顯示數值
+    const fader = again.page.getByRole('slider').first()
+    const before = (await fader.getAttribute('aria-valuenow'))!
+    await fader.press('ArrowDown')
+    await expect(fader).not.toHaveAttribute('aria-valuenow', before)
     await chooseLayout(again.page, '依序排列')
     await expect(again.page.locator('.card').first()).toBeVisible()
     await openPlugin(again.page, 'Loop')

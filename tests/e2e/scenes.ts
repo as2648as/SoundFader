@@ -19,6 +19,8 @@ export interface Mockup {
 declare global {
   interface Window {
     mockup: Mockup
+    /** 模擬頁的設定頁。 */
+    V63: { N: { ex: { added: boolean } } }
   }
 }
 
@@ -674,19 +676,26 @@ export const SCENES: Scene[] = [
     ours: () => window.panel.updateSettings({ language: 'en' }),
   },
   {
+    // 背景的示意圖兩邊用不同的風景，不比對
     name: 'settings-appearance',
     width: 900,
     height: 1040,
     levels: LEVELS,
     mockup: () => {
       window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'look' })
+      window.V63.N.ex.added = false
+      Object.assign(window.mockup.state, { ls: true, page: 'settings', tab: 'look' })
+      const hide = document.createElement('style')
+      hide.textContent = '.pk63 i { visibility: hidden }'
+      document.head.append(hide)
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+      await new Promise(requestAnimationFrame)
+      for (const picture of document.querySelectorAll<HTMLElement>('.tiles i')) picture.style.visibility = 'hidden'
     },
   },
   {
@@ -694,15 +703,22 @@ export const SCENES: Scene[] = [
     width: 400,
     height: 640,
     levels: LEVELS,
+    withoutToolbar: true,
     mockup: () => {
       window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'look' })
+      window.V63.N.ex.added = false
+      Object.assign(window.mockup.state, { ls: true, page: 'settings', tab: 'look' })
+      const hide = document.createElement('style')
+      hide.textContent = '.pk63 i { visibility: hidden }'
+      document.head.append(hide)
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+      await new Promise(requestAnimationFrame)
+      for (const picture of document.querySelectorAll<HTMLElement>('.tiles i')) picture.style.visibility = 'hidden'
     },
   },
   {
@@ -712,7 +728,8 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => {
       window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false })
+      window.V63.N.ex.added = false
+      Object.assign(window.mockup.state, { ls: true, page: 'settings', tab: 'gen', boot: false })
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
@@ -726,9 +743,11 @@ export const SCENES: Scene[] = [
     width: 400,
     height: 640,
     levels: LEVELS,
+    withoutToolbar: true,
     mockup: () => {
       window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'gen', boot: false })
+      window.V63.N.ex.added = false
+      Object.assign(window.mockup.state, { ls: true, page: 'settings', tab: 'gen', boot: false })
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
@@ -743,10 +762,13 @@ export const SCENES: Scene[] = [
     width: 900,
     height: 700,
     levels: LEVELS,
+    // 模擬頁替插件的設定加了圖示，插件的設定沒有這個欄位
+    allowedPixels: 300,
     mockup: () => {
       window.mockup.syncWindows(true)
       for (const fader of window.mockup.state.fad) fader.hid = false
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'p_ws' })
+      window.V63.N.ex.added = false
+      Object.assign(window.mockup.state, { ls: true, page: 'settings', tab: 'p_ws' })
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
@@ -763,9 +785,11 @@ export const SCENES: Scene[] = [
     width: 400,
     height: 640,
     levels: LEVELS,
+    withoutToolbar: true,
     mockup: () => {
       window.mockup.syncWindows(true)
-      Object.assign(window.mockup.state, { page: 'settings', tab: 'ai' })
+      window.V63.N.ex.added = false
+      Object.assign(window.mockup.state, { ls: true, page: 'settings', tab: 'ai' })
     },
     ours: async () => {
       window.fakeCore.setWindows(true)

@@ -116,6 +116,9 @@ export type FieldShape = { id: string; name: Say; note?: Say | null; when?: Reco
   | { type: 'split'; size: number; auto: string | null }
 )
 
+/** 可以放在對話框與主畫面的；切分只有設定頁畫得出來。 */
+export type OptionShape = Exclude<FieldShape, { type: 'split' }>
+
 export type Field = FieldShape & { value: SettingValue }
 
 export interface Group {
