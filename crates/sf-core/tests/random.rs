@@ -161,7 +161,7 @@ fn play_everywhere(desk: &mut Desk) {
     }
 }
 
-/// 使用者在 Matrix 之類的軟體裡接了新的路由，之後列出來。
+/// 使用者在外部軟體裡接了新的路由，之後列出來。
 fn connect_route(scene: &mut Scene) {
     let software = scene.desk.software.get_mut(MIXER).unwrap();
     if software.values.contains_key("chat>main.mute") {
