@@ -634,7 +634,7 @@ impl Core {
                         .layout
                         .faders
                         .get(*id)
-                        .is_none_or(|fader| self.hidden(&fader.group))
+                        .is_none_or(|fader| self.is_group_hidden(&fader.group))
             })
             .cloned()
             .collect();

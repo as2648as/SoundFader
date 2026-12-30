@@ -40,10 +40,14 @@ pub struct Layout {
     /// 總覽的各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_shared: BTreeMap<String, Json>,
+    /// 由舊版轉換來的群組，更新前沒有顯示的推桿還沒找完，找到時先隱藏。
+    /// 值是還要等哪些來源，沒有值是全部
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub unconverted: BTreeMap<Id, Option<BTreeSet<String>>>,
 }
 
 impl Layout {
-    pub(crate) fn new_id(&mut self, prefix: char) -> Id {
+    pub fn new_id(&mut self, prefix: char) -> Id {
         self.next_id += 1;
         format!("{prefix}{}", self.next_id)
     }
@@ -58,7 +62,7 @@ impl Layout {
     }
 
     /// 放進群組的順序；曾經在這裡時回到原位，新的排在最後面的總推桿之前。
-    pub(crate) fn join(&mut self, group: &str, id: &Id) {
+    pub fn join(&mut self, group: &str, id: &Id) {
         let Some(group) = self.groups.get_mut(group) else {
             return;
         };
@@ -69,6 +73,16 @@ impl Layout {
             let end = group.order.len() - usize::from(is_master_last);
             group.order.insert(end, id.clone());
         }
+    }
+
+    /// 更新前就接通、但舊版沒有顯示的推桿。
+    pub(crate) fn is_left_over(&self, group: &str, source: Option<&str>) -> bool {
+        let waiting = self.unconverted.get(group).zip(source);
+        waiting.is_some_and(|(sources, source)| {
+            sources
+                .as_ref()
+                .is_none_or(|sources| sources.contains(source))
+        })
     }
 
     pub fn is_item_hidden(&self, option: &Key, item: &str) -> bool {
@@ -208,7 +222,7 @@ pub struct Level {
 
 impl Level {
     /// 只留下目前的項目。最大聲的不在了，就改以剩下的裡面最大聲的為準，各項目自己的值不變。
-    pub(crate) fn keep_only(&mut self, volumes: &[String], mutes: &[String]) {
+    pub fn keep_only(&mut self, volumes: &[String], mutes: &[String]) {
         self.offsets.retain(|id, _| volumes.contains(id));
         let offset = |id: &String| self.offsets.get(id).copied().unwrap_or(Db(0.0));
         let loudest = volumes.iter().map(offset);

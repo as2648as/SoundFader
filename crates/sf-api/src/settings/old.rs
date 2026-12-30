@@ -94,8 +94,8 @@ fn convert_remembered(file: &mut Json) {
     });
 }
 
-/// 三種背景各有一套說法，改成相同的欄位。只搬有寫的欄位，所以復原紀錄裡的一部分設定也能轉換。
-pub(crate) fn convert_background(settings: &mut Fields) {
+/// 三種背景各有一套說法，改成相同的欄位。只搬有寫的欄位。
+fn convert_background(settings: &mut Fields) {
     let source = settings.remove("background");
     if source.as_ref().is_some_and(Json::is_object) {
         // 已經是目前的格式

@@ -97,6 +97,22 @@ pub struct MessagesFile {
     pub messages: Vec<Message>,
 }
 
+impl MessagesFile {
+    /// 有些推桿合併成一支，跳過去的目標也要跟著換。
+    pub fn rename(&mut self, merged: &BTreeMap<Id, Id>) {
+        for message in &mut self.messages {
+            let items = message.items.iter_mut().map(|item| &mut item.target);
+            for target in items.chain([&mut message.target]).flatten() {
+                if target.kind == JumpKind::Fader
+                    && let Some(id) = merged.get(&target.id)
+                {
+                    target.id.clone_from(id);
+                }
+            }
+        }
+    }
+}
+
 impl Message {
     pub(crate) fn new(kind: &str, title: Say) -> Self {
         Self {
