@@ -71,7 +71,7 @@ export const settingsEn = {
   hiddenItems: 'Hidden',
   hiddenGroup: 'Output',
   version: 'Version',
-  notRunning: 'Not running',
+  notInUse: 'Not in use',
   addPluginInvalid: 'This folder is not a plugin, or its plugin.json is not valid.',
   addPluginIncompatible: 'This plugin version is not compatible. Update it, then add it again.',
   addPluginInUse: 'This plugin is enabled. Disable it before adding a new version.',

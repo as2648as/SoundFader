@@ -72,7 +72,7 @@ export const settingsZhTW = {
   hiddenItems: '已隱藏',
   hiddenGroup: '輸出',
   version: '版本',
-  notRunning: '未執行',
+  notInUse: '目前沒有使用',
   addPluginInvalid: '這個資料夾不是插件，或 plugin.json 不正確。',
   addPluginIncompatible: '這個插件的版本不相容，請更新後再加入。',
   addPluginInUse: '這個插件已經啟用。請先停用，再加入新的版本。',

@@ -163,7 +163,7 @@ test('第一次開啟完成後_自動出現一次，看完後不再出現，焦�
   await expect(page.locator('[inert]')).toHaveCount(0)
 })
 
-test('只選自動列出的插件_多一步程式會自己出現；還沒有程式發出聲音時圈住主畫面', async ({ page }) => {
+test('只選自動列出的插件_多一步推桿會自動增減；還沒有程式發出聲音時圈住主畫面', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.startSetup()
     for (const id of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8']) window.fakeCore.change('faders', id, { listed: false })
@@ -175,7 +175,7 @@ test('只選自動列出的插件_多一步程式會自己出現；還沒有程�
   // 只有總推桿，沒有獨奏
   await expect(card(page).locator('kbd')).toHaveText(['M'])
   await press(page, '下一步')
-  await expect(card(page)).toContainText('程式會自己出現')
+  await expect(card(page)).toContainText('推桿會自動增減')
   expect(await problems(page, { target: '.view > *', overlaps: true })).toEqual([])
   // 程式開始發出聲音
   await page.evaluate(() => {

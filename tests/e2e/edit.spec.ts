@@ -158,13 +158,13 @@ test.describe('推桿與總推桿', () => {
     expect((await panel.core()).faders.f2.icon).toEqual({ builtin: 'star' })
   })
 
-  test('程式改用內建圖示後_可以換回程式本身的圖示', async ({ panel, page }) => {
+  test('程式改用內建圖示後_可以換回原本的圖示', async ({ panel, page }) => {
     await page.evaluate(() => {
       window.fakeCore.setWindows(true)
       window.panel.selectGroup('ws')
     })
     await panel.editChannel('w1')
-    const original = panel.inspector().getByRole('button', { name: '程式本身的圖示' })
+    const original = panel.inspector().getByRole('button', { name: '原本的圖示' })
     await expect(original).toHaveAttribute('aria-pressed', 'true')
     await panel.inspector().getByRole('button', { name: 'star' }).click()
     await expect(panel.channel('w1').locator('img')).toHaveCount(0)

@@ -71,7 +71,7 @@ export const settingsZhCN = {
   hiddenItems: '已隐藏',
   hiddenGroup: '输出',
   version: '版本',
-  notRunning: '未运行',
+  notInUse: '目前没有使用',
   addPluginInvalid: '这个文件夹不是插件，或 plugin.json 不正确。',
   addPluginIncompatible: '这个插件的版本不兼容，请更新后再添加。',
   addPluginInUse: '这个插件已经启用。请先停用，再添加新的版本。',

@@ -91,7 +91,7 @@ export const en: Messages = {
   titleIcon: 'Icon',
   titleBoth: 'Both',
   icon: 'Icon',
-  originalIcon: 'App icon',
+  originalIcon: 'Original icon',
   iconHint: 'When space is tight, only this icon is shown.',
   controls: 'This fader controls',
   noSource: 'No source selected, so this fader sends nothing.',

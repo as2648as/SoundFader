@@ -91,7 +91,7 @@ export const zhCN: Messages = {
   titleIcon: '图标',
   titleBoth: '两者',
   icon: '图标',
-  originalIcon: '程序自带图标',
+  originalIcon: '原来的图标',
   iconHint: '空间不足时会隐藏文字，只显示这个图标。',
   controls: '这支推子控制',
   noSource: '没有选择来源，这支推子不会发送指令。',

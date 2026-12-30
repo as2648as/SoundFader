@@ -223,13 +223,13 @@ test.describe('插件', () => {
     await expect(panel.channel('w7')).toBeVisible()
   })
 
-  test('隱藏的程式沒在執行_標示未執行，仍可重新顯示', async ({ page }) => {
+  test('隱藏的程式沒在執行_標示目前沒有使用，仍可重新顯示', async ({ page }) => {
     await page.evaluate(() => {
       window.fakeCore.setWindows(true)
       window.fakeCore.setStopped('ws', true)
     })
     await openSettings(page, 'Windows')
-    await expect(page.locator('[role=tabpanel] li')).toHaveText([/OBS\s*未執行/])
+    await expect(page.locator('[role=tabpanel] li')).toHaveText([/OBS\s*目前沒有使用/])
     await page.getByRole('button', { name: '重新顯示 OBS' }).click()
     await expect(page.locator('[role=tabpanel] li')).toHaveCount(0)
   })

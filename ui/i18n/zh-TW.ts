@@ -91,7 +91,7 @@ export const zhTW = {
   titleIcon: '圖示',
   titleBoth: '兩者',
   icon: '圖示',
-  originalIcon: '程式本身的圖示',
+  originalIcon: '原本的圖示',
   iconHint: '空間不足時會隱藏文字，只顯示這個圖示。',
   controls: '這支推桿控制',
   noSource: '沒有選擇來源，這支推桿不會送出指令。',

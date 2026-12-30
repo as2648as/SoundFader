@@ -42,7 +42,7 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
       key: `fader ${first.id}`,
       icon: panel.iconOf(first.icon),
       name: first.name ?? first.defaultNames.map(panel.say).join(' + '),
-      note: places.length > 0 ? places.map(panel.nameOfGroup).join(t('listSeparator')) : t('notRunning'),
+      note: places.length > 0 ? places.map(panel.nameOfGroup).join(t('listSeparator')) : t('notInUse'),
       show: () => panel.run('fader.update', { id: first.id, hidden: false }),
     }
   })

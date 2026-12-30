@@ -71,7 +71,7 @@ export const settingsJa = {
   hiddenItems: '非表示',
   hiddenGroup: '出力',
   version: 'バージョン',
-  notRunning: '未起動',
+  notInUse: '現在は未使用',
   addPluginInvalid: 'このフォルダーはプラグインではないか、plugin.json が正しくありません。',
   addPluginIncompatible: 'このプラグインのバージョンには対応していません。更新してから追加してください。',
   addPluginInUse: 'このプラグインは有効です。無効にしてから新しいバージョンを追加してください。',

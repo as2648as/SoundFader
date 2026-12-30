@@ -91,7 +91,7 @@ export const ja: Messages = {
   titleIcon: 'アイコン',
   titleBoth: '両方',
   icon: 'アイコン',
-  originalIcon: 'アプリのアイコン',
+  originalIcon: '元のアイコン',
   iconHint: '幅が足りないときは文字を隠し、このアイコンだけを表示します。',
   controls: 'このフェーダーの対象',
   noSource: '音源が未選択のため、何も送信しません。',

@@ -70,7 +70,7 @@ test('兩個都選_第二頁只列需要挑選的，註明其他的會自動出�
   await plugin(page, 'Windows').click()
   await button(page, '下一步').click()
   await expect(page.getByRole('heading', { name: '確認名稱與推桿' })).toBeFocused()
-  await expect(page.getByText('Windows 的程式會自動出現')).toBeVisible()
+  await expect(page.getByText('Windows 的推桿會自動出現')).toBeVisible()
   await expect(page.getByText('先帶入 Matrix 裡設定的名稱')).toBeVisible()
   await expect(page.locator('[data-setup-output]')).toHaveCount(4)
   await expect(page.locator('[data-setup-fader]')).toHaveCount(13)
