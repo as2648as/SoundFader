@@ -68,7 +68,7 @@ Plugins can add support for other software and devices, new main window layouts,
 
 ### AI tools
 
-In Settings > AI tools, choose an access level, then click "Copy" next to "Copy connection setup" and paste the result into the AI tool's MCP settings. "View only" lets AI read the current state, "Can control" also lets it change volumes, mutes and options such as the output device, and "Ask before editing" also lets it propose layout and settings changes. Access is "Off" by default.
+In Settings > AI tools, choose an access level, then click "Copy" next to "Copy connection setup" and paste the result into the AI tool's MCP settings. "View only" lets AI read the current state, "Can control" also lets it change volumes, mutes and options such as the output device, and press your buttons, and "Ask before editing" also lets it propose layout and settings changes. Access is "Off" by default.
 
 ### Updates
 

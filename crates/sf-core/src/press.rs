@@ -237,7 +237,9 @@ impl Core {
             return Err(Error::LocalOnly);
         }
         if needs.hold && !by.can_hold {
-            return Err(Error::Unsupported("要按住才有作用，不能在這裡執行"));
+            return Err(Error::Unsupported(
+                "要按住才有作用，請在 SoundFader 視窗按住按鈕",
+            ));
         }
         if needs.menu && !by.local {
             return Err(Error::Unsupported("要用 at 指定選哪一項"));

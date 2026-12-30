@@ -253,7 +253,7 @@ export const en: Messages = {
   'access.ask': 'Ask before editing',
   'accessNote.off': 'AI tools cannot connect.',
   'accessNote.view': 'Can read faders and levels, but change nothing.',
-  'accessNote.control': 'Can change volume, mute and options such as the output device, but not edit the layout.',
+  'accessNote.control': 'Can move faders, mute, press buttons and change options such as the output device, but not edit the layout.',
   'accessNote.ask': 'Asks you here before changing the layout or settings.',
   copySetup: 'Copy connection setup',
   copied: 'Copied',

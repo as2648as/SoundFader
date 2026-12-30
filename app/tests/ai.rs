@@ -245,6 +245,9 @@ fn 開會模式_從找出來源到同意套用與復原() {
     assert_eq!(refused["error"], "localOnly");
 
     let pad = state["pads"][0]["id"].clone();
+    // 按鈕也不能替 AI 解除靜音
+    let refused = ai.tool("press", json!({ "pad": pad }));
+    assert_eq!(refused["error"], "localOnly", "{refused}");
     app.run("pad.press", json!({ "id": pad }));
     app.until(|_| {
         point(&world, input, output) == (0.0, false)
@@ -647,6 +650,7 @@ fn 工具與說明_不必開啟SoundFader就能取得() {
             "preview_changes",
             "apply_changes",
             "undo",
+            "press",
             "check_plugin"
         ]
     );
@@ -674,6 +678,214 @@ fn 工具與說明_不必開啟SoundFader就能取得() {
     // AI 工具結束時，程式也要跟著結束
     ai.input = None;
     assert!(ai.program.wait().unwrap().success());
+}
+
+/// 使用者做好的一顆按鈕，由左到右放在第一列。
+fn add_pad(app: &mut App, x: u8, text: &str, function: Json) -> String {
+    let pad = json!({ "text": text, "function": function, "x": x, "y": 0, "w": 1, "h": 1 });
+    id(&app.run("pad.add", pad)).to_owned()
+}
+
+fn level(fader: &str, db: i32) -> Json {
+    json!({ "type": "set", "items": [{ "faders": [fader], "db": db }] })
+}
+
+fn mute(fader: &str, until: &str) -> Json {
+    json!({ "type": "set", "until": until, "items": [{ "faders": [fader], "mute": true }] })
+}
+
+/// `get_state` 列出的一顆按鈕或指令。
+fn shown(ai: &mut Ai, list: &str, id: &str) -> Json {
+    let state = ai.tool("get_state", json!({}));
+    let mut entries = state[list].as_array().unwrap().iter();
+    let entry = entries.find(|entry| entry["id"] == id);
+    entry.unwrap_or_else(|| panic!("沒有 {id}")).clone()
+}
+
+#[test]
+fn AI按下名稱相同的兩顆按鈕_只執行指定的那顆_亮著的再按一次恢復() {
+    let world = World::new("ai-press");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let (system, music) = (app.fader("Matrix In 1", DAC), app.fader("Matrix In 2", DAC));
+    let quiet = add_pad(&mut app, 0, "安靜", level(&system, -20));
+    let silent = add_pad(&mut app, 1, "安靜", mute(&music, "press"));
+    for (pad, x) in [(&quiet, 0), (&silent, 1)] {
+        let entry = shown(&mut ai, "pads", pad);
+        assert_eq!((&entry["text"], &entry["x"]), (&json!("安靜"), &json!(x)));
+        assert_eq!(entry["user_only"], Json::Null);
+    }
+
+    assert_eq!(ai.tool("press", json!({ "pad": quiet }))["status"], "sent");
+    app.until(|_| point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").0 == -20.0);
+    assert!(!point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").1);
+
+    for (lamp, muted) in [("on", true), ("off", false)] {
+        assert_eq!(ai.tool("press", json!({ "pad": silent }))["status"], "sent");
+        app.until(|_| point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").1 == muted);
+        assert_eq!(shown(&mut ai, "pads", &silent)["lamp"], lamp);
+    }
+    app.close();
+}
+
+#[test]
+fn AI按多選一的按鈕_要指定選哪一項() {
+    let world = World::new("ai-press-choose");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("Matrix In 1", DAC);
+    let choices = [("放鬆", -10), ("夜間", -30)]
+        .map(|(name, db)| json!({ "name": name, "function": level(&system, db) }));
+    let function = json!({ "type": "choose", "choices": choices });
+    let pad = add_pad(&mut app, 0, "音量", function);
+    assert_eq!(shown(&mut ai, "pads", &pad)["needs_at"], true);
+    world.matrix_writes();
+
+    for wrong in [json!({ "pad": pad }), json!({ "pad": pad, "at": [2] })] {
+        let refused = ai.tool("press", wrong);
+        assert!(refused["error"].is_string(), "{refused}");
+    }
+    assert_eq!(world.matrix_writes(), [""; 0]);
+
+    let sent = ai.tool("press", json!({ "pad": pad, "at": [1] }));
+    assert_eq!(sent["status"], "sent", "{sent}");
+    app.until(|_| point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").0 == -30.0);
+    assert_eq!(shown(&mut ai, "pads", &pad)["current"], 1);
+    app.close();
+}
+
+#[test]
+fn 按住與要確認的按鈕和指令_AI連按兩次也不執行_並請使用者在視窗按() {
+    let world = World::new("ai-press-refused");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("Matrix In 1", DAC);
+    let restart = format!("{MATRIX}/restart");
+    let mut confirm = mute(&system, "press");
+    confirm["confirm"] = true.into();
+    let risky = json!({ "type": "command", "command": restart });
+    let choices = json!([{ "name": "重啟", "function": risky }]);
+    let choose = json!({ "type": "choose", "choices": choices });
+    let run = json!({ "method": "function.run", "params": { "function": risky } });
+    let hold = add_pad(&mut app, 0, "按住", mute(&system, "release"));
+    let confirm = add_pad(&mut app, 1, "確認", confirm);
+    let risky = add_pad(&mut app, 2, "重啟", risky);
+    let choose = add_pad(&mut app, 3, "選單", choose);
+    world.matrix_writes();
+
+    for (list, id, reason) in [
+        ("pads", &hold, "hold"),
+        ("pads", &confirm, "confirm"),
+        ("pads", &risky, "confirm"),
+        ("commands", &restart, "confirm"),
+    ] {
+        let entry = shown(&mut ai, list, id);
+        assert_eq!(entry["user_only"], true, "{id}");
+        assert_eq!(entry["user_only_reason"], reason, "{id}");
+    }
+    let press = json!({ "method": "pad.press", "params": { "id": risky } });
+    for (tool, arguments) in [
+        ("press", json!({ "pad": hold })),
+        ("press", json!({ "pad": confirm })),
+        ("press", json!({ "pad": risky })),
+        ("press", json!({ "pad": choose, "at": [0] })),
+        ("press", json!({ "command": restart })),
+        ("apply_changes", json!({ "ops": [run] })),
+        ("apply_changes", json!({ "ops": [press] })),
+    ] {
+        for _ in 0..2 {
+            let refused = ai.tool(tool, arguments.clone());
+            let message = refused["message"].as_str().unwrap_or_default();
+            assert!(refused["error"].is_string(), "{arguments} {refused}");
+            assert!(message.contains("SoundFader 視窗"), "{arguments} {refused}");
+        }
+    }
+    assert_eq!(world.matrix_writes(), [""; 0]);
+    app.close();
+}
+
+#[test]
+fn AI按按鈕_可控制以上才能按_不必等使用者同意() {
+    let world = World::new("ai-press-access");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let system = app.fader("Matrix In 1", DAC);
+    let pad = add_pad(&mut app, 0, "安靜", mute(&system, "press"));
+    let is_muted = || point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1;
+
+    allow(&mut app, "view");
+    let mut ai = Ai::start(&world, 20);
+    let refused = ai.tool("press", json!({ "pad": pad }));
+    assert_eq!(refused["error"], "denied");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("設定 → AI 工具"), "{message}");
+    assert!(!is_muted());
+
+    for (access, muted) in [("control", true), ("ask", false)] {
+        allow(&mut app, access);
+        let sent = ai.tool("press", json!({ "pad": pad }));
+        assert_eq!(sent["status"], "sent", "{access}");
+        app.until(|_| is_muted() == muted);
+        assert!(proposals(&app.state).is_empty(), "{access}");
+    }
+    app.close();
+}
+
+#[test]
+fn AI按不存在或軟體離線的按鈕_回報原因且恢復連線後不補做() {
+    let world = World::new("ai-press-offline");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("Matrix In 1", DAC);
+    let pad = add_pad(&mut app, 0, "安靜", mute(&system, "stay"));
+    let missing = ai.tool("press", json!({ "pad": "安靜" }));
+    assert_eq!(missing["error"], "notFound");
+
+    world.server.matrix().offline = true;
+    app.until(|state| state["plugins"][MATRIX]["state"] == "offline");
+    assert_eq!(shown(&mut ai, "pads", &pad)["can_operate"], false);
+    assert_eq!(ai.tool("press", json!({ "pad": pad }))["error"], "offline");
+    world.server.matrix().offline = false;
+    app.until_ready(ROUTES);
+    assert_eq!(shown(&mut ai, "pads", &pad)["can_operate"], Json::Null);
+    assert!(!point(&world, "VAIO1.IN[1]", "ASIO32.OUT[1]").1);
+    app.close();
+}
+
+#[test]
+fn AI執行沒有風險的指令_一次一件且軟體跟著改變() {
+    const DEMO: &str = "soundfader.demo";
+    let world = World::new("ai-press-command");
+    world.install("demo", "sf-test-ai-press.exe", &[]);
+    *world.chosen.0.lock().unwrap() = Some(world.plugin("demo"));
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.run("plugin.add", json!({}));
+    app.run("plugin.enable", json!({ "id": DEMO }));
+    let limit = format!("{DEMO}/limit");
+    app.until(|state| state["commands"][&limit]["enabled"] == true);
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+
+    for wrong in [json!({ "pad": "p1", "command": limit }), json!({})] {
+        assert_eq!(ai.tool("press", wrong)["error"], "invalidParams");
+    }
+    let sent = ai.tool("press", json!({ "command": limit }));
+    assert_eq!(sent["status"], "sent", "{sent}");
+    app.until(|state| {
+        let faders = entries(state, "faders");
+        let mut own = faders.iter().filter(|fader| fader["plugin"] == DEMO);
+        own.any(|fader| fader["range"]["max"] == 0.0)
+    });
+    app.close();
 }
 
 /// 要求的結果由插件決定，不能送出就說已經套用。

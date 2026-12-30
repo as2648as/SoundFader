@@ -58,8 +58,19 @@ pub fn locate(mut problem: Problem, error: &Json) -> Problem {
 }
 
 pub fn explain(mut problem: Problem, ops: &[Json]) -> Problem {
-    let method = problem.op.and_then(|op| ops.get(op)?["method"].as_str());
-    problem.help = method.and_then(help);
+    let Some(op) = problem.op.and_then(|op| ops.get(op)) else {
+        return problem;
+    };
+    let method = op["method"].as_str().unwrap_or_default();
+    problem.help = help(method);
+    let is_plain = |function: &Json| {
+        function["type"] == "set" && matches!(function["until"].as_str(), None | Some("stay"))
+    };
+    if method == "pad.press" || method == "function.run" && !is_plain(&op["params"]["function"]) {
+        problem.message = "按按鈕與執行指令不能復原，所以不能放進 ops，要用 press 工具一次做一件。\
+                           get_state 標示 user_only 的不能由 AI 執行，請使用者自己在 SoundFader 視窗按。"
+            .to_owned();
+    }
     problem
 }
 

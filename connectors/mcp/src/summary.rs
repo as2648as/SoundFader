@@ -121,6 +121,23 @@ fn level(target: &mut Json, fader: &Json) {
     set(target, "can_operate", &fader["enabled"], &json!(true));
 }
 
+/// `press` 可以執行的項目：現在能不能用，以及為什麼只能由使用者執行。判斷在核心，這裡只看結果。
+fn operable(target: &mut Json, entry: &Json) {
+    set(target, "can_operate", &entry["enabled"], &json!(true));
+    let needs = &entry["needs"];
+    let reason = if needs["hold"] == true || entry["hold"] == true {
+        "hold"
+    } else if needs["confirm"] == true || entry["risky"] == true {
+        "confirm"
+    } else if needs["person"] == true {
+        "unmute"
+    } else {
+        return;
+    };
+    target["user_only"] = true.into();
+    target["user_only_reason"] = reason.into();
+}
+
 fn entries<'a>(state: &'a Json, name: &str) -> impl Iterator<Item = &'a Json> {
     state[name].as_object().into_iter().flat_map(Map::values)
 }
@@ -185,6 +202,9 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         entry["text"] = clean(pad["text"].as_str().unwrap_or_default()).into();
         // 找不到對象，或放在等待之後而不能執行的地方
         set(&mut entry, "problems", &pad["problems"], &json!([]));
+        set(&mut entry, "current", &pad["current"], &Json::Null);
+        set(&mut entry, "needs_at", &pad["needs"]["menu"], &json!(false));
+        operable(&mut entry, pad);
         entry
     });
     let options = entries(state, "options").map(|option| {
@@ -212,13 +232,14 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
     let switches = entries(state, "switches").map(|switch| {
         let mut entry = named(switch);
         entry["on"] = switch["on"].clone();
+        set(&mut entry, "can_operate", &switch["enabled"], &json!(true));
         entry
     });
     // 不能放到按鈕的只給提醒與插件頁使用
     let commands = entries(state, "commands").filter(|command| command["assignable"] != false);
     let commands = commands.map(|command| {
         let mut entry = named(command);
-        set(&mut entry, "user_only", &command["risky"], &json!(false));
+        operable(&mut entry, command);
         entry
     });
     // 只有排法的插件沒有控制任何軟體
