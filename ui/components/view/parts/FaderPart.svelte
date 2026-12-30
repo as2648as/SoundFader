@@ -1,4 +1,4 @@
-<!-- 完整的一支推桿，填滿插件的元素 -->
+<!-- 一支推桿：完整的填滿插件的元素，精簡的照樣式的大小 -->
 <script lang="ts">
   import type { FaderPart } from '../../../layout-plugins/view.ts'
   import Slot from '../../fader/Slot.svelte'
@@ -14,11 +14,15 @@
 </script>
 
 {#if channel && !panel.stylePending}
-  <!-- 鍵盤可以從名稱開啟同一個選單 -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class={['one', { horizontal }]} oncontextmenu={menuFromEvent(popups.openChannelMenu)}>
-    <Slot {channel} look={panel.settings} events={ui.channels} {horizontal} place={part.place ?? 'group'} />
-  </div>
+  {#if part.place === 'compact'}
+    <Slot {channel} look={panel.settings} events={ui.channels} horizontal place="compact" />
+  {:else}
+    <!-- 鍵盤可以從名稱開啟同一個選單 -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class={['one', { horizontal }]} oncontextmenu={menuFromEvent(popups.openChannelMenu)}>
+      <Slot {channel} look={panel.settings} events={ui.channels} {horizontal} place={part.place ?? 'group'} />
+    </div>
+  {/if}
 {/if}
 
 <style>
