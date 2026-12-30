@@ -341,6 +341,8 @@ impl Api {
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
         files.settings.settings.convert();
+        files.settings.settings.update_mode = files.settings.updates.mode;
+        let updates = Updates::new(files.settings.updates, files.settings.settings.beta_updates);
         let enabled = files.settings.plugins;
         for plugin in &plugins {
             if plugin.has_device() && enabled.contains(&plugin.id) {
@@ -398,7 +400,7 @@ impl Api {
             session,
             session_number: 0,
             settings_changed: false,
-            updates: Updates::new(files.settings.updates),
+            updates,
             outputs: Vec::new(),
             answers: Vec::new(),
         }
@@ -1018,7 +1020,8 @@ impl Api {
             Operation::UpdateCheck {} => self.request_check()?,
             Operation::UpdateInstall {} => self.request_install()?,
             Operation::UpdateMode { mode } => {
-                self.set_update_mode(mode);
+                self.state.settings.update_mode = mode;
+                self.settings_changed = true;
                 json!({})
             }
             Operation::EditBegin {} => {
@@ -1153,6 +1156,7 @@ impl Api {
 
     /// 每次操作或收到訊息後，把結果依序交給主程式。
     fn flush(&mut self, time: Time) -> Vec<Output> {
+        self.sync_update_settings();
         for (connection, table) in self.meters.rebuild(&mut self.state.core) {
             self.notify_table(connection, &table);
         }

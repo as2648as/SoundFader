@@ -283,6 +283,7 @@ export const zhTW = {
   'button.skip': '略過這一版',
   'button.openPage': '開啟下載頁',
   'update.available': '有新版 {version}',
+  'update.beta': '{version} (測試版)',
   'update.ready': '新版 {version} 已經下載，結束時會安裝',
   'update.done': '已更新到 {version}',
   'update.failed': '沒有更新到 {version}',

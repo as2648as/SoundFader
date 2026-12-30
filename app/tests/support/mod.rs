@@ -3,6 +3,8 @@
 //! 測試只等「看得到的結果」，不等固定的時間；[`WATCHDOG`] 只用來避免卡住。
 #![allow(dead_code)]
 
+pub mod updater;
+
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::windows::fs::OpenOptionsExt;

@@ -102,6 +102,16 @@
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。
     - `widgetOptions` 是各個小工具的選項，格式和排法相同。
     - `get_state` 帶 `settings: true` 時，插件自己畫的小工具列在 `widgets`。
+  - `updateMode` 是更新方式：`ask` 僅通知、`onQuit` 結束時更新、`auto` 閒置時自動更新、`off` 不自動檢查。
+    - 免安裝版不能自動更新，`onQuit` 與 `auto` 的作用和 `ask` 相同。
+  - `betaUpdates` 是 `true` 時也接收測試版，取版本號最大的一版，不分測試版或正式版。測試版可能不穩定，提出前先告訴使用者。
+    - 改成 `false` 時不會降回舊版，已經找到或下載的測試版會作廢，等到有更新的正式版。
+    - 打開後約一分鐘內檢查；`updateMode` 是 `off` 時不會，要請使用者在「設定 → 關於」按「檢查更新」。
+  - `get_state` 帶 `settings: true` 時，`update` 是上次檢查更新的結果，只能讀取。檢查、下載與安裝由使用者操作，或依 `updateMode` 進行。
+    - `current` 是執行中的版本。`version` 是找到的新版，`beta` 代表它是不是測試版；沒有新版時都不列出。
+    - `state` 是 `idle` (還沒有結果)、`checking`、`latest` (已經是最新)、`available`、`downloading`、`ready` (已下載，等著安裝)、`installing` 或 `failed`。
+    - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂，`update.noRelease` 是沒有可以下載的版本。
+    - `can_install` 是 `false` 時是免安裝版，要請使用者自己下載。
 
 ## 動作
 

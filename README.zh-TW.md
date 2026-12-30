@@ -4,7 +4,7 @@
 
 <p align="center">控制 VB-Audio Matrix 與 Windows 音效的推桿與按鈕面板，可用插件擴充</p>
 
-<p align="center"><a href="https://github.com/as2648as/SoundFader/releases/latest"><b>下載</b></a> ｜ Windows 11 ｜ <a href="README.md">English</a></p>
+<p align="center"><a href="https://github.com/as2648as/SoundFader/releases"><b>下載</b></a> ｜ Windows 11 ｜ <a href="README.md">English</a></p>
 
 ![主畫面](docs/images/zh-TW/main.png)
 
@@ -35,7 +35,7 @@ SoundFader 只傳送控制指令，聲音不會經過本程式，因此不會增
 
 ## 使用方式
 
-1. 從[下載頁](https://github.com/as2648as/SoundFader/releases/latest) 取得其中一種版本：
+1. 從[下載頁](https://github.com/as2648as/SoundFader/releases) 取得其中一種版本。標示「Pre-release」的是測試版，可能不穩定；標示「Latest」的是正式版：
    - `setup.exe`：安裝版，支援自動更新，不需要系統管理員權限
    - `portable.zip`：免安裝版，解壓縮後執行 `SoundFader.exe`，需手動更新
 2. 啟動 SoundFader，第一次使用時先選擇要控制的軟體，再確認要顯示的推桿。Matrix 執行中時，才會顯示它的路由。
@@ -70,6 +70,8 @@ SoundFader 只傳送控制指令，聲音不會經過本程式，因此不會增
 ### 更新
 
 安裝版每天檢查一次更新，預設只通知，按「更新」後才下載並安裝。可在「設定 → 關於」改為自動更新或停用檢查。
+
+預設只提供正式版。要一併取得測試版時，在「設定 → 關於」打開「接收測試版」。關閉後會保留目前的版本，有更新的正式版時才更新。
 
 網路連線只用於從 GitHub 檢查與下載更新。SoundFader 不收集使用資料。
 

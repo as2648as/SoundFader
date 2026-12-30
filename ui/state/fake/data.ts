@@ -760,6 +760,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alwaysOnTop: false,
   popup: 'needed',
   aiMark: 'flash',
+  updateMode: 'ask',
+  betaUpdates: false,
   layout: `${LAYOUTS}/single`,
   layoutOptions: {},
   pinnedLayouts: [`${LAYOUTS}/single`, `${LAYOUTS}/fill`],

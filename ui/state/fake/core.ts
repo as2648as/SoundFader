@@ -200,7 +200,10 @@ export class FakeCore implements Connection {
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
       access: { ai: 'off' },
-      update: { mode: 'ask', canInstall: true, state: 'idle', version: null, notes: null, percent: null, problem: null },
+      update: {
+        ...{ mode: 'ask', current: '0.1.0', canInstall: true, state: 'idle' },
+        ...{ version: null, beta: false, notes: null, percent: null, problem: null },
+      },
       undoSteps: 0,
     }
     this.#derive()
@@ -1024,14 +1027,14 @@ export class FakeCore implements Connection {
   }
 
   /** 自動檢查到新版。 */
-  offerUpdate(version: string, notes: string) {
+  offerUpdate(version: string, notes: string, beta = false) {
     this.#scene(() => {
       const { update } = this.#state
-      Object.assign(update, { state: 'available', version, notes })
+      Object.assign(update, { state: 'available', version, beta, notes })
       this.#post({
         kind: 'update.available',
         level: 'info',
-        title: { key: 'update.available', args: { version } },
+        title: { key: 'update.available', args: { version: beta ? { key: 'update.beta', args: { version } } : version } },
         body: notes,
         buttons: [
           { id: 'skip', label: { key: 'button.skip' }, primary: false },
@@ -1434,6 +1437,7 @@ export class FakeCore implements Connection {
     },
     'update.mode': ({ mode }) => {
       this.#state.update.mode = mode
+      this.#state.settings.updateMode = mode
       return {}
     },
     'setup.finish': ({ plugins: chosen, faders: kept = {}, names = {} }) => {
@@ -1477,6 +1481,11 @@ export class FakeCore implements Connection {
       }
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()
+      if (change.updateMode) this.#state.update.mode = change.updateMode
+      if (change.betaUpdates === false && this.#state.update.beta) {
+        Object.assign(this.#state.update, { state: 'idle', version: null, beta: false, notes: null, percent: null })
+        this.#withdraw('update.available')
+      }
       return {}
     },
   }

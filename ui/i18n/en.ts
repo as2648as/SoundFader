@@ -283,6 +283,7 @@ export const en: Messages = {
   'button.skip': 'Skip this version',
   'button.openPage': 'Open download page',
   'update.available': 'Version {version} is available',
+  'update.beta': '{version} (beta)',
   'update.ready': 'Version {version} is downloaded and installs when you quit',
   'update.done': 'Updated to {version}',
   'update.failed': 'Could not update to {version}',

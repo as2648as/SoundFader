@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use semver::Version;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Runtime, Url, Webview, WebviewWindow, WebviewWindowBuilder, Wry};
 use tokio::sync::oneshot;
@@ -26,7 +27,7 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-use windows::core::{BOOL, Interface, PCWSTR, PWSTR, Result, w};
+use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result, w};
 
 /// 文字輸入框的右鍵選單只留這些；名稱由 WebView2 定義，不會翻譯。
 const EDITING: [&str; 7] = [
@@ -43,7 +44,7 @@ const EDITING: [&str; 7] = [
 const IS_DEV: bool = cfg!(debug_assertions);
 
 /// 固定的網址，不使用更新資料提供的，才不會被帶到別的地方。
-const DOWNLOADS: PCWSTR = w!("https://github.com/as2648as/SoundFader/releases/latest");
+const RELEASES: &str = "https://github.com/as2648as/SoundFader/releases";
 
 /// 縮放與左右滑動換頁在 Tauri 預設就是關閉的；拖曳檔案進來由 Tauri 攔截。
 pub fn restrict<'a>(
@@ -55,14 +56,20 @@ pub fn restrict<'a>(
         .on_new_window(|_, _| NewWindowResponse::Deny)
 }
 
-/// 用使用者的瀏覽器開啟下載頁。
-pub fn open_downloads() {
-    // SAFETY: 文字都是常數。
-    let result = unsafe { ShellExecuteW(None, w!("open"), DOWNLOADS, None, None, SW_SHOWNORMAL) };
+/// 用使用者的瀏覽器開啟這一版的下載頁。
+pub fn open_downloads(version: &Version) {
+    let page = download_page(version);
+    // SAFETY: 文字在呼叫期間有效。
+    let result = unsafe { ShellExecuteW(None, w!("open"), &page, None, None, SW_SHOWNORMAL) };
     // 32 以下是錯誤代號
     if result.0 as usize <= 32 {
         eprintln!("無法開啟下載頁：{}", result.0 as usize);
     }
+}
+
+/// 版本號只會有英數字與 `.`、`-`、`+`，不會換成別的網址。
+fn download_page(version: &Version) -> HSTRING {
+    format!("{RELEASES}/tag/v{version}").into()
 }
 
 fn is_own_page(url: &Url) -> bool {
@@ -303,6 +310,14 @@ mod tests {
     use std::time::Instant;
 
     use super::*;
+
+    #[test]
+    fn 下載頁_開到找到的那一版() {
+        assert_eq!(
+            download_page(&Version::new(0, 2, 0)).to_string(),
+            "https://github.com/as2648as/SoundFader/releases/tag/v0.2.0"
+        );
+    }
 
     #[test]
     fn 處理器時間_只有執行時才增加() {

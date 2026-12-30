@@ -10,12 +10,15 @@ pub type Work<T> = Pin<Box<dyn Future<Output = Result<T, UpdateProblem>> + Send>
 
 pub trait Updater: Send + Sync {
     fn setup(&self) -> UpdateSetup;
-    /// 沒有新版時是 `None`。
-    fn check(&self) -> Work<Option<Release>>;
+    /// 沒有新版時是 `None`。`beta` 是連測試版一起找，取版本號最大的。
+    fn check(&self, beta: bool) -> Work<Option<Release>>;
     /// 下載上次檢查到的版本並核對簽章。`progress` 是完成的百分比。
     fn download(&self, progress: Box<dyn Fn(u8) + Send + Sync>) -> Work<()>;
+    /// 丟掉找到與下載好的版本。還沒完成的下載由呼叫的人停止。
+    fn discard(&self);
     /// 走完平常的結束流程，安裝後重新開啟。立即返回。
     fn restart(&self, quiet: bool);
+    /// 開啟上次檢查到的版本的下載頁。
     fn open_page(&self);
 }
 

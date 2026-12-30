@@ -308,6 +308,9 @@ export interface Settings {
   alwaysOnTop: boolean
   popup: 'needed' | 'all' | 'none'
   aiMark: 'flash' | 'tag' | 'none'
+  updateMode: UpdateMode
+  /** 也接收 GitHub 上標成 Pre-release 的版本。 */
+  betaUpdates: boolean
 
   /** 主畫面的排法，寫成「插件識別碼/排法代號」；插件可能停用或移除了，不一定找得到。 */
   layout: string
@@ -356,15 +359,19 @@ export type UpdateMode = 'ask' | 'onQuit' | 'auto' | 'off'
 
 export interface Update {
   mode: UpdateMode
+  /** 執行中的版本。 */
+  current: string | null
   /** 免安裝版不能，只能開啟下載頁。 */
   canInstall: boolean
   state: 'idle' | 'checking' | 'latest' | 'available' | 'downloading' | 'ready' | 'installing' | 'failed'
   /** 有新版時才有。 */
   version: string | null
+  /** 找到的新版是測試版。 */
+  beta: boolean
   notes: string | null
   /** 下載了百分之幾。 */
   percent: number | null
-  /** 使用者按的檢查為什麼沒有結果。 */
+  /** 上次檢查為什麼沒有結果；自動檢查的 `state` 不是 `failed`，不必告訴使用者。 */
   problem: Say | null
 }
 

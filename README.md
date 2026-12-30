@@ -4,7 +4,7 @@
 
 <p align="center">A fader and button panel for VB-Audio Matrix and Windows audio, extensible with plugins</p>
 
-<p align="center"><a href="https://github.com/as2648as/SoundFader/releases/latest"><b>Download</b></a> ｜ Windows 11 ｜ <a href="README.zh-TW.md">繁體中文</a></p>
+<p align="center"><a href="https://github.com/as2648as/SoundFader/releases"><b>Download</b></a> ｜ Windows 11 ｜ <a href="README.zh-TW.md">繁體中文</a></p>
 
 ![Main window](docs/images/main.png)
 
@@ -35,7 +35,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 
 ## Usage
 
-1. Get one of the following from the [download page](https://github.com/as2648as/SoundFader/releases/latest):
+1. Get one of the following from the [download page](https://github.com/as2648as/SoundFader/releases). Versions marked "Pre-release" are beta versions and may be unstable; the stable version is marked "Latest":
    - `setup.exe`: installer with automatic updates; no administrator rights required
    - `portable.zip`: portable version; extract it and run `SoundFader.exe`. Updates are manual
 2. Start SoundFader. On first launch, choose the software to control, then confirm which faders to show. Matrix routes appear only while Matrix is running.
@@ -70,6 +70,8 @@ Grant access in Settings > AI tools, click "Copy connection setup", and paste th
 ### Updates
 
 The installed version checks for updates once a day. By default it only notifies you, and downloads and installs after you click "Update". Automatic updates can be enabled, or checks turned off, in Settings > About.
+
+Only stable versions are offered by default. To also get beta versions, turn on "Receive beta versions" in Settings > About. Turning it off keeps the current version until a newer stable version is available.
 
 The network is used only to check for and download updates from GitHub. SoundFader does not collect usage data.
 

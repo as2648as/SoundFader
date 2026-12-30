@@ -249,8 +249,28 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         summary["layouts"] = choices(state, "layouts", texts);
         summary["styles"] = choices(state, "styles", texts);
         summary["widgets"] = choices(state, "widgets", texts);
+        summary["update"] = update(&state["update"], texts);
     }
     summary
+}
+
+/// 執行中的版本，以及上次檢查更新的結果。
+fn update(update: &Json, texts: &Texts) -> Json {
+    let mut entry = json!({ "current": update["current"], "state": update["state"] });
+    set(
+        &mut entry,
+        "can_install",
+        &update["canInstall"],
+        &json!(true),
+    );
+    if !update["version"].is_null() {
+        entry["version"] = update["version"].clone();
+        entry["beta"] = update["beta"].clone();
+    }
+    if !update["problem"].is_null() {
+        entry["problem"] = say(&update["problem"], texts).into();
+    }
+    entry
 }
 
 /// 插件提供、可以在設定選用的排法、推桿樣式或小工具，以及各自的選項。
@@ -372,6 +392,31 @@ mod tests {
                 },
             ])
         );
+    }
+
+    #[test]
+    fn 更新檢查的結果_有新版時標示是不是測試版_沒有結果時列出原因() {
+        let shown = |update: Json| {
+            let state = state(&json!({ "update": update }), &Texts::default(), true);
+            state["update"].clone()
+        };
+        let found = json!({
+            "current": "0.1.0", "canInstall": true, "state": "available",
+            "version": "0.2.0", "beta": true, "notes": "- 新功能", "problem": null,
+        });
+        let expected = json!({
+            "current": "0.1.0", "state": "available", "version": "0.2.0", "beta": true,
+        });
+        assert_eq!(shown(found), expected);
+        let failed = json!({
+            "current": "0.1.0", "canInstall": false, "state": "idle",
+            "version": null, "beta": false, "problem": { "key": "update.unreachable" },
+        });
+        let expected = json!({
+            "current": "0.1.0", "state": "idle", "can_install": false,
+            "problem": "update.unreachable",
+        });
+        assert_eq!(shown(failed), expected);
     }
 
     #[test]
