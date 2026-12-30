@@ -95,7 +95,20 @@ fn revert(
         return current;
     }
     match (before, after, current) {
-        // 當時新增的：整個拿掉，之後又改過也一樣
+        // 當時新增的欄位，例如排法的一個選項：只拿掉之後沒有再改的
+        (None, Some(after), Some(current)) if depth > FIELDS => match (after, current) {
+            (Json::Object(after), Json::Object(mut current)) => {
+                for (name, added) in after {
+                    let now = current.remove(name);
+                    if let Some(left) = revert(None, Some(added), now, depth + 1) {
+                        current.insert(name.clone(), left);
+                    }
+                }
+                (!current.is_empty()).then_some(Json::Object(current))
+            }
+            (after, current) => (current != *after).then_some(current),
+        },
+        // 當時新增的推桿或按鈕：整個拿掉，之後又改過也一樣
         (None, _, _) => None,
         // 當時刪除的：放回去
         (Some(before), None, None) => Some(before.clone()),

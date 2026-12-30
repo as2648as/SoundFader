@@ -109,6 +109,28 @@ fn 使用者拒絕提案_不套用並通知對方() {
 }
 
 #[test]
+fn 復原AI改的排法與樣式選項_只還原AI改過而且之後沒有再改的() {
+    let mut rig = Rig::new();
+    let ai = rig.ai();
+    let (layout, style) = ("soundfader.layouts/pack", "soundfader.styles/knob");
+    let change = json!({
+        "layoutOptions": { (layout): { "direction": "horizontal", "columns": "3" } },
+        "styleOptions": { (style): { "ticks": true } },
+    });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+    let applied = accept(&mut rig, ai, ops);
+    let own = json!({ "layoutOptions": { (layout): { "verticalHeight": 300, "columns": "2" } } });
+    rig.run("settings.update", own);
+
+    let undo = json!({ "id": applied["id"], "button": "undo" });
+    rig.run("message.act", undo);
+    let settings = rig.state()["settings"].clone();
+    let left = json!({ (layout): { "verticalHeight": 300, "columns": "2" } });
+    assert_eq!(settings["layoutOptions"], left);
+    assert_eq!(settings["styleOptions"], json!({}));
+}
+
+#[test]
 fn 復原AI的改動_保留使用者之後的修改() {
     let mut rig = Rig::new();
     rig.start(MIXER);
