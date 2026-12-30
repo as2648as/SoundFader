@@ -3,8 +3,8 @@ import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
 import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
-import { accepts, checkShared, optionsOf, shownActions, textOf, type Picked } from '../layout/arranging.ts'
-import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
+import { accepts, checkShared, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
+import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
 import { lanes, wiredChannels } from '../layout/lanes.ts'
@@ -90,12 +90,8 @@ export interface PanelOptions {
   importModule: ImportModule
 }
 
-/** 選的排法不能用時改用這個。 */
-const DEFAULT_LAYOUT = 'soundfader.layouts/fill'
 /** 插件回報的摘要也是小工具，代號固定是這個；插件有自己的同代號時以它為準。 */
 const SUMMARY_WIDGET = 'summary'
-/** 目前的排法做不到時，用它顯示指定的推桿：一次一個輸出，每一支都看得到。 */
-const SINGLE_LAYOUT = 'soundfader.layouts/single'
 
 /** 排法、樣式或小工具屬於哪個插件。 */
 const ownerOf = (item: string) => item.split('/')[0]
@@ -117,8 +113,8 @@ export class Panel {
   actOnLayout: ((action: Action) => boolean) | null = null
   /** 請自己畫的排法讓這支推桿出現在畫面上；做不到時回傳 false。沒有顯示這種排法時是 null。 */
   revealOnLayout: ((id: string) => boolean) | null = null
-  /** 自己畫的排法出錯了，先用備用的代替；使用者再選一次排法時重試。 */
-  #broken = $state.raw<ReadyView | null>(null)
+  /** 選的排法出錯，或顯示不了要跳到的推桿，先用備用的代替；再選一次排法時重試。 */
+  #unusable = $state.raw<Layout | null>(null)
   /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
   failedStyle = $state.raw<ReadyStyle | null>(null)
   #options: PanelOptions
@@ -135,8 +131,6 @@ export class Panel {
   #toast = $state<string | null>(null)
   /** 正在顯示使用教學。 */
   touring = $state(false)
-  /** 暫時顯示的排法，不存檔；使用者自己選排法後就以設定為準。 */
-  #temporary = $state<string | null>(null)
   /** 教學暫時切換的輸出，使用者自己切換後就以選的為準。 */
   #group = $state<string | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
@@ -204,9 +198,11 @@ export class Panel {
   }
 
   #replace(snapshot: Snapshot) {
+    const { language, layout, style } = snapshot.settings
+    // AI 或別的視窗也可能換排法
+    if (this.#snapshot && this.#snapshot.settings.layout !== layout) this.#unusable = null
     this.#snapshot = snapshot
-    const { language, style } = snapshot.settings
-    this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(this.#wantedLayouts[0]), ownerOf(style)])
+    this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(layout), ownerOf(style)])
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
       // 停用的插件只有名稱會顯示
@@ -293,25 +289,17 @@ export class Panel {
   /** 一個插件提供的排法；沒有啟用或還沒載入時是空的。 */
   layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts')
 
-  /** 主畫面依序要用哪一種排法。 */
-  get #wantedLayouts(): string[] {
-    return [this.#temporary ?? this.settings.layout, DEFAULT_LAYOUT]
-  }
+  /** 選的排法；插件停用、移除或載入失敗時沒有。 */
+  #chosen: Layout | undefined = $derived(this.layouts.find(({ id }) => id === this.settings.layout))
 
-  /** 找得到的第一種；都找不到時沒有。 */
-  #found: Layout | undefined = $derived.by(() => {
-    const [wanted, usual] = this.#wantedLayouts.map((id) => this.layouts.find((layout) => layout.id === id))
-    return wanted ?? usual
-  })
+  /** 主畫面使用的排法；選的不能用時一律用備用的，設定維持原樣。 */
+  layout: Layout = $derived(this.#chosen && this.#chosen !== this.#unusable ? this.#chosen : FALLBACK_LAYOUT)
 
-  /** 主畫面使用的排法。選的找不到時用預設的；都沒有，或它出錯時用備用的。設定維持原樣。 */
-  layout: Layout = $derived(this.#found && this.#found !== this.#broken ? this.#found : FALLBACK_LAYOUT)
-
-  /** 目前的排法的選項，已經補上預設值。備用的排法沿用被代替的排法裡同名的選項，畫面才不會突然換方向。 */
+  /** 目前的排法的選項，已經補上預設值。備用的排法沿用被代替的排法決定的樣子。 */
   layoutOptions: Record<string, OptionValue> = $derived.by(() => {
-    const { layout, layoutOptions: saved } = this.settings
+    const { layoutOptions: saved } = this.settings
     if (this.layout !== FALLBACK_LAYOUT) return optionsOf(this.layout, saved[this.layout.id])
-    const replaced = this.#found ? optionsOf(this.#found, saved[this.#found.id]) : saved[layout]
+    const replaced = this.#chosen && fallbackOptions(runLook(this.#chosen, optionsOf(this.#chosen, saved[this.#chosen.id])).look)
     return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
   })
 
@@ -336,17 +324,14 @@ export class Panel {
   /** 自己畫的排法不能用了，改用備用的；第一次回傳 true，要告訴使用者。 */
   viewFailed(view: ReadyView, reason: unknown): boolean {
     console.warn(`排法 ${view.id} 發生錯誤`, reason)
-    if (this.#broken === view) return false
-    this.#broken = view
+    if (this.#unusable === view) return false
+    this.#unusable = view
     return true
   }
 
   /** 主畫面的排法還在載入，這時先不要顯示。 */
   get layoutPending(): boolean {
-    const { layout } = this
-    const wanted = this.#wantedLayouts
-    const better = wanted.includes(layout.id) ? wanted.slice(0, wanted.indexOf(layout.id)) : wanted
-    return better.some((id) => this.#modules.isWaiting(ownerOf(id), 'layouts'))
+    return this.#chosen === undefined && this.#modules.isWaiting(ownerOf(this.settings.layout), 'layouts')
   }
 
   /** 可以選的推桿樣式，依插件的順序。 */
@@ -723,7 +708,7 @@ export class Panel {
 
   updateSettings(change: SettingsChange) {
     const { settings } = this.#data
-    if (change.layout !== undefined) this.#temporary = this.#broken = null
+    if (change.layout !== undefined) this.#unusable = null
     // 先套用再送出，拖動高度拉桿時畫面才跟得上
     this.#snapshot = {
       ...this.#data,
@@ -768,11 +753,10 @@ export class Panel {
 
   chooseLayout = (layout: string) => this.updateSettings({ layout })
 
-  /** 目前的排法顯示不了某支推桿時，先改用一定看得到的，不改變使用者選的；已經是它，或沒有它時回傳 false。 */
-  showSingle(): boolean {
-    if (this.layout.id === SINGLE_LAYOUT || !this.layouts.some(({ id }) => id === SINGLE_LAYOUT)) return false
-    this.#temporary = SINGLE_LAYOUT
-    this.#broken = null
+  /** 目前的排法顯示不了某支推桿時，先改用備用的，每一支都看得到；不改變使用者選的。已經是備用的時回傳 false。 */
+  showFallback(): boolean {
+    if (this.layout === FALLBACK_LAYOUT) return false
+    this.#unusable = this.layout
     return true
   }
 
@@ -1214,7 +1198,7 @@ export class Panel {
       settings.layout,
       settings.layoutOptions,
     ])
-    if (isLayoutChanged) this.#temporary = this.#broken = null
+    if (isLayoutChanged) this.#unusable = null
     const changed = now.groupOrder.filter(isChanged)
     if (changed.length > 0 && !changed.includes(this.selectedGroup?.id ?? '')) this.selectGroup(changed[0])
   }

@@ -739,18 +739,36 @@ test('釘選的排法_依排法的順序列出，找不到的先不顯示也不�
   expect(shown()).toEqual(['pack', 'grid'])
 })
 
-test('暫時改用單一輸出_不存檔；使用者自己選排法後以選的為準', async () => {
-  expect(panel.showSingle()).toBe(false)
+test('暫時改用備用的排法_不存檔，方向與高度照原本的排法；使用者自己選排法後以選的為準', async () => {
   await useFill()
-  expect(panel.showSingle()).toBe(true)
-  expect([panel.layout.id, panel.settings.layout]).toEqual(['soundfader.layouts/single', 'soundfader.layouts/fill'])
+  panel.updateSettings({ layoutOptions: { 'soundfader.layouts/fill': { direction: 'vertical', verticalHeight: 200 } } })
+  expect(panel.showFallback()).toBe(true)
+  expect(panel.showFallback()).toBe(false)
+  expect([panel.layout.id, panel.settings.layout]).toEqual(['soundfader.app/fallback', 'soundfader.layouts/fill'])
+  expect(panel.layoutOptions).toMatchObject({ direction: 'vertical', verticalHeight: 200 })
   await settle()
   expect((await connection.core.request('state.get', {})).settings.layout).toBe('soundfader.layouts/fill')
   panel.chooseLayout('soundfader.layouts/fill')
   expect(panel.layout.id).toBe('soundfader.layouts/fill')
-  await panel.request('plugin.disable', { id: 'soundfader.layouts' })
-  await settle()
-  expect(panel.showSingle()).toBe(false)
+})
+
+test('暫時改用備用的排法時由AI換排法_馬上換成新的，再換回原本的也能用', async () => {
+  await useFill()
+  panel.showFallback()
+  for (const id of ['soundfader.layouts/pack', 'soundfader.layouts/fill']) {
+    await connection.core.request('settings.update', { layout: id })
+    await settle()
+    expect(panel.layout.id).toBe(id)
+  }
+})
+
+test('選的排法找不到_用備用的排法，不改用其他排法，也不看名稱相同的選項', async () => {
+  const outside = { 'external/gone': { direction: 'vertical', verticalHeight: 200 } }
+  panel.updateSettings({ layout: 'external/gone', layoutOptions: outside })
+  expect(panel.layout.id).toBe('soundfader.app/fallback')
+  expect(panel.layoutOptions).toMatchObject({ direction: 'horizontal', verticalHeight: 'auto' })
+  panel.updateSettings({ layout: 'soundfader.layouts/single' })
+  expect(panel.layout.id).toBe('soundfader.layouts/single')
 })
 
 test('改選項_各種排法分開記住，沒有宣告或值不對的不送出', async () => {

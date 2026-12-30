@@ -1,12 +1,15 @@
-import type { LayoutPlugin, Look, OptionValue } from '../layout-plugins/api.ts'
+import type { Direction, LayoutPlugin, Look, OptionValue } from '../layout-plugins/api.ts'
 import { direction, faderAlign, faderHeight, look } from '../layout-plugins/kit/options.ts'
 
-/** 讓備用的排法用這種呈現方式。 */
-export const fallbackOptions = (form: Look['form']): Record<string, OptionValue> => ({ direction: form === 'strips' ? 'vertical' : 'horizontal' })
+/** 讓備用的排法用被代替的排法決定的樣子，畫面才不會突然換方向。 */
+export function fallbackOptions({ form, align = 'center', faderHeight }: Look): Record<string, OptionValue> {
+  const direction: Direction = form === 'strips' ? 'vertical' : 'horizontal'
+  return { direction, faderAlign: align, [`${direction}Height`]: faderHeight ?? 'auto' }
+}
 
 /**
  * 備用的排法：一個接一個放，放不下就換行。
- * 沒有排法插件可以用，或插件算不出正確的結果時使用；編輯時也用它排隱藏的群組。不列在選單。
+ * 選的排法找不到、出錯，或顯示不了要跳到的推桿時使用；編輯時也用它排隱藏的群組。不列在選單。
  */
 export const FALLBACK_LAYOUT: LayoutPlugin = {
   api: 1,

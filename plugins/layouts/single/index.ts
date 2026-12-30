@@ -1,5 +1,5 @@
 import type { ViewLayout } from '../../../ui/layout-plugins/view.ts'
-import { direction, faderAlign } from '../../../ui/layout-plugins/kit/options.ts'
+import { direction, faderAlign, look } from '../../../ui/layout-plugins/kit/options.ts'
 import { LIST_WIDTH } from './outputs.ts'
 import Single from './Single.svelte'
 
@@ -72,5 +72,6 @@ export const single: ViewLayout = {
     faderAlign(),
   ],
   pads: 'own',
+  look,
   component: Single,
 }

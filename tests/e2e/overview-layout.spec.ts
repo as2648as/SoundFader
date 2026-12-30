@@ -493,10 +493,9 @@ test.describe('排法不能用', () => {
   for (const [id, name] of [['soundfader.layouts/test-throws', 'Throws'], ['soundfader.layouts/test-overlaps', 'Overlaps']]) {
     test(`${name}_改用備用的排法並提示一次，設定維持原樣`, async ({ panel, page }) => {
       await page.clock.install()
-      await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.layouts' }))
+      await page.evaluate(() => window.panel.showFallback())
       await arranged(page)
       const expected = await lefts(page)
-      await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'soundfader.layouts' }))
       await choose(page, id)
       const notice = page.getByRole('status').filter({ hasText: `「${name}」排不出目前的畫面` })
       await expect(notice).toBeVisible()
@@ -550,8 +549,9 @@ test.describe('排法不能用', () => {
     expect(await lefts(page)).toEqual(expected)
   })
 
-  test('存檔的代號不認得_用填滿空間顯示，不提示也不改設定', async ({ panel, page }) => {
-    await chooseLayout(page, 'fill')
+  test('存檔的代號不認得_用備用的排法顯示，不提示也不改設定', async ({ panel, page }) => {
+    await overview(page, 'horizontal')
+    await page.evaluate(() => window.panel.showFallback())
     await arranged(page)
     const expected = await lefts(page)
     await choose(page, 'com.example.removed/grid')
@@ -627,7 +627,9 @@ test.describe('外部插件的排法', () => {
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await arranged(page)
     await expect(popup.locator('.layouts .layout')).toHaveCount(5)
-    await expect(popup.getByRole('button', { name: '填滿空間', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    // 用備用的排法顯示，不會標成選了別種
+    await expect(popup.locator('.layouts .layout[aria-pressed=true]')).toHaveCount(0)
+    await expect(page.locator('.card').first()).toBeVisible()
     expect((await panel.core()).settings.layout).toBe('external/stack')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
     await expect.poll(placed).toEqual(before)

@@ -398,7 +398,7 @@ for (const [from, leave] of [
 }
 
 test.describe('從別的地方叫出來', () => {
-  test('從訊息跳到推桿_先請排法顯示；做不到時改用單一輸出', async ({ panel, page }) => {
+  test('從訊息跳到推桿_先請排法顯示；做不到時改用備用的排法', async ({ panel, page }) => {
     await page.addInitScript(() => {
       window.viewHooks = {
         reveal: (id) => {
@@ -418,9 +418,11 @@ test.describe('從別的地方叫出來', () => {
     await painted(page)
     await expect(stage(page)).toHaveAttribute('data-stage', 'external/plain')
     await page.locator('.plain').evaluate((one: HTMLElement) => (one.dataset.able = 'false'))
+    // 這種排法不看折疊的狀態，備用的會，所以要先展開
+    await page.evaluate(() => window.panel.setFolded(['vmic'], true))
     await page.getByRole('button', { name: '訊息 (1)' }).click()
     await item.click()
-    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+    await expect(stage(page)).toHaveCount(0)
     await expect(panel.channel('ai')).toBeInViewport({ ratio: 1 })
     // 只是暫時顯示，使用者選的不變；按一下就換回來
     expect((await panel.core()).settings.layout).toBe('external/plain')

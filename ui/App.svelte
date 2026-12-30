@@ -278,7 +278,9 @@
     // 自己畫的排法可能要先換頁
     const isRevealed = target.type === 'fader' && panel?.revealOnLayout?.(target.id)
     await arranged()
-    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.showSingle()) return
+    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.showFallback()) return
+    // 備用的排法會折疊，原本的不一定會
+    panel.reveal(target)
     await arranged()
     show(target, 'nearest')
   }

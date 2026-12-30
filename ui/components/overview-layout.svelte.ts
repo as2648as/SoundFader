@@ -151,7 +151,7 @@ export class OverviewLayout {
       ),
     })
     // 編輯時列出的隱藏群組不交給排法，固定接在最後面
-    const parts = [part(plugin, plugin === chosen ? options : fallbackOptions(form), false), part(FALLBACK_LAYOUT, fallbackOptions(form), true)]
+    const parts = [part(plugin, plugin === chosen ? options : fallbackOptions({ form }), false), part(FALLBACK_LAYOUT, fallbackOptions({ form }), true)]
     const [{ picked, problems }] = parts
     if (problems.length > 0) this.#report(plugin, problems)
     const firsts = parts.map(({ plugin, input }) => runArrange(plugin, input))

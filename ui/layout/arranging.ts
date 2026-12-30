@@ -54,7 +54,7 @@ export function lookProblem(look: unknown): string | null {
 }
 
 /** 執行排法決定推桿怎麼畫；不正確時用預設的，並傳回原因。 */
-export function runLook(plugin: LayoutPlugin, options: Record<string, OptionValue>): { look: Required<Look>; problem: string | null } {
+export function runLook(plugin: Pick<LayoutPlugin, 'look'>, options: Record<string, OptionValue>): { look: Required<Look>; problem: string | null } {
   const usual: Required<Look> = { form: 'rows', align: 'center', faderHeight: null }
   try {
     const look = plugin.look ? plugin.look(options) : {}

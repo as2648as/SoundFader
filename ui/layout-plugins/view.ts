@@ -7,7 +7,7 @@
 import type { Component } from 'svelte'
 import type { Action } from '../state/api.ts'
 import type { Meter } from '../style-plugins/api.ts'
-import type { ActionItem, Direction, Json, Option, OptionValue, Text } from './api.ts'
+import type { ActionItem, Direction, Json, Look, Option, OptionValue, Text } from './api.ts'
 
 /** `run` 執行的動作，和自訂按鈕的「動作」是同一種格式。 */
 export type { Action, Target } from '../state/api.ts'
@@ -30,6 +30,8 @@ export interface ViewLayout {
   faders?: 'own'
   /** 會依 `folded` 顯示輸出；寫了右鍵選單才有折疊與展開，跳到折疊的輸出時也會先展開。 */
   folds?: true
+  /** 排法出錯，或顯示不了要跳到的推桿時，主程式改用備用的排法；用這個決定那時推桿怎麼畫。沒寫時用橫向。 */
+  look?(options: Record<string, OptionValue>): Look
   /** 也可以匯出 `reveal` 與 `act`，見 {@link MountedView}。 */
   component: Component<ViewProps>
 }
