@@ -1,7 +1,8 @@
 /**
  * 推桿樣式的插件接口，第 1 版。說明與範例見 docs/style-plugins.md。
  *
- * 樣式是一個 Svelte 元件，加上一份說明。元件只畫外觀：狀態從 `channel` 讀，操作由主程式透過 `controls` 放到元件的元素上。
+ * 樣式有「完整」與「精簡」兩種形式，至少提供一種；每種形式是一個 Svelte 元件，加上需要的大小。
+ * 樣式說明自己會什麼，不會的由主程式補上。元件只畫外觀：狀態從 `channel` 讀，操作由主程式透過 `controls` 放到元件的元素上。
  */
 import type { Component } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
@@ -18,8 +19,31 @@ export interface FaderStyle {
   options?: StyleOption[]
   /** 插件頁的預覽可以切換的狀態，接在「正常」後面；沒寫時只有「正常」。 */
   previews?: Preview[]
+  /**
+   * 完整形式有沒有獨奏按鈕。`button`：`channel.hasSolo` 時放上 `controls.solo`；
+   * `none`：不支援，獨奏中由主程式在推桿上標出 S，按下就解除。
+   */
+  solo: 'button' | 'none'
+  /** 主畫面的一支推桿。沒有時由主程式的基本樣式代替，選擇時標示「只有精簡」。 */
+  full?: FullForm
+  /** 給清單這類小空間，只有音量。沒有時用主程式的小旋鈕。 */
+  compact?: CompactForm
+}
+
+export interface FullForm {
   /** 需要多大。只能依傳入的內容計算，排列群組時會執行很多次。 */
   size(shape: Shape): SizeRange
+  /** 直向與橫向都要能畫，方向由排法決定。 */
+  component: Component<FaderStyleProps>
+}
+
+/**
+ * 只有音量：一定要放上 `controls.fader`，而且看得出靜音。名稱、靜音按鈕與選單由排法負責。
+ * `channel.place` 是 `compact`，`channel.horizontal` 固定是 true。
+ */
+export interface CompactForm {
+  /** `min` 不能超過 64 x 28，清單的一列才留得下。實際拿到的大小在 `min` 與 `natural` 之間。 */
+  size: SizeRange
   component: Component<FaderStyleProps>
 }
 
@@ -48,17 +72,24 @@ export interface PreviewState {
 }
 
 /**
- * 推桿放在哪裡：單一輸出 (空間最大)、總覽的群組，或折疊後只剩總輸出的群組。
- * `line` 是側欄裡更矮的一行，只有橫向。
+ * 完整的推桿放在哪裡：單一輸出 (空間最大)、總覽的群組，或折疊後只剩總輸出的群組。
+ * `line` 是更矮的一行，只有橫向。
  */
-export type Place = 'single' | 'group' | 'folded' | 'line'
+export type FullPlace = 'single' | 'group' | 'folded' | 'line'
+
+/** `compact` 是精簡形式。 */
+export type Place = FullPlace | 'compact'
 
 export interface Shape {
   master: boolean
   horizontal: boolean
-  place: Place
+  place: FullPlace
   /** 標題只顯示圖示，不顯示名稱。 */
   iconOnly: boolean
+  /** 橫向的名稱欄需要多寬 (px)；同一個畫面的每一列都相同，太長的名稱會省略。直向是 0。 */
+  titleWidth: number
+  /** 同一組有獨奏按鈕，橫向的每一列都要留位置。 */
+  soloSpace: boolean
   /** 使用者固定的「推桿高度」；直向是操作區的高度，橫向是整列的高度。null 是自動。 */
   fixed: number | null
 }
@@ -133,7 +164,7 @@ export interface Channel {
  * - `title`：開啟選單，編輯版面時改成選取。
  * - `level`：輸入數值。元素裡只放 `channel.level` 的文字，主程式會換成輸入框，沿用元素的字型、顏色與對齊。
  * - `fader`：拖曳、滾輪、鍵盤與雙擊。拖曳的行程是元素扣掉 padding 的長度；
- *   需要不同的長度時，在元素的 CSS 寫 `--drag-length: 160px`。
+ *   需要不同的長度時，在元素的 CSS 寫 `--drag-length: 160px`，這時往上與往右拖都是變大，適合旋鈕。
  * - `mute`、`solo`：建議用 `<button>`。
  *
  * 編輯版面時，除了 `title` 都沒有作用，外觀不變。
@@ -160,7 +191,12 @@ export interface Meter {
 }
 
 /** 建置後的樣式：元件連同它自己的 Svelte 包成 `mount`，所以不受主程式的 Svelte 版本影響。 */
-export interface ReadyStyle extends Omit<FaderStyle, 'component'> {
+export interface ReadyStyle extends Omit<FaderStyle, 'full' | 'compact'> {
+  full?: Ready<FullForm>
+  compact?: Ready<CompactForm>
+}
+
+export type Ready<Form extends { component: unknown }> = Omit<Form, 'component'> & {
   mount(target: HTMLElement, props: FaderStyleProps, onerror: (error: unknown) => void): Mounted
 }
 

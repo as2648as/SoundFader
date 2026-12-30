@@ -11,6 +11,8 @@ export interface Content {
   strips: readonly StripSize[]
   /** 折疊後只剩總輸出。 */
   masterOnly: boolean
+  /** 群組標題完整顯示需要的寬度。 */
+  titleWidth: number
   /** 使用者固定的推桿高度；null 是自動。 */
   fixed: { vertical: number | null; horizontal: number | null }
 }
@@ -20,15 +22,13 @@ const EDGES = { usual: 18, least: 16 }
 const GAP = 6
 /** 群組的標題與內距佔用的高度；折疊後和總輸出靠得比較近。 */
 const TITLE = { strips: 54, rows: 48, folded: 44, line: 46 }
-/** 群組標題本身需要的寬度，以及再寬只是多出空白的寬度。 */
-const WIDTHS: Record<Form, { min: number; natural: number }> = {
-  strips: { min: 110, natural: 142 },
-  rows: { min: 150, natural: 340 },
-  line: { min: 200, natural: 230 },
-}
+/** 再窄連標題都看不清楚。 */
+const NARROWEST: Record<Form, number> = { strips: 110, rows: 150, line: 200 }
 const FOLDED_MIN = 84
-const WIDEST = 560
-const WIDEST_STRIPS = 1.45
+/** 側欄的一行，每個群組都一樣寬才會對齊。 */
+const LINE_WIDTH = 230
+/** 推桿越長越好微調，所以寬度沒有上限；內容要能轉成 JSON，用很大的數字表示。 */
+const UNLIMITED = 100_000
 /** 再高只是多出空白；橫向是每一列。 */
 const HIGHEST = 560
 const HIGHEST_ROW = 76
@@ -39,9 +39,9 @@ const most = (values: number[]) => Math.max(0, ...values)
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0)
 
 /** 群組裡沒有推桿時，留一支直條的位置。 */
-const EMPTY: StripSize = (situation) => barSize({ ...situation, master: true, iconOnly: false })
+const EMPTY: StripSize = (situation) => barSize({ ...situation, master: true, iconOnly: false, titleWidth: 0, soloSpace: false })
 
-export function sizesOf(form: Form, { strips, masterOnly, fixed }: Content, measured?: number): Sizes {
+export function sizesOf(form: Form, { strips, masterOnly, titleWidth, fixed }: Content, measured?: number): Sizes {
   const horizontal = form !== 'strips'
   const place = !masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'
   const sizeAt = (fixed: number | null) =>
@@ -50,14 +50,13 @@ export function sizesOf(form: Form, { strips, masterOnly, fixed }: Content, meas
   const [widths, heights] = [0, 1].map((side) => sizes.map(({ natural }) => natural[side]))
   const [leastWidths, leastHeights] = [0, 1].map((side) => sizes.map(({ min }) => min[side]))
 
-  const wanted = WIDTHS[form]
-  const leastWidth = Math.max(form === 'strips' && masterOnly ? FOLDED_MIN : wanted.min, EDGES.least + most(leastWidths))
+  const leastWidth = Math.max(form === 'strips' && masterOnly ? FOLDED_MIN : NARROWEST[form], EDGES.least + most(leastWidths))
   // 直向並排，橫向一支一列
   const width =
     form === 'strips' && !masterOnly
       ? EDGES.usual + sum(widths.map((one) => one + GAP))
       : EDGES.usual + most(widths)
-  const natural = { width: form === 'line' ? wanted.natural : Math.max(wanted.natural, width), height: 0 }
+  const natural = { width: form === 'line' ? LINE_WIDTH : Math.max(leastWidth, EDGES.usual + titleWidth, width), height: 0 }
 
   if (form === 'strips') {
     natural.height = measured ?? TITLE.strips + most(heights)
@@ -65,7 +64,7 @@ export function sizesOf(form: Form, { strips, masterOnly, fixed }: Content, meas
     return {
       min: { width: leastWidth, height: natural.height - (most(heights) - most(leastHeights)) },
       natural,
-      max: { width: natural.width * WIDEST_STRIPS, height: isStretchy ? Math.max(natural.height, HIGHEST) : natural.height },
+      max: { width: UNLIMITED, height: isStretchy ? Math.max(natural.height, HIGHEST) : natural.height },
     }
   }
   natural.height = measured ?? TITLE[masterOnly ? (form === 'line' ? 'line' : 'folded') : 'rows'] + sum(heights)
@@ -76,7 +75,7 @@ export function sizesOf(form: Form, { strips, masterOnly, fixed }: Content, meas
     },
     natural,
     max: {
-      width: Math.max(WIDEST, natural.width),
+      width: UNLIMITED,
       height: masterOnly ? natural.height : Math.max(natural.height, TITLE.rows + HIGHEST_ROW * strips.length),
     },
   }

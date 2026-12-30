@@ -309,7 +309,7 @@ fn AI列出排法並選擇_使用者同意後才改變() {
     let ops = json!({ "ops": [{ "method": "settings.update", "params": params }] });
     let apply = ai.begin_tool("apply_changes", ops);
     app.until(|state| proposals(state).len() == 1);
-    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/single");
+    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/list");
     answer(&mut app, "accept");
     assert_eq!(ai.end_tool(apply)["status"], "applied");
     app.until(|state| state["settings"]["layout"] == grid["id"]);

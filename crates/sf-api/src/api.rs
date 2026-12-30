@@ -217,6 +217,9 @@ pub struct SettingsFile {
     pub learned: BTreeMap<String, BTreeMap<String, String>>,
     pub access: BTreeMap<String, AccessLevel>,
     pub updates: Option<UpdateRecord>,
+    /// 剛由收合側欄轉換而來，清單還沒顯示原本展開的輸出，見 [`show_opened`](crate::show_opened)
+    #[serde(skip)]
+    pub was_side: bool,
 }
 
 impl SettingsFile {
@@ -230,10 +233,9 @@ impl SettingsFile {
         if version > Self::VERSION.into() {
             return None;
         }
-        if version < Self::VERSION.into() {
-            upgrade(&mut file);
-        }
-        serde_json::from_value(file).ok()
+        let was_side = version < Self::VERSION.into() && upgrade(&mut file);
+        let file: Self = serde_json::from_value(file).ok()?;
+        Some(Self { was_side, ..file })
     }
 
     /// 由舊版的格式轉換而來，還沒存成目前的格式。
@@ -442,6 +444,7 @@ impl Api {
             learned: self.learned.clone(),
             access: self.access.clone(),
             updates: self.updates.record(),
+            was_side: false,
         }
     }
 

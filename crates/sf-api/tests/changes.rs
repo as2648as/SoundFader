@@ -115,7 +115,7 @@ fn 使用者拒絕提案_不套用並通知對方() {
 fn 復原AI改的排法與樣式選項_只還原AI改過而且之後沒有再改的() {
     let mut rig = Rig::new();
     let ai = rig.ai();
-    let (layout, style) = ("soundfader.layouts/pack", "soundfader.styles/knob");
+    let (layout, style) = ("soundfader.layouts/flow", "soundfader.styles/knob");
     let change = json!({
         "layoutOptions": { (layout): { "direction": "horizontal", "columns": "3" } },
         "styleOptions": { (style): { "ticks": true } },

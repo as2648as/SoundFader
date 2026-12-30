@@ -125,7 +125,7 @@ test('在各自的插件頁選外部樣式與它的選項_預覽跟著變，選�
 test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自己切換，不影響真的音量', async ({ page, panel }) => {
   const label = (name: string) => `{ en: '${name}' }`
   const style = plainStyle().replace(
-    'size:',
+    'solo:',
     `options: [
       { id: 'lit', name: ${label('Lit')}, type: 'switch', default: false, preview: 'loud' },
       { id: 'calm', name: ${label('Calm')}, type: 'switch', default: false },
@@ -134,7 +134,7 @@ test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自�
       { key: 'loud', name: ${label('Loud')}, fader: { sound: 3, db: -20 }, master: { muted: true } },
       { key: 'gone', name: ${label('Gone')}, fader: { absent: true } },
     ],
-    size:`,
+    solo:`,
   )
   await use(page, styleModule(style), 'plain')
   const before = (await panel.core()).faders

@@ -5,12 +5,6 @@ import { scrollNearEdge, trackPointer } from './edit/drag.ts'
 /** 滑鼠停在邊緣不動時，也要繼續捲動。 */
 const FRAME_MS = 16
 
-interface Target {
-  group: () => string
-  /** 指著時展開裡面的輸出。 */
-  open?: () => void
-}
-
 /**
  * 把推桿拖到別的輸出。能不能換、能換到哪裡都看插件宣告的選項，見 panel.svelte.ts 的 placesFor；
  * 放下和從選單選擇相同，由插件切換。
@@ -21,7 +15,7 @@ export class FaderMove implements Moving {
   id = $state<string | null>(null)
   /** 滑鼠在視窗的哪裡。 */
   at = $state.raw({ x: 0, y: 0 })
-  readonly #targets = new Map<Element, Target>()
+  readonly #targets = new Map<Element, () => string>()
   /** 滑鼠指著哪一個。 */
   #over = $state.raw<Element | null>(null)
   readonly #places = $derived.by(() => (this.id === null ? null : this.#panel.placesFor(this.id)))
@@ -52,12 +46,11 @@ export class FaderMove implements Moving {
     }
   }
 
-  target = (element: HTMLElement, group: () => string, open?: () => void) => {
-    const target = { group, open }
-    this.#targets.set(element, target)
+  target = (element: HTMLElement, group: () => string) => {
+    this.#targets.set(element, group)
     const stop = $effect.root(() => {
       $effect(() => {
-        const accepts = this.#accepts(target)
+        const accepts = this.#accepts(group())
         if (accepts === null) element.removeAttribute('data-accepts')
         else element.setAttribute('data-accepts', accepts)
         element.toggleAttribute('data-over', accepts === 'yes' && this.#over === element)
@@ -70,10 +63,10 @@ export class FaderMove implements Moving {
     }
   }
 
-  #accepts({ group, open }: Target): 'yes' | 'here' | 'no' | null {
+  #accepts(group: string): 'yes' | 'here' | 'no' | null {
     if (this.id === null) return null
-    if (open || this.#places!.has(group())) return 'yes'
-    return this.#panel.snapshot.faders[this.id]?.group === group() ? 'here' : 'no'
+    if (this.#places!.has(group)) return 'yes'
+    return this.#panel.snapshot.faders[this.id]?.group === group ? 'here' : 'no'
   }
 
   #grab(id: string, event: PointerEvent, removed: AbortSignal) {
@@ -89,7 +82,7 @@ export class FaderMove implements Moving {
       },
       onend: () => {
         this.#look()
-        const group = this.#over && this.#targets.get(this.#over)?.group()
+        const group = this.#over && this.#targets.get(this.#over)?.()
         stop()
         if (group) void this.#panel.moveTo(id, group)
       },
@@ -129,7 +122,6 @@ export class FaderMove implements Moving {
     while (over && !this.#targets.has(over)) over = over.parentElement
     if (over === this.#over) return
     this.#over = over
-    if (over) this.#targets.get(over)!.open?.()
   }
 
   /** 捲動裡面有輸出的區域；內容移動後，滑鼠指著的也不同。 */

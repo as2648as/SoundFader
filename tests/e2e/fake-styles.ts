@@ -12,12 +12,15 @@ interface Parts {
   /** 每次更新時執行，可以用 `channel`。 */
   update?: string
   size?: string
+  /** 寫在完整形式後面的宣告，例如 `compact`。 */
+  more?: string
 }
 
 /** 名稱、數值、操作區與按鈕由上往下 (橫向由左往右) 排的樣式；沒有問題，全部檢查都會通過。 */
-export const plainStyle = ({ id = 'plain', before = '', after = '', update = '', size = '' }: Parts = {}) => `{
+export const plainStyle = ({ id = 'plain', before = '', after = '', update = '', size = '', more = '' }: Parts = {}) => `{
   api: 1, id: '${id}', name: { en: '${id}' },
-  size: ({ horizontal }) => (${size || "horizontal ? { min: [240, 40], natural: [320, 40] } : { min: [70, 200], natural: [90, 240] }"}),
+  solo: 'button',
+  full: { size: ({ horizontal }) => (${size || "horizontal ? { min: [240, 40], natural: [320, 40] } : { min: [70, 200], natural: [90, 240] }"}),
   mount(target, props, onerror) {
     const { controls, meter } = props
     const root = document.createElement('div')
@@ -60,8 +63,24 @@ export const plainStyle = ({ id = 'plain', before = '', after = '', update = '',
     stops.push(meter.cover(cover))
     ${after}
     return { update: draw, unmount: () => { stops.forEach((stop) => stop?.()); root.remove() } }
-  },
+  } },
+  ${more}
 }`
+
+/** 只有數字的精簡形式，接在 `more`。`update` 每次更新時執行，可以用 `root` 與 `channel`。 */
+export const plainCompact = (update = '', isPlaced = true) => `compact: {
+  size: { min: [40, 24], natural: [48, 24] },
+  mount(target, props) {
+    const root = document.createElement('b')
+    Object.assign(root.style, { display: 'grid', placeItems: 'center' })
+    root.style.setProperty('--drag-length', '160px')
+    const draw = ({ channel }) => { root.textContent = channel.level; ${update} }
+    draw(props)
+    target.append(root)
+    const stop = ${isPlaced} ? props.controls.fader(root) : undefined
+    return { update: draw, unmount: () => { stop?.(); root.remove() } }
+  },
+},`
 
 export const styleModule = (...styles: string[]) => `export default [${styles.join(', ')}]`
 

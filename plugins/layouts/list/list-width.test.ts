@@ -1,18 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { listWidth, placementFor, stepListWidth } from './outputs.ts'
-
-describe('選用的擺法', () => {
-  test.each([
-    ['auto', 820, 'list'],
-    ['auto', 819, 'picker'],
-    ['top', 1400, 'tabs'],
-    ['top', 400, 'tabs'],
-    ['left', 400, 'list'],
-    ['right', 400, 'list'],
-  ] as const)('輸出位置 %s 且面板寬 %i_使用 %s', (position, panelWidth, expected) => {
-    expect(placementFor(position, panelWidth)).toBe(expected)
-  })
-})
+import { listWidth, stepListWidth } from './list-width.ts'
 
 describe('清單寬度', () => {
   test.each([

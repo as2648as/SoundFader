@@ -10,19 +10,16 @@
     "aiMark": "none",
     "updateMode": "ask",
     "betaUpdates": false,
-    "layout": "soundfader.layouts/side",
+    "layout": "soundfader.layouts/list",
     "layoutOptions": {
       "com.example.gone/stage": {
         "size": 4
       },
-      "soundfader.layouts/side": {
-        "direction": "vertical"
+      "soundfader.layouts/list": {
+        "direction": "vertical",
+        "listWidth": 250
       }
     },
-    "pinnedLayouts": [
-      "soundfader.layouts/single",
-      "soundfader.layouts/side"
-    ],
     "widgets": {
       "soundfader.mixer/summary": true
     },

@@ -2,7 +2,7 @@
 
 mod old;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
@@ -14,6 +14,7 @@ use crate::ApiError;
 use crate::module::Declared;
 use crate::update::UpdateMode;
 
+pub use old::show_opened;
 pub(crate) use old::upgrade;
 
 macro_rules! choices {
@@ -43,9 +44,7 @@ choices! {
     AccessLevel { Off, View, Control, Ask }
 }
 
-const SINGLE_LAYOUT: &str = "soundfader.layouts/single";
-const FILL_LAYOUT: &str = "soundfader.layouts/fill";
-const MAX_PINNED: usize = 64;
+const LIST_LAYOUT: &str = "soundfader.layouts/list";
 
 const INSIDE_STYLE: &str = "soundfader.styles/inside";
 
@@ -78,8 +77,6 @@ pub struct Settings {
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
     pub layout: String,
     pub layout_options: Options,
-    /// 釘選在工具列、一按就切換的排法
-    pub pinned_layouts: Vec<String>,
     /// 狀態列的小工具要不要顯示；沒有選過的都顯示
     pub widgets: BTreeMap<String, bool>,
     pub widget_options: Options,
@@ -142,9 +139,8 @@ impl Default for Settings {
             ai_mark: AiMark::Flash,
             update_mode: UpdateMode::Ask,
             beta_updates: false,
-            layout: SINGLE_LAYOUT.to_owned(),
+            layout: LIST_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
-            pinned_layouts: vec![SINGLE_LAYOUT.to_owned(), FILL_LAYOUT.to_owned()],
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
             background: Background::default(),
@@ -265,7 +261,6 @@ impl Settings {
         if settings.widgets.len() > MAX_WIDGETS {
             return Err(ApiError::invalid("小工具太多"));
         }
-        check_pinned(&self.pinned_layouts, &settings.pinned_layouts)?;
         Ok(settings)
     }
 
@@ -337,24 +332,6 @@ fn check_options(name: &str, before: &Options, after: &Options) -> Result<(), Ap
     }
     if json!(after).to_string().len() > MAX_OPTIONS {
         return Err(ApiError::invalid(format!("{name}的選項太多")));
-    }
-    Ok(())
-}
-
-/// 釘選的排法可能停用或來自別的版本，所以只檢查新加入的寫法。
-fn check_pinned(before: &[String], pinned: &[String]) -> Result<(), ApiError> {
-    if before == pinned {
-        return Ok(());
-    }
-    let distinct: BTreeSet<&String> = pinned.iter().collect();
-    if distinct.len() != pinned.len() || pinned.len() > MAX_PINNED {
-        return Err(ApiError::invalid("釘選的排法重複或太多"));
-    }
-    if !pinned
-        .iter()
-        .all(|id| before.contains(id) || is_item_id(id))
-    {
-        return Err(ApiError::invalid("排法要寫成 插件識別碼/代號"));
     }
     Ok(())
 }

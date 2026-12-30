@@ -2,41 +2,59 @@
 <script lang="ts">
   import { tick, untrack, type Snippet } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import type { Fader, LayoutPlugin } from '../layout-plugins/api.ts'
+  import type { Fader, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
   import { runLook, textOf, type ContentOf } from '../layout/arranging.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
+  import type { StripSize } from '../layout/group-size.ts'
+  import { titleColumnWidth } from '../layout/titles.ts'
   import { shapeOf } from './fader/channel.ts'
+  import { styleWith } from './fader/fallback.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'
   import { GroupDrag } from './edit/group-drag.svelte.ts'
   import HiddenGroup from './edit/HiddenGroup.svelte'
   import GroupTitle from './GroupTitle.svelte'
   import OutputGroup from './OutputGroup.svelte'
-  import { cardKeys, OverviewLayout } from './overview-layout.svelte.ts'
+  import { OverviewLayout } from './overview-layout.svelte.ts'
   import { alignVariables, fadeEdges } from './panel-layout.ts'
+  import { textWidth } from './text-width.ts'
 
   interface Props {
     panel: Panel
     layout: LayoutPlugin
+    /** 已經補上預設值的選項。 */
+    options: Record<string, OptionValue>
+    /** 要排哪些輸出。 */
+    groups: readonly GroupView[]
     events: ChannelEvents
     /** 開啟輸出的一個選項的清單。 */
     onmenu: (groupId: string, x: number, y: number, option: string) => void
     /** 這種排法第一次排不出來，已經改用備援。 */
     onproblem: (layout: LayoutPlugin) => void
     /** 自訂按鈕區；排法宣告要自己放時才畫在這裡。 */
-    pads: Snippet
+    pads?: Snippet
+    /**
+     * 有寫時是自己畫的排法裡的零件：標題的箭頭改成「收起」，推桿由那種排法決定要不要顯示，
+     * 所以不挑選推桿，也不接收排法的動作。
+     */
+    onclose?: (groupId: string) => void
   }
 
-  let { panel, layout: plugin, events, onmenu, onproblem, pads }: Props = $props()
+  let { panel, layout: plugin, options, groups, events, onmenu, onproblem, pads, onclose }: Props = $props()
 
   /** 操作推桿時，每隔這麼久看一次停下來了沒有。 */
   const STILL_MS = 300
   /** 按鈕區再窄，8 欄的按鈕就看不清楚。 */
   const PADS_WIDTH = 300
+  /** 標題除了名稱：箭頭與推桿數量、間距，以及每個標籤或選項的圖示。 */
+  const TITLE = { others: 52, option: 30 }
+  /** 編輯版面時，橫向的每一列前面多了把手。 */
+  const GRIP = 18
+  /** 量文字的誤差，避免只差 1px 就被當成放不下。 */
+  const SPARE = 3
 
   const { editor } = $derived(panel)
   const settings = $derived(panel.settings)
-  const options = $derived(panel.layoutOptions)
   const look = $derived.by(() => {
     const { look, problem } = runLook(plugin, options)
     if (problem) console.warn(`排法 ${plugin.id} 沒有決定推桿怎麼畫`, problem)
@@ -59,7 +77,7 @@
       form: look.form,
       shared: panel.layoutShared,
       contentOf,
-      groups: panel.groups.map((group) => ({
+      groups: groups.map((group) => ({
         id: group.id,
         hidden: group.hidden,
         folded: group.folded,
@@ -74,7 +92,9 @@
     }),
     {
       problem: (failed) => onproblem(failed),
-      picked: (picked) => (panel.picked = picked),
+      picked: (picked) => {
+        if (!onclose) panel.picked = picked
+      },
     },
   )
   /** 編輯時可以用的動作；排法標示不能移動與縮放時，其他的仍可使用。 */
@@ -88,12 +108,34 @@
     settle: () => layout.update(cards, true),
   })
 
+  const pickedOf = (id: string) => (onclose ? undefined : panel.picked[id])
+
+  /** 橫向的名稱欄每一列都一樣寬，依最長的名稱；算法和 panel-layout.ts 量到之後相同。 */
+  const titleWidth = $derived.by(() => {
+    const titled = groups.flatMap((group) => {
+      const { shown, masterOnly } = splitFaders(group, pickedOf(group.id))
+      return masterOnly ? [] : shown
+    })
+    const sizes = titled.map(({ title, titleStyle, isMaster }) => ({
+      hasIcon: titleStyle !== 'text',
+      textWidth: titleStyle === 'icon' ? 0 : textWidth(title, isMaster ? 700 : 600),
+    }))
+    return titleColumnWidth(sizes, false) + SPARE
+  })
+
   const contentOf: ContentOf = (id, picked, folded) => {
-    const { channels } = panel.groups.find((group) => group.id === id)!
+    const { channels, shortName, badges, titleOptions } = groups.find((group) => group.id === id)!
     const { shown, masterOnly } = splitFaders({ folded, channels }, picked)
+    const grip = editor.active && !masterOnly ? GRIP : 0
+    const sizeOf = (channel: (typeof shown)[number]): StripSize => (situation) => {
+      const shape = { ...situation, titleWidth: situation.horizontal ? titleWidth : 0, soloSpace: settings.soloButton }
+      const { min, natural } = styleWith(channel.style, 'full').full.size(shapeOf(channel, shape))
+      return situation.horizontal ? { min, natural: [natural[0] + grip, natural[1]] } : { min, natural }
+    }
     return {
       masterOnly,
-      strips: shown.map((channel) => (situation) => channel.style.size(shapeOf(channel, situation))),
+      strips: shown.map(sizeOf),
+      titleWidth: TITLE.others + textWidth(shortName, 700) + TITLE.option * (badges.length + titleOptions.length),
       fixed: { vertical: fixed.strips, horizontal: fixed.rows },
     }
   }
@@ -108,8 +150,6 @@
       events.hold(id, isHeld)
     },
   })
-  /** 副本只能操作總輸出，換順序與編輯都在群組本身。 */
-  const copyEvents: ChannelEvents = $derived({ ...channelEvents, edit: undefined })
   /** 正在拖曳、輸入數值，或滑鼠停在推桿上。 */
   const isOperating = () =>
     held.size > 0 ||
@@ -118,16 +158,7 @@
     editor.order !== null ||
     cards.querySelector('.slot:hover, .slot input:focus') !== null
 
-  /** 畫面上的卡片。副本放在群組前面，兩張一起按 Tab 才會接續。 */
-  const shownCards = $derived(
-    panel.groups.flatMap((group) => {
-      const { main, copy } = cardKeys(group.id, group.folded ? {} : layout.copies)
-      const card = { key: main, group, isCopy: false }
-      return copy === null ? [card] : [{ key: copy, group, isCopy: true }, card]
-    }),
-  )
-
-  const faders = $derived(panel.groups.flatMap(fadersOf))
+  const faders = $derived(groups.flatMap(fadersOf))
   /** 轉成文字比較，音量改變時不變。 */
   const states = $derived(JSON.stringify(faders))
   /** 排法看到的推桿狀態。操作推桿時先不更新，避免操作到一半推桿跑掉；停下後才跟上。 */
@@ -152,14 +183,14 @@
   /** 推桿高度以外的選項。 */
   const moving = $derived((plugin.options ?? []).filter((option) => !('measure' in option)).map(({ id }) => options[id]))
   /** 排法自己放按鈕區時，有沒有東西要放。 */
-  const hasPads = $derived(plugin.pads === 'own' && (panel.pads.length > 0 || editor.active))
+  const hasPads = $derived(pads !== undefined && plugin.pads === 'own' && (panel.pads.length > 0 || editor.active))
   /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗與推桿高度時不播。 */
   const arrangement = $derived(
     JSON.stringify([
       plugin.id,
       moving,
       panel.layoutShared,
-      panel.groups.map(({ id, folded, foldable, hidden, layoutData }) => [id, folded, foldable, hidden, layoutData]),
+      groups.map(({ id, folded, foldable, hidden, layoutData }) => [id, folded, foldable, hidden, layoutData]),
     ]),
   )
   /** 其他會影響排列的內容。轉成文字比較，音量改變時就不會重新排列。 */
@@ -169,8 +200,9 @@
       hasPads,
       settings.soloButton,
       editor.active,
-      panel.groups.map((group) => [
-        group.name,
+      groups.map((group) => [
+        group.shortName,
+        group.badges.length,
         group.titleOptions,
         steadyFaders(group),
         group.channels.map(({ title, titleStyle, missing, style, styleOptions }) => [
@@ -185,7 +217,7 @@
   )
 
   function update(animated: boolean) {
-    layout.update(cards, animated, drag.active?.card)
+    layout.update(cards, animated, drag.active?.kind === 'move' ? drag.active.id : undefined)
     drag.follow()
     fadeEdges(cards.parentElement!)
   }
@@ -238,17 +270,17 @@
     edit.move === 'order' ? t('moveGroup') : edit.move === 'free' ? t(edit.resize ? 'placeAndResizeGroup' : 'placeGroup') : null,
   )
 
-  /** 依排法支援的動作，決定標題可以做什麼。副本的位置跟著順序，所以只能換順序。 */
-  const titleEdit = ({ id, hidden }: GroupView, isVertical: boolean, isCopy: boolean) =>
+  /** 依排法支援的動作，決定標題可以做什麼。 */
+  const titleEdit = ({ id, hidden }: GroupView, isVertical: boolean) =>
     hidden
       ? undefined
       : {
-          move: moveHint === null || (isCopy && edit.move !== 'order') ? undefined : {
+          move: moveHint === null ? undefined : {
             hint: moveHint,
             grab: (event: PointerEvent) => drag.grab(id, 'move', event),
             onkeydown: (event: KeyboardEvent) => drag.onkeydown(id, event),
           },
-          direction: edit.direction && !isCopy
+          direction: edit.direction
             ? {
                 current: isVertical ? ('vertical' as const) : ('horizontal' as const),
                 turn: () => drag.run({ kind: 'direction', id, direction: isVertical ? 'horizontal' : 'vertical' }),
@@ -258,6 +290,7 @@
 
   // 選單與排法面板在別的地方，由面板轉過來
   $effect(() => {
+    if (onclose) return
     panel.actOnLayout = drag.run
     return () => (panel.actOnLayout = null)
   })
@@ -310,33 +343,30 @@
       {textOf(text, locale.current)}
     </p>
   {/if}
-  {#each shownCards as { key, group, isCopy } (key)}
-    {const folded = $derived(isCopy || group.folded)}
-    {const { shown, concealed, masterOnly } = $derived(
-      splitFaders({ folded, channels: group.channels }, isCopy ? undefined : panel.picked[group.id]),
-    )}
-    {const form = $derived((isCopy ? layout.copies : layout.forms)[group.id] ?? look.form)}
-    {const zone = $derived(layout.sections.findIndex(({ cards }) => cards.includes(key)))}
+  {#each groups as group (group.id)}
+    {const { id, folded } = $derived(group)}
+    {const { shown, concealed, masterOnly } = $derived(splitFaders(group, pickedOf(id)))}
+    {const form = $derived(layout.forms[id] ?? look.form)}
+    {const zone = $derived(layout.sections.findIndex(({ cards }) => cards.includes(id)))}
     <section
-      class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.card === key }]}
-      data-card={key}
-      data-group={isCopy ? undefined : group.id}
-      data-copy={isCopy ? group.id : undefined}
+      class={['card', form, { hidden: group.hidden, dragging: drag.active?.kind === 'move' && drag.active.id === id }]}
+      data-card={id}
+      data-group={id}
       data-form={form}
       data-folded={folded ? '' : undefined}
-      aria-label={isCopy ? t('openedCopy', { name: group.name }) : group.name}
+      aria-label={group.name}
       aria-describedby={zone < 0 ? undefined : `${uid}-${zone}`}
-      {@attach (card) => events.move!.target(card, () => group.id)}
+      {@attach (card) => events.move!.target(card, () => id)}
     >
       {#if group.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
       <GroupTitle
         {group}
         {concealed}
-        {folded}
         soloButton={settings.soloButton}
         onmenu={(...at) => onmenu(group.id, ...at)}
-        ontoggle={() => panel.toggleFolded(group.id)}
-        edit={editor.active ? titleEdit(group, form === 'strips', isCopy) : undefined}
+        ontoggle={() => panel.toggleFolded(id)}
+        onclose={onclose && (() => onclose(id))}
+        edit={editor.active ? titleEdit(group, form === 'strips') : undefined}
       />
       <div class="faders">
         <OutputGroup
@@ -344,13 +374,12 @@
           channels={shown}
           direction={form === 'strips' ? 'vertical' : 'horizontal'}
           look={settings}
-          events={isCopy ? copyEvents : channelEvents}
-          {isCopy}
+          events={channelEvents}
           place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
           fixed={form === 'strips' ? fixed.strips : fixed.rows}
         />
       </div>
-      {#if edit.resize && !group.hidden && !isCopy}
+      {#if edit.resize && !group.hidden}
         <span
           class="handle"
           data-resize
@@ -375,7 +404,7 @@
         bind:this={padsBox}
         {@attach watchPads}
       >
-        {@render pads()}
+        {@render pads?.()}
       </div>
     {/key}
   {/if}
@@ -456,16 +485,10 @@
     padding-bottom: 6px;
   }
 
-  /* 這一組目前展開在別的地方 */
-  .card[data-copy] {
-    border-color: color-mix(in srgb, var(--live) 60%, var(--line));
-    background: var(--raise);
-  }
-
   /* 直向：推桿跟著卡片拉高，通常至少 150px；排法給的高度較矮時才縮短 */
   .strips {
     --fader-flex: 1 1 150px;
-    --fader-min: 56px;
+    --fader-min: 110px;
   }
 
   .fixed-strips .strips {

@@ -34,9 +34,11 @@
         return mounted.act !== undefined
       }) ?? false
     }
+    panel.canActOnLayout = (key, id) => stage.attempt((mounted) => mounted.can?.(key, id) ?? true) ?? true
     panel.revealOnLayout = (id) => stage.attempt((mounted) => mounted.reveal?.(id) === true) ?? false
     return () => {
       panel.actOnLayout = null
+      panel.canActOnLayout = null
       panel.revealOnLayout = null
     }
   })

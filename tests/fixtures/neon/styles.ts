@@ -8,7 +8,10 @@ export default [
     id: 'neon',
     name: { en: 'Neon' },
     options: [{ id: 'breaks', name: { en: 'Breaks' }, type: 'switch', default: false }],
-    size: ({ horizontal }) => (horizontal ? { min: [200, 40], natural: [320, 40] } : { min: [70, 190], natural: [90, 240] }),
-    component: Neon,
+    solo: 'button',
+    full: {
+      size: ({ horizontal }) => (horizontal ? { min: [200, 40], natural: [320, 40] } : { min: [70, 190], natural: [90, 240] }),
+      component: Neon,
+    },
   },
 ] satisfies FaderStyle[]
