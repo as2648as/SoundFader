@@ -1,9 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 
-/** 選的樣式不能用時改用這個；和核心的預設值相同。 */
-export const DEFAULT_STYLE = 'soundfader.styles/inside'
-
 /** 決定每支推桿用哪一種樣式。不合格的樣式不再使用，重新載入插件後是新的物件，會再試一次。 */
 export class Styles {
   #available: () => readonly ReadyStyle[]
@@ -15,10 +12,10 @@ export class Styles {
     this.#fallback = fallback
   }
 
-  /** 依序找第一個可以用的；都不能用時改用預設的，再來是備用的。 */
-  pick(wanted: readonly (string | null)[]): ReadyStyle {
+  /** 依序找第一個可以用的；選的都不能用時一律用備用的，和排法相同。 */
+  pick(wanted: readonly string[]): ReadyStyle {
     const usable = this.#available().filter((style) => !this.#failed.has(style))
-    for (const id of [...wanted, DEFAULT_STYLE]) {
+    for (const id of wanted) {
       const found = usable.find((style) => style.id === id)
       if (found) return found
     }

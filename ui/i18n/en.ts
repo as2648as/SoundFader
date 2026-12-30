@@ -77,7 +77,7 @@ export const en: Messages = {
   vertical: 'Vertical',
   horizontal: 'Horizontal',
   layoutFailed: '“{name}” could not arrange this view, so a basic arrangement is shown instead. Your settings are kept.',
-  styleFailed: '“{name}” could not be shown correctly, so the default style is used instead. Your settings are kept.',
+  styleFailed: '“{name}” could not be shown correctly, so a basic style is used instead. Your settings are kept.',
   noLayouts: 'No layouts are available, so a basic arrangement is shown. You can turn on a plugin in Settings.',
   nameAndColor: 'Name and color',
   color: 'Color',

@@ -45,7 +45,7 @@ import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
-import { DEFAULT_STYLE, Styles } from './styles.svelte.ts'
+import { Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import type {
   ChannelView,
@@ -354,7 +354,7 @@ export class Panel {
   /** 一個插件提供的樣式；沒有啟用或還沒載入時是空的。 */
   stylesOf = (plugin: string) => this.#modules.items(plugin, 'styles')
 
-  /** 全部推桿目前的樣式；選的不能用時改用預設的，再來是備用的。設定維持原樣。 */
+  /** 全部推桿目前的樣式；選的不能用時用備用的，設定維持原樣。 */
   get style(): ReadyStyle {
     return this.#styleFor(null)
   }
@@ -404,7 +404,7 @@ export class Panel {
   /** 選的樣式還在載入，這時先不要顯示推桿。 */
   get stylePending(): boolean {
     return [...this.#ownStyles].some((own) => {
-      const wanted = [...this.#wantedStyles(own), DEFAULT_STYLE]
+      const wanted = this.#wantedStyles(own)
       const found = wanted.indexOf(this.#styleFor(own).id)
       return (found < 0 ? wanted : wanted.slice(0, found)).some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
     })
@@ -413,7 +413,10 @@ export class Panel {
   readonly styleEvents: StyleEvents = {
     // 全部推桿都不再用它，並提示一次
     failed: (style, reason) => {
-      if (this.#styles.fail(style, reason)) this.failedStyle = style
+      // 樣式可能在畫面更新到一半時發生錯誤，等這次更新結束才換，否則同一支推桿會畫兩次
+      queueMicrotask(() => {
+        if (this.#styles.fail(style, reason)) this.failedStyle = style
+      })
     },
   }
 
