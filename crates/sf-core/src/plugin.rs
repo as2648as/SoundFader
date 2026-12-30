@@ -88,13 +88,49 @@ pub(crate) struct Plugin {
 
 #[derive(Clone, Debug)]
 pub(crate) enum Outgoing {
-    /// 項目代號。值通常在送出時才從 `Item::pending` 取得，所以一定是最新的；
-    /// 後面接著指令時先固定下來，才不會被指令之後的設定取代
-    Set(Vec<(String, Option<Value>)>),
+    Set(Vec<Queued>),
     Run {
         command: String,
         pad: Option<Id>,
+        wait: Wait,
     },
+}
+
+/// 等著送出的項目。
+#[derive(Clone, Debug)]
+pub(crate) struct Queued {
+    pub id: String,
+    /// 通常在送出時才從 `Item::pending` 取得，所以一定是最新的；
+    /// 後面接著指令時先固定下來，才不會被指令之後的設定取代
+    pub value: Option<Value>,
+    pub wait: Wait,
+}
+
+/// 送出前要先存好第幾次的還原紀錄。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Wait {
+    /// 0 是不必等
+    pub save: u64,
+    /// 這一步剛排入，還不知道要不要等
+    pub is_new: bool,
+}
+
+impl Outgoing {
+    pub fn waits(&mut self) -> impl Iterator<Item = &mut Wait> {
+        let (queued, own) = match self {
+            Self::Set(queued) => (Some(queued), None),
+            Self::Run { wait, .. } => (None, Some(wait)),
+        };
+        let queued = queued.into_iter().flatten().map(|item| &mut item.wait);
+        queued.chain(own)
+    }
+}
+
+impl Wait {
+    const NEW: Self = Self {
+        save: 0,
+        is_new: true,
+    };
 }
 
 #[derive(Clone, Debug)]
@@ -226,23 +262,61 @@ impl Plugin {
 
     /// 排在已經排入的指令之後；同一段內只排一次。
     pub fn enqueue(&mut self, id: &str) {
-        if let Some(Outgoing::Set(ids)) = self.queue.back_mut() {
-            if !ids.iter().any(|(queued, _)| queued == id) {
-                ids.push((id.to_owned(), None));
-            }
-        } else {
-            self.queue
-                .push_back(Outgoing::Set(vec![(id.to_owned(), None)]));
+        let queued = Queued {
+            id: id.to_owned(),
+            value: None,
+            wait: Wait::NEW,
+        };
+        let Some(Outgoing::Set(items)) = self.queue.back_mut() else {
+            self.queue.push_back(Outgoing::Set(vec![queued]));
+            return;
+        };
+        // 先前要等的仍然要等
+        match items.iter_mut().find(|item| item.id == id) {
+            Some(item) => item.wait.is_new = true,
+            None => items.push(queued),
         }
     }
 
     pub fn enqueue_command(&mut self, command: String, pad: Option<Id>) {
-        if let Some(Outgoing::Set(ids)) = self.queue.back_mut() {
-            for (id, value) in ids {
+        if let Some(Outgoing::Set(queued)) = self.queue.back_mut() {
+            for Queued { id, value, .. } in queued {
                 let pending = self.items.get(id).and_then(|item| item.pending.as_ref());
                 *value = pending.map(|pending| pending.value.clone());
             }
         }
-        self.queue.push_back(Outgoing::Run { command, pad });
+        self.queue.push_back(Outgoing::Run {
+            command,
+            pad,
+            wait: Wait::NEW,
+        });
+    }
+
+    /// 取出下一段可以送出的；`stored` 是已經存好第幾次的還原紀錄。
+    ///
+    /// 同一段裡不必等的先送，要等的留在原位。指令前後的順序不能改變，所以前面還在等時，後面的都不送。
+    pub fn take_ready(&mut self, stored: u64) -> Option<Outgoing> {
+        match self.queue.front_mut()? {
+            Outgoing::Set(queued) => {
+                let ready: Vec<Queued> = queued
+                    .extract_if(.., |item| item.wait.save <= stored)
+                    .collect();
+                if queued.is_empty() {
+                    self.queue.pop_front();
+                } else if ready.is_empty() {
+                    return None;
+                }
+                Some(Outgoing::Set(ready))
+            }
+            Outgoing::Run { wait, .. } if wait.save > stored => None,
+            Outgoing::Run { .. } => self.queue.pop_front(),
+        }
+    }
+
+    pub fn is_waiting_for_save(&self, stored: u64) -> bool {
+        self.queue.iter().any(|outgoing| match outgoing {
+            Outgoing::Set(queued) => queued.iter().any(|item| item.wait.save > stored),
+            Outgoing::Run { wait, .. } => wait.save > stored,
+        })
     }
 }

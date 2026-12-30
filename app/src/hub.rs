@@ -707,9 +707,10 @@ impl Worker {
                         port.notify(method, params);
                     }
                 }
-                Output::SaveNow(session) => {
+                Output::SaveNow { number, session } => {
                     self.session = *session;
                     self.save_session();
+                    queue.extend(self.api.saved(number, self.time()));
                 }
                 Output::Save(file) => {
                     if file == File::Settings {

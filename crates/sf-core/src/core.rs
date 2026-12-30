@@ -11,7 +11,7 @@ use crate::catalog::{Lacking, Resolving};
 use crate::layout::{FaderLayout, Id, Layout, Level, Origin};
 use crate::level::same_value;
 use crate::pad::{Change, Prop, PropKind, Shift};
-use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin};
+use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin, Queued};
 use crate::receipt::{Receipt, Unapplied};
 use crate::revert::Unproven;
 
@@ -23,8 +23,12 @@ pub(crate) const SETTLE_OPTION_MS: u64 = 3_000;
 /// 要做的事，必須依序執行。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
-    /// **寫入完成後才能處理後面的項目**。異常結束時靠它還原
-    Save(Session),
+    /// 馬上存檔，存好後呼叫 [`Core::saved`]；靠它還原的調整會等到那時才送出，其他的不必等
+    Save {
+        /// 第幾次；較新的內容已經包含較舊的，只存最新的即可
+        number: u64,
+        session: Session,
+    },
     /// 版面有變，稍後存檔即可
     LayoutChanged,
     List {
@@ -241,7 +245,13 @@ pub struct Core {
     pub(crate) meters: BTreeSet<Key>,
     pub(crate) resolving: BTreeMap<u64, Resolving>,
     pub(crate) probes: BTreeMap<u64, Vec<ProbeResult>>,
+    /// 最後一次要求存檔的內容
     saved: Session,
+    /// 要求存檔幾次
+    last_save: u64,
+    /// 已經存好第幾次
+    stored: u64,
+    needs_save: bool,
     last_number: u64,
     pub(crate) effects: Vec<Effect>,
 }
@@ -321,15 +331,47 @@ impl Core {
         self.refresh();
         self.report_settled();
         let session = self.session();
-        if session != self.saved {
+        let is_saving = mem::take(&mut self.needs_save) || session != self.saved;
+        if is_saving {
+            self.last_save += 1;
             self.saved.clone_from(&session);
-            self.effects.push(Effect::Save(session));
+            self.effects.push(Effect::Save {
+                number: self.last_save,
+                session,
+            });
         }
+        self.mark_waiting(is_saving);
         self.send();
         if mem::take(&mut self.layout_changed) {
             self.effects.push(Effect::LayoutChanged);
         }
         mem::take(&mut self.effects)
+    }
+
+    /// 還原紀錄已經存好第 `number` 次，等它的調整可以送出了。
+    pub fn saved(&mut self, number: u64) {
+        self.stored = self.stored.max(number);
+    }
+
+    /// 這一步的調整還要靠核心以外的紀錄才能復原：即使自己的還原紀錄沒有變，也要先存檔再送出。
+    pub fn save_first(&mut self) {
+        self.needs_save = true;
+    }
+
+    /// 有調整在等還原紀錄存好。
+    pub fn is_waiting_for_save(&self, plugin: &str) -> bool {
+        let plugin = self.plugins.get(plugin);
+        plugin.is_some_and(|plugin| plugin.is_waiting_for_save(self.stored))
+    }
+
+    /// 這一步要存檔時，剛排入的調整都要等它；沒有要存的，需要的還原紀錄先前就存過了。
+    fn mark_waiting(&mut self, is_saving: bool) {
+        let queues = self.plugins.values_mut().flat_map(|it| &mut it.queue);
+        for wait in queues.flat_map(Outgoing::waits) {
+            if mem::take(&mut wait.is_new) && is_saving {
+                wait.save = self.last_save;
+            }
+        }
     }
 
     /// 重算所有項目，把有變的排入送出。
@@ -627,21 +669,21 @@ impl Core {
                 continue;
             }
             while plugin.in_flight.is_none() {
-                let Some(outgoing) = plugin.queue.pop_front() else {
+                let Some(outgoing) = plugin.take_ready(self.stored) else {
                     break;
                 };
                 let batch = self.number();
                 match outgoing {
-                    Outgoing::Set(ids) => {
-                        let mut items = Vec::with_capacity(ids.len());
-                        for (id, fixed) in ids {
+                    Outgoing::Set(queued) => {
+                        let mut items = Vec::with_capacity(queued.len());
+                        for Queued { id, value, .. } in queued {
                             let Some(item) = plugin.items.get_mut(&id) else {
                                 continue;
                             };
                             let Some(pending) = &mut item.pending else {
                                 continue;
                             };
-                            let value = fixed.unwrap_or_else(|| pending.value.clone());
+                            let value = value.unwrap_or_else(|| pending.value.clone());
                             if same_value(&value, &pending.value) {
                                 pending.batch = Some(batch);
                             }
@@ -670,7 +712,7 @@ impl Core {
                             request: Set { items },
                         });
                     }
-                    Outgoing::Run { command, pad } => {
+                    Outgoing::Run { command, pad, .. } => {
                         plugin.in_flight = Some(InFlight {
                             batch,
                             command: Some((Key::new(name, &command), pad)),

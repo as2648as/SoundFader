@@ -31,6 +31,9 @@ pub struct Rig {
     /// 要主程式做的更新工作；由測試回報結果
     pub updates: Vec<UpdateAction>,
     pub session: SessionFile,
+    /// 存檔停住，只留最新的一次
+    pub is_disk_paused: bool,
+    unsaved: Option<(u64, SessionFile)>,
     /// 每次送出設定時，已經存檔的復原資料筆數
     pub undo_before_set: Vec<usize>,
     last_request: u64,
@@ -92,6 +95,8 @@ impl Rig {
             asked: Vec::new(),
             updates: Vec::new(),
             session,
+            is_disk_paused: false,
+            unsaved: None,
             undo_before_set: Vec::new(),
             last_request: 0,
             queue: VecDeque::new(),
@@ -177,7 +182,11 @@ impl Rig {
                     method,
                     params,
                 } => self.notes.push((connection, method, params)),
-                Output::SaveNow(session) => self.session = *session,
+                Output::SaveNow { number, session } => {
+                    self.unsaved = Some((number, *session));
+                    let outputs = self.store();
+                    self.queue.extend(outputs);
+                }
                 Output::Save(_) => {}
                 Output::App { ticket, action } => self.app.push((ticket, action)),
                 Output::Update(action) => self.updates.push(action),
@@ -225,6 +234,24 @@ impl Rig {
             }
         }
         self.performing = false;
+    }
+
+    fn store(&mut self) -> Vec<Output> {
+        if self.is_disk_paused {
+            return Vec::new();
+        }
+        let Some((number, session)) = self.unsaved.take() else {
+            return Vec::new();
+        };
+        self.session = session;
+        self.api.saved(number, self.time)
+    }
+
+    /// 停住的存檔恢復正常。
+    pub fn resume_disk(&mut self) {
+        self.is_disk_paused = false;
+        let outputs = self.store();
+        self.perform(outputs);
     }
 
     /// 送出操作；結果要稍後才有時是 `None`。

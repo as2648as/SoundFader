@@ -247,6 +247,36 @@ fn 獨奏與按鈕交錯時異常結束_重新開啟並關閉按鈕後恢復原�
 }
 
 #[test]
+fn 存檔時快時慢又異常結束_重新開啟並關閉按鈕後恢復原狀() {
+    for seed in 1..=SEEDS {
+        let mut random = Random(seed);
+        let mut scene = scene(&mut random);
+        let original = values(&scene.desk);
+        for _ in 0..random.below(40) {
+            let desk = &mut scene.desk;
+            match random.below(10) {
+                0..=2 => press(desk, random.pick(&scene.pads)),
+                3 => desk.release(random.pick(&scene.pads)),
+                4 | 5 => desk.solo(random.pick(&scene.faders), random.chance()),
+                6 => desk.is_disk_paused = true,
+                7 if random.chance() => desk.resume_disk(),
+                7 => desk.save_one(),
+                // 軟體也可能回覆得很慢
+                8 => desk.pause(MIXER),
+                _ => desk.resume(MIXER),
+            }
+        }
+        // 還沒寫好的紀錄不見了，只剩已經存好的
+        scene.desk = scene.desk.reopen();
+        scene.desk.software.get_mut(MIXER).unwrap().paused = false;
+        scene.desk.connect(MIXER);
+        scene.desk.connect(APPS);
+        release_all(&mut scene);
+        assert_same(&scene.desk, &original, seed);
+    }
+}
+
+#[test]
 fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
     for seed in 1..=SEEDS {
         let mut random = Random(seed);

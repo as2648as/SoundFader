@@ -95,8 +95,12 @@ pub enum Output {
         method: &'static str,
         params: Json,
     },
-    /// **寫入完成後才能處理後面的項目**
-    SaveNow(Box<SessionFile>),
+    /// 馬上存檔，存好後呼叫 [`Api::saved`]；靠它還原的調整會等到那時才送出，其他的不必等
+    SaveNow {
+        /// 第幾次；較新的內容已經包含較舊的，只存最新的即可
+        number: u64,
+        session: Box<SessionFile>,
+    },
     /// 有變更，稍後用 [`Api`] 對應的方法取得內容再存檔即可
     Save(File),
     /// 回覆用 [`Api::plugin`] 交回來
@@ -306,6 +310,8 @@ pub struct Api {
     snapshot: Snapshot,
     rev: u64,
     session: Session,
+    /// `session` 是第幾次要求存檔的
+    session_number: u64,
     settings_changed: bool,
     updates: Updates,
     last_number: u64,
@@ -388,6 +394,7 @@ impl Api {
             snapshot: Snapshot::default(),
             rev: 0,
             session,
+            session_number: 0,
             settings_changed: false,
             updates: Updates::new(files.settings.updates),
             outputs: Vec::new(),
@@ -678,6 +685,17 @@ impl Api {
     pub fn report_damaged(&mut self, file: &str, restored: bool, time: Time) -> Vec<Output> {
         self.post_damaged(file, restored, time);
         self.flush(time)
+    }
+
+    /// [`Output::SaveNow`] 已經寫好第 `number` 次，或存不進去而不再等。
+    pub fn saved(&mut self, number: u64, time: Time) -> Vec<Output> {
+        self.state.core.saved(number);
+        self.flush(time)
+    }
+
+    /// 有調整在等還原紀錄存好，還沒送給插件。
+    pub fn is_waiting_for_save(&self, plugin: &str) -> bool {
+        self.state.core.is_waiting_for_save(plugin)
     }
 
     /// 有檔案存不進去時是設定資料夾，全部存好後是 `None`。
@@ -1158,12 +1176,15 @@ impl Api {
     }
 
     fn flush_effects(&mut self, time: Time) {
-        let effects = self.state.core.take_effects();
-        self.save_undo();
-        for effect in effects {
+        if std::mem::take(&mut self.undo_changed) {
+            self.state.core.save_first();
+        }
+        for effect in self.state.core.take_effects() {
             let (plugin, request) = match effect {
-                Effect::Save(session) => {
-                    self.save_session(session);
+                Effect::Save { number, session } => {
+                    self.session = session;
+                    self.session_number = number;
+                    self.save_session();
                     continue;
                 }
                 Effect::LayoutChanged => {
@@ -1194,29 +1215,22 @@ impl Api {
             };
             self.outputs.push(Output::Plugin { plugin, request });
         }
-        // 插件確認復原後，紀錄才會改變
-        self.save_undo();
-    }
-
-    fn save_undo(&mut self) {
+        // 插件確認復原後，紀錄才會改變；沒有調整要等它
         if std::mem::take(&mut self.undo_changed) {
-            let session = self.session.clone();
-            self.save_session(session);
+            self.save_session();
         }
     }
 
-    fn save_session(&mut self, session: Session) {
-        self.session = session;
-        self.outputs.push(Output::SaveNow(Box::new(SessionFile {
-            version: FILE_VERSION,
-            core: self.session.clone(),
-            undo: self
-                .undos
-                .iter()
-                .filter(|undo| undo.message.is_some())
-                .cloned()
-                .collect(),
-        })));
+    fn save_session(&mut self) {
+        let undecided = self.undos.iter().filter(|undo| undo.message.is_some());
+        self.outputs.push(Output::SaveNow {
+            number: self.session_number,
+            session: Box::new(SessionFile {
+                version: FILE_VERSION,
+                core: self.session.clone(),
+                undo: undecided.cloned().collect(),
+            }),
+        });
     }
 
     /// 重算快照，並把有變的部分送給訂閱者。

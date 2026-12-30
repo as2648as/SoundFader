@@ -3,7 +3,7 @@
 // 協定之後還會加欄位，先寫 `..default()`，到時測試才不必一起改
 #![allow(clippy::needless_update)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sf_core::{
     Action, By, Core, Effect, Event, Id, Key, Layout, Mode, NewFader, Origin, Pad, PadStyle, Phase,
@@ -69,6 +69,9 @@ pub struct Desk {
     pub events: Vec<Event>,
     /// 每次送出設定時，已經存檔的還原資料
     pub saved_before_set: Vec<Session>,
+    /// 存檔停住，要求先留著
+    pub is_disk_paused: bool,
+    unsaved: VecDeque<(u64, Session)>,
 }
 
 impl Desk {
@@ -87,6 +90,8 @@ impl Desk {
             session,
             events: Vec::new(),
             saved_before_set: Vec::new(),
+            is_disk_paused: false,
+            unsaved: VecDeque::new(),
         }
     }
 
@@ -145,8 +150,11 @@ impl Desk {
 
     fn perform(&mut self, effect: Effect) {
         let plugin = match &effect {
-            Effect::Save(session) => {
-                self.session = session.clone();
+            Effect::Save { number, session } => {
+                self.unsaved.push_back((*number, session.clone()));
+                if !self.is_disk_paused {
+                    self.store(usize::MAX);
+                }
                 return;
             }
             Effect::LayoutChanged => return,
@@ -171,6 +179,27 @@ impl Desk {
         for event in software.answer(effect) {
             self.core.plugin_event(&plugin, event, self.now);
         }
+    }
+
+    fn store(&mut self, count: usize) {
+        let count = count.min(self.unsaved.len());
+        for (number, session) in self.unsaved.drain(..count) {
+            self.session = session;
+            self.core.saved(number);
+        }
+    }
+
+    /// 停住的存檔寫好最早的一次。
+    pub fn save_one(&mut self) {
+        self.store(1);
+        self.run();
+    }
+
+    /// 停住的存檔恢復正常。
+    pub fn resume_disk(&mut self) {
+        self.is_disk_paused = false;
+        self.store(usize::MAX);
+        self.run();
     }
 
     pub fn pause(&mut self, plugin: &str) {
@@ -472,7 +501,7 @@ impl Software {
                     result: Ok(()),
                 }]
             }
-            Effect::Save(_) | Effect::LayoutChanged | Effect::Event(_) => Vec::new(),
+            Effect::Save { .. } | Effect::LayoutChanged | Effect::Event(_) => Vec::new(),
         }
     }
 

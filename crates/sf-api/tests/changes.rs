@@ -246,6 +246,27 @@ fn 套用AI改動_先存復原資料再送出且重新開啟後仍可復原() {
 }
 
 #[test]
+fn 復原資料還沒存好_AI改動先不送出_使用者的調整不必等() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let mic = rig.add("mic", "main");
+    let ai = rig.ai();
+    rig.is_disk_paused = true;
+    let op = json!({ "method": "fader.set", "params": { "id": music, "db": -20 } });
+    let update = json!({ "method": "fader.update", "params": { "id": music, "name": "音樂" } });
+    accept(&mut rig, ai, json!({ "ops": [op, update] }));
+    rig.run("fader.set", json!({ "id": mic, "db": -30 }));
+    let value = |rig: &Rig, id: &str| rig.software[MIXER].values[id].clone();
+    assert_eq!(value(&rig, "music>main.left"), core::db(-6.0));
+    assert_eq!(value(&rig, "mic>main.left"), core::db(-30.0));
+
+    rig.resume_disk();
+    assert_eq!(rig.session.undo.len(), 1);
+    assert_eq!(value(&rig, "music>main.left"), core::db(-20.0));
+}
+
+#[test]
 fn AI新建的路由_使用者同意後AI仍不能解除靜音() {
     let mut rig = Rig::new();
     rig.start(MIXER);
