@@ -1,7 +1,7 @@
 //! 把控制接口、插件管理員與存檔接起來。
 //!
 //! 所有事情都在同一個 task 依序處理：先執行完一次操作的所有 [`Output`]，才處理下一件事。
-//! 需要等待的工作 (插件的回覆、停止插件) 放在其他 task，完成後再把結果送回來。
+//! 需要等待的工作 (插件的回覆、停止插件、存檔) 放在別的地方，完成後再把結果送回來。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::future::{Future, poll_fn};
@@ -30,7 +30,8 @@ use crate::modules::Modules;
 use crate::pick::Picker;
 use crate::pipe;
 use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
-use crate::storage::{SavedViews, Storage, VERSION, WindowPlace};
+use crate::saver::{Saved, Saver};
+use crate::storage::{Content, SavedViews, Storage, VERSION, WindowPlace};
 use crate::texts;
 use crate::update::Updater;
 use crate::{backdrop, external};
@@ -45,6 +46,8 @@ const METER_INTERVAL: Duration = Duration::from_millis(33);
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// 結束或停用插件前，最多等多久讓送出的設定與操作得到結果。
 const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
+/// 結束程式時，從開始結束起最多等多久讓檔案寫完。
+const SAVE_LIMIT: Duration = Duration::from_secs(5);
 /// 列完路由後，隔多久再查一次沒有接通的部分，並確認裝置還在。
 ///
 /// 裝置剛離線或剛上線時，軟體的回覆可能和「沒有接通」相同，插件也要幾秒才會發現裝置變了。
@@ -104,6 +107,7 @@ enum Input {
     /// 檔案已經刪除
     Removed(u64, String, io::Result<()>),
     Update(UpdateEvent),
+    Saved(Saved),
     PageFailed(bool, oneshot::Sender<bool>),
     PageAnswered,
     PageStuck,
@@ -240,13 +244,16 @@ struct Stopping {
     ticket: u64,
     /// 停止後刪除檔案
     removes: bool,
-    deadline: Instant,
+    /// 還在等還原紀錄存好時是 `None`，那時設定還沒送出
+    deadline: Option<Instant>,
 }
 
 struct Worker {
     api: Api,
-    storage: Storage,
+    saver: Saver,
     session: SessionFile,
+    /// `session` 是第幾次的還原紀錄
+    session_number: u64,
     /// 和 `session` 存在同一個檔案
     listed: Progress,
     recheck: Duration,
@@ -270,13 +277,16 @@ struct Worker {
     picker: Arc<dyn Picker>,
     updater: Option<Arc<dyn Updater>>,
     data: PathBuf,
+    /// 改變後還沒交給存檔流程的檔案
     unsaved: Vec<File>,
-    /// 上次存檔失敗的原因；全部存好後是 `None`
+    /// 存檔失敗的原因；全部存好後是 `None`
     save_error: Option<String>,
     settings: watch::Sender<Settings>,
     window: Option<WindowPlace>,
     save_at: Option<Instant>,
     stopping: Vec<Stopping>,
+    /// 結束期間又要求結束的，要一起等到完成
+    quitting: Vec<oneshot::Sender<bool>>,
     log: Arc<PluginLog>,
     started: Instant,
     frame: Vec<u8>,
@@ -298,7 +308,7 @@ impl Worker {
     fn new(mut config: Config, inputs: mpsc::UnboundedSender<Input>) -> io::Result<Self> {
         let started = Instant::now();
         let time = time_since(started);
-        let (storage, mut loaded) = Storage::open(&config.data, time.utc)?;
+        let (mut storage, mut loaded) = Storage::open(&config.data, time.utc)?;
         plugins::enable_new(&mut loaded.files.settings, loaded.is_new);
         let added = external::list(&config.data).into_iter();
         config
@@ -334,10 +344,16 @@ impl Worker {
             .into_iter()
             .map(|installed| (installed.info.id.clone(), Slot::new(installed)))
             .collect();
+        let reports = inputs.clone();
+        let saver = Saver::start(
+            move |content| storage.write(content),
+            move |saved| drop(reports.send(Input::Saved(saved))),
+        )?;
         let mut worker = Self {
             api,
-            storage,
+            saver,
             session,
+            session_number: 0,
             listed: loaded.listing,
             recheck: config.recheck,
             slots,
@@ -362,6 +378,7 @@ impl Worker {
             window: loaded.window,
             save_at: None,
             stopping: Vec::new(),
+            quitting: Vec::new(),
             log,
             started,
             frame: Vec::new(),
@@ -429,11 +446,37 @@ impl Worker {
     }
 
     async fn shutdown(mut self, mut inputs: mpsc::UnboundedReceiver<Input>) {
+        let save_limit = Instant::now() + SAVE_LIMIT;
         let time = self.time();
         let outputs = self.api.shutdown(time);
         self.run_outputs(outputs).await;
-        let limit = Instant::now() + SETTLE_LIMIT;
-        while Instant::now() < limit && !self.is_done() {
+        // 解除獨奏的設定要等還原紀錄存好才會送出，送出後才開始計算插件的時限
+        let is_sent = |worker: &Self| {
+            let mut plugins = worker.slots.keys();
+            !plugins.any(|id| worker.api.is_waiting_for_save(id))
+        };
+        self.settle(&mut inputs, save_limit, is_sent).await;
+        if is_sent(&self) {
+            let limit = Instant::now() + SETTLE_LIMIT;
+            self.settle(&mut inputs, limit, Self::is_done).await;
+        }
+        // 插件馬上就要停止，不會再送出要求
+        let outputs = self.api.abandon(self.time());
+        self.perform(outputs);
+        self.save_all();
+        // 不再接收插件的訊息，否則插件管理員會等我們
+        drop(self.arrived);
+        tokio::join!(self.saver.close(save_limit), self.keeper.shutdown());
+    }
+
+    /// 結束期間繼續處理先前的操作，直到完成或到期。
+    async fn settle(
+        &mut self,
+        inputs: &mut mpsc::UnboundedReceiver<Input>,
+        limit: Instant,
+        is_done: impl Fn(&Self) -> bool,
+    ) {
+        while Instant::now() < limit && !is_done(self) {
             let wake = self.next_wake().map_or(limit, |wake| wake.min(limit));
             tokio::select! {
                 Some(input) = inputs.recv() => match input {
@@ -443,8 +486,8 @@ impl Worker {
                     | Input::Listed(..)
                     | Input::Searched(..)
                     | Input::ListingDone(..)
-                    | Input::Update(_)
-                    | Input::Shutdown(..) => {}
+                    | Input::Update(_) => {}
+                    Input::Shutdown(_, finished) => self.quitting.push(finished),
                     input => self.input(input).await,
                 },
                 Some((plugin, arrived)) = self.arrived.recv() => self.arrive(&plugin, arrived).await,
@@ -452,19 +495,6 @@ impl Worker {
             }
             self.finish_stopping();
         }
-        // 插件馬上就要停止，不會再送出要求
-        let outputs = self.api.abandon(self.time());
-        self.perform(outputs);
-        self.save_all();
-        // 可能只是剛好被別的程式占用，再等一下才放棄
-        let limit = Instant::now() + SETTLE_LIMIT;
-        while self.save_at.is_some() && Instant::now() < limit {
-            sleep(Duration::from_millis(100)).await;
-            self.save_all();
-        }
-        // 不再接收插件的訊息，否則插件管理員會等我們
-        drop(self.arrived);
-        self.keeper.shutdown().await;
     }
 
     /// 送出的設定都已經確認，操作也都有結果。
@@ -520,7 +550,7 @@ impl Worker {
                 let routes = self.placed(&plugin, &found);
                 let outputs = self.api.adopt_routes(routes, time);
                 self.run_outputs(outputs).await;
-                // 先存下推桿再記錄；中途結束時寧可再查一次，也不能漏掉
+                // 先交出推桿再交出紀錄，會依序寫；中途結束時寧可再查一次，也不能漏掉
                 self.save_all();
                 self.listed.add(found);
                 self.save_session();
@@ -604,6 +634,7 @@ impl Worker {
                 self.api.finish(ticket, result, time)
             }
             Input::Update(event) => self.api.update_event(event, time),
+            Input::Saved(saved) => self.saved(saved),
             Input::PageFailed(reopens, reply) => {
                 let outputs = self.page_failed(reopens);
                 self.run_outputs(outputs).await;
@@ -709,8 +740,8 @@ impl Worker {
                 }
                 Output::SaveNow { number, session } => {
                     self.session = *session;
+                    self.session_number = number;
                     self.save_session();
-                    queue.extend(self.api.saved(number, self.time()));
                 }
                 Output::Save(file) => {
                     if file == File::Settings {
@@ -783,7 +814,7 @@ impl Worker {
                     plugin: plugin.clone(),
                     ticket,
                     removes: matches!(action, AppAction::RemovePlugin(_)),
-                    deadline: Instant::now() + SETTLE_LIMIT,
+                    deadline: None,
                 });
                 return Vec::new();
             }
@@ -819,8 +850,9 @@ impl Worker {
                 outputs.extend(self.api.finish(ticket, done, time));
                 return outputs;
             }
-            AppAction::AccessSetup => pipe::setup(self.storage.dir())
-                .map_err(|error| ApiError::new(ErrorCode::Failed, error)),
+            AppAction::AccessSetup => {
+                pipe::setup(&self.data).map_err(|error| ApiError::new(ErrorCode::Failed, error))
+            }
             AppAction::ChooseImage => {
                 let (picker, data) = (self.picker.clone(), self.data.clone());
                 let inputs = self.inputs.clone();
@@ -1093,7 +1125,10 @@ impl Worker {
     fn finish_stopping(&mut self) {
         let (api, now) = (&self.api, Instant::now());
         let ready = self.stopping.extract_if(.., |stopping| {
-            api.is_settled(&stopping.plugin) || stopping.deadline <= now
+            if stopping.deadline.is_none() && !api.is_waiting_for_save(&stopping.plugin) {
+                stopping.deadline = Some(now + SETTLE_LIMIT);
+            }
+            api.is_settled(&stopping.plugin) || stopping.deadline.is_some_and(|at| at <= now)
         });
         for Stopping {
             plugin,
@@ -1226,7 +1261,8 @@ impl Worker {
             .api
             .next_deadline()
             .map(|ticks| self.started + Duration::from_millis(ticks));
-        let stopping = self.stopping.iter().map(|stopping| stopping.deadline);
+        let stopping = self.stopping.iter();
+        let stopping = stopping.filter_map(|stopping| stopping.deadline);
         deadline
             .into_iter()
             .chain(self.save_at)
@@ -1272,36 +1308,17 @@ impl Worker {
         self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
     }
 
-    /// 存不進去的留在清單，隔 [`SAVE_DELAY`] 再試；這段時間仍照常控制，不擋住操作。
+    /// 交出最新的內容，由 [`Saver`] 寫入；存不進去時也由它補存。
     fn save_all(&mut self) {
         self.save_at = None;
-        let had_failed = self.save_error.is_some();
-        let mut error = None;
-        let (api, storage) = (&self.api, &mut self.storage);
-        self.unsaved.retain(|file| {
-            let result = match file {
-                File::Layout => storage.save_layout(api.layout()),
-                File::Settings => storage.save_settings(&api.settings_file()),
-                File::Messages => storage.save_messages(&api.messages_file()),
-            };
-            result.map_err(|failed| error = Some(failed)).is_err()
-        });
-        if let Some(error) = error {
-            self.save_failed(&error);
+        for file in std::mem::take(&mut self.unsaved) {
+            self.save(match file {
+                File::Layout => Content::layout(self.api.layout()),
+                File::Settings => Content::settings(&self.api.settings_file()),
+                File::Messages => Content::messages(&self.api.messages_file()),
+            });
         }
         self.save_session();
-        // 第一次失敗可能只是剛好被別的程式占用，補存也失敗才告訴使用者
-        if !had_failed {
-            return;
-        }
-        let is_failing = self.save_at.is_some();
-        if !is_failing {
-            self.log.write("app", "已經補存");
-            self.save_error = None;
-        }
-        let folder = is_failing.then(|| self.storage.dir().display().to_string());
-        let outputs = self.api.set_unsaved(folder, self.time());
-        self.perform(outputs);
     }
 
     fn save_session(&mut self) {
@@ -1318,22 +1335,37 @@ impl Worker {
         if self.is_page_down && !self.reopens {
             views.stuck.extend(self.external_views());
         }
-        let result = self
-            .storage
-            .save_session(&self.session, &self.listed, self.window, &views);
-        if let Err(error) = result {
-            self.save_failed(&error);
+        self.save(Content::session(
+            self.session_number,
+            &self.session,
+            &self.listed,
+            self.window,
+            &views,
+        ));
+    }
+
+    fn save(&self, content: serde_json::Result<Content>) {
+        match content {
+            Ok(content) => self.saver.save(content),
+            // 都是自己定義的型別，不會有無法轉成 JSON 的內容
+            Err(error) => self.log.write("app", &format!("無法存檔：{error}")),
         }
     }
 
-    /// 排定補存的時間。
-    fn save_failed(&mut self, error: &io::Error) {
-        self.save_at.get_or_insert(Instant::now() + SAVE_DELAY);
-        let error = error.to_string();
-        if self.save_error.as_ref() != Some(&error) {
-            self.log.write("app", &format!("存檔失敗：{error}"));
-            self.save_error = Some(error);
+    /// 存檔流程的回報：送出等著的調整，並說明存不進去的狀況。
+    fn saved(&mut self, Saved { number, trouble }: Saved) -> Vec<Output> {
+        let is_lasting = trouble.as_ref().is_some_and(|trouble| trouble.is_lasting);
+        let error = trouble.map(|trouble| trouble.error);
+        if error != self.save_error {
+            let text = match &error {
+                Some(error) => format!("存檔失敗：{error}"),
+                None => "已經補存".to_owned(),
+            };
+            self.log.write("app", &text);
+            self.save_error = error;
         }
+        let folder = is_lasting.then(|| self.data.display().to_string());
+        self.api.saved(number, folder, self.time())
     }
 }
 

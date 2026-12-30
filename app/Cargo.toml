@@ -50,6 +50,11 @@ sf-matrix-sim = { path = "../tools/matrix-sim" }
 sf-plugin-matrix = { path = "../plugins/matrix" }
 sf-plugin-windows = { path = "../plugins/windows" }
 tauri = { version = "2.13.1", features = ["test"] }
+windows = { version = "0.62.2", features = [
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+] }
 
 # 測試用的插件：用同一份原始碼建置成範例，測試才能取得執行檔位置
 [[example]]

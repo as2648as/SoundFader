@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,9 +34,18 @@ pub struct Storage {
     /// 開啟的時間，用在備份與另外保留的檔名
     opened: u64,
     /// 上次寫入的內容；沒有變化時不必再寫
-    written: BTreeMap<&'static str, Vec<u8>>,
+    written: BTreeMap<&'static str, Arc<Vec<u8>>>,
     /// 內容不能用，但還在原位的檔案；要先改名保留才能寫入
     unread: BTreeSet<&'static str>,
+}
+
+/// 一個檔案要寫入的內容。
+#[derive(Clone, Debug)]
+pub struct Content {
+    pub(crate) name: &'static str,
+    pub(crate) json: Arc<Vec<u8>>,
+    /// `session.json` 是第幾次的還原紀錄，其他檔案是 0
+    pub(crate) number: u64,
 }
 
 /// 開啟時讀到的內容。
@@ -121,6 +131,59 @@ struct SessionOnDisk {
     session: SessionFile,
 }
 
+impl Content {
+    pub fn layout(layout: &Layout) -> serde_json::Result<Self> {
+        #[derive(Serialize)]
+        struct Versioned<'a> {
+            version: u64,
+            #[serde(flatten)]
+            layout: &'a Layout,
+        }
+        let version = VERSION;
+        Self::new(LAYOUT, &Versioned { version, layout })
+    }
+
+    pub fn settings(settings: &SettingsFile) -> serde_json::Result<Self> {
+        Self::new(SETTINGS, settings)
+    }
+
+    pub fn messages(messages: &MessagesFile) -> serde_json::Result<Self> {
+        Self::new(MESSAGES, messages)
+    }
+
+    pub fn session(
+        number: u64,
+        session: &SessionFile,
+        listed: &Progress,
+        window: Option<WindowPlace>,
+        views: &SavedViews,
+    ) -> serde_json::Result<Self> {
+        #[derive(Serialize)]
+        struct Combined<'a> {
+            queried: &'a Progress,
+            window: Option<WindowPlace>,
+            #[serde(flatten)]
+            views: &'a SavedViews,
+            #[serde(flatten)]
+            session: &'a SessionFile,
+        }
+        let combined = Combined {
+            queried: listed,
+            window,
+            views,
+            session,
+        };
+        let content = Self::new(SESSION, &combined)?;
+        Ok(Self { number, ..content })
+    }
+
+    fn new(name: &'static str, value: &impl Serialize) -> serde_json::Result<Self> {
+        let json = Arc::new(serde_json::to_vec_pretty(value)?);
+        let number = 0;
+        Ok(Self { name, json, number })
+    }
+}
+
 impl Storage {
     /// 讀取所有檔案。`now` 是 UTC 毫秒。
     ///
@@ -184,64 +247,14 @@ impl Storage {
         Ok((storage, loaded))
     }
 
-    pub fn dir(&self) -> &Path {
-        &self.dir
-    }
-
-    pub fn save_layout(&mut self, layout: &Layout) -> io::Result<()> {
-        #[derive(Serialize)]
-        struct Versioned<'a> {
-            version: u64,
-            #[serde(flatten)]
-            layout: &'a Layout,
-        }
-        let version = VERSION;
-        self.save(LAYOUT, &Versioned { version, layout })
-    }
-
-    pub fn save_settings(&mut self, settings: &SettingsFile) -> io::Result<()> {
-        self.save(SETTINGS, settings)
-    }
-
-    pub fn save_messages(&mut self, messages: &MessagesFile) -> io::Result<()> {
-        self.save(MESSAGES, messages)
-    }
-
-    pub fn save_session(
-        &mut self,
-        session: &SessionFile,
-        listed: &Progress,
-        window: Option<WindowPlace>,
-        views: &SavedViews,
-    ) -> io::Result<()> {
-        #[derive(Serialize)]
-        struct Combined<'a> {
-            queried: &'a Progress,
-            window: Option<WindowPlace>,
-            #[serde(flatten)]
-            views: &'a SavedViews,
-            #[serde(flatten)]
-            session: &'a SessionFile,
-        }
-        self.save(
-            SESSION,
-            &Combined {
-                queried: listed,
-                window,
-                views,
-                session,
-            },
-        )
-    }
-
     fn path(&self, name: &str) -> PathBuf {
         self.dir.join(format!("{name}.json"))
     }
 
     /// 返回時內容已經寫到磁碟，程式或電腦突然關閉也不會遺失。
-    fn save(&mut self, name: &'static str, value: &impl Serialize) -> io::Result<()> {
-        let json = serde_json::to_vec_pretty(value)?;
-        if self.written.get(name) == Some(&json) {
+    pub fn write(&mut self, content: &Content) -> io::Result<()> {
+        let Content { name, json, .. } = content;
+        if self.written.get(name) == Some(json) {
             return Ok(());
         }
         if self.unread.contains(name) {
@@ -251,11 +264,11 @@ impl Storage {
         let path = self.path(name);
         let draft = path.with_extension("json.tmp");
         let mut file = File::create(&draft)?;
-        file.write_all(&json)?;
+        file.write_all(json)?;
         file.sync_all()?;
         drop(file);
         fs::rename(&draft, &path)?;
-        self.written.insert(name, json);
+        self.written.insert(name, json.clone());
         Ok(())
     }
 
@@ -428,6 +441,26 @@ mod tests {
     use sf_protocol::{Db, Group, Label, Master};
 
     use super::*;
+
+    impl Storage {
+        fn save_layout(&mut self, layout: &Layout) -> io::Result<()> {
+            self.write(&Content::layout(layout)?)
+        }
+
+        fn save_settings(&mut self, settings: &SettingsFile) -> io::Result<()> {
+            self.write(&Content::settings(settings)?)
+        }
+
+        fn save_session(
+            &mut self,
+            session: &SessionFile,
+            listed: &Progress,
+            window: Option<WindowPlace>,
+            views: &SavedViews,
+        ) -> io::Result<()> {
+            self.write(&Content::session(0, session, listed, window, views)?)
+        }
+    }
 
     fn folder(test: &str) -> PathBuf {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))

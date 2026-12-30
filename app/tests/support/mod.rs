@@ -5,7 +5,10 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,6 +22,10 @@ use soundfader_app::update::Updater;
 use soundfader_app::{pipe, plugins};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
+use windows::Win32::Foundation::{ERROR_IO_PENDING, HANDLE};
+use windows::Win32::Storage::FileSystem::FILE_FLAG_OVERLAPPED;
+use windows::Win32::System::IO::{DeviceIoControl, OVERLAPPED};
+use windows::Win32::System::Ioctl::FSCTL_REQUEST_BATCH_OPLOCK;
 
 const WATCHDOG: Duration = Duration::from_secs(20);
 
@@ -219,6 +226,65 @@ impl World {
         assert_eq!(self.windows_writes(), [""; 0]);
     }
 }
+
+/// 停住一個檔案的下一次存檔，像磁碟很久沒有回應；丟棄後才會繼續。
+///
+/// 使用 Windows 的 oplock：別人要開啟這個檔案時，會等到我們放開。不占用處理器，也不增加磁碟的負擔。
+pub struct Stall {
+    file: fs::File,
+    /// 有人在等時由系統填入結果
+    status: &'static AtomicUsize,
+}
+
+impl Stall {
+    /// `name` 是 `layout`、`settings`、`messages` 或 `session`。
+    pub fn new(world: &World, name: &str) -> Self {
+        let draft = world.dir.join(format!("data/{name}.json.tmp"));
+        let limit = Instant::now() + WATCHDOG;
+        loop {
+            // 剛好正在存檔時不能用，等它寫完
+            if let Some(stall) = Self::take(&draft) {
+                return stall;
+            }
+            assert!(Instant::now() < limit, "停不住 {name} 的存檔");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn take(draft: &Path) -> Option<Self> {
+        let mut options = OpenOptions::new();
+        options.create(true).truncate(false).write(true);
+        options.custom_flags(FILE_FLAG_OVERLAPPED.0);
+        let file = options.open(draft).ok()?;
+        // 放開檔案後系統仍可能寫入，所以不收回
+        let asked: *mut OVERLAPPED = Box::leak(Box::default());
+        // SAFETY: 檔案還開著，而且 `asked` 一直有效。
+        let result = unsafe {
+            DeviceIoControl(
+                HANDLE(file.as_raw_handle()),
+                FSCTL_REQUEST_BATCH_OPLOCK,
+                None,
+                0,
+                None,
+                0,
+                None,
+                Some(asked),
+            )
+        };
+        let is_taken = result.is_err_and(|error| error.code() == ERROR_IO_PENDING.to_hresult());
+        // SAFETY: `Internal` 對齊而且一直有效，之後只當成原子變數讀取。
+        let status = unsafe { AtomicUsize::from_ptr(&raw mut (*asked).Internal) };
+        is_taken.then_some(Self { file, status })
+    }
+
+    /// 已經有人要寫這個檔案，正在等。
+    pub fn is_waiting(&self) -> bool {
+        self.status.load(Ordering::Acquire) != STATUS_PENDING
+    }
+}
+
+/// 還沒有人要開啟檔案。
+const STATUS_PENDING: usize = 0x103;
 
 enum Seen {
     Reply(u64, Result<Json, ApiError>),

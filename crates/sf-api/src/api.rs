@@ -688,20 +688,17 @@ impl Api {
     }
 
     /// [`Output::SaveNow`] 已經寫好第 `number` 次，或存不進去而不再等。
-    pub fn saved(&mut self, number: u64, time: Time) -> Vec<Output> {
+    ///
+    /// `unsaved` 是設定資料夾，有檔案持續存不進去時才有，要告訴使用者。
+    pub fn saved(&mut self, number: u64, unsaved: Option<String>, time: Time) -> Vec<Output> {
         self.state.core.saved(number);
+        self.unsaved = unsaved;
         self.flush(time)
     }
 
     /// 有調整在等還原紀錄存好，還沒送給插件。
     pub fn is_waiting_for_save(&self, plugin: &str) -> bool {
         self.state.core.is_waiting_for_save(plugin)
-    }
-
-    /// 有檔案存不進去時是設定資料夾，全部存好後是 `None`。
-    pub fn set_unsaved(&mut self, folder: Option<String>, time: Time) -> Vec<Output> {
-        self.unsaved = folder;
-        self.flush(time)
     }
 
     /// 換成新的背景圖片，調整回到預設值。

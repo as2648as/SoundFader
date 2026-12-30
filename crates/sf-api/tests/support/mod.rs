@@ -244,7 +244,7 @@ impl Rig {
             return Vec::new();
         };
         self.session = session;
-        self.api.saved(number, self.time)
+        self.api.saved(number, None, self.time)
     }
 
     /// 停住的存檔恢復正常。
