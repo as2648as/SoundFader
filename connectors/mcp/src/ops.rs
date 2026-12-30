@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value as Json, json};
 
 use crate::link::Problem;
+use crate::summary::{Texts, say};
 
 /// 可以放進 `ops` 的操作，都寫在 `docs/ai-operations.md`。
 pub const METHODS: [&str; 19] = [
@@ -63,6 +64,28 @@ pub fn explain(mut problem: Problem, ops: &[Json]) -> Problem {
     let method = problem.op.and_then(|op| ops.get(op)?["method"].as_str());
     problem.help = method.and_then(help);
     problem
+}
+
+/// 插件沒有確認的部分；全部生效時是 `None`。
+pub fn unapplied(result: &Json, texts: &Texts) -> Option<Problem> {
+    let failed = result["failed"].as_array()?;
+    let failed = failed.iter().map(|item| {
+        let mut message = item["message"].as_str().unwrap_or_default().to_owned();
+        if !item["reason"].is_null() {
+            message = format!("{message}：{}", say(&item["reason"], texts));
+        }
+        let mut entry = json!({ "id": item["target"], "error": item["code"], "message": message });
+        if !item["op"].is_null() {
+            entry["op"] = item["op"].clone();
+        }
+        entry
+    });
+    let message = "failed 列出的沒有生效，其他的已經生效。先用 get_state 確認目前的值與軟體的狀態，\
+                   再決定要不要重試。";
+    Some(Problem {
+        failed: failed.collect(),
+        ..Problem::new("notApplied", message)
+    })
 }
 
 #[derive(Clone, Copy)]

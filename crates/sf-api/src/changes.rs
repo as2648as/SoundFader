@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 use sf_core::{
-    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Layout, Mode, Origin, Pad, SceneValue,
-    Switching, Target, display_key,
+    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Layout, Mode, Origin, Pad, Receipt,
+    SceneValue, Switching, Target, display_key,
 };
 use sf_protocol::{Db, Value};
 
@@ -18,20 +18,21 @@ use crate::{ApiError, Say};
 
 const MAX_OPS: usize = 200;
 
-/// 依序執行；其中一項失敗時回傳是第幾項，呼叫端要丟掉整個 `state`。
-pub(crate) fn run(state: &mut State, by: By, ops: &[Op], time: Time) -> Result<(), ApiError> {
+/// 依序執行，回傳要等插件確認的項目；其中一項失敗時回傳是第幾項，呼叫端要丟掉整個 `state`。
+pub(crate) fn run(state: &mut State, by: By, ops: &[Op], time: Time) -> Result<Receipt, ApiError> {
     if ops.is_empty() || ops.len() > MAX_OPS {
         return Err(ApiError::invalid(format!("一次要有 1 到 {MAX_OPS} 項操作")));
     }
     let mut aliases = BTreeMap::new();
     for (index, op) in ops.iter().enumerate() {
+        state.core.track(index);
         let result = run_one(state, by, op, &mut aliases, time);
         result.map_err(|error| ApiError {
             target: Some(index.to_string()),
             ..error
         })?;
     }
-    Ok(())
+    Ok(state.core.take_receipt())
 }
 
 fn run_one(

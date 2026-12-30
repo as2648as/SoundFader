@@ -1,11 +1,12 @@
 //! 控制操作：推桿、靜音、獨奏、按鈕、場景、選項與指令。
 
-use sf_protocol::{Db, Value};
+use sf_protocol::{Availability, Db, Value};
 
 use crate::core::{Arm, Core, Engaged, Kept, SETTLE_OPTION_MS};
 use crate::level::{add, from_user};
 use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, check_step};
 use crate::plugin::Cause;
+use crate::receipt::Obstacle;
 use crate::{Change, Error, Key};
 
 /// 再按一次確認的時限。
@@ -511,14 +512,29 @@ impl Core {
 
     /// 套用所有能操作的項目，其他人正在拖曳的除外。
     fn apply_all(&mut self, by: By, mut hits: Vec<Hit>, now: u64) {
-        hits.retain(|hit| !self.held_by_other(&hit.prop, by));
+        hits.retain(|hit| {
+            let is_free = !self.held_by_other(&hit.prop, by);
+            if !is_free {
+                self.skip(&hit.prop, Obstacle::Held);
+            }
+            is_free
+        });
         let kept = self.levels_to_keep(&hits, now);
         for hit in hits {
             if self.ready_prop(&hit.prop) {
                 self.apply(&hit.prop, &hit.shift);
+            } else if !self.is_gone(&hit.prop) {
+                self.skip(&hit.prop, Obstacle::Offline);
             }
         }
         self.kept.extend(kept);
+    }
+
+    /// 程式或裝置本來就不在。軟體離線時不算，因為還不知道在不在。
+    fn is_gone(&self, prop: &Prop) -> bool {
+        let plugin = self.plugin_of(&prop.id).and_then(|id| self.plugins.get(id));
+        plugin.is_some_and(|plugin| plugin.listed)
+            && self.availability(&prop.id) == Availability::Absent
     }
 
     /// 選項會改變時，同一個插件的推桿可能換到別的裝置，要記住一起指定的音量與靜音。

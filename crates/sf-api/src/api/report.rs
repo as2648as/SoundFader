@@ -210,6 +210,11 @@ impl Api {
                     .collect();
                 self.reply_later(ticket, Ok(json!({ "results": results })));
             }
+            Event::Settled {
+                ticket,
+                unapplied,
+                has_effect,
+            } => self.settled(ticket, unapplied, has_effect),
             Event::PadFailed { pad, failures } => {
                 let Some(settings) = core.layout().pads.get(&pad) else {
                     return;

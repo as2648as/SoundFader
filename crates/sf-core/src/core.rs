@@ -12,6 +12,7 @@ use crate::layout::{FaderLayout, Id, Layout, Level, Origin};
 use crate::level::same_value;
 use crate::pad::{Change, Prop, PropKind, Shift};
 use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin};
+use crate::receipt::{Receipt, Unapplied};
 use crate::revert::Unproven;
 
 /// 音量與靜音送出後，等這麼久仍不相符就以實際狀態為準。
@@ -77,6 +78,14 @@ pub enum Event {
     Probed {
         ticket: u64,
         results: Vec<ProbeResult>,
+    },
+    /// [`Core::follow`] 等的項目全部有結果了
+    Settled {
+        ticket: u64,
+        /// 空的代表全部生效
+        unapplied: Vec<Unapplied>,
+        /// 至少改變了一項
+        has_effect: bool,
     },
 }
 
@@ -221,6 +230,10 @@ pub struct Core {
     pub(crate) cause: Option<Cause>,
     /// 拖曳中的推桿最後一次失敗，放開後才說明；之後又調得到就拿掉
     pub(crate) held_failures: BTreeMap<Id, Event>,
+    /// 正在記錄的操作與它排入的項目
+    pub(crate) tracked: Option<(usize, Receipt)>,
+    /// 等插件確認的操作，鍵是要回報的對象
+    pub(crate) receipts: BTreeMap<u64, Receipt>,
     /// 送出後還沒有確認的調整，沒有送到時要退回
     pub(crate) unproven: Vec<Unproven>,
     /// 正在疊加或解除按鈕的效果，送出前要記下還原紀錄
@@ -306,6 +319,7 @@ impl Core {
     /// 取出要做的事。每次操作或收到訊息後都要呼叫。
     pub fn take_effects(&mut self) -> Vec<Effect> {
         self.refresh();
+        self.report_settled();
         let session = self.session();
         if session != self.saved {
             self.saved.clone_from(&session);
@@ -361,6 +375,11 @@ impl Core {
                         cause: self.cause.clone(),
                     });
                     queue.push(id.clone());
+                }
+                if let Some((op, receipt)) = &mut self.tracked
+                    && item.pending.is_some()
+                {
+                    receipt.expect(*op, Key::new(name, id), item, &value);
                 }
                 item.latest = None;
                 item.latest_reason = None;

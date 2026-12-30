@@ -36,6 +36,8 @@ pub struct Rig {
     last_request: u64,
     queue: VecDeque<Output>,
     performing: bool,
+    /// 暫停的軟體還沒處理的要求
+    unanswered: Vec<(String, Effect)>,
 }
 
 pub fn plugins() -> Vec<PluginInfo> {
@@ -94,6 +96,7 @@ impl Rig {
             last_request: 0,
             queue: VecDeque::new(),
             performing: false,
+            unanswered: Vec::new(),
         }
     }
 
@@ -129,6 +132,35 @@ impl Rig {
     pub fn start(&mut self, plugin: &str) {
         self.event(plugin, PluginEvent::Starting);
         self.status(plugin, Connection::Connected);
+    }
+
+    /// 插件不再回覆，要求先留著。
+    pub fn pause(&mut self, plugin: &str) {
+        self.software.get_mut(plugin).unwrap().paused = true;
+    }
+
+    /// 處理留著的要求，之後照常回覆。
+    pub fn resume(&mut self, plugin: &str) {
+        self.software.get_mut(plugin).unwrap().paused = false;
+        let own = self.unanswered.extract_if(.., |(name, _)| name == plugin);
+        for (_, effect) in own.collect::<Vec<_>>() {
+            for event in self.software.get_mut(plugin).unwrap().answer(effect) {
+                self.event(plugin, event);
+            }
+        }
+    }
+
+    /// 插件太久沒有回覆而重新啟動；留著的要求不會執行。
+    pub fn restart(&mut self, plugin: &str) {
+        self.event(plugin, PluginEvent::Restarting);
+        self.unanswered.clear();
+        self.software.get_mut(plugin).unwrap().paused = false;
+    }
+
+    pub fn wait(&mut self, ms: u64) {
+        self.time.ticks += ms;
+        let outputs = self.api.tick(self.time);
+        self.perform(outputs);
     }
 
     /// 依序執行；執行中又產生的輸出排在後面，和真正的主程式相同。
@@ -181,7 +213,12 @@ impl Rig {
                             unreachable!("上面處理過")
                         }
                     };
-                    for event in self.software.get_mut(&name).unwrap().answer(effect) {
+                    let software = self.software.get_mut(&name).unwrap();
+                    if software.paused {
+                        self.unanswered.push((name, effect));
+                        continue;
+                    }
+                    for event in software.answer(effect) {
                         self.event(&name, event);
                     }
                 }
@@ -210,6 +247,11 @@ impl Rig {
             .iter()
             .position(|(id, _)| *id == self.last_request)?;
         Some(self.replies.remove(at).1)
+    }
+
+    /// 之前送出、當時還沒有結果的操作。
+    pub fn late_reply(&mut self) -> Option<Result<Json, ApiError>> {
+        self.replies.pop().map(|(_, result)| result)
     }
 
     pub fn call(

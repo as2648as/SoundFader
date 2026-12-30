@@ -368,7 +368,7 @@ impl Core {
                         .is_some_and(|pending| pending.batch.is_some())
                     {
                         item.pending = None;
-                        self.prove(name, &id, item);
+                        self.note_applied(name, &id, item);
                     }
                     item.actual = reading.value;
                     item.latest = None;
@@ -398,7 +398,7 @@ impl Core {
                     item.latest = None;
                     item.create = false;
                     item.actual = reading.value;
-                    self.prove(name, &id, item);
+                    self.note_applied(name, &id, item);
                     continue;
                 }
                 // 沒有說明原因時，可能只是送出前的舊值，先記著
@@ -428,8 +428,10 @@ impl Core {
                     || reason.is_some()
                     || now.is_none_or(|now| Some(now) == item.actual.as_ref())
                         && !is_near(item.actual.as_ref(), &pending.value);
-                if !has_failed {
-                    self.prove(name, &id, item);
+                if has_failed {
+                    self.note_refused(name, &id, reason.as_ref());
+                } else {
+                    self.note_applied(name, &id, item);
                 }
                 missed.push(Missed {
                     cause: cause.filter(|cause| has_failed || cause.pad().is_some()),

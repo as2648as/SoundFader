@@ -153,7 +153,7 @@ impl Api {
 
     /// 復原第 `index` 步並移除紀錄；失敗時保留。回傳有沒有改變。
     fn revert_step(&mut self, caller: &Caller, index: usize) -> Result<bool, ApiError> {
-        let (next, is_changed) = self.reverted(caller.by, &self.editing.steps[index].record)?;
+        let (next, is_changed, _) = self.reverted(caller.by, &self.editing.steps[index].record)?;
         self.editing.steps.remove(index);
         if is_changed {
             self.settings_changed |= next.settings != self.state.settings;

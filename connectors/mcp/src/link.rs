@@ -28,6 +28,8 @@ pub struct Problem {
     pub op: Option<usize>,
     /// 有問題的操作要怎麼寫
     pub help: Option<String>,
+    /// 已經執行，但沒有生效的部分
+    pub failed: Vec<Json>,
 }
 
 impl Problem {
@@ -37,6 +39,7 @@ impl Problem {
             message: message.into(),
             op: None,
             help: None,
+            failed: Vec::new(),
         }
     }
 
@@ -54,6 +57,9 @@ impl Problem {
         }
         if let Some(help) = &self.help {
             json["help"] = help.as_str().into();
+        }
+        if !self.failed.is_empty() {
+            json["failed"] = self.failed.as_slice().into();
         }
         json
     }

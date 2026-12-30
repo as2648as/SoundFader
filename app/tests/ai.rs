@@ -631,3 +631,67 @@ fn 工具與說明_不必開啟SoundFader就能取得() {
     ai.input = None;
     assert!(ai.program.wait().unwrap().success());
 }
+
+/// 要求的結果由插件決定，不能送出就說已經套用。
+#[test]
+fn 插件沒有回應時AI調整音量_回報沒有生效_重新啟動後仍是軟體的音量() {
+    let world = World::new("ai-frozen");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let browser = app.fader("browser", "Speakers");
+    let level =
+        json!({ "ops": [{ "method": "fader.set", "params": { "id": browser, "db": -30 } }] });
+    world.windows_event(&["freeze", "8000"]);
+    thread::sleep(Duration::from_millis(200));
+    let result = ai.tool("apply_changes", level.clone());
+    assert_eq!(result["error"], "notApplied", "{result}");
+    let failed = &result["failed"][0];
+    assert_eq!(
+        (&failed["op"], &failed["id"], &failed["error"]),
+        (&json!(0), &json!(browser), &json!("offline"))
+    );
+    app.until(|state| state["plugins"][WINDOWS]["state"] == "restarting");
+    app.until_ready(ROUTES);
+    assert_eq!(app.state["faders"][&browser]["db"], 0.0);
+    assert_eq!(world.windows_writes(), [""; 0]);
+
+    assert_eq!(ai.tool("apply_changes", level)["status"], "applied");
+    assert_eq!(world.windows_writes().len(), 1);
+    app.close();
+}
+
+#[test]
+fn AI一次調整兩支推桿而軟體限制其中一支_列出那一項與原因且其他的可以復原() {
+    let matrix = Matrix {
+        limited: true,
+        ..Matrix::default()
+    };
+    let world = World::with("ai-limited", matrix);
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "control");
+    app.run("settings.update", json!({ "language": "zh-TW" }));
+    let mut ai = Ai::start(&world, 20);
+    let (system, music) = (app.fader("VAIO1.IN", DAC), app.fader("VAIO2.IN", DAC));
+    let set =
+        |id: &str, db: i32| json!({ "method": "fader.set", "params": { "id": id, "db": db } });
+    let ops = json!({ "ops": [set(&music, -20), set(&system, 6)] });
+    let before = point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0;
+    let result = ai.tool("apply_changes", ops);
+    assert_eq!(result["error"], "notApplied", "{result}");
+    let failed = result["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{result}");
+    assert_eq!(
+        (&failed[0]["op"], &failed[0]["id"]),
+        (&json!(1), &json!(system))
+    );
+    let message = failed[0]["message"].as_str().unwrap();
+    assert!(message.contains("Matrix"), "{message}");
+    assert_eq!(point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0, -20.0);
+
+    assert_eq!(ai.tool("undo", json!({}))["status"], "undone");
+    assert_eq!(point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0, before);
+    app.close();
+}

@@ -26,7 +26,8 @@
 2. 分不清哪個是哪個時，請使用者播放聲音，再用 `find_active_sources`。
 3. 用 `preview_changes` 確認內容。它不會改變任何東西。
 4. 用 `apply_changes` 套用。改動版面或設定時，它會等使用者在 SoundFader 視窗同意。
-   - `applied`：已經套用。
+   - `applied`：已經套用，軟體也確認了。
+   - 錯誤 `notApplied`：有一部分沒有生效，`failed` 列出是哪幾項與原因，見 [ai-operations.md](ai-operations.md)「套用的結果」。
    - `waiting`：使用者還沒決定。用相同的 `ops` 再呼叫一次會繼續等，不會重複提出。
    - `rejected`：使用者拒絕。先問使用者想怎麼改。
    - `outdated`：面板已經改變，從第 1 步重來。

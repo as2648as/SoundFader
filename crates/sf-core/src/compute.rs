@@ -71,7 +71,7 @@ fn present(fader: &FaderLayout) -> impl Iterator<Item = &sf_protocol::Fader> {
 }
 
 impl Core {
-    pub(crate) fn plugin_of(&self, strip: &str) -> Option<&str> {
+    pub fn plugin_of(&self, strip: &str) -> Option<&str> {
         self.layout
             .faders
             .get(strip)

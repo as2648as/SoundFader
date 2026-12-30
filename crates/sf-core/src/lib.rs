@@ -18,6 +18,7 @@ mod operate;
 mod pad;
 mod plugin;
 mod readback;
+mod receipt;
 mod revert;
 
 pub use crate::core::{Core, Effect, Event, Failed, Failure, ProbeResult, Restore, Session};
@@ -38,6 +39,7 @@ pub use pad::{
     Target,
 };
 pub use plugin::{Phase, PluginEvent};
+pub use receipt::{Obstacle, Receipt, Unapplied};
 
 /// 操作不能執行的原因。
 #[derive(Clone, Debug, PartialEq, Eq)]

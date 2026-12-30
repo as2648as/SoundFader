@@ -176,7 +176,8 @@ fn tools() -> Vec<Tool> {
         ),
         tool(
             "apply_changes",
-            "套用變更清單。改版面或設定時，等使用者在 SoundFader 視窗同意；\
+            "套用變更清單，軟體確認後才回覆 applied；沒有生效時回報錯誤，failed 列出是哪幾項與原因。\
+             改版面或設定時，等使用者在 SoundFader 視窗同意；\
              回覆 waiting 時，用相同的 ops 再呼叫一次繼續等。",
             false,
             json!({ "ops": ops }),
@@ -322,12 +323,8 @@ impl Server {
                     _ => changing.undo(&link).await?,
                 };
                 let Some(message) = result["message"].as_str() else {
-                    changing
-                        .undos
-                        .extend(result["undo"].as_str().map(str::to_owned));
-                    return Ok(
-                        json!({ "status": if request.is_null() { "undone" } else { "applied" } }),
-                    );
+                    let texts = self.session.lock().await.texts.clone();
+                    return changing.finish(&request, &result, &texts);
                 };
                 Pending {
                     request,
@@ -338,7 +335,10 @@ impl Server {
         };
         tokio::select! {
             decision = timeout(self.wait, pending.link.decision(&pending.message)) => match decision {
-                Ok(decision) => Ok(changing.settle(&pending, &decision?)),
+                Ok(decision) => {
+                    let texts = self.session.lock().await.texts.clone();
+                    changing.settle(&pending, &decision?, &texts)
+                }
                 Err(_) => {
                     changing.waiting = Some(pending);
                     Ok(json!({
@@ -447,21 +447,36 @@ impl Changing {
         pending.withdraw().await;
         // 撤回後一定會收到結果；連線中斷時不會有
         if let Ok(decision) = pending.link.decision(&pending.message).await {
-            self.settle(&pending, &decision);
+            // 內容已經換成新的，舊的有沒有生效不必再說
+            let _ = self.settle(&pending, &decision, &Texts::new());
         }
     }
 
-    fn settle(&mut self, pending: &Pending, decision: &Json) -> Json {
+    /// 已經執行：記下能復原的改動。有一部分沒有生效時是錯誤。
+    fn finish(&mut self, request: &Json, result: &Json, texts: &Texts) -> Result<Json, Problem> {
+        self.undos
+            .extend(result["undo"].as_str().map(str::to_owned));
+        let status = if request.is_null() {
+            "undone"
+        } else {
+            "applied"
+        };
+        ops::unapplied(result, texts).map_or_else(|| Ok(json!({ "status": status })), Err)
+    }
+
+    fn settle(
+        &mut self,
+        pending: &Pending,
+        decision: &Json,
+        texts: &Texts,
+    ) -> Result<Json, Problem> {
         if decision["accepted"] == true {
             if pending.request.is_null() {
                 self.undos.pop();
-                return json!({ "status": "undone" });
             }
-            self.undos
-                .extend(decision["undo"].as_str().map(str::to_owned));
-            return json!({ "status": "applied" });
+            return self.finish(&pending.request, decision, texts);
         }
-        match decision["reason"].as_str() {
+        Ok(match decision["reason"].as_str() {
             Some("outdated") => json!({
                 "status": "outdated",
                 "next": "面板在等待期間改變了。重新 get_state，再提出新的清單。",
@@ -474,7 +489,7 @@ impl Changing {
                 "status": "rejected",
                 "next": "使用者拒絕了。先問使用者想怎麼改，不要直接再提出相同的內容。",
             }),
-        }
+        })
     }
 
     /// 優先復原這次連線自己的改動，不影響同時連線的其他 AI 工具。

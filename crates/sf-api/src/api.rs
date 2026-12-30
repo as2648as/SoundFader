@@ -21,11 +21,13 @@ use crate::update::{UpdateAction, UpdateFile};
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
 use configure::Asked;
+use confirm::Awaiting;
 use editing::Editing;
 use update::Updates;
 
 mod approval;
 mod configure;
+mod confirm;
 mod editing;
 mod report;
 mod setup;
@@ -282,6 +284,8 @@ pub struct Api {
     searching: BTreeSet<String>,
     /// 等插件回覆的設定與視窗，依送出的順序
     asked: BTreeMap<u64, Asked>,
+    /// 外部連線的調整，等插件確認後回報
+    awaiting: BTreeMap<u64, Awaiting>,
     access: BTreeMap<String, AccessLevel>,
     messages: Messages,
     /// 存不進去時是設定資料夾
@@ -364,6 +368,7 @@ impl Api {
             refused: BTreeMap::new(),
             searching: BTreeSet::new(),
             asked: BTreeMap::new(),
+            awaiting: BTreeMap::new(),
             access,
             messages: Messages::load(files.messages, &undoable, time.utc),
             unsaved: None,
@@ -912,11 +917,15 @@ impl Api {
                     }
                     self.propose(connection, client, Change::Ops(ops), time)?
                 } else {
-                    let undo = self.apply_batch(client.name(), by, &ops, time)?;
+                    let (undo, receipt) = self.apply_batch(client.name(), by, &ops, time)?;
+                    if !by.local {
+                        let awaiting = Awaiting::Applied(undo);
+                        return Ok(self.answer_when_settled(caller, awaiting, receipt));
+                    }
                     json!({ "status": "applied", "undo": undo })
                 }
             }
-            Operation::ChangesUndo { undo } => self.undo(caller, undo.as_deref(), time)?,
+            Operation::ChangesUndo { undo } => return self.undo(caller, undo.as_deref(), time),
 
             Operation::PluginTexts { plugin, language } => {
                 self.installed(&plugin)?;
@@ -1140,10 +1149,7 @@ impl Api {
 
     fn flush_effects(&mut self, time: Time) {
         let effects = self.state.core.take_effects();
-        if std::mem::take(&mut self.undo_changed) {
-            let session = self.session.clone();
-            self.save_session(session);
-        }
+        self.save_undo();
         for effect in effects {
             let (plugin, request) = match effect {
                 Effect::Save(session) => {
@@ -1177,6 +1183,15 @@ impl Api {
                 } => (plugin, PluginRequest::Run { batch, request }),
             };
             self.outputs.push(Output::Plugin { plugin, request });
+        }
+        // 插件確認復原後，紀錄才會改變
+        self.save_undo();
+    }
+
+    fn save_undo(&mut self) {
+        if std::mem::take(&mut self.undo_changed) {
+            let session = self.session.clone();
+            self.save_session(session);
         }
     }
 

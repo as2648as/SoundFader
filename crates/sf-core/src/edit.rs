@@ -15,6 +15,7 @@ use crate::level::{same, same_value};
 use crate::operate::By;
 use crate::pad::{Action, Mode, Pad, Prop, PropKind, Shift, check_color, check_name};
 use crate::plugin::Pending;
+use crate::receipt::Obstacle;
 use crate::{Error, Key};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -730,26 +731,40 @@ impl Core {
         let volume = Prop::volume(id);
         if let (Some(before), Some(after), Some(now)) = (before.db, after.db, now.db)
             && same(now, after)
-            && self.ready_prop(&volume)
-            && !self.held_by_other(&volume, by)
         {
-            self.apply(&volume, &Shift::Level(before));
+            self.revert_prop(by, &volume, &Shift::Level(before), !same(before, after));
         }
         let mute = Prop::mute(id);
         if let Some(before) = before.mute
             && now.mute == after.mute
-            && self.ready_prop(&mute)
             // 先前靜音的推桿可能已經換成外部連線新建的路由
             && (before || by.local || !self.layout.faders.get(id).is_some_and(|f| f.guarded))
         {
-            self.apply(&mute, &Shift::Mute(before));
+            let is_changed = after.mute != Some(before);
+            self.revert_prop(by, &mute, &Shift::Mute(before), is_changed);
+        }
+    }
+
+    fn revert_prop(&mut self, by: By, prop: &Prop, shift: &Shift, is_changed: bool) {
+        let obstacle = if !self.ready_prop(prop) {
+            Obstacle::Offline
+        } else if self.held_by_other(prop, by) {
+            Obstacle::Held
+        } else {
+            self.apply(prop, shift);
+            return;
+        };
+        if is_changed {
+            self.skip(prop, obstacle);
         }
     }
 
     /// 復原選項；之後又改過的不動。
     pub fn revert_option(&mut self, key: &Key, before: &Value, after: &Value) {
         let prop = Prop::value(key);
-        if self.option_value(key).as_ref() == Some(after) && self.ready_prop(&prop) {
+        if !self.ready_prop(&prop) {
+            self.skip(&prop, Obstacle::Offline);
+        } else if self.option_value(key).as_ref() == Some(after) {
             self.apply(&prop, &Shift::Value(before.clone()));
         }
     }
