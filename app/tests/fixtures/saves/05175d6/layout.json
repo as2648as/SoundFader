@@ -1,0 +1,4171 @@
+{
+ "version": 1,
+ "nextId": 76,
+ "groups": {
+  "g1": {
+   "plugin": "soundfader.windows",
+   "name": "喇叭",
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 13,
+      "turn": 1,
+      "w": 4,
+      "x": 4,
+      "y": 10
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f5",
+    "f7",
+    "f10",
+    "f12",
+    "f13",
+    "f17",
+    "f23",
+    "f6",
+    "f8",
+    "f16",
+    "f20",
+    "f26",
+    "f11",
+    "f55",
+    "f22",
+    "f58",
+    "f9",
+    "f21",
+    "f59",
+    "f64",
+    "f65",
+    "g1"
+   ],
+   "look": {
+    "name": null,
+    "color": "#fedcba",
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+    "name": "裝置 1",
+    "master": {
+     "by": "plugin",
+     "volume": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume",
+     "mute": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute",
+     "range": {
+      "min": -96.0,
+      "max": 0.0
+     }
+    },
+    "meters": [
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:1",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:2",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:3",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:4",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:5",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:6",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:7",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:8"
+    ],
+    "systemDevice": {
+     "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "direction": "playback"
+    },
+    "whenAbsent": "unlisted"
+   }
+  },
+  "g2": {
+   "plugin": "soundfader.windows",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 6,
+      "turn": 1,
+      "w": 4,
+      "x": 8,
+      "y": 10
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f14",
+    "f18",
+    "f24",
+    "f16",
+    "f20",
+    "f26",
+    "f60",
+    "g2"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+    "name": "裝置 2",
+    "master": {
+     "by": "plugin",
+     "volume": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:volume",
+     "mute": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:mute",
+     "range": {
+      "min": -96.0,
+      "max": 0.0
+     }
+    },
+    "meters": [
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:1",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:2",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:3",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:4",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:5",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:6",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:7",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:8"
+    ],
+    "systemDevice": {
+     "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "direction": "playback"
+    },
+    "whenAbsent": "unlisted"
+   }
+  },
+  "g28": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": false,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 3,
+      "turn": 1,
+      "w": 4,
+      "x": 0,
+      "y": 0
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "g28"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "ASIO64A.OUT",
+    "name": "裝置 3",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:ASIO64A.OUT/1",
+     "o:ASIO64A.OUT/2"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     }
+    ]
+   }
+  },
+  "g29": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 7,
+      "turn": 1,
+      "w": 4,
+      "x": 4,
+      "y": 0
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f35",
+    "f40",
+    "f43",
+    "g29"
+   ],
+   "look": {
+    "name": "總音量",
+    "color": "#abcdef",
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": -20.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "ASIO32.OUT",
+    "name": "裝置 4",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:ASIO32.OUT/1",
+     "o:ASIO32.OUT/2"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     }
+    ]
+   }
+  },
+  "g3": {
+   "plugin": "soundfader.windows",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 6,
+      "turn": 1,
+      "w": 4,
+      "x": 0,
+      "y": 16
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f15",
+    "f19",
+    "f25",
+    "f62",
+    "g3"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+    "name": "裝置 5",
+    "master": {
+     "by": "plugin",
+     "volume": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:volume",
+     "mute": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:mute",
+     "range": {
+      "min": -96.0,
+      "max": 0.0
+     }
+    },
+    "meters": [
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:1",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:2",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:3",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:4",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:5",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:6",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:7",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:8"
+    ],
+    "systemDevice": {
+     "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "direction": "playback"
+    },
+    "whenAbsent": "unlisted"
+   }
+  },
+  "g30": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": true,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 7,
+      "turn": 1,
+      "w": 4,
+      "x": 8,
+      "y": 0
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f51",
+    "f52",
+    "f53",
+    "f54",
+    "g30"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "WIN1.OUT",
+    "name": "裝置 6",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:WIN1.OUT/1",
+     "o:WIN1.OUT/2"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     }
+    ],
+    "systemDevice": {
+     "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "direction": "playback"
+    }
+   }
+  },
+  "g31": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 7,
+      "turn": 1,
+      "w": 4,
+      "x": 0,
+      "y": 3
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f36",
+    "f38",
+    "f41",
+    "f44",
+    "g31"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null,
+    "style": "soundfader.styles/inside"
+   },
+   "slot": 0,
+   "level": {
+    "db": 0.0,
+    "mute": true,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "VAIO1.OUT",
+    "name": "VAIO1.OUT",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:VAIO1.OUT/1",
+     "o:VAIO1.OUT/2",
+     "o:VAIO1.OUT/3",
+     "o:VAIO1.OUT/4",
+     "o:VAIO1.OUT/5",
+     "o:VAIO1.OUT/6",
+     "o:VAIO1.OUT/7",
+     "o:VAIO1.OUT/8"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     },
+     {
+      "id": "3",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 3.0
+       }
+      }
+     },
+     {
+      "id": "4",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 4.0
+       }
+      }
+     },
+     {
+      "id": "5",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 5.0
+       }
+      }
+     },
+     {
+      "id": "6",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 6.0
+       }
+      }
+     },
+     {
+      "id": "7",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 7.0
+       }
+      }
+     },
+     {
+      "id": "8",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 8.0
+       }
+      }
+     }
+    ],
+    "systemDevice": {
+     "id": "{0.0.1.00000000}.{45281cd1-f513-478e-a939-407ac4d27838}",
+     "direction": "recording"
+    }
+   }
+  },
+  "g32": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 3,
+      "turn": 1,
+      "w": 4,
+      "x": 4,
+      "y": 7
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "g32"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "VAIO2.OUT",
+    "name": "VAIO2.OUT",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:VAIO2.OUT/1",
+     "o:VAIO2.OUT/2",
+     "o:VAIO2.OUT/3",
+     "o:VAIO2.OUT/4",
+     "o:VAIO2.OUT/5",
+     "o:VAIO2.OUT/6",
+     "o:VAIO2.OUT/7",
+     "o:VAIO2.OUT/8"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     },
+     {
+      "id": "3",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 3.0
+       }
+      }
+     },
+     {
+      "id": "4",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 4.0
+       }
+      }
+     },
+     {
+      "id": "5",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 5.0
+       }
+      }
+     },
+     {
+      "id": "6",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 6.0
+       }
+      }
+     },
+     {
+      "id": "7",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 7.0
+       }
+      }
+     },
+     {
+      "id": "8",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 8.0
+       }
+      }
+     }
+    ]
+   }
+  },
+  "g33": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 3,
+      "turn": 1,
+      "w": 4,
+      "x": 8,
+      "y": 7
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "g33"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "VAIO3.OUT",
+    "name": "VAIO3.OUT",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:VAIO3.OUT/1",
+     "o:VAIO3.OUT/2",
+     "o:VAIO3.OUT/3",
+     "o:VAIO3.OUT/4",
+     "o:VAIO3.OUT/5",
+     "o:VAIO3.OUT/6",
+     "o:VAIO3.OUT/7",
+     "o:VAIO3.OUT/8"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     },
+     {
+      "id": "3",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 3.0
+       }
+      }
+     },
+     {
+      "id": "4",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 4.0
+       }
+      }
+     },
+     {
+      "id": "5",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 5.0
+       }
+      }
+     },
+     {
+      "id": "6",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 6.0
+       }
+      }
+     },
+     {
+      "id": "7",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 7.0
+       }
+      }
+     },
+     {
+      "id": "8",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 8.0
+       }
+      }
+     }
+    ]
+   }
+  },
+  "g34": {
+   "plugin": "soundfader.matrix",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 6,
+      "turn": 1,
+      "w": 4,
+      "x": 0,
+      "y": 10
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f39",
+    "f42",
+    "g34"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "VBAN1.OUT",
+    "name": "VBAN1.OUT",
+    "master": {
+     "by": "host"
+    },
+    "meters": [
+     "o:VBAN1.OUT/1",
+     "o:VBAN1.OUT/2",
+     "o:VBAN1.OUT/3",
+     "o:VBAN1.OUT/4",
+     "o:VBAN1.OUT/5",
+     "o:VBAN1.OUT/6",
+     "o:VBAN1.OUT/7",
+     "o:VBAN1.OUT/8"
+    ],
+    "channels": [
+     {
+      "id": "1",
+      "name": {
+       "key": "channel.left"
+      }
+     },
+     {
+      "id": "2",
+      "name": {
+       "key": "channel.right"
+      }
+     },
+     {
+      "id": "3",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 3.0
+       }
+      }
+     },
+     {
+      "id": "4",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 4.0
+       }
+      }
+     },
+     {
+      "id": "5",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 5.0
+       }
+      }
+     },
+     {
+      "id": "6",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 6.0
+       }
+      }
+     },
+     {
+      "id": "7",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 7.0
+       }
+      }
+     },
+     {
+      "id": "8",
+      "name": {
+       "key": "channel.number",
+       "args": {
+        "number": 8.0
+       }
+      }
+     }
+    ]
+   }
+  },
+  "g4": {
+   "plugin": "soundfader.windows",
+   "name": null,
+   "hidden": null,
+   "folded": true,
+   "layoutData": {
+    "soundfader.layouts/grid": {
+     "horizontal": {
+      "h": 2,
+      "turn": 1,
+      "w": 4,
+      "x": 5,
+      "y": 23
+     },
+     "version": 1
+    }
+   },
+   "order": [
+    "f6",
+    "f8",
+    "f9",
+    "f11",
+    "f16",
+    "f20",
+    "f21",
+    "f22",
+    "f26",
+    "f27",
+    "f50",
+    "f63",
+    "f66",
+    "g4"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+    "name": "裝置 7",
+    "master": {
+     "by": "plugin",
+     "volume": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:volume",
+     "mute": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:mute",
+     "range": {
+      "min": -96.0,
+      "max": 0.0
+     }
+    },
+    "meters": [
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:1",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:2",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:3",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:4",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:5",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:6",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:7",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:8"
+    ],
+    "systemDevice": {
+     "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "direction": "playback"
+    },
+    "whenAbsent": "unlisted"
+   }
+  },
+  "g46": {
+   "plugin": "soundfader.windows",
+   "name": null,
+   "hidden": false,
+   "folded": true,
+   "order": [
+    "f47",
+    "f48",
+    "f49",
+    "f61",
+    "g46"
+   ],
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "slot": null,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   },
+   "last": {
+    "id": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+    "name": "裝置 6",
+    "master": {
+     "by": "plugin",
+     "volume": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:volume",
+     "mute": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:mute",
+     "range": {
+      "min": -96.0,
+      "max": 0.0
+     }
+    },
+    "meters": [
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:1",
+     "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:2"
+    ],
+    "systemDevice": {
+     "id": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "direction": "playback"
+    },
+    "whenAbsent": "unlisted"
+   }
+  }
+ },
+ "groupOrder": [
+  "g28",
+  "g30",
+  "g29",
+  "g31",
+  "g32",
+  "g33",
+  "g34",
+  "g1",
+  "g2",
+  "g3",
+  "g4",
+  "g46"
+ ],
+ "faders": {
+  "f10": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app1.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 1",
+     "icon": "icon:app1.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app1.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume"
+     ],
+     "mutes": [
+      "app:app1.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute"
+     ],
+     "meters": [
+      "app:app1.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:left",
+      "app:app1.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app1.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": "#ff0000",
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": 1,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f11": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app1.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 1",
+     "icon": "icon:app1.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app1.exe:volume"
+     ],
+     "mutes": [
+      "app:app1.exe:mute"
+     ],
+     "meters": [
+      "app:app1.exe:1",
+      "app:app1.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app1.exe"
+    }
+   },
+   "look": {
+    "name": "通訊軟體",
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f12": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app2.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 2",
+     "icon": "icon:app2.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app2.exe:volume"
+     ],
+     "mutes": [
+      "app:app2.exe:mute"
+     ],
+     "meters": [
+      "app:app2.exe:1",
+      "app:app2.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app2.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": "headphones",
+    "title": "both"
+   },
+   "tint": "#a78bfa",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f13": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 3",
+     "icon": "icon:app3.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume"
+     ],
+     "mutes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute"
+     ],
+     "meters": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:left",
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app3.exe"
+    }
+   },
+   "look": {
+    "name": "舊的名稱",
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f14": {
+   "plugin": "soundfader.windows",
+   "group": "g2",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "name": "程式 3",
+     "icon": "icon:app3.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:volume"
+     ],
+     "mutes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:mute"
+     ],
+     "meters": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:1",
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app3.exe"
+    }
+   },
+   "look": {
+    "name": "瀏覽器 (第二個裝置)",
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -30.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f15": {
+   "plugin": "soundfader.windows",
+   "group": "g3",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "name": "程式 3",
+     "icon": "icon:app3.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:volume"
+     ],
+     "mutes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:mute"
+     ],
+     "meters": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:1",
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app3.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f16": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app3.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 3",
+     "icon": "icon:app3.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app3.exe:volume"
+     ],
+     "mutes": [
+      "app:app3.exe:mute"
+     ],
+     "meters": [
+      "app:app3.exe:1",
+      "app:app3.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app3.exe"
+    }
+   },
+   "look": {
+    "name": "瀏覽器",
+    "color": "#00aa00",
+    "icon": null,
+    "title": null,
+    "style": "soundfader.styles/bar"
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -5.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f17": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": {
+      "key": "program.systemSounds"
+     },
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume"
+     ],
+     "mutes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute"
+     ],
+     "meters": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:left",
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app4.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f18": {
+   "plugin": "soundfader.windows",
+   "group": "g2",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "name": {
+      "key": "program.systemSounds"
+     },
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:volume"
+     ],
+     "mutes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:mute"
+     ],
+     "meters": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:1",
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app4.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f19": {
+   "plugin": "soundfader.windows",
+   "group": "g3",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "name": {
+      "key": "program.systemSounds"
+     },
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:volume"
+     ],
+     "mutes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:mute"
+     ],
+     "meters": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:1",
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app4.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f20": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app4.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": {
+      "key": "program.systemSounds"
+     },
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app4.exe:volume"
+     ],
+     "mutes": [
+      "app:app4.exe:mute"
+     ],
+     "meters": [
+      "app:app4.exe:1",
+      "app:app4.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app4.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f21": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app5.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 5",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app5.exe:volume"
+     ],
+     "mutes": [
+      "app:app5.exe:mute"
+     ],
+     "meters": [
+      "app:app5.exe:1",
+      "app:app5.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app5.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f22": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app6.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 6",
+     "icon": "icon:app6.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app6.exe:volume"
+     ],
+     "mutes": [
+      "app:app6.exe:mute"
+     ],
+     "meters": [
+      "app:app6.exe:1",
+      "app:app6.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app6.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ffb454",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f23": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 7",
+     "icon": "icon:app7.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume"
+     ],
+     "mutes": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute"
+     ],
+     "meters": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:left",
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app7.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f24": {
+   "plugin": "soundfader.windows",
+   "group": "g2",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "name": "程式 7",
+     "icon": "icon:app7.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:volume"
+     ],
+     "mutes": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:mute"
+     ],
+     "meters": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:1",
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app7.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f25": {
+   "plugin": "soundfader.windows",
+   "group": "g3",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "name": "程式 7",
+     "icon": "icon:app7.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:volume"
+     ],
+     "mutes": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:mute"
+     ],
+     "meters": [
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:1",
+      "app:app7.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app7.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f26": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app7.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 7",
+     "icon": "icon:app7.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app7.exe:volume"
+     ],
+     "mutes": [
+      "app:app7.exe:mute"
+     ],
+     "meters": [
+      "app:app7.exe:1",
+      "app:app7.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app7.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f27": {
+   "plugin": "soundfader.windows",
+   "group": "g4",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app8.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "name": "程式 8",
+     "icon": "icon:app8.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app8.exe:volume"
+     ],
+     "mutes": [
+      "app:app8.exe:mute"
+     ],
+     "meters": [
+      "app:app8.exe:1",
+      "app:app8.exe:2"
+     ],
+     "whenAbsent": "unlisted",
+     "identity": "app8.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#a78bfa",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f35": {
+   "plugin": "soundfader.matrix",
+   "group": "g29",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "ASIO64A.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "1",
+        "to": "2"
+       }
+      ],
+      "name": "裝置 3",
+      "numbers": [
+       1
+      ],
+      "fader": {
+       "id": "r:ASIO64A.IN/1>ASIO32.OUT/1+ASIO64A.IN/1>ASIO32.OUT/2",
+       "group": "ASIO32.OUT",
+       "name": "裝置 3",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:ASIO64A.IN/1>ASIO32.OUT/1",
+        "g:ASIO64A.IN/1>ASIO32.OUT/2"
+       ],
+       "mutes": [
+        "m:ASIO64A.IN/1>ASIO32.OUT/1",
+        "m:ASIO64A.IN/1>ASIO32.OUT/2"
+       ],
+       "meters": [
+        "e:ASIO64A.IN/1>ASIO32.OUT/1",
+        "e:ASIO64A.IN/1>ASIO32.OUT/2"
+       ]
+      }
+     },
+     {
+      "source": "VAIO1.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO1.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO1.IN/1>ASIO32.OUT/1+VAIO1.IN/2>ASIO32.OUT/2",
+       "group": "ASIO32.OUT",
+       "name": "VAIO1.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO1.IN/1>ASIO32.OUT/1",
+        "g:VAIO1.IN/2>ASIO32.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO1.IN/1>ASIO32.OUT/1",
+        "m:VAIO1.IN/2>ASIO32.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO1.IN/1>ASIO32.OUT/1",
+        "e:VAIO1.IN/2>ASIO32.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": "人聲與音樂",
+    "color": "#123456",
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -3.0,
+    "mute": false,
+    "offsets": {
+     "g:VAIO1.IN/1>ASIO32.OUT/1": -6.0,
+     "g:VAIO1.IN/2>ASIO32.OUT/2": -6.0
+    },
+    "muted": []
+   }
+  },
+  "f36": {
+   "plugin": "soundfader.matrix",
+   "group": "g31",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "ASIO64A.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "1",
+        "to": "2"
+       }
+      ],
+      "name": "裝置 3",
+      "numbers": [
+       1
+      ],
+      "fader": {
+       "id": "r:ASIO64A.IN/1>VAIO1.OUT/1+ASIO64A.IN/1>VAIO1.OUT/2",
+       "group": "VAIO1.OUT",
+       "name": "裝置 3",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:ASIO64A.IN/1>VAIO1.OUT/1",
+        "g:ASIO64A.IN/1>VAIO1.OUT/2"
+       ],
+       "mutes": [
+        "m:ASIO64A.IN/1>VAIO1.OUT/1",
+        "m:ASIO64A.IN/1>VAIO1.OUT/2"
+       ],
+       "meters": [
+        "e:ASIO64A.IN/1>VAIO1.OUT/1",
+        "e:ASIO64A.IN/1>VAIO1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f38": {
+   "plugin": "soundfader.matrix",
+   "group": "g31",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO1.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO1.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO1.IN/1>VAIO1.OUT/1+VAIO1.IN/2>VAIO1.OUT/2",
+       "group": "VAIO1.OUT",
+       "name": "VAIO1.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO1.IN/1>VAIO1.OUT/1",
+        "g:VAIO1.IN/2>VAIO1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO1.IN/1>VAIO1.OUT/1",
+        "m:VAIO1.IN/2>VAIO1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO1.IN/1>VAIO1.OUT/1",
+        "e:VAIO1.IN/2>VAIO1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": true,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -100.0,
+    "mute": true,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f39": {
+   "plugin": "soundfader.matrix",
+   "group": "g34",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO1.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO1.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO1.IN/1>VBAN1.OUT/1+VAIO1.IN/2>VBAN1.OUT/2",
+       "group": "VBAN1.OUT",
+       "name": "VAIO1.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO1.IN/1>VBAN1.OUT/1",
+        "g:VAIO1.IN/2>VBAN1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO1.IN/1>VBAN1.OUT/1",
+        "m:VAIO1.IN/2>VBAN1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO1.IN/1>VBAN1.OUT/1",
+        "e:VAIO1.IN/2>VBAN1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f40": {
+   "plugin": "soundfader.matrix",
+   "group": "g29",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO2.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO2.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO2.IN/1>ASIO32.OUT/1+VAIO2.IN/2>ASIO32.OUT/2",
+       "group": "ASIO32.OUT",
+       "name": "VAIO2.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO2.IN/1>ASIO32.OUT/1",
+        "g:VAIO2.IN/2>ASIO32.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO2.IN/1>ASIO32.OUT/1",
+        "m:VAIO2.IN/2>ASIO32.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO2.IN/1>ASIO32.OUT/1",
+        "e:VAIO2.IN/2>ASIO32.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": "只有這一支改名",
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": 0,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f41": {
+   "plugin": "soundfader.matrix",
+   "group": "g31",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO2.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO2.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO2.IN/1>VAIO1.OUT/1+VAIO2.IN/2>VAIO1.OUT/2",
+       "group": "VAIO1.OUT",
+       "name": "VAIO2.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO2.IN/1>VAIO1.OUT/1",
+        "g:VAIO2.IN/2>VAIO1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO2.IN/1>VAIO1.OUT/1",
+        "m:VAIO2.IN/2>VAIO1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO2.IN/1>VAIO1.OUT/1",
+        "e:VAIO2.IN/2>VAIO1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -100.0,
+    "mute": true,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f42": {
+   "plugin": "soundfader.matrix",
+   "group": "g34",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO2.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO2.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO2.IN/1>VBAN1.OUT/1+VAIO2.IN/2>VBAN1.OUT/2",
+       "group": "VBAN1.OUT",
+       "name": "VAIO2.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO2.IN/1>VBAN1.OUT/1",
+        "g:VAIO2.IN/2>VBAN1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO2.IN/1>VBAN1.OUT/1",
+        "m:VAIO2.IN/2>VBAN1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO2.IN/1>VBAN1.OUT/1",
+        "e:VAIO2.IN/2>VBAN1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f43": {
+   "plugin": "soundfader.matrix",
+   "group": "g29",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO3.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO3.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO3.IN/1>ASIO32.OUT/1+VAIO3.IN/2>ASIO32.OUT/2",
+       "group": "ASIO32.OUT",
+       "name": "VAIO3.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO3.IN/1>ASIO32.OUT/1",
+        "g:VAIO3.IN/2>ASIO32.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO3.IN/1>ASIO32.OUT/1",
+        "m:VAIO3.IN/2>ASIO32.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO3.IN/1>ASIO32.OUT/1",
+        "e:VAIO3.IN/2>ASIO32.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ffb454",
+   "hidden": null,
+   "slot": null,
+   "guarded": true,
+   "level": {
+    "db": 0.0,
+    "mute": true,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f44": {
+   "plugin": "soundfader.matrix",
+   "group": "g31",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO3.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO3.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO3.IN/1>VAIO1.OUT/1+VAIO3.IN/2>VAIO1.OUT/2",
+       "group": "VAIO1.OUT",
+       "name": "VAIO3.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO3.IN/1>VAIO1.OUT/1",
+        "g:VAIO3.IN/2>VAIO1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO3.IN/1>VAIO1.OUT/1",
+        "m:VAIO3.IN/2>VAIO1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO3.IN/1>VAIO1.OUT/1",
+        "e:VAIO3.IN/2>VAIO1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ffb454",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -100.0,
+    "mute": true,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f47": {
+   "plugin": "soundfader.windows",
+   "group": "g46",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "name": "程式 3",
+     "icon": "icon:app3.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:volume"
+     ],
+     "mutes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:mute"
+     ],
+     "meters": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:1",
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app3.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f48": {
+   "plugin": "soundfader.windows",
+   "group": "g46",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "name": {
+      "key": "program.systemSounds"
+     },
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:volume"
+     ],
+     "mutes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:mute"
+     ],
+     "meters": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:1",
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app4.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f49": {
+   "plugin": "soundfader.windows",
+   "group": "g46",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app9.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "name": "程式 9",
+     "icon": "icon:app9.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app9.exe:volume"
+     ],
+     "mutes": [
+      "app:app9.exe:mute"
+     ],
+     "meters": [
+      "app:app9.exe:1",
+      "app:app9.exe:2"
+     ],
+     "whenAbsent": "unlisted",
+     "identity": "app9.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ff7ad9",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f5": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app10.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 10",
+     "icon": "icon:app10.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app10.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume"
+     ],
+     "mutes": [
+      "app:app10.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute"
+     ],
+     "meters": [
+      "app:app10.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:left",
+      "app:app10.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app10.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f50": {
+   "plugin": "soundfader.windows",
+   "group": "g4",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "name": {
+      "key": "program.systemSounds"
+     },
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:volume"
+     ],
+     "mutes": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:mute"
+     ],
+     "meters": [
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:1",
+      "app:app4.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app4.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f51": {
+   "plugin": "soundfader.matrix",
+   "group": "g30",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "ASIO64A.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "1",
+        "to": "2"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "裝置 3",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:ASIO64A.IN/1>WIN1.OUT/1+ASIO64A.IN/1>WIN1.OUT/2+ASIO64A.IN/2>WIN1.OUT/2",
+       "group": "WIN1.OUT",
+       "name": "裝置 3",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:ASIO64A.IN/1>WIN1.OUT/1",
+        "g:ASIO64A.IN/1>WIN1.OUT/2",
+        "g:ASIO64A.IN/2>WIN1.OUT/2"
+       ],
+       "mutes": [
+        "m:ASIO64A.IN/1>WIN1.OUT/1",
+        "m:ASIO64A.IN/1>WIN1.OUT/2",
+        "m:ASIO64A.IN/2>WIN1.OUT/2"
+       ],
+       "meters": [
+        "e:ASIO64A.IN/1>WIN1.OUT/1",
+        "e:ASIO64A.IN/1>WIN1.OUT/2",
+        "e:ASIO64A.IN/2>WIN1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f52": {
+   "plugin": "soundfader.matrix",
+   "group": "g30",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO1.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO1.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO1.IN/1>WIN1.OUT/1+VAIO1.IN/2>WIN1.OUT/2",
+       "group": "WIN1.OUT",
+       "name": "VAIO1.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO1.IN/1>WIN1.OUT/1",
+        "g:VAIO1.IN/2>WIN1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO1.IN/1>WIN1.OUT/1",
+        "m:VAIO1.IN/2>WIN1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO1.IN/1>WIN1.OUT/1",
+        "e:VAIO1.IN/2>WIN1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f53": {
+   "plugin": "soundfader.matrix",
+   "group": "g30",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO2.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO2.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO2.IN/1>WIN1.OUT/1+VAIO2.IN/2>WIN1.OUT/2",
+       "group": "WIN1.OUT",
+       "name": "VAIO2.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO2.IN/1>WIN1.OUT/1",
+        "g:VAIO2.IN/2>WIN1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO2.IN/1>WIN1.OUT/1",
+        "m:VAIO2.IN/2>WIN1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO2.IN/1>WIN1.OUT/1",
+        "e:VAIO2.IN/2>WIN1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f54": {
+   "plugin": "soundfader.matrix",
+   "group": "g30",
+   "origin": {
+    "type": "routes",
+    "routes": [
+     {
+      "source": "VAIO3.IN",
+      "channels": [
+       {
+        "from": "1",
+        "to": "1"
+       },
+       {
+        "from": "2",
+        "to": "2"
+       }
+      ],
+      "name": "VAIO3.IN",
+      "numbers": [
+       1,
+       2
+      ],
+      "fader": {
+       "id": "r:VAIO3.IN/1>WIN1.OUT/1+VAIO3.IN/2>WIN1.OUT/2",
+       "group": "WIN1.OUT",
+       "name": "VAIO3.IN 1+2",
+       "range": {
+        "min": -100.0,
+        "max": 12.0
+       },
+       "volumes": [
+        "g:VAIO3.IN/1>WIN1.OUT/1",
+        "g:VAIO3.IN/2>WIN1.OUT/2"
+       ],
+       "mutes": [
+        "m:VAIO3.IN/1>WIN1.OUT/1",
+        "m:VAIO3.IN/2>WIN1.OUT/2"
+       ],
+       "meters": [
+        "e:VAIO3.IN/1>WIN1.OUT/1",
+        "e:VAIO3.IN/2>WIN1.OUT/2"
+       ]
+      }
+     }
+    ]
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ffb454",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f55": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app11.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 11",
+     "icon": "icon:app11.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app11.exe:volume"
+     ],
+     "mutes": [
+      "app:app11.exe:mute"
+     ],
+     "meters": [
+      "app:app11.exe:left",
+      "app:app11.exe:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app11.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#a78bfa",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f58": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app12.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 12",
+     "icon": "icon:app12.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app12.exe:volume"
+     ],
+     "mutes": [
+      "app:app12.exe:mute"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app12.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": -9.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f59": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app15.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 15",
+     "icon": "icon:app15.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app15.exe:volume"
+     ],
+     "mutes": [
+      "app:app15.exe:mute"
+     ],
+     "meters": [
+      "app:app15.exe:1",
+      "app:app15.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app15.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f6": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app10.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 10",
+     "icon": "icon:app10.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app10.exe:volume"
+     ],
+     "mutes": [
+      "app:app10.exe:mute"
+     ],
+     "meters": [
+      "app:app10.exe:1",
+      "app:app10.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app10.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f60": {
+   "plugin": "soundfader.windows",
+   "group": "g2",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+     "name": "程式 15",
+     "icon": "icon:app15.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:volume"
+     ],
+     "mutes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:mute"
+     ],
+     "meters": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:1",
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app15.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f61": {
+   "plugin": "soundfader.windows",
+   "group": "g46",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+     "name": "程式 15",
+     "icon": "icon:app15.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:volume"
+     ],
+     "mutes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:mute"
+     ],
+     "meters": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:1",
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app15.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f62": {
+   "plugin": "soundfader.windows",
+   "group": "g3",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+     "name": "程式 15",
+     "icon": "icon:app15.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:volume"
+     ],
+     "mutes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:mute"
+     ],
+     "meters": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:1",
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app15.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f63": {
+   "plugin": "soundfader.windows",
+   "group": "g4",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "name": "程式 15",
+     "icon": "icon:app15.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:volume"
+     ],
+     "mutes": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:mute"
+     ],
+     "meters": [
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:1",
+      "app:app15.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app15.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#35e0c2",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f64": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app16.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 16",
+     "icon": "icon:app16.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app16.exe:volume"
+     ],
+     "mutes": [
+      "app:app16.exe:mute"
+     ],
+     "meters": [
+      "app:app16.exe:1",
+      "app:app16.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app16.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f65": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app17.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 17",
+     "icon": "icon:app17.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app17.exe:volume"
+     ],
+     "mutes": [
+      "app:app17.exe:mute"
+     ],
+     "meters": [
+      "app:app17.exe:1",
+      "app:app17.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app17.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ffb454",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f66": {
+   "plugin": "soundfader.windows",
+   "group": "g4",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+     "name": "程式 3",
+     "icon": "icon:app3.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:volume"
+     ],
+     "mutes": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:mute"
+     ],
+     "meters": [
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:1",
+      "app:app3.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app3.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#8fd14f",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f7": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app13.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 13",
+     "icon": "icon:app13.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app13.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:volume"
+     ],
+     "mutes": [
+      "app:app13.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:mute"
+     ],
+     "meters": [
+      "app:app13.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:left",
+      "app:app13.exe@{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}:right"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app13.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f8": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app13.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 13",
+     "icon": "icon:app13.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app13.exe:volume"
+     ],
+     "mutes": [
+      "app:app13.exe:mute"
+     ],
+     "meters": [
+      "app:app13.exe:1",
+      "app:app13.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app13.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#58a6ff",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "f9": {
+   "plugin": "soundfader.windows",
+   "group": "g1",
+   "origin": {
+    "type": "listed",
+    "fader": {
+     "id": "app:app14.exe",
+     "group": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+     "name": "程式 14",
+     "icon": "icon:app14.exe:1700000000",
+     "range": {
+      "max": 0.0
+     },
+     "volumes": [
+      "app:app14.exe:volume"
+     ],
+     "mutes": [
+      "app:app14.exe:mute"
+     ],
+     "meters": [
+      "app:app14.exe:1",
+      "app:app14.exe:2"
+     ],
+     "availability": "idle",
+     "whenAbsent": "unlisted",
+     "identity": "app14.exe"
+    }
+   },
+   "look": {
+    "name": null,
+    "color": null,
+    "icon": null,
+    "title": null
+   },
+   "tint": "#ffb454",
+   "hidden": null,
+   "slot": null,
+   "guarded": false,
+   "level": {
+    "db": 0.0,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  }
+ },
+ "pads": {
+  "p68": {
+   "x": 0,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "靜音通訊",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "toggle",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "mute",
+     "target": {
+      "type": "faders",
+      "ids": [
+       "f11"
+      ]
+     },
+     "value": "on"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p69": {
+   "x": 1,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "瀏覽器小聲",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "tap",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "volume",
+     "target": {
+      "type": "faders",
+      "ids": [
+       "f16"
+      ]
+     },
+     "db": -10.0
+    },
+    {
+     "type": "mute",
+     "target": {
+      "type": "faders",
+      "ids": [
+       "f16"
+      ]
+     },
+     "value": "off"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p70": {
+   "x": 2,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "按住靜音",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "hold",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "mute",
+     "target": {
+      "type": "source",
+      "id": "soundfader.matrix/ASIO64A.IN"
+     },
+     "value": "on"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p71": {
+   "x": 3,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "整個程式",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "toggle",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "mute",
+     "target": {
+      "type": "identity",
+      "id": "soundfader.windows/app3.exe"
+     },
+     "value": "on"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p72": {
+   "x": 4,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "全部靜音",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "tap",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "mute",
+     "target": {
+      "type": "masters"
+     },
+     "value": "on"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p73": {
+   "x": 5,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "日常",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "tap",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "scene",
+     "scene": "s67"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p74": {
+   "x": 6,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "舊的那支",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "toggle",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "mute",
+     "target": {
+      "type": "faders",
+      "ids": [
+       "f10",
+       "f14"
+      ]
+     },
+     "value": "on"
+    },
+    {
+     "type": "adjust",
+     "target": {
+      "type": "faders",
+      "ids": [
+       "f14"
+      ]
+     },
+     "by": -6.0
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p75": {
+   "x": 7,
+   "y": 0,
+   "w": 1,
+   "h": 1,
+   "text": "重啟",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "tap",
+   "confirm": false,
+   "actions": [
+    {
+     "type": "command",
+     "command": "soundfader.matrix/restart"
+    }
+   ],
+   "pick": "menu",
+   "options": []
+  },
+  "p76": {
+   "x": 0,
+   "y": 1,
+   "w": 2,
+   "h": 1,
+   "text": "輸出",
+   "style": {
+    "size": 14,
+    "bold": false,
+    "italic": false,
+    "align": "center",
+    "color": null,
+    "background": null
+   },
+   "mode": "multi",
+   "confirm": false,
+   "actions": [],
+   "pick": "next",
+   "options": [
+    {
+     "name": "一",
+     "actions": [
+      {
+       "type": "option",
+       "option": "soundfader.windows/defaultDevice",
+       "item": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}"
+      }
+     ]
+    },
+    {
+     "name": "二",
+     "actions": [
+      {
+       "type": "option",
+       "option": "soundfader.windows/defaultDevice",
+       "item": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "scenes": {
+  "s67": {
+   "name": "日常",
+   "values": {
+    "f10": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f11": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f12": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f13": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f14": {
+     "db": -30.0,
+     "mute": false
+    },
+    "f15": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f16": {
+     "db": -5.0,
+     "mute": false
+    },
+    "f17": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f18": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f19": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f20": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f21": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f22": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f23": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f24": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f25": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f26": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f27": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f35": {
+     "db": -3.0,
+     "mute": false
+    },
+    "f36": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f38": {
+     "db": -100.0,
+     "mute": true
+    },
+    "f39": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f40": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f41": {
+     "db": -100.0,
+     "mute": true
+    },
+    "f42": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f43": {
+     "db": 0.0,
+     "mute": true
+    },
+    "f44": {
+     "db": -100.0,
+     "mute": true
+    },
+    "f47": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f48": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f49": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f5": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f50": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f51": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f52": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f53": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f54": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f55": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f58": {
+     "db": -9.0,
+     "mute": false
+    },
+    "f59": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f6": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f60": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f61": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f62": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f63": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f64": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f65": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f66": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f7": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f8": {
+     "db": 0.0,
+     "mute": false
+    },
+    "f9": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g1": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g2": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g28": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g29": {
+     "db": -20.0,
+     "mute": false
+    },
+    "g3": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g30": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g31": {
+     "db": 0.0,
+     "mute": true
+    },
+    "g32": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g33": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g34": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g4": {
+     "db": 0.0,
+     "mute": false
+    },
+    "g46": {
+     "db": 0.0,
+     "mute": false
+    }
+   },
+   "options": {
+    "soundfader.windows/app:app3.exe:output": "default"
+   }
+  }
+ },
+ "sceneOrder": [
+  "s67"
+ ],
+ "hidden": {
+  "soundfader.windows/app4.exe": true,
+  "soundfader.windows/app5.exe": false
+ },
+ "hiddenItems": {},
+ "itemDisplay": {
+  "soundfader.windows/spatialFormats": {
+   "shown": [
+    "format-1"
+   ],
+   "hidden": [
+    "format-3"
+   ]
+  }
+ },
+ "unusableItems": {
+  "soundfader.windows/spatial:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}": [
+   "format-2"
+  ]
+ },
+ "markedItems": {
+  "soundfader.windows/spatialFormats": [
+   "format-4"
+  ]
+ },
+ "layoutShared": {
+  "soundfader.layouts/grid": {
+   "reset": {
+    "horizontal": 0,
+    "vertical": 0
+   },
+   "turn": 1,
+   "version": 1
+  }
+ }
+}

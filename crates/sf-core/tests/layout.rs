@@ -464,6 +464,27 @@ fn 獨奏中程式在別的裝置新增聲音_新的推桿解除照抄的靜音(
     assert!(!desk.muted(&desk.listed("game@headset")));
 }
 
+/// 耳機上的靜音是使用者之前設定的，不是插件照抄的。
+// 協定還不能說明靜音是照抄的，所以現在會解除；改好之後要拿掉 should_panic
+#[test]
+#[should_panic(expected = "left: [true, false]\n right: [true, true]")]
+fn 按住靜音時出現本來就靜音的推桿_不解除它的靜音() {
+    let mut desk = game_on_speakers();
+    let game = desk.listed("game");
+    let pad = desk.pad(Mode::Hold, vec![mute_action(&[&game])]);
+    desk.press(&pad);
+    let software = desk.software.get_mut(APPS).unwrap();
+    software
+        .values
+        .insert("game@headset.mute".to_owned(), on(true));
+    let headset = game_on("headset", "game@headset");
+    software.catalog.faders.push(headset);
+    desk.relist(APPS);
+    assert_eq!(game_mutes(&desk), [true, true]);
+    desk.release(&pad);
+    assert_eq!(game_mutes(&desk), [false, true]);
+}
+
 #[test]
 fn 切換按鈕開啟時程式移到別的裝置_按鈕只影響現在的位置() {
     let mut desk = game_on_speakers();

@@ -1,0 +1,119 @@
+{
+ "queried": {
+  "asked": {
+   "soundfader.matrix": {
+    "ASIO32.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ],
+    "ASIO64A.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ],
+    "VAIO1.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ],
+    "VAIO2.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ],
+    "VAIO3.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ],
+    "VBAN1.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ],
+    "WIN1.OUT": [
+     "ASIO64A.IN",
+     "VAIO1.IN",
+     "VAIO2.IN",
+     "VAIO3.IN",
+     "VBAN1.IN"
+    ]
+   }
+  },
+  "found": []
+ },
+ "window": {
+  "left": 100,
+  "top": 50,
+  "right": 1300,
+  "bottom": 850,
+  "maximized": false
+ },
+ "version": 1,
+ "core": {
+  "engaged": [
+   {
+    "pad": "p60",
+    "changes": [
+     {
+      "prop": {
+       "kind": "mute",
+       "id": "f11"
+      },
+      "shift": {
+       "type": "mute",
+       "value": true
+      },
+      "detached": false
+     }
+    ]
+   }
+  ],
+  "levels": {
+   "f11": {
+    "db": null,
+    "mute": false,
+    "offsets": {},
+    "muted": []
+   }
+  },
+  "values": {},
+  "restore": [
+   {
+    "item": "soundfader.windows/app:app1.exe:mute",
+    "wrote": [
+     true
+    ],
+    "original": false
+   },
+   {
+    "item": "soundfader.matrix/m:VAIO2.IN/1>VAIO1.OUT/1",
+    "wrote": [
+     true
+    ],
+    "original": false
+   },
+   {
+    "item": "soundfader.matrix/m:VAIO2.IN/2>VAIO1.OUT/2",
+    "wrote": [
+     true
+    ],
+    "original": false
+   }
+  ]
+ },
+ "undo": []
+}

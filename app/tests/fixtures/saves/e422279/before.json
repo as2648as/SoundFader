@@ -1,0 +1,1110 @@
+{
+  "groups": [
+    {
+      "code": "ASIO64A.OUT",
+      "folded": true,
+      "hidden": false,
+      "id": "g28",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g28",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "WIN1.OUT",
+      "folded": true,
+      "hidden": true,
+      "id": "g30",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f51",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#8fd14f",
+          "volumes": {
+            "g:ASIO64A.IN/1>WIN1.OUT/1": 0.0,
+            "g:ASIO64A.IN/1>WIN1.OUT/2": 0.0,
+            "g:ASIO64A.IN/2>WIN1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f52",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#35e0c2",
+          "volumes": {
+            "g:VAIO1.IN/1>WIN1.OUT/1": 0.0,
+            "g:VAIO1.IN/2>WIN1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f53",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#58a6ff",
+          "volumes": {
+            "g:VAIO2.IN/1>WIN1.OUT/1": 0.0,
+            "g:VAIO2.IN/2>WIN1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f54",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#ffb454",
+          "volumes": {
+            "g:VAIO3.IN/1>WIN1.OUT/1": 0.0,
+            "g:VAIO3.IN/2>WIN1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": true,
+          "id": "g30",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "ASIO32.OUT",
+      "folded": false,
+      "hidden": false,
+      "id": "g29",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f40",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": "只有這一支改名",
+            "title": null
+          },
+          "mute": false,
+          "slot": 0,
+          "tint": "#58a6ff",
+          "volumes": {
+            "g:VAIO2.IN/1>ASIO32.OUT/1": 0.0,
+            "g:VAIO2.IN/2>ASIO32.OUT/2": 0.0
+          }
+        },
+        {
+          "db": -3.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f35",
+          "look": {
+            "color": "#123456",
+            "icon": null,
+            "name": "人聲與音樂",
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#8fd14f",
+          "volumes": {
+            "g:ASIO64A.IN/1>ASIO32.OUT/1": -3.0,
+            "g:ASIO64A.IN/1>ASIO32.OUT/2": -3.0,
+            "g:VAIO1.IN/1>ASIO32.OUT/1": -9.0,
+            "g:VAIO1.IN/2>ASIO32.OUT/2": -9.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": true,
+          "hidden": false,
+          "id": "f43",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": true,
+          "slot": null,
+          "tint": "#ffb454",
+          "volumes": {
+            "g:VAIO3.IN/1>ASIO32.OUT/1": 0.0,
+            "g:VAIO3.IN/2>ASIO32.OUT/2": 0.0
+          }
+        },
+        {
+          "db": -20.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g29",
+          "look": {
+            "color": "#abcdef",
+            "icon": null,
+            "name": "總音量",
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "VAIO1.OUT",
+      "folded": false,
+      "hidden": false,
+      "id": "g31",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g31",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "style": "soundfader.styles/inside",
+            "title": null
+          },
+          "mute": true,
+          "slot": 0,
+          "tint": null,
+          "volumes": {}
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f36",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#8fd14f",
+          "volumes": {
+            "g:ASIO64A.IN/1>VAIO1.OUT/1": 0.0,
+            "g:ASIO64A.IN/1>VAIO1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": -100.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f41",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": true,
+          "slot": null,
+          "tint": "#58a6ff",
+          "volumes": {
+            "g:VAIO2.IN/1>VAIO1.OUT/1": -100.0,
+            "g:VAIO2.IN/2>VAIO1.OUT/2": -100.0
+          }
+        },
+        {
+          "db": -100.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f44",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": true,
+          "slot": null,
+          "tint": "#ffb454",
+          "volumes": {
+            "g:VAIO3.IN/1>VAIO1.OUT/1": -100.0,
+            "g:VAIO3.IN/2>VAIO1.OUT/2": -100.0
+          }
+        },
+        {
+          "db": -100.0,
+          "guarded": false,
+          "hidden": true,
+          "id": "f38",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": true,
+          "slot": null,
+          "tint": "#35e0c2",
+          "volumes": {
+            "g:VAIO1.IN/1>VAIO1.OUT/1": -100.0,
+            "g:VAIO1.IN/2>VAIO1.OUT/2": -100.0
+          }
+        }
+      ]
+    },
+    {
+      "code": "VAIO2.OUT",
+      "folded": true,
+      "hidden": false,
+      "id": "g32",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g32",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "VAIO3.OUT",
+      "folded": true,
+      "hidden": false,
+      "id": "g33",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g33",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "VBAN1.OUT",
+      "folded": true,
+      "hidden": false,
+      "id": "g34",
+      "name": null,
+      "plugin": "soundfader.matrix",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f39",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#35e0c2",
+          "volumes": {
+            "g:VAIO1.IN/1>VBAN1.OUT/1": 0.0,
+            "g:VAIO1.IN/2>VBAN1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "f42",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": "#58a6ff",
+          "volumes": {
+            "g:VAIO2.IN/1>VBAN1.OUT/1": 0.0,
+            "g:VAIO2.IN/2>VBAN1.OUT/2": 0.0
+          }
+        },
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g34",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": false,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+      "folded": true,
+      "hidden": false,
+      "id": "g1",
+      "name": "喇叭",
+      "plugin": "soundfader.windows",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g1",
+          "look": {
+            "color": "#fedcba",
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": null,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+      "folded": true,
+      "hidden": false,
+      "id": "g2",
+      "name": null,
+      "plugin": "soundfader.windows",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g2",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": null,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000003}",
+      "folded": true,
+      "hidden": false,
+      "id": "g3",
+      "name": null,
+      "plugin": "soundfader.windows",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g3",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": null,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000004}",
+      "folded": true,
+      "hidden": false,
+      "id": "g4",
+      "name": null,
+      "plugin": "soundfader.windows",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g4",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": null,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    },
+    {
+      "code": "device:{0.0.0.00000000}.{00000000-0000-0000-0000-000000000005}",
+      "folded": true,
+      "hidden": false,
+      "id": "g46",
+      "name": null,
+      "plugin": "soundfader.windows",
+      "strips": [
+        {
+          "db": 0.0,
+          "guarded": false,
+          "hidden": false,
+          "id": "g46",
+          "look": {
+            "color": null,
+            "icon": null,
+            "name": null,
+            "title": null
+          },
+          "mute": null,
+          "slot": null,
+          "tint": null,
+          "volumes": {}
+        }
+      ]
+    }
+  ],
+  "pads": {
+    "p66": {
+      "actions": [
+        {
+          "target": {
+            "ids": [
+              "f11"
+            ],
+            "type": "faders"
+          },
+          "type": "mute",
+          "value": "on"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "toggle",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "靜音通訊",
+      "w": 1,
+      "x": 0,
+      "y": 0
+    },
+    "p67": {
+      "actions": [
+        {
+          "db": -10.0,
+          "target": {
+            "ids": [
+              "f16"
+            ],
+            "type": "faders"
+          },
+          "type": "volume"
+        },
+        {
+          "target": {
+            "ids": [
+              "f16"
+            ],
+            "type": "faders"
+          },
+          "type": "mute",
+          "value": "off"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "tap",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "瀏覽器小聲",
+      "w": 1,
+      "x": 1,
+      "y": 0
+    },
+    "p68": {
+      "actions": [
+        {
+          "target": {
+            "id": "soundfader.matrix/ASIO64A.IN",
+            "type": "source"
+          },
+          "type": "mute",
+          "value": "on"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "hold",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "按住靜音",
+      "w": 1,
+      "x": 2,
+      "y": 0
+    },
+    "p69": {
+      "actions": [
+        {
+          "target": {
+            "id": "soundfader.windows/app3.exe",
+            "type": "identity"
+          },
+          "type": "mute",
+          "value": "on"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "toggle",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "整個程式",
+      "w": 1,
+      "x": 3,
+      "y": 0
+    },
+    "p70": {
+      "actions": [
+        {
+          "target": {
+            "type": "masters"
+          },
+          "type": "mute",
+          "value": "on"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "tap",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "全部靜音",
+      "w": 1,
+      "x": 4,
+      "y": 0
+    },
+    "p71": {
+      "actions": [
+        {
+          "scene": "s65",
+          "type": "scene"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "tap",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "日常",
+      "w": 1,
+      "x": 5,
+      "y": 0
+    },
+    "p72": {
+      "actions": [
+        {
+          "target": {
+            "ids": [
+              "f10",
+              "f14"
+            ],
+            "type": "faders"
+          },
+          "type": "mute",
+          "value": "on"
+        },
+        {
+          "by": -6.0,
+          "target": {
+            "ids": [
+              "f14"
+            ],
+            "type": "faders"
+          },
+          "type": "adjust"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "toggle",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "舊的那支",
+      "w": 1,
+      "x": 6,
+      "y": 0
+    },
+    "p73": {
+      "actions": [
+        {
+          "command": "soundfader.matrix/restart",
+          "type": "command"
+        }
+      ],
+      "confirm": false,
+      "h": 1,
+      "mode": "tap",
+      "options": [],
+      "pick": "menu",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "重啟",
+      "w": 1,
+      "x": 7,
+      "y": 0
+    },
+    "p74": {
+      "actions": [],
+      "confirm": false,
+      "h": 1,
+      "mode": "multi",
+      "options": [
+        {
+          "actions": [
+            {
+              "item": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}",
+              "option": "soundfader.windows/defaultDevice",
+              "type": "option"
+            }
+          ],
+          "name": "一"
+        },
+        {
+          "actions": [
+            {
+              "item": "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000002}",
+              "option": "soundfader.windows/defaultDevice",
+              "type": "option"
+            }
+          ],
+          "name": "二"
+        }
+      ],
+      "pick": "next",
+      "style": {
+        "align": "center",
+        "background": null,
+        "bold": false,
+        "color": null,
+        "italic": false,
+        "size": 14
+      },
+      "text": "輸出",
+      "w": 2,
+      "x": 0,
+      "y": 1
+    }
+  },
+  "scenes": {
+    "s65": {
+      "name": "日常",
+      "options": {
+        "soundfader.windows/app:app3.exe:output": "default"
+      },
+      "values": {
+        "f10": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f11": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f12": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f13": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f14": {
+          "db": -30.0,
+          "mute": false
+        },
+        "f15": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f16": {
+          "db": -5.0,
+          "mute": false
+        },
+        "f17": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f18": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f19": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f20": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f21": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f22": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f23": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f24": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f25": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f26": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f27": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f35": {
+          "db": -3.0,
+          "mute": false
+        },
+        "f36": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f38": {
+          "db": -100.0,
+          "mute": true
+        },
+        "f39": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f40": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f41": {
+          "db": -100.0,
+          "mute": true
+        },
+        "f42": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f43": {
+          "db": 0.0,
+          "mute": true
+        },
+        "f44": {
+          "db": -100.0,
+          "mute": true
+        },
+        "f47": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f48": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f49": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f5": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f50": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f51": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f52": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f53": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f54": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f55": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f58": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f59": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f6": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f60": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f61": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f62": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f63": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f64": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f7": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f8": {
+          "db": 0.0,
+          "mute": false
+        },
+        "f9": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g1": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g2": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g28": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g29": {
+          "db": -20.0,
+          "mute": false
+        },
+        "g3": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g30": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g31": {
+          "db": 0.0,
+          "mute": true
+        },
+        "g32": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g33": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g34": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g4": {
+          "db": 0.0,
+          "mute": false
+        },
+        "g46": {
+          "db": 0.0,
+          "mute": false
+        }
+      }
+    }
+  }
+}
