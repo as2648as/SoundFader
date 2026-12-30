@@ -660,6 +660,25 @@ test('排法還沒載入_先標示等待，太久改用備用的，載入後換�
   stop()
 })
 
+test('核心正在忙、還沒回覆載入的結果_其他插件照樣載入', async () => {
+  const busy = new Recorder()
+  const next = new Panel({
+    connection: busy,
+    languages: ['zh-TW'],
+    nextFrame: () => {},
+    now: () => 0,
+    importModule: fakeModules(),
+  })
+  const request = busy.request.bind(busy)
+  busy.request = (method, params) => (method === 'page.module' ? new Promise(() => {}) : request(method, params))
+  const stop = next.start()
+  await settle()
+  expect(next.layout.id).toBe('soundfader.layouts/single')
+  expect(next.stylePending).toBe(false)
+  expect(next.stylesOf('soundfader.styles')).not.toEqual([])
+  stop()
+})
+
 test('排法的檔案不能用_回報失敗，重新啟動後再載入一次', async () => {
   let attempts = 0
   const broken = new Recorder()

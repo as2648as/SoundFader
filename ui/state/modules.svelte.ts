@@ -112,11 +112,10 @@ export class Modules {
     }
     if (!this.#change(entry, (current) => ({ ...current, state: items ? 'ready' : 'failed', items: items ?? [] }))) return
     const listed = items && items.map(({ id, name, options }) => ({ id, name, options }))
-    try {
-      await this.#request('page.module', { plugin, ability, load, items: listed })
-    } catch (error) {
-      console.warn(`無法回報插件 ${plugin} 的 ${ability}`, error)
-    }
+    // 核心忙碌時很晚才回覆，不能讓後面的插件一起等
+    this.#request('page.module', { plugin, ability, load, items: listed }).catch((error) =>
+      console.warn(`無法回報插件 ${plugin} 的 ${ability}`, error),
+    )
   }
 
   /** 載入期間可能已經停用或換成新的，這時不改變也回傳 false。 */
