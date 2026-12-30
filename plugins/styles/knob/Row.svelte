@@ -5,7 +5,7 @@
   import Title from '../../../ui/style-plugins/kit/Title.svelte'
   import Buttons from '../shared/Buttons.svelte'
   import Glow from '../shared/Glow.svelte'
-  import Dial from './Dial.svelte'
+  import Dial from '../../../ui/style-plugins/kit/Dial.svelte'
 
   let props: FaderStyleProps = $props()
 

@@ -1,9 +1,9 @@
 import { groupOf, masterOf } from './master.ts'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
-import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
+import type { Action, Json, Layout, Option as LayoutOption, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
-import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
+import { FALLBACK_STYLE, styleWith } from '../components/fader/fallback.ts'
 import { accepts, checkShared, nearest, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
@@ -318,6 +318,23 @@ export class Panel {
     if (this.layout !== FALLBACK_LAYOUT) return optionsOf(this.layout, saved[this.layout.id])
     const replaced = this.#chosen && fallbackOptions(runLook(this.#chosen, optionsOf(this.#chosen, saved[this.#chosen.id])).look)
     return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
+  })
+
+  /** 可以改的排法選項；樣式的大小固定時，推桿高度改了也沒有作用，所以不列。 */
+  get layoutFields(): LayoutOption[] {
+    const { options = [] } = this.layout
+    return options.filter((option) => !('measure' in option && option.measure) || this.#isStretchy)
+  }
+
+  /** 推桿的高度會跟著「推桿高度」改變。 */
+  #isStretchy: boolean = $derived.by(() => {
+    if (!this.#snapshot) return true
+    const horizontal = runLook(this.layout, this.layoutOptions).look.form === 'rows'
+    const { size } = styleWith(this.style, 'full').full
+    const [auto, fixed] = [null, 100].map(
+      (fixed) => size({ master: false, horizontal, place: 'group', iconOnly: false, fixed, titleWidth: 0, soloSpace: true }).natural[1],
+    )
+    return auto !== fixed
   })
 
   /** 提供目前的排法的插件名稱；備用的排法沒有。 */

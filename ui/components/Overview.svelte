@@ -8,6 +8,7 @@
   import type { StripSize } from '../layout/group-size.ts'
   import { titleColumnWidth } from '../layout/titles.ts'
   import { shapeOf } from './fader/channel.ts'
+  import { styleWith } from './fader/fallback.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'
   import { GroupDrag } from './edit/group-drag.svelte.ts'
@@ -128,7 +129,7 @@
     const grip = editor.active && !masterOnly ? GRIP : 0
     const sizeOf = (channel: (typeof shown)[number]): StripSize => (situation) => {
       const shape = { ...situation, titleWidth: situation.horizontal ? titleWidth : 0, soloSpace: settings.soloButton }
-      const { min, natural } = channel.style.size(shapeOf(channel, shape))
+      const { min, natural } = styleWith(channel.style, 'full').full.size(shapeOf(channel, shape))
       return situation.horizontal ? { min, natural: [natural[0] + grip, natural[1]] } : { min, natural }
     }
     return {

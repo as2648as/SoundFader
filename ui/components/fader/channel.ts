@@ -2,7 +2,7 @@
 import { t } from '../../i18n/index.svelte.ts'
 import { formatDb, positionOf, TICKS } from '../../layout/fader.ts'
 import type { ChannelView, Icon } from '../../state/view.ts'
-import type { Channel, Place, Shape } from '../../style-plugins/api.ts'
+import type { Channel, FaderStyle, Place, Shape } from '../../style-plugins/api.ts'
 import { DEFAULT_ICON, ICONS, type IconName } from '../base/icons.ts'
 
 const ZERO = positionOf(0)
@@ -14,6 +14,8 @@ export interface Situation {
   twoLines: boolean
   /** 使用者要顯示獨奏按鈕。 */
   soloButton: boolean
+  /** 樣式有沒有獨奏按鈕。 */
+  solo: FaderStyle['solo']
   overload: boolean
   hovered: boolean
   dragging: boolean
@@ -32,8 +34,9 @@ export const isLocked = ({ enabled, db }: Pick<ChannelView, 'enabled' | 'db'>) =
 /** 現在可以調整音量；編輯版面時不行，但外觀不變。 */
 export const canSetLevel = ({ operable, db }: Pick<ChannelView, 'operable' | 'db'>) => operable && db !== null
 
-export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situation): Channel => {
+export const channelOf = (view: ChannelView, { soloButton, solo, ...situation }: Situation): Channel => {
   const { db, missing, isMaster } = view
+  const soloSpace = soloButton && solo === 'button'
   return {
     ...situation,
     title: view.title,
@@ -48,8 +51,8 @@ export const channelOf = (view: ChannelView, { soloButton, ...situation }: Situa
     level: levelText(view),
     lanes: view.lanes,
     hasMute: view.muted !== null,
-    hasSolo: soloButton && !isMaster,
-    soloSpace: soloButton,
+    hasSolo: soloSpace && !isMaster,
+    soloSpace,
     muted: view.muted === true,
     soloed: view.soloed,
     silent: view.silent,

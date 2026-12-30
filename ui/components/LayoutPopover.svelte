@@ -2,7 +2,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import type { Action, Layout, OptionValue } from '../layout-plugins/api.ts'
+  import type { Action, Layout, Option, OptionValue } from '../layout-plugins/api.ts'
   import { shownActions, textOf } from '../layout/arranging.ts'
   import type { ReadyStyle } from '../style-plugins/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
@@ -14,6 +14,8 @@
     layouts: readonly Layout[]
     /** 目前的排法；沒有排法可以用時是備用的，不在 `layouts` 裡。 */
     layout: Layout
+    /** 要列出的選項。 */
+    fields: readonly Option[]
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
     say: (say: Say) => string
@@ -39,6 +41,7 @@
   let {
     layouts,
     layout,
+    fields,
     options,
     say,
     source,
@@ -71,9 +74,9 @@
   </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
-    <div class="options"><SettingFields fields={layout.options} values={options} {say} live {faderHeight} onchange={onoption} /></div>
+    <div class="options"><SettingFields {fields} values={options} {say} live {faderHeight} onchange={onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {options} {say} {faderHeight} {onlayout} {onoption} />
+    <LayoutChoices {layouts} {layout} {fields} {options} {say} {faderHeight} {onlayout} {onoption} />
   {/if}
   {#if actions.length > 0}
     <div class="actions">

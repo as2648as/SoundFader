@@ -21,7 +21,8 @@ export const basicModules = (): Plugin => ({
     if (options?.ssr) {
       return `import items from ${JSON.stringify(path.join(folder, `${file}.ts`))}
 const mount = () => { throw new Error('沒有瀏覽器') }
-export default items.map(({ component, ...item }) => component ? { ...item, mount } : item)`
+const ready = ({ component, ...item }) => component ? { ...item, mount } : item
+export default items.map(({ full, compact, ...item }) => ({ ...ready(item), ...(full && { full: ready(full) }), ...(compact && { compact: ready(compact) }) }))`
     }
     this.addWatchFile(folder)
     return build(folder, `${file}.js`)

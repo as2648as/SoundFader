@@ -23,12 +23,15 @@ const blocks: FaderStyle = {
     },
     { id: 'zero', name: { en: 'Show 0 dB', 'zh-TW': '標示 0 dB', 'zh-CN': '标示 0 dB', ja: '0 dB を表示' }, type: 'switch', default: true },
   ],
-  size({ horizontal, place, fixed }) {
-    if (!horizontal) return { min: [64, 190], natural: [88, 130 + (fixed ?? 150)] }
-    const least = place === 'line' ? 34 : 40
-    return { min: [place === 'single' ? 240 : 132, least], natural: [320, Math.max(least, fixed ?? 0)] }
+  solo: 'button',
+  full: {
+    size({ horizontal, place, fixed }) {
+      if (!horizontal) return { min: [64, 190], natural: [88, 130 + (fixed ?? 150)] }
+      const least = place === 'line' ? 34 : 40
+      return { min: [place === 'single' ? 240 : 132, least], natural: [320, Math.max(least, fixed ?? 0)] }
+    },
+    component: Blocks,
   },
-  component: Blocks,
 }
 
 export default [blocks]

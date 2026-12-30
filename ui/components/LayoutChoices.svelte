@@ -1,7 +1,7 @@
 <!-- 選排法與改它的選項；工具列的排法面板與設定的插件頁共用 -->
 <script lang="ts">
   import { locale } from '../i18n/index.svelte.ts'
-  import type { Layout, OptionValue } from '../layout-plugins/api.ts'
+  import type { Layout, Option, OptionValue } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
   import type { Say } from '../state/api.ts'
   import SettingFields from './SettingFields.svelte'
@@ -10,7 +10,9 @@
     layouts: readonly Layout[]
     /** 目前使用的排法，不一定在 `layouts` 裡。 */
     layout: Layout
-    /** 目前的排法的選項，已經補上預設值。 */
+    /** 目前的排法要列出的選項。 */
+    fields: readonly Option[]
+    /** 選項的值，已經補上預設值。 */
     options: Record<string, OptionValue>
     say: (say: Say) => string
     faderHeight?: number
@@ -18,7 +20,7 @@
     onoption: (key: string, value: OptionValue) => void
   }
 
-  let { layouts, layout, options, say, faderHeight, onlayout, onoption }: Props = $props()
+  let { layouts, layout, fields, options, say, faderHeight, onlayout, onoption }: Props = $props()
 </script>
 
 <div class="choices">
@@ -32,7 +34,7 @@
   </div>
   {#if layouts.some(({ id }) => id === layout.id)}
     <div class="options">
-      {#key layout.id}<SettingFields fields={layout.options} values={options} {say} live {faderHeight} onchange={onoption} />{/key}
+      {#key layout.id}<SettingFields {fields} values={options} {say} live {faderHeight} onchange={onoption} />{/key}
     </div>
   {/if}
 </div>

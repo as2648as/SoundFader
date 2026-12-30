@@ -10,6 +10,7 @@
   import Grip from '../edit/Grip.svelte'
   import { channelOf, isSameChannel, shapeOf } from './channel.ts'
   import { StyleControls } from './controls.ts'
+  import { formAt, styleWith } from './fallback.ts'
   import { problemOf } from './inspect.ts'
   import { createMeter } from './meter.ts'
 
@@ -17,7 +18,9 @@
     channel: ChannelView
     look: FaderLook
     events: ChannelEvents
+    /** 精簡形式一律是橫向。 */
     horizontal: boolean
+    /** `compact` 只有音量；名稱、選單與標示由放它的地方負責，從別處找推桿時也不會找到這一份。 */
     place: Place
     /** 使用者固定的推桿高度。 */
     fixed?: number | null
@@ -37,16 +40,21 @@
 
   const board = useMeters()
   const id = $derived(channel.id)
-  const style = $derived(channel.style)
+  const isCompact = $derived(place === 'compact')
+  /** 實際用來畫的樣式；選的樣式沒有這種形式時是備用的。 */
+  const style = $derived(styleWith(channel.style, isCompact ? 'compact' : 'full'))
   const options = $derived(channel.styleOptions)
   let overload = $state(false)
   let hovered = $state(false)
   let dragging = $state(false)
 
   const shown: Channel = $derived(
-    channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, overload, hovered, dragging }),
+    channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, solo: style.solo, overload, hovered, dragging }),
   )
-  const sizeWhen = (fixed: number | null) => style.size(shapeOf(channel, { horizontal, place, fixed, titleWidth: 0, soloSpace: look.soloButton }))
+  const sizeWhen = (fixed: number | null) =>
+    place === 'compact'
+      ? styleWith(style, 'compact').compact.size
+      : styleWith(style, 'full').full.size(shapeOf(channel, { horizontal, place, fixed, titleWidth: 0, soloSpace: look.soloButton }))
   const size = $derived(sizeWhen(fixed))
   /** 高度固定的樣式不拉高。 */
   const isRigid = $derived.by(() => {
@@ -65,14 +73,14 @@
   let mounted: Mounted | null = null
   let last: { channel: Channel; options: ChannelView['styleOptions'] } | null = null
   $effect(() => {
-    const [current, target] = [style, id]
+    const [current, target, form] = [style, id, formAt(style, place)]
     const fail = (reason: unknown) => events.styles.failed(current, reason)
     // 樣式的程式會讀取推桿的狀態，不能因此變成這裡的依賴
     untrack(() => {
       const meter = createMeter({ board, id: target, isHorizontal: () => horizontal, onerror: fail })
       last = { channel: shown, options }
       try {
-        mounted = current.mount(body, { ...last, controls: controls.attachments, meter }, fail)
+        mounted = form.mount(body, { ...last, controls: controls.attachments, meter }, fail)
       } catch (error) {
         fail(error)
       }
@@ -136,6 +144,7 @@
     'slot',
     {
       horizontal,
+      compact: isCompact,
       rigid: isRigid,
       idle: channel.idle,
       pending: channel.pending,
@@ -146,7 +155,7 @@
       moved: events.move?.id === id,
     },
   ]}
-  data-channel={id}
+  data-channel={isCompact ? undefined : id}
   data-strip={horizontal ? undefined : ''}
   data-row={isRow ? '' : undefined}
   data-master={isRow && channel.isMaster ? '' : undefined}
@@ -159,9 +168,12 @@
   style:--min-width="{size.min[0]}px"
   style:--natural-height="{size.natural[1]}px"
 >
-  {#if channel.aiMark}<AiMark mark={channel.aiMark} />{/if}
+  {#if channel.aiMark && !isCompact}<AiMark mark={channel.aiMark} />{/if}
   {#if events.edit && (isRow || !horizontal)}<Grip {channel} edit={events.edit} {horizontal} />{/if}
   <div class="body" bind:this={body}></div>
+  {#if style.solo === 'none' && channel.soloed && !isCompact}
+    <button type="button" class="solo" {@attach controls.attachments.solo}>S</button>
+  {/if}
 </section>
 
 <style>
@@ -186,6 +198,29 @@
     &.rigid {
       align-self: auto;
     }
+  }
+
+  .compact {
+    flex: 0 1 var(--natural-width);
+    width: var(--natural-width);
+    min-width: var(--min-width);
+    height: var(--natural-height);
+  }
+
+  /* 樣式不支援獨奏時，由這裡標出並可以解除 */
+  .solo {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 3;
+    min-width: 22px;
+    min-height: 22px;
+    padding: 0;
+    border-color: var(--solo);
+    background: var(--solo);
+    color: #241a02;
+    font-size: 12px;
+    font-weight: 700;
   }
 
   .body {

@@ -436,6 +436,7 @@
       <LayoutPopover
         layouts={panel.layouts}
         layout={panel.layout}
+        fields={panel.layoutFields}
         options={panel.layoutOptions}
         say={panel.say}
         source={panel.layoutSource}

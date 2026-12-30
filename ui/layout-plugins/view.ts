@@ -291,7 +291,7 @@ export interface Host extends HostState {
 export type Part<Props> = (element: HTMLElement, props: Props) => { update(props: Props): void; destroy(): void }
 
 export interface Parts {
-  /** 完整的一支推桿，使用使用者選的樣式，填滿元素。 */
+  /** 一支推桿，使用使用者選的樣式。完整的填滿元素，精簡的照樣式的大小。 */
   fader: Part<FaderPart>
   /** 只有操作與無障礙資訊，外觀自己畫。 */
   controls: Part<ControlsPart>
@@ -339,7 +339,7 @@ export type FaderPlace = PartPlace | 'compact'
 
 export interface FaderPart {
   id: string
-  /** 預設是直向。 */
+  /** 預設是直向；精簡形式沒有作用。 */
   direction?: Direction
   /** 預設是 `group`。 */
   place?: FaderPlace

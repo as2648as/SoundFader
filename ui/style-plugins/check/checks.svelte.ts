@@ -1,6 +1,7 @@
 /** 樣式的合格測試。在瀏覽器裡執行，內建與外部的樣式都要通過；由 scripts/check-styles.ts 啟動。 */
 import { flushSync } from 'svelte'
 import { shapeOf } from '../../components/fader/channel.ts'
+import { styleWith } from '../../components/fader/fallback.ts'
 import { LOCALES, locale } from '../../i18n/index.svelte.ts'
 import { MeterBoard } from '../../state/meters.ts'
 import type { ChannelView } from '../../state/view.ts'
@@ -52,8 +53,12 @@ const PLACES: { horizontal: boolean; place: Place; name: string }[] = [
   { horizontal: true, place: 'group', name: '總覽橫向' },
   { horizontal: false, place: 'folded', name: '折疊直向' },
   { horizontal: true, place: 'folded', name: '折疊橫向' },
-  { horizontal: true, place: 'line', name: '側欄的一行' },
+  { horizontal: true, place: 'line', name: '更矮的一行' },
+  { horizontal: true, place: 'compact', name: '精簡' },
 ]
+
+/** 樣式有提供的形式才檢查，其他的由主程式補上。 */
+const placesOf = (style: ReadyStyle) => PLACES.filter(({ place }) => (place === 'compact' ? style.compact : style.full))
 
 /** 看得見的差別會反映在這些樣式上；canvas 與 SVG 的圖形另外比較。 */
 const LOOKS = [
@@ -133,9 +138,9 @@ export class StyleChecks {
       const key = `${this.#round} ${name}`
       const { horizontal = false, place = 'group' } = rest
       // 折疊的群組只剩總輸出
-      const isMaster = place === 'folded' || place === 'line'
+      const isMaster = place !== 'single' && place !== 'group'
       const channel = { ...CHANNEL, isMaster, ...change, id: key, style, styleOptions: options }
-      const [width, height] = style.size(shapeOf(channel, { horizontal, place, fixed: null, titleWidth: horizontal ? TITLE_WIDTH : 0, soloSpace: true }))[size]
+      const [width, height] = this.#sizeOf(style, channel, horizontal, place)[size]
       return { width, height, ...rest, name: key, channel, horizontal, place }
     })
     this.#levels = Object.fromEntries(wanted.map(({ name }) => [`${this.#round} ${name}`, levels[name] ?? USUAL_DB]))
@@ -154,6 +159,9 @@ export class StyleChecks {
     this.scenes.forEach(({ channel }, index) => frame.setFloat32(4 + index * 4, this.#levels[channel.id] + change, true))
     this.board.receive(frame.buffer, this.#now)
   }
+
+  #sizeOf = (style: ReadyStyle, channel: ChannelView, horizontal: boolean, place: Place) =>
+    place === 'compact' ? styleWith(style, 'compact').compact.size : styleWith(style, 'full').full.size(shapeOf(channel, { horizontal, place, fixed: null, titleWidth: horizontal ? TITLE_WIDTH : 0, soloSpace: true }))
 
   #body = (name: string) =>
     document.querySelector<HTMLElement>(`[data-scene="${CSS.escape(`${this.#round} ${name}`)}"] .body`)!
@@ -188,7 +196,7 @@ export class StyleChecks {
 
   async #checkPlaces(style: ReadyStyle) {
     const problems: string[] = []
-    const scenes = PLACES.flatMap(({ name, ...place }) =>
+    const scenes = placesOf(style).flatMap(({ name, ...place }) =>
       [false, true]
         // 折疊後只剩總輸出
         .filter((isMaster) => isMaster || place.place === 'single' || place.place === 'group')
@@ -210,7 +218,7 @@ export class StyleChecks {
 
   async #checkTitles(style: ReadyStyle) {
     const problems: string[] = []
-    const scenes: Wanted[] = PLACES.flatMap(({ name, ...place }) =>
+    const scenes: Wanted[] = placesOf(style).flatMap(({ name, ...place }) =>
       (['text', 'icon', 'both'] as const).flatMap((titleStyle) =>
         (['natural', 'min'] as const).map((size) => ({ name: `${name} ${titleStyle} ${size}`, ...place, size, change: { titleStyle } })),
       ),
@@ -228,7 +236,7 @@ export class StyleChecks {
   async #checkStates(style: ReadyStyle) {
     const problems: string[] = []
     for (const { name: options, values } of optionSets(style.options)) {
-      for (const { name: where, ...place } of PLACES.filter(({ place }) => place === 'group')) {
+      for (const { name: where, ...place } of placesOf(style).filter(({ place }) => place === 'group' || place === 'compact')) {
         const common = { ...place, options: values }
         await this.#show(
           style,
@@ -241,7 +249,8 @@ export class StyleChecks {
           { 過載: OVERLOAD_DB },
         )
         const usual = looksOf(this.#body('平常'))
-        for (const state of ['過載', '靜音', '獨奏']) {
+        // 過載與獨奏在精簡形式由排法標示
+        for (const state of place.place === 'compact' ? ['靜音'] : ['過載', '靜音', ...(style.solo === 'button' ? ['獨奏'] : [])]) {
           if (looksOf(this.#body(state)) === usual) problems.push(`${options} ${where}：${state}和平常看起來一樣`)
         }
         problems.push(...this.#problems(`${options} ${where}`, ['平常', '過載', '靜音', '獨奏']))
@@ -260,14 +269,15 @@ export class StyleChecks {
       ['有上限', { maxDb: 0 }],
       ['多聲道', { lanes: [0, 1, 2, 3, 4, 5, 6, 7] }],
     ]
-    const scenes = PLACES.flatMap(({ name, ...place }) => states.map(([state, change]) => ({ name: `${name} ${state}`, ...place, change })))
+    const scenes = placesOf(style).flatMap(({ name, ...place }) => states.map(([state, change]) => ({ name: `${name} ${state}`, ...place, change })))
     await this.#show(style, scenes)
     const problems = this.#problems('', scenes.map(({ name }) => name))
+    if (!style.full) return problems
     // 換方向時主程式不會重新建立元件
     await this.#show(style, [{ name: '換方向', change: { isMaster: true } }])
     const [scene] = this.scenes
     for (const horizontal of [true, false]) {
-      const [width, height] = style.size(shapeOf(scene.channel, { horizontal, place: 'group', fixed: null, titleWidth: horizontal ? TITLE_WIDTH : 0, soloSpace: true })).natural
+      const [width, height] = this.#sizeOf(style, scene.channel, horizontal, 'group').natural
       this.scenes = [{ ...scene, horizontal, width, height }]
       flushSync()
       this.move(0)
@@ -279,15 +289,18 @@ export class StyleChecks {
 
   async #checkAnimations(style: ReadyStyle) {
     const problems: string[] = []
+    const LOUD = {}
+    const states = [{ muted: true, silent: true }, { soloed: true }, LOUD]
+    const places = placesOf(style).filter(({ place }) => place === 'group' || place === 'compact')
+    const scenes = places.flatMap(({ name, ...place }) => states.map((change, index) => ({ scene: `${name} ${index}`, place, change })))
     for (const { name, values } of optionSets(style.options)) {
-      const states = [{ muted: true, silent: true }, { soloed: true }, {}]
       await this.#show(
         style,
-        states.map((change, index) => ({ name: `${index}`, options: values, change })),
-        { 2: OVERLOAD_DB },
+        scenes.map(({ scene, place, change }) => ({ name: scene, ...place, options: values, change })),
+        Object.fromEntries(scenes.filter(({ change }) => change === LOUD).map(({ scene }) => [scene, OVERLOAD_DB])),
       )
       const isEndless = (animation: Animation) => animation.effect?.getComputedTiming().iterations === Infinity
-      const endless = states.some((_, index) => this.#body(`${index}`).getAnimations({ subtree: true }).some(isEndless))
+      const endless = scenes.some(({ scene }) => this.#body(scene).getAnimations({ subtree: true }).some(isEndless))
       if (endless) problems.push(`${name}：使用了 CSS 的無限動畫，改用 meter.animate`)
     }
     return problems
@@ -297,7 +310,8 @@ export class StyleChecks {
     this.clear()
     const before = document.adoptedStyleSheets.length
     const heads = document.head.childElementCount
-    await this.#show(style, [{ name: '一支' }, { name: '兩支' }])
+    const { horizontal, place } = placesOf(style)[0]
+    await this.#show(style, [{ name: '一支', horizontal, place }, { name: '兩支', horizontal, place }])
     this.clear()
     const problems: string[] = []
     if (document.adoptedStyleSheets.length !== before) problems.push('移除後樣式表還在')
@@ -312,7 +326,7 @@ export class StyleChecks {
     const { values } = optionSets(style.options).find((set) => set.name === name)!
     await this.#show(
       style,
-      PLACES.slice(0, 4).flatMap(({ name, ...place }) => [
+      placesOf(style).filter(({ place }) => place !== 'folded' && place !== 'line').flatMap(({ name, ...place }) => [
         { name, ...place, options: values },
         { name: `${name}靜音`, ...place, options: values, change: { muted: true, silent: true } },
         { name: `${name}總輸出`, ...place, options: values, change: { isMaster: true, lanes: [0, 1, 2, 3] } },

@@ -2,13 +2,14 @@
 import { flushSync, mount, unmount, type Component } from 'svelte'
 import Boundary from '../plugin-modules/Boundary.svelte'
 import { createSheet } from '../plugin-modules/sheet.ts'
-import type { FaderStyle, ReadyStyle } from './api.ts'
+import type { FaderStyle, FaderStyleProps, Ready, ReadyStyle } from './api.ts'
 
 /** `css` 是所有元件的樣式；主程式自己的備用樣式已經有樣式表，不必提供。 */
 export function readyStyles(styles: readonly FaderStyle[], css = ''): ReadyStyle[] {
   const use = createSheet(css)
-  return styles.map(({ component, ...style }) => ({
-    ...style,
+
+  const ready = <Form extends { component: Component<FaderStyleProps> }>({ component, ...form }: Form): Ready<Form> => ({
+    ...form,
     mount(target, { channel, options, controls, meter }, onerror) {
       let shown = $state.raw({ channel, options })
       const release = use()
@@ -31,5 +32,11 @@ export function readyStyles(styles: readonly FaderStyle[], css = ''): ReadyStyle
         },
       }
     },
+  })
+
+  return styles.map(({ full, compact, ...style }) => ({
+    ...style,
+    ...(full && { full: ready(full) }),
+    ...(compact && { compact: ready(compact) }),
   }))
 }

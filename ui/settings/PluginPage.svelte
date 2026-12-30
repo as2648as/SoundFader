@@ -126,6 +126,7 @@
       <LayoutChoices
         {layouts}
         {layout}
+        fields={panel.layoutFields}
         options={panel.layoutOptions}
         {say}
         onlayout={panel.chooseLayout}

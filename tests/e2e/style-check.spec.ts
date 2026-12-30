@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildStyles } from '../../scripts/build-plugin.ts'
 import { checkStyles, type Finding } from '../../scripts/check-styles.ts'
-import { plainStyle, styleModule } from './fake-styles.ts'
+import { plainCompact, plainStyle, styleModule } from './fake-styles.ts'
 
 const ID = 'com.example.styles'
 const root = path.join(import.meta.dirname, '../..')
@@ -54,6 +54,11 @@ test('不使用 Svelte 的樣式_全部通過', async ({ page }) => {
   expect(problemsOf(await checkStyles(page, ID, styleModule(plainStyle())))).toEqual([])
 })
 
+test('只有精簡形式的樣式_全部通過', async ({ page }) => {
+  const style = plainStyle({ more: plainCompact("root.style.opacity = channel.silent ? '0.5' : ''") }).replace('full:', 'unused:')
+  expect(problemsOf(await checkStyles(page, ID, styleModule(style)))).toEqual([])
+})
+
 for (const [name, code, reason] of [
   ['沒有放上靜音', styleModule(plainStyle({ before: 'parts.mute.remove(); delete parts.mute; parts.mute = document.createElement("button"); const kept = controls.mute; controls.mute = undefined; stops.push(() => (controls.mute = kept)); delete controls.mute;' })), '沒有放上靜音'],
   ['名稱看不見', styleModule(plainStyle({ update: 'parts.title.style.visibility = "hidden"' })), '看不見名稱'],
@@ -70,7 +75,9 @@ for (const [name, code, reason] of [
   ['用 style 元素加入樣式', styleModule(plainStyle({ after: 'const css = document.createElement("style"); css.textContent = ".x{color:red}"; root.append(css)' })), '內容安全政策'],
   ['移除後留下樣式表', styleModule(plainStyle({ after: 'document.adoptedStyleSheets.push(new CSSStyleSheet())' })), '樣式表還在'],
   ['沒有匯出陣列', 'export const styles = []', 'export default'],
-  ['沒有建置就使用元件', "export default [{ api: 1, id: 'a', name: { en: 'A' }, size: () => ({ min: [50, 200], natural: [50, 200] }), component() {} }]", 'pnpm build:styles'],
+  ['沒有建置就使用元件', "export default [{ api: 1, id: 'a', name: { en: 'A' }, solo: 'button', full: { size: () => ({ min: [50, 200], natural: [50, 200] }), component() {} } }]", 'pnpm build:styles'],
+  ['精簡看不出靜音', styleModule(plainStyle({ more: plainCompact() })), '精簡：靜音和平常看起來一樣'],
+  ['精簡沒有放上操作區', styleModule(plainStyle({ more: plainCompact('', false) })), '沒有放上操作區'],
   ['大小不是數字', styleModule(plainStyle({ size: '{ min: [50, NaN], natural: [50, 200] }' })), 'size'],
   ['沒有打包成一個檔案', "import './a.js'\nexport default []", './a.js'],
 ] as const) {
