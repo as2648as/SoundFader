@@ -33,7 +33,7 @@ export class HostStates {
       groups: panel.groups,
       selected: panel.selectedGroup?.id ?? null,
       pads: panel.pads,
-      runnable: runnableOf(panel.snapshot, panel.say),
+      runnable: runnableOf(panel.snapshot, panel.say, panel.optionImage),
       editing: { active: panel.editor.active, selected: this.#selected },
       soloButton: panel.settings.soloButton,
       overloaded: this.#overloaded,

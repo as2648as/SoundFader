@@ -226,7 +226,8 @@ pub struct OptionView {
     pub targets: Vec<Id>,
     pub in_title: bool,
     pub short_name: Option<Say>,
-    pub symbol: Option<String>,
+    pub icon: Option<IconView>,
+    pub accent: bool,
     pub display_set: Option<DisplaySetView>,
     pub moves: bool,
     pub risky: bool,
@@ -540,7 +541,8 @@ impl Snapshot {
                         .short_name
                         .as_ref()
                         .map(|name| Say::label(plugin, name)),
-                    symbol: option.symbol.clone(),
+                    icon: plugin_icon(plugin, option.icon.as_ref()),
+                    accent: option.accent,
                     display_set: option.display_set.as_ref().map(|set| DisplaySetView {
                         id: Key::new(plugin, &set.id).to_string(),
                         label: Say::label(plugin, &set.label),

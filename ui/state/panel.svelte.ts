@@ -208,7 +208,7 @@ export class Panel {
       // 停用的插件只有名稱會顯示
       if (enabled || typeof name !== 'string') void this.#texts.load(id)
     }
-    for (const { icon } of [...Object.values(snapshot.groups), ...Object.values(snapshot.faders)]) {
+    for (const { icon } of [snapshot.groups, snapshot.faders, snapshot.options].flatMap((items) => Object.values<{ icon: ApiIcon | null }>(items))) {
       // 插件連線後才問得到；再次開啟時，版面會比插件先準備好
       if (icon && 'plugin' in icon && snapshot.plugins[icon.plugin]?.state === 'connected') {
         void this.#icons.load(icon.plugin, icon.id)
@@ -495,7 +495,8 @@ export class Panel {
           id: option.id,
           label: this.#texts.say(option.shortName ?? option.name),
           note: t('currentDevice', { name: this.#texts.say(option.name) }),
-          symbol: option.symbol,
+          symbol: this.optionImage(option),
+          accent: option.accent,
         })),
       titleOptions: options
         .filter((option) => option.inTitle)
@@ -508,13 +509,16 @@ export class Panel {
             id: option.id,
             label: off ? say(option.shortName ?? option.name) : say(item!.shortName ?? item!.name),
             note: `${name}：${item ? say(item.name) : '—'}`,
-            symbol: option.symbol,
+            symbol: this.optionImage(option),
             off,
           }
         }),
       aiMark: this.#aiMarks('group', group.id) ?? channels.find((channel) => channel.aiMark)?.aiMark ?? null,
     }
   }
+
+  /** 選項的小圖示；插件沒有提供，或還沒取得時是 null。 */
+  optionImage = ({ icon }: Option) => this.#icons.image(icon)
 
   /** 只有總輸出的群組沒有東西可以收起來。編輯版面時看得到的隱藏推桿也算。 */
   #canFold = (group: Group) => this.#visibleFaders(group).some(({ master }) => !master)
@@ -988,7 +992,7 @@ export class Panel {
         const current = option.value === itemId
         const label = t(current ? 'currentDevice' : 'makeCurrentDevice', { name: this.#texts.say(option.name) })
         const choice = item('check', `${MENU.option}\n${option.id}\n${itemId}`, label, current, this.#isOperable(option.enabled))
-        return { ...choice, symbol: option.symbol }
+        return { ...choice, symbol: this.optionImage(option) }
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }

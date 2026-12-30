@@ -44,6 +44,18 @@ const DEFAULT_DEVICE: &str = "defaultDevice";
 const COMMUNICATIONS_DEVICE: &str = "communicationsDevice";
 const FOLLOW_DEFAULT: &str = "default";
 const SPATIAL_OFF: &str = "off";
+const DEFAULT_ICON: &str = "option:default";
+const COMMUNICATIONS_ICON: &str = "option:communications";
+const SPATIAL_ICON: &str = "option:spatial";
+/// 選項的圖示；內容改變時要換代號，否則 SoundFader 會沿用舊的。
+const OPTION_ICONS: [(&str, &str); 3] = [
+    (DEFAULT_ICON, include_str!("../icons/default.svg")),
+    (
+        COMMUNICATIONS_ICON,
+        include_str!("../icons/communications.svg"),
+    ),
+    (SPATIAL_ICON, include_str!("../icons/spatial.svg")),
+];
 /// 所有裝置共用一份「要顯示哪些格式」
 const SPATIAL_FORMATS: &str = "spatialFormats";
 
@@ -264,6 +276,9 @@ impl<A: Audio> Mixer<A> {
     }
 
     pub fn icon(&self, id: &str) -> Result<Icon> {
+        if let Some((_, svg)) = OPTION_ICONS.iter().find(|(name, _)| *name == id) {
+            return Ok(Icon::svg(svg));
+        }
         let program = self
             .programs()
             .into_values()
@@ -1399,7 +1414,8 @@ impl<A: Audio> Mixer<A> {
                     short_name: Some(Text::new("option.default.short").into()),
                     // 沒有另外指定輸出的程式跟著換過去
                     moves: true,
-                    symbol: Some("check".to_owned()),
+                    icon: Some(DEFAULT_ICON.into()),
+                    accent: true,
                     items: self.default_items(),
                     ..Choice::default()
                 });
@@ -1411,7 +1427,7 @@ impl<A: Audio> Mixer<A> {
                     id: COMMUNICATIONS_DEVICE.into(),
                     name: Text::new("option.communications").into(),
                     short_name: Some(Text::new("option.communications.short").into()),
-                    symbol: Some("phone".to_owned()),
+                    icon: Some(COMMUNICATIONS_ICON.into()),
                     items: self.default_items(),
                     ..Choice::default()
                 });
@@ -1494,7 +1510,7 @@ impl<A: Audio> Mixer<A> {
             view.catalog.options.push(Choice {
                 id: option,
                 name: Text::new("option.spatial").into(),
-                symbol: Some("spatial".to_owned()),
+                icon: Some(SPATIAL_ICON.into()),
                 scope: Scope::Group { id: group_id(id) },
                 items: std::iter::once(off)
                     .chain(formats.into_iter().map(|format| self.format_item(format)))

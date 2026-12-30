@@ -14,9 +14,9 @@
 
 {#if group.badges.length > 0 || group.titleOptions.length > 0}
   <div class="options">
-    {#each group.badges as { id, label, note, symbol } (id)}
-      <span class={['badge', { call: symbol === 'phone' }]} role="img" title={note} aria-label={note}>
-        <OptionSymbol name={symbol} /><em>{label}</em>
+    {#each group.badges as { id, label, note, symbol, accent } (id)}
+      <span class={['badge', { accent }]} role="img" title={note} aria-label={note}>
+        <OptionSymbol image={symbol} /><em>{label}</em>
       </span>
     {/each}
     {#each group.titleOptions as { id, label, note, symbol, off } (id)}
@@ -31,7 +31,7 @@
           onmenu(box.left, box.bottom + MENU_GAP)
         }}
       >
-        <OptionSymbol name={symbol} /><em>{label}</em>
+        <OptionSymbol image={symbol} /><em>{label}</em>
         <svg class="arrow" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 3 4 5.5 6.5 3" /></svg>
       </button>
     {/each}
@@ -62,13 +62,13 @@
     height: 22px;
     padding: 0 7px;
     border-radius: 11px;
-    background: color-mix(in srgb, var(--live) 20%, transparent);
-    color: var(--live);
-  }
-
-  .call {
     background: rgb(120 170 255 / 0.2);
     color: #9cc3ff;
+  }
+
+  .accent {
+    background: color-mix(in srgb, var(--live) 20%, transparent);
+    color: var(--live);
   }
 
   button {

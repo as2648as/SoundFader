@@ -71,7 +71,7 @@ export interface GroupView {
   channels: ChannelView[]
   hasMaster: boolean
   /** 目前選到這個群組的選項，例如預設輸出。 */
-  badges: { id: string; label: string; note: string; symbol: string | null }[]
+  badges: { id: string; label: string; note: string; symbol: string | null; accent: boolean }[]
   /** 插件要求直接顯示在標題的選項。 */
   titleOptions: { id: string; label: string; note: string; symbol: string | null; off: boolean }[]
   /** 群組本身或裡面的推桿被 AI 改過。 */
@@ -133,7 +133,7 @@ export interface MenuItem {
   id: string
   label: string
   note: string
-  /** 名稱前面的小圖示。 */
+  /** 名稱前面的小圖示，圖片的網址。 */
   symbol?: string | null
   /** `box` 是勾選清單的項目，沒有勾選時也畫出方框。 */
   kind: 'radio' | 'check' | 'box' | 'action'

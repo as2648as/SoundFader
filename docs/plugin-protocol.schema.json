@@ -145,6 +145,10 @@
     "Choice": {
       "description": "從幾個項目選一個。目前是哪個由 `state` 回報，值是項目的代號。",
       "properties": {
+        "accent": {
+          "description": "標題的標籤用強調的顏色",
+          "type": "boolean"
+        },
         "displaySet": {
           "anyOf": [
             {
@@ -155,6 +159,13 @@
             }
           ],
           "description": "使用者可以勾選哪些項目要列在選單；同一個插件裡 `id` 相同的選項共用一份勾選"
+        },
+        "icon": {
+          "description": "標題與選單的小圖示，內容由 `icon` 取得；只取形狀，顏色跟著文字",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -194,13 +205,6 @@
             }
           ],
           "description": "直接顯示在群組標題時使用；沒寫時用 `name`"
-        },
-        "symbol": {
-          "description": "標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [

@@ -413,6 +413,21 @@ fn 取得程式圖示_不存在的代號回覆錯誤() {
     assert!(world.mixer.icon("icon:browser.exe:6").is_err());
 }
 
+#[test]
+fn 選項的圖示_列出的都取得到_只有預設輸出用強調的顏色() {
+    let world = World::new(FakeWindows::default());
+    let options = world.list().options;
+    let shown: Vec<_> = options
+        .iter()
+        .filter_map(|option| Some((option.icon.as_ref()?, option.accent)))
+        .collect();
+    assert!(shown.len() >= 3);
+    for (icon, accent) in shown {
+        assert!(world.mixer.icon(icon).unwrap().decode().is_ok(), "{icon}");
+        assert_eq!(accent, icon == "option:default", "{icon}");
+    }
+}
+
 // ---- 音量、靜音與音量表 ----
 
 #[test]

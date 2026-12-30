@@ -132,6 +132,11 @@ test.describe('不用 Svelte 寫的排法', () => {
     expect([ws.badges, ws.options]).toEqual([['windows/default'], ['windows/spatial-ws']])
     expect(await option('windows/default')).toMatchObject({ shortName: '預設', value: 'ws', disabled: false, targets: [], source: { name: 'Windows' } })
     expect((await option('windows/spatial-ws')).items[0]).toMatchObject({ id: 'off', off: true })
+    // 畫標籤需要的內容：圖示、要不要強調，以及目前是不是關閉
+    const image = { image: expect.stringMatching(/^data:image\/svg\+xml/) }
+    expect(await option('windows/default')).toMatchObject({ icon: image, accent: true, off: false })
+    expect(await option('windows/spatial-ws')).toMatchObject({ icon: image, accent: false, off: true })
+    expect((await option('windows/output-w1')).icon).toBeNull()
 
     await page.evaluate(() => window.viewHost.run({ type: 'option', option: 'windows/default', item: 'ws2' }))
     await expect.poll(async () => (await option('windows/default')).value).toBe('ws2')

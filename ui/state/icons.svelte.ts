@@ -29,11 +29,16 @@ export class Icons {
   view(icon: ApiIcon | null): Icon {
     if (icon === null) return DEFAULT
     if ('builtin' in icon) return { kind: 'builtin', name: icon.builtin }
-    const url = this.#images.get(`${icon.plugin}\n${icon.id}`)
-    return url ? { kind: 'image', url } : DEFAULT
+    const url = this.image(icon)
+    return url === null ? DEFAULT : { kind: 'image', url }
+  }
+
+  /** 插件圖示的網址；沒有，或還沒取得時是 null。 */
+  image(icon: ApiIcon | null): string | null {
+    return icon !== null && 'plugin' in icon ? (this.#images.get(`${icon.plugin}\n${icon.id}`) ?? null) : null
   }
 
   isDefault(icon: ApiIcon | null): boolean {
-    return icon === null || ('plugin' in icon && !this.#images.has(`${icon.plugin}\n${icon.id}`))
+    return icon === null || ('plugin' in icon && this.image(icon) === null)
   }
 }

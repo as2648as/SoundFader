@@ -57,7 +57,7 @@
     onclick={() => onchoose(item.id)}
   >
     <i class={item.kind}></i>
-    <OptionSymbol name={item.symbol} />
+    <OptionSymbol image={item.symbol} />
     {#if item.mark || item.detail}
       <span>{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>
     {:else}

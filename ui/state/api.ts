@@ -186,8 +186,10 @@ export interface Option {
   targets: string[]
   inTitle: boolean
   shortName: Say | null
-  /** 標題與選單的小圖示代號，見 `OptionSymbol.svelte`。 */
-  symbol: string | null
+  /** 標題與選單的小圖示；只取形狀，顏色跟著文字。 */
+  icon: ApiIcon | null
+  /** 標題的標籤用強調的顏色。 */
+  accent: boolean
   /** `id` 相同的選項共用一份「要顯示哪些項目」；`label` 是開啟勾選清單的文字。 */
   displaySet: { id: string; label: Say } | null
   moves: boolean

@@ -288,7 +288,7 @@ test('預設輸出與通訊裝置_標題分別標示，同一個裝置時都顯�
 
   const items = panel.menuFor('ws2')!.sections.flatMap((section) => section.items)
   const choice = items.find((item) => item.label === '設為Windows 預設輸出')!
-  expect(choice.symbol).toBe('check')
+  expect(choice.symbol).toMatch(/^data:image\/svg\+xml;base64,/)
   await panel.chooseMenuItem('ws2', choice.id)
   await settle()
   expect(badges()).toEqual([[], ['預設', '通訊']])

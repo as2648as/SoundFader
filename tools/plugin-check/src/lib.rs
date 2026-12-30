@@ -271,7 +271,11 @@ async fn check_icons(session: &Session, catalog: &Catalog) -> Outcome {
         .faders
         .iter()
         .filter_map(|fader| fader.icon.as_ref());
-    let icons: BTreeSet<&String> = groups.chain(faders).collect();
+    let options = catalog
+        .options
+        .iter()
+        .filter_map(|option| option.icon.as_ref());
+    let icons: BTreeSet<&String> = groups.chain(faders).chain(options).collect();
     if icons.is_empty() {
         return Outcome::Skipped("插件沒有圖示".to_owned());
     }

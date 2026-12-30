@@ -128,6 +128,12 @@ export interface OptionState extends Provided {
   readonly items: readonly OptionItemState[]
   /** 目前是哪一個項目；null 是還沒讀到。剛改變、還沒確認時是新的。 */
   readonly value: string | null
+  /** 目前的項目代表關閉，或還沒讀到；標籤改顯示選項的名稱時用。 */
+  readonly off: boolean
+  /** 只取形狀的小圖示，顏色由排法決定；沒有提供，或還沒取得時是 null。 */
+  readonly icon: IconState | null
+  /** 要用強調的顏色標示，例如預設輸出。 */
+  readonly accent: boolean
   /** 軟體還在切換。 */
   readonly pending: boolean
   /** 要再執行一次才會確認。 */

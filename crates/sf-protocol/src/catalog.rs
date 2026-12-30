@@ -204,9 +204,12 @@ pub struct Choice {
     /// 直接顯示在群組標題時使用；沒寫時用 `name`
     #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Option<Label>,
-    /// 標題與選單的小圖示：`check`、`phone` 或 `spatial`；不認得的不顯示
+    /// 標題與選單的小圖示，內容由 `icon` 取得；只取形狀，顏色跟著文字
     #[serde(default, skip_serializing_if = "is_default")]
-    pub symbol: Option<String>,
+    pub icon: Option<String>,
+    /// 標題的標籤用強調的顏色
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub accent: bool,
     /// 使用者可以勾選哪些項目要列在選單；同一個插件裡 `id` 相同的選項共用一份勾選
     #[serde(default, skip_serializing_if = "is_default")]
     pub display_set: Option<DisplaySet>,

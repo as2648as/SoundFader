@@ -1,4 +1,7 @@
 /** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
+import communicationsIcon from '../../../plugins/windows/icons/communications.svg?raw'
+import defaultIcon from '../../../plugins/windows/icons/default.svg?raw'
+import spatialIcon from '../../../plugins/windows/icons/spatial.svg?raw'
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
 import { channelSuffix } from '../../layout/routes.ts'
@@ -468,7 +471,7 @@ const APPS: Record<string, [color: string, icon: IconName]> = {
 }
 
 /** 示範用的程式圖示；正式程式由插件讀取程式本身的圖示。 */
-export function appIcon(name: string) {
+function appIcon(name: string) {
   const [color, icon] = APPS[name]
   const background = `<rect width="32" height="32" rx="8" fill="${color}"/>`
   const symbol = `<path transform="translate(5.2 5.2) scale(.9)" fill="#fff" d="${ICONS[icon]}"/>`
@@ -573,6 +576,14 @@ export const DEVICE_NAMES: Record<string, [name: string, icon: IconName]> = {
 
 export const TWELVE_OUTPUTS = ['m1', 'dac', 'win', 'vmic', 'm2', 'm3', 'phone', 'ws', 'ws2', 'ws3', 'ws4', 'ws5']
 
+/** 和 Windows 插件相同的檔案。 */
+const OPTION_ICONS: Record<string, string> = { default: defaultIcon, communications: communicationsIcon, spatial: spatialIcon }
+
+/** 插件圖示的內容；`icon` 是代號。 */
+export const pluginIcon = (icon: string) => OPTION_ICONS[icon] ?? appIcon(icon)
+
+const iconFor = (id: string) => ({ plugin: 'windows', id })
+
 export function windowsOptions({ groups, faders }: Section): Option[] {
   const option = (
     id: string,
@@ -590,7 +601,8 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
     targets,
     inTitle: false,
     shortName: null,
-    symbol: null,
+    icon: null,
+    accent: false,
     displaySet: null,
     moves: false,
     risky: false,
@@ -620,12 +632,12 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
           { ...item('sonic', 'Windows Sonic for Headphones'), shortName: 'Windows Sonic', note: say('windows', 'builtin') },
           { ...item('dolby', 'Dolby Atmos for Headphones'), shortName: 'Dolby Atmos', note: say('windows', 'from', { app: 'Dolby Access' }) },
         ],
-        { value: 'off', inTitle: true, symbol: 'spatial', displaySet: { id: 'windows/formats', label: say('windows', 'choose') } },
+        { value: 'off', inTitle: true, icon: iconFor('spatial'), displaySet: { id: 'windows/formats', label: say('windows', 'choose') } },
       ),
     ),
     ...[
-      { id: 'default', value: 'ws', symbol: 'check' },
-      { id: 'communications', value: 'ws2', symbol: 'phone' },
+      { id: 'default', value: 'ws', icon: iconFor('default'), accent: true },
+      { id: 'communications', value: 'ws2', icon: iconFor('communications') },
     ].map(({ id, ...change }) =>
       option(
         id,

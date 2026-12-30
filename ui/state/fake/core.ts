@@ -38,11 +38,11 @@ import {
   UNROUTED,
   DEVICE_NAMES,
   TWELVE_OUTPUTS,
-  appIcon,
   LAYOUTS,
   defaultPads,
   externalPage,
   extraFormats,
+  pluginIcon,
   extraSections,
   fader as createFader,
   matrixPage,
@@ -1075,7 +1075,7 @@ export class FakeCore implements Connection {
       return { version: ++this.#meterVersion, columns: this.#meterColumns }
     },
     'plugin.texts': ({ plugin, language }) => ({ texts: pluginTexts(plugin, language) }),
-    'plugin.icon': ({ icon }) => ({ type: 'image/svg+xml', data: btoa(appIcon(icon)) }),
+    'plugin.icon': ({ icon }) => ({ type: 'image/svg+xml', data: btoa(pluginIcon(icon)) }),
     'fader.set': ({ id, db }) => {
       const fader = this.#fader(id)
       if (typeof db === 'number') db = Math.min(db, fader.range!.max as number)

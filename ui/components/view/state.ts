@@ -2,7 +2,7 @@
 import type { Text } from '../../layout-plugins/api.ts'
 import type { FaderState, GroupState, HostState, PadState } from '../../layout-plugins/view.ts'
 import { positionOf } from '../../layout/fader.ts'
-import type { Say, Snapshot } from '../../state/api.ts'
+import type { Option, Say, Snapshot } from '../../state/api.ts'
 import type { ChannelView, GroupView, PadView } from '../../state/view.ts'
 import { iconOf, isLocked, levelText } from '../fader/channel.ts'
 
@@ -20,9 +20,13 @@ export interface Shown {
 /** 可以用 `run` 操作的項目。 */
 type Runnable = Pick<HostState, 'options' | 'switches' | 'commands' | 'scenes'>
 
+const imageState = (image: string | null) => (image === null ? null : { image })
+
 export function runnableOf(
   { options, switches, commands, scenes, plugins }: Pick<Snapshot, 'options' | 'switches' | 'commands' | 'scenes' | 'plugins'>,
   say: (say: Say) => string,
+  /** 選項的小圖示的網址。 */
+  imageOf: (option: Option) => string | null,
 ): Runnable {
   const provided = ({ id, name, plugin, enabled }: { id: string; name: Say; plugin: string; enabled: boolean }) => ({
     id,
@@ -39,6 +43,9 @@ export function runnableOf(
         .filter(({ hidden }) => !hidden)
         .map(({ id, name, shortName, off }) => ({ id, name: say(name), shortName: say(shortName ?? name), off })),
       value: option.value,
+      off: option.items.find(({ id }) => id === option.value)?.off ?? true,
+      icon: imageState(imageOf(option)),
+      accent: option.accent,
       pending: option.pending,
       risky: option.risky,
     })),
