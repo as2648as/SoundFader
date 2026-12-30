@@ -84,7 +84,7 @@ pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.htm
 介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。`tests/e2e/mockup/` 的基準圖由介面模擬頁產生。模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo；改版後要重新產生：
 
 ```sh
-node tests/e2e/capture-mockup.ts <模擬頁的路徑>
+node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
 ```
 
 README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-readme.ts` 更新 `docs/images/`。

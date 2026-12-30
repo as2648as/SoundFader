@@ -291,6 +291,8 @@ test('只用鍵盤_焦點只到卡片與可以操作的目標', async ({ page })
         await page.evaluate((selector) => {
           const active = document.activeElement!
           if (active === document.body || active.closest('[data-tour-step]') || active.closest(selector)) return null
+          // 標題列的圖釘屬於視窗，隨時可以用
+          if (active.closest('.window-drag')) return null
           return active.closest('footer [role=group]') && selector === '[data-tour-none]' ? null : active.outerHTML
         }, target),
       )
