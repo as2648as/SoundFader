@@ -242,6 +242,7 @@ impl Storage {
             loaded.unsaved.push(sf_api::File::Settings);
         }
         if loaded.is_new && was_used {
+            loaded.files.settings.settings.first_run = false;
             loaded.files.settings.settings.tour_seen = true;
         }
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
