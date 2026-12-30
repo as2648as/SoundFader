@@ -472,13 +472,11 @@ impl Software {
                 Command {
                     id: "limit".into(),
                     name: Text::new("command.limit").into(),
-                    risky: false,
                     ..Command::default()
                 },
                 Command {
                     id: "unlimit".into(),
                     name: Text::new("command.unlimit").into(),
-                    risky: false,
                     ..Command::default()
                 },
                 // 按住才有作用，並回報目前有沒有在說話

@@ -5,10 +5,10 @@ use std::io::Write;
 
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
-    Availability, Catalog, Choice, ChoiceItem, Configure, Connection, Db, Fader, Field, FieldGroup,
-    FieldKind, Form, Group, Icon, ItemMark, KnownRoute, Meter, MeterItem, Notice, NoticeAction,
-    NoticeButton, Range, RpcError, RunEvent, Scope, Set, SetItem, SettingValues, Source, State,
-    StateItem, Status, Text, Value, Watch,
+    Availability, Catalog, Choice, ChoiceItem, ChoiceState, Configure, Connection, Db, Fader,
+    Field, FieldGroup, FieldKind, Form, Group, Icon, ItemState, KnownRoute, Meter, MeterItem,
+    Notice, NoticeAction, NoticeButton, Range, RpcError, RunEvent, Scope, Set, SetItem,
+    SettingValues, Source, State, StateItem, Status, Text, Usability, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -290,11 +290,6 @@ impl Plugin for Faulty {
                             id: id.into(),
                             group: Some("same-group".into()),
                             hidden: true,
-                            mark: Some(ItemMark {
-                                label: Text::new("missing.mark").into(),
-                                body: None,
-                                command: Some("gone".into()),
-                            }),
                             ..ChoiceItem::default()
                         })
                         .to_vec(),
@@ -307,6 +302,21 @@ impl Plugin for Faulty {
 
     fn watch(&mut self, _: Watch) {
         send_state(&self.notifier, "wrong-type", Value::Switch(true));
+        for item in ["b", "lost"] {
+            self.notifier.send(&State {
+                choices: vec![ChoiceState {
+                    within: "always".into(),
+                    item: item.into(),
+                    state: ItemState {
+                        state: Usability::NeedsAction,
+                        label: Some(Text::new("missing.mark").into()),
+                        command: Some("gone".into()),
+                        ..ItemState::default()
+                    },
+                }],
+                ..State::default()
+            });
+        }
     }
 
     fn set(&mut self, _: Set) {}

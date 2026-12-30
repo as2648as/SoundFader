@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
-    Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
-    DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Meter, MeterItem,
-    Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem, SettingValues,
-    Source, State, StateItem, Status, Text, UnusableItem, Value, Watch, Withdraw,
+    Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, ChoiceState, Command,
+    Connection, Db, DisplaySet, Fader, Group, Icon, Info, ItemState, Label, Level, Meter,
+    MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem,
+    SettingValues, Source, State, StateItem, Status, Text, Usability, Value, Watch, Withdraw,
 };
 
 use crate::audio::{
@@ -72,9 +72,7 @@ pub struct Mixer<A> {
     /// 每個裝置正在切換的虛擬音效
     spatial_changes: BTreeMap<String, SpatialChange>,
     /// 下次回報時一起送出
-    unusable: Vec<UnusableItem>,
-    /// 下次回報時一起送出
-    marks: Vec<MarkedItem>,
+    choices: Vec<ChoiceState>,
     /// 提供虛擬音效格式的 App；不知道時是 `None`，只看 Windows 的回答
     providers: Option<Vec<Provider>>,
     /// 打不開、已經提醒的指令
@@ -211,8 +209,7 @@ impl<A: Audio> Mixer<A> {
             assigned: BTreeMap::new(),
             moves: BTreeMap::new(),
             spatial_changes: BTreeMap::new(),
-            unusable: Vec::new(),
-            marks: Vec::new(),
+            choices: Vec::new(),
             providers: None,
             unopened: BTreeSet::new(),
             rebuilding: BTreeMap::new(),
@@ -525,15 +522,14 @@ impl<A: Audio> Mixer<A> {
                     });
                 }
                 match result {
-                    Ok(()) => self.mark(&id, &item, false),
-                    // 授權屬於整台電腦，之後可能取得，所以只標示
-                    Err(SpatialError::License) => self.mark(&id, &item, true),
+                    Ok(()) => self.allow(&id, &item),
+                    // 授權屬於整台電腦，之後可能取得，所以仍可再試
+                    Err(error @ SpatialError::License) => {
+                        self.restrict(SPATIAL_FORMATS, &id, &item, error);
+                    }
                     // 再試也一樣，只和這個裝置有關
-                    Err(SpatialError::Unsupported) if item != SPATIAL_OFF => {
-                        self.unusable.push(UnusableItem {
-                            option: spatial_id(&id),
-                            item,
-                        });
+                    Err(error @ SpatialError::Unsupported) => {
+                        self.restrict(&spatial_id(&id), &id, &item, error);
                     }
                     Err(_) => {}
                 }
@@ -716,20 +712,48 @@ impl<A: Audio> Mixer<A> {
         };
         state.spatial = spatial;
         if let Some(format) = changed {
-            self.mark(id, &format, false);
+            self.allow(id, &format);
         }
     }
 
-    /// 標示或取消「需要授權」；所有裝置共用。
-    fn mark(&mut self, device: &str, item: &str, on: bool) {
+    /// 切換成功：有授權，這個裝置也支援。
+    fn allow(&mut self, device: &str, item: &str) {
+        for within in [SPATIAL_FORMATS.to_owned(), spatial_id(device)] {
+            self.set_choice(within, item, ItemState::default());
+        }
+    }
+
+    /// `within` 是所有裝置共用的代號，或這個裝置的選項。
+    fn restrict(&mut self, within: &str, device: &str, item: &str, error: SpatialError) {
+        let kind = self.format_kind(device, item);
+        let is_license = error == SpatialError::License;
+        // 製造商的授權不能在 App 裡取得
+        let provider = self
+            .provider(item)
+            .filter(|provider| is_license && provider.can_open && kind == Some(FormatKind::App));
+        let state = ItemState {
+            state: if is_license {
+                Usability::NeedsAction
+            } else {
+                Usability::Unusable
+            },
+            label: is_license.then(|| Text::new("spatial.license").into()),
+            note: Some(spatial_reason(error, kind).into()),
+            command: provider.map(open_id),
+        };
+        self.set_choice(within.to_owned(), item, state);
+    }
+
+    fn set_choice(&mut self, within: String, item: &str, state: ItemState) {
         if item == SPATIAL_OFF {
             return;
         }
-        self.marks.retain(|mark| mark.item != item);
-        self.marks.push(MarkedItem {
-            option: spatial_id(device),
+        self.choices
+            .retain(|other| other.within != within || other.item != item);
+        self.choices.push(ChoiceState {
+            within,
             item: item.to_owned(),
-            on,
+            state,
         });
     }
 
@@ -1287,13 +1311,11 @@ impl<A: Audio> Mixer<A> {
                 });
             }
         }
-        let unusable = std::mem::take(&mut self.unusable);
-        let marks = std::mem::take(&mut self.marks);
-        if !items.is_empty() || !unusable.is_empty() || !marks.is_empty() {
+        let choices = std::mem::take(&mut self.choices);
+        if !items.is_empty() || !choices.is_empty() {
             self.notifier.send(&State {
                 items,
-                unusable,
-                marks,
+                choices,
                 ..State::default()
             });
         }
@@ -1678,14 +1700,6 @@ impl<A: Audio> Mixer<A> {
                     .map(|provider| Text::new("spatial.from").arg("app", provider.name.as_str())),
             }
             .map(Into::into),
-            mark: Some(ItemMark {
-                label: Text::new("spatial.license").into(),
-                body: Some(spatial_reason(SpatialError::License, Some(format.kind)).into()),
-                // 製造商的授權不能在 App 裡取得
-                command: provider
-                    .filter(|provider| provider.can_open && format.kind == FormatKind::App)
-                    .map(open_id),
-            }),
             hidden: format.kind == FormatKind::Manufacturer,
             name: match format.name {
                 Some(name) => name.into(),

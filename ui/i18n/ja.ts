@@ -24,6 +24,8 @@ export const ja: Messages = {
   pressAgainFor: 'もう一度押すと「{name}」を確定します',
   checklistHint: 'チェックした項目がメニューに表示されます。すべてのデバイスに適用されます',
   optionPending: '切り替え中…',
+  itemUnusable: '使用不可',
+  itemNeedsAction: '要対応',
   optionUnavailable: '現在は切り替えられません',
   customOption: 'カスタム',
   switchLayout: '配置を切り替え',

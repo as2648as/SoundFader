@@ -195,10 +195,11 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
             let mut entry = named(item);
             // 不列在使用者的選單，仍然可以選擇
             set(&mut entry, "hidden", &item["hidden"], &json!(false));
-            if item["mark"].is_object() {
-                entry["status"] = say(&item["mark"]["label"], texts).into();
-                if !item["mark"]["body"].is_null() {
-                    entry["status_detail"] = say(&item["mark"]["body"], texts).into();
+            set(&mut entry, "state", &item["state"], &json!("usable"));
+            for (name, from) in [("status", "label"), ("status_detail", "note")] {
+                let text = &item["mark"][from];
+                if !text.is_null() {
+                    entry[name] = say(text, texts).into();
                 }
             }
             entry
@@ -213,7 +214,9 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         entry["on"] = switch["on"].clone();
         entry
     });
-    let commands = entries(state, "commands").map(|command| {
+    // 不能放到按鈕的只給提醒與插件頁使用
+    let commands = entries(state, "commands").filter(|command| command["assignable"] != false);
+    let commands = commands.map(|command| {
         let mut entry = named(command);
         set(&mut entry, "user_only", &command["risky"], &json!(false));
         entry
@@ -369,13 +372,13 @@ mod tests {
     fn 選項的項目有狀態標示_列出標示與說明_其他項目只有名稱() {
         let texts = texts(json!({ "license": "需要授權", "body": "再次選擇即可使用。" }));
         let text = |key: &str| json!({ "key": key, "plugin": "p" });
-        let mark = json!({ "label": text("license"), "body": text("body"), "command": null });
+        let mark = json!({ "label": text("license"), "note": text("body"), "command": null });
         let shown = state(
             &json!({ "options": { "p/effect": {
                 "id": "p/effect", "name": "Effect", "value": "off",
                 "items": [
-                    { "id": "off", "name": "Off", "hidden": false, "mark": null },
-                    { "id": "hall", "name": "Hall", "hidden": true, "mark": mark },
+                    { "id": "off", "name": "Off", "hidden": false, "state": "usable", "mark": null },
+                    { "id": "hall", "name": "Hall", "hidden": true, "state": "needsAction", "mark": mark },
                 ],
             } } }),
             &texts,
@@ -386,7 +389,7 @@ mod tests {
             json!([
                 { "id": "off", "name": "Off" },
                 {
-                    "id": "hall", "name": "Hall", "hidden": true,
+                    "id": "hall", "name": "Hall", "hidden": true, "state": "needsAction",
                     "status": "需要授權", "status_detail": "再次選擇即可使用。",
                 },
             ])

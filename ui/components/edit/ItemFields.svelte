@@ -3,7 +3,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import { MASTERS, type Change, type Fader, type Item, type Target } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
-  import { fadersOf, kindOf, LEVEL_RANGE, parseTarget, retarget, targetKey, usableItems } from '../../state/pad-rules.ts'
+  import { fadersOf, LEVEL_RANGE, parseTarget, retarget, targetKey, usableItems } from '../../state/pad-rules.ts'
   import NumberInput from '../base/NumberInput.svelte'
   import Segmented from '../base/Segmented.svelte'
 
@@ -35,8 +35,8 @@
     fader !== undefined && fader.listed && (fader.mute !== null || fader.range !== null)
 
   const kinds = $derived([
-    ...new Set([...Object.values(data.faders).filter(isListed).map(kindOf).filter((kind) => kind !== null && kind !== MASTERS), MASTERS]),
-  ] as string[])
+    ...new Set([...Object.values(data.faders).filter(isListed).flatMap(({ kinds }) => kinds).filter((kind) => kind !== MASTERS), MASTERS]),
+  ])
   const groups = $derived.by(() => {
     const order = [...data.groupOrder, ...Object.keys(data.groups).filter((id) => !data.groupOrder.includes(id))]
     return order

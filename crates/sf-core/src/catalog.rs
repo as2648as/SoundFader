@@ -91,7 +91,6 @@ impl Core {
         self.merge_sources(name, &catalog);
         let created = self.merge_faders(name, &catalog, known);
         self.finish_conversion(name, &catalog);
-        self.drop_old_hidden_items(name, &catalog);
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.catalog = catalog;
         }

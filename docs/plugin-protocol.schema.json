@@ -209,22 +209,11 @@
           ]
         },
         "hidden": {
-          "description": "預設不列在選單，只適用有 `displaySet` 的選項；使用者勾選過之後以使用者的為準",
+          "description": "預設不列在選單；使用者選過要不要顯示之後，以使用者的為準",
           "type": "boolean"
         },
         "id": {
           "type": "string"
-        },
-        "mark": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/ItemMark"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "嘗試後可能出現的狀態，例如需要授權；用 `state` 的 `marks` 標示或取消之後才顯示"
         },
         "name": {
           "$ref": "#/definitions/Label"
@@ -262,9 +251,63 @@
       ],
       "type": "object"
     },
+    "ChoiceState": {
+      "description": "選項的一個項目目前能不能用。",
+      "properties": {
+        "command": {
+          "description": "說明下方的按鈕，內容是 `commands` 裡的指令代號；按鈕的文字是指令的名稱",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in": {
+          "description": "選項的代號，或 `displaySet` 的代號 (套用到共用的全部選項)；選項自己的狀態優先",
+          "type": "string"
+        },
+        "item": {
+          "type": "string"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "名稱旁的短字"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "選擇後沒有成功時，顯示在項目下方的說明"
+        },
+        "state": {
+          "$ref": "#/definitions/Usability"
+        }
+      },
+      "required": [
+        "in",
+        "item",
+        "state"
+      ],
+      "type": "object"
+    },
     "Command": {
       "description": "按鈕可以執行的動作。",
       "properties": {
+        "assignable": {
+          "description": "使用者能不能放到按鈕，沒寫是可以；只給提醒或插件頁使用的寫 `false`",
+          "type": "boolean"
+        },
         "hold": {
           "description": "要按住才有作用，放開時會收到 `release`；看不到畫面或不能按住的地方 (例如 AI) 不能執行",
           "type": "boolean"
@@ -995,37 +1038,6 @@
       ],
       "type": "object"
     },
-    "ItemMark": {
-      "description": "項目的狀態標示。標示後仍可選擇，SoundFader 會記住到插件取消為止。",
-      "properties": {
-        "body": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Label"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "選擇後沒有成功時，顯示在項目下方的說明"
-        },
-        "command": {
-          "description": "說明下方的按鈕，內容是 `commands` 裡的指令代號；按鈕的文字是指令的名稱",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "label": {
-          "$ref": "#/definitions/Label",
-          "description": "名稱旁的短字"
-        }
-      },
-      "required": [
-        "label"
-      ],
-      "type": "object"
-    },
     "KnownRoute": {
       "properties": {
         "group": {
@@ -1170,26 +1182,6 @@
         "id",
         "name",
         "version"
-      ],
-      "type": "object"
-    },
-    "MarkedItem": {
-      "description": "標示或取消選項的一個項目。有 `displaySet` 時套用到共用的所有選項。",
-      "properties": {
-        "item": {
-          "type": "string"
-        },
-        "on": {
-          "type": "boolean"
-        },
-        "option": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "item",
-        "on",
-        "option"
       ],
       "type": "object"
     },
@@ -1693,6 +1685,13 @@
     "State": {
       "description": "實際的值，以及推桿、來源與群組的狀態。只需要列出有變動的部分。",
       "properties": {
+        "choices": {
+          "description": "選項的項目能不能用；只列出有變動的，SoundFader 會記住",
+          "items": {
+            "$ref": "#/definitions/ChoiceState"
+          },
+          "type": "array"
+        },
         "commands": {
           "description": "`stateful` 的指令目前的狀態，不受 `watch` 限制，改變時就回報",
           "items": {
@@ -1721,24 +1720,10 @@
           },
           "type": "array"
         },
-        "marks": {
-          "description": "標示或取消項目的狀態，內容寫在項目的 `mark`；只列出有變動的",
-          "items": {
-            "$ref": "#/definitions/MarkedItem"
-          },
-          "type": "array"
-        },
         "sources": {
           "description": "不受 `watch` 限制，改變時就回報",
           "items": {
             "$ref": "#/definitions/AvailabilityItem"
-          },
-          "type": "array"
-        },
-        "unusable": {
-          "description": "剛才嘗試後才知道在這裡不能用的項目，例如裝置不支援",
-          "items": {
-            "$ref": "#/definitions/UnusableItem"
           },
           "type": "array"
         }
@@ -1911,21 +1896,30 @@
       ],
       "type": "object"
     },
-    "UnusableItem": {
-      "description": "選項的一個項目在這裡不能用。SoundFader 會把它從清單隱藏，使用者可以重新顯示。",
-      "properties": {
-        "item": {
+    "Usability": {
+      "oneOf": [
+        {
+          "description": "可以用；清掉之前記住的狀態",
+          "enum": [
+            "usable"
+          ],
           "type": "string"
         },
-        "option": {
+        {
+          "description": "要先處理才能用，例如取得授權；仍列在選單，也可以選",
+          "enum": [
+            "needsAction"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "不能用，例如裝置不支援；使用者沒有選過要不要顯示時，不列在選單",
+          "enum": [
+            "unusable"
+          ],
           "type": "string"
         }
-      },
-      "required": [
-        "item",
-        "option"
-      ],
-      "type": "object"
+      ]
     },
     "Value": {
       "anyOf": [

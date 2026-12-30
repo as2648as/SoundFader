@@ -4,9 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{Core, FaderLayout, Id, Key, Lamp, Layout, Pad, Path, Phase, Problem, Reason, Title};
+use sf_core::{
+    Core, FaderLayout, Id, Key, Lamp, Layout, Look, Pad, Path, Phase, Problem, Reason, Title,
+};
 use sf_protocol::{
-    Ability, Availability, Catalog, Db, ItemMark, Label, Range, SettingValues, Text, Value,
+    Ability, Availability, Catalog, Db, ItemState, Label, Range, Scope, SettingValues, Text,
+    Usability, Value,
 };
 
 use crate::api::PluginInfo;
@@ -135,6 +138,8 @@ pub struct FaderView {
     pub title: Option<Title>,
     /// 單獨指定的樣式；`None` 是跟著全部推桿
     pub style: Option<String>,
+    /// 有只屬於這一支的外觀，沒有時全部跟著來源
+    pub own_look: bool,
     pub db: Option<Db>,
     pub display: Option<Say>,
     pub range: Option<RangeView>,
@@ -148,6 +153,8 @@ pub struct FaderView {
     pub slot: Option<usize>,
     /// 總推桿沒有來源
     pub source: Option<String>,
+    /// 屬於哪幾類，也就是動作的 `kind`：來源的代號，或 `soundfader/master`
+    pub kinds: Vec<String>,
     /// 軟體裡沒有這條路由，所以可以刪除
     pub removable: bool,
     pub channels: usize,
@@ -250,6 +257,8 @@ pub struct OptionView {
     pub accent: bool,
     pub display_set: Option<DisplaySetView>,
     pub moves: bool,
+    /// 屬於 `targets`，只顯示在那裡；沒有擁有者的才顯示在項目的 `group`
+    pub owned: bool,
     pub risky: bool,
     pub enabled: bool,
 }
@@ -273,7 +282,8 @@ pub struct OptionItemView {
     /// 設定成列在選單；使用中的即使是 `false` 也會顯示
     pub listed: bool,
     pub note: Option<Say>,
-    /// 目前的狀態標示，例如需要授權；仍可選擇
+    pub state: Usability,
+    /// 插件對目前狀態的說明，例如需要授權；仍可選擇
     pub mark: Option<ItemMarkView>,
     /// 這一項代表的群組；那個群組會直接顯示這一項
     pub group: Option<Id>,
@@ -281,8 +291,8 @@ pub struct OptionItemView {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ItemMarkView {
-    pub label: Say,
-    pub body: Option<Say>,
+    pub label: Option<Say>,
+    pub note: Option<Say>,
     /// 用 `command.run` 執行的指令
     pub command: Option<MarkCommandView>,
 }
@@ -309,6 +319,8 @@ pub struct CommandView {
     pub name: Say,
     pub risky: bool,
     pub hold: bool,
+    /// 使用者能不能放到按鈕
+    pub assignable: bool,
     pub enabled: bool,
 }
 
@@ -502,20 +514,17 @@ impl Snapshot {
                         .iter()
                         .map(|item| {
                             let say = |label: &Label| Say::label(plugin, label);
-                            let listed = core.is_item_listed(&key, &item.id);
-                            let in_use = matches!(&tuning.value, Some(Value::Choice(value)) if *value == item.id);
-                            let mark = item.mark.as_ref();
+                            let state = core.item_state(&key, &item.id);
                             OptionItemView {
                                 id: item.id.clone(),
                                 name: say(&item.name),
                                 short_name: item.short_name.as_ref().map(say),
                                 off: item.off,
-                                hidden: !listed && !in_use,
-                                listed,
+                                hidden: core.is_item_hidden(&key, &item.id),
+                                listed: core.is_item_listed(&key, &item.id),
                                 note: item.note.as_ref().map(say),
-                                mark: mark
-                                    .filter(|_| core.is_item_marked(plugin, option, item))
-                                    .map(|mark| mark_view(plugin, catalog, mark)),
+                                state: state.map(|state| state.state).unwrap_or_default(),
+                                mark: state.and_then(|state| mark_view(plugin, catalog, state)),
                                 group: item
                                     .group
                                     .as_ref()
@@ -546,6 +555,7 @@ impl Snapshot {
                         label: Say::label(plugin, &set.label),
                     }),
                     moves: option.moves,
+                    owned: option.scope != Scope::Plugin,
                     risky: option.risky,
                     enabled: tuning.ready,
                 };
@@ -575,6 +585,7 @@ impl Snapshot {
                     name: Say::label(plugin, &command.name),
                     risky: command.risky,
                     hold: command.hold,
+                    assignable: command.assignable,
                     enabled: online(plugin),
                 };
                 snapshot.commands.insert(id, view);
@@ -679,17 +690,20 @@ fn problem_view(problem: Problem) -> ProblemView {
     }
 }
 
-fn mark_view(plugin: &str, catalog: &Catalog, mark: &ItemMark) -> ItemMarkView {
+/// 只有狀態、沒有任何說明時是 `None`。
+fn mark_view(plugin: &str, catalog: &Catalog, state: &ItemState) -> Option<ItemMarkView> {
     let mut commands = catalog.commands.iter();
-    let command = commands.find(|command| Some(&command.id) == mark.command.as_ref());
-    ItemMarkView {
-        label: Say::label(plugin, &mark.label),
-        body: mark.body.as_ref().map(|body| Say::label(plugin, body)),
+    let command = commands.find(|command| Some(&command.id) == state.command.as_ref());
+    let say = |label: &Label| Say::label(plugin, label);
+    let mark = ItemMarkView {
+        label: state.label.as_ref().map(say),
+        note: state.note.as_ref().map(say),
         command: command.map(|command| MarkCommandView {
             id: Key::new(plugin, &command.id).to_string(),
-            name: Say::label(plugin, &command.name),
+            name: say(&command.name),
         }),
-    }
+    };
+    (mark.label.is_some() || mark.note.is_some() || mark.command.is_some()).then_some(mark)
 }
 
 fn builtin_icon(icon: Option<&String>) -> Option<IconView> {
@@ -739,6 +753,7 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         icon: builtin_icon(look.icon.as_ref()).or_else(|| plugin_icon(&fader.plugin, offered)),
         title: look.title,
         style: look.style,
+        own_look: fader.look != Look::default(),
         db: state.db,
         display: state.display.map(|text| Say::label(&fader.plugin, &text)),
         range: state.range.map(Into::into),
@@ -750,6 +765,7 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         hidden: state.hidden,
         listed: state.listed,
         slot: fader.slot,
+        kinds: vec![fader.kind().to_string()],
         source: source_key.map(|key| key.to_string()),
         removable: fader.is_unlinked(),
         channels: state.channels,

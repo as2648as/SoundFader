@@ -220,30 +220,13 @@ pub struct ChoiceItem {
     /// 補充說明，顯示在勾選清單的名稱下方
     #[serde(default, skip_serializing_if = "is_default")]
     pub note: Option<Label>,
-    /// 預設不列在選單，只適用有 `displaySet` 的選項；使用者勾選過之後以使用者的為準
+    /// 預設不列在選單；使用者選過要不要顯示之後，以使用者的為準
     #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
-    /// 嘗試後可能出現的狀態，例如需要授權；用 `state` 的 `marks` 標示或取消之後才顯示
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub mark: Option<ItemMark>,
-}
-
-/// 項目的狀態標示。標示後仍可選擇，SoundFader 會記住到插件取消為止。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ItemMark {
-    /// 名稱旁的短字
-    pub label: Label,
-    /// 選擇後沒有成功時，顯示在項目下方的說明
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub body: Option<Label>,
-    /// 說明下方的按鈕，內容是 `commands` 裡的指令代號；按鈕的文字是指令的名稱
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub command: Option<String>,
 }
 
 /// 按鈕可以執行的動作。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Command {
     pub id: String,
@@ -257,6 +240,31 @@ pub struct Command {
     /// 會用 `state` 的 `commands` 回報狀態；亮著或還沒做完時，再按一次收到 `end`
     #[serde(default, skip_serializing_if = "is_default")]
     pub stateful: bool,
+    /// 使用者能不能放到按鈕，沒寫是可以；只給提醒或插件頁使用的寫 `false`
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub assignable: bool,
+}
+
+impl Default for Command {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: Label::default(),
+            risky: false,
+            hold: false,
+            stateful: false,
+            assignable: true,
+        }
+    }
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde 只接受參考
+fn is_yes(value: &bool) -> bool {
+    *value
 }
 
 /// 選項屬於誰、提醒影響誰，或點了提醒要跳到哪裡。

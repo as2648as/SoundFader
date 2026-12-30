@@ -24,6 +24,8 @@ export const en: Messages = {
   pressAgainFor: 'Press again to confirm “{name}”',
   checklistHint: 'Checked items appear in the menu, on every device',
   optionPending: 'Switching…',
+  itemUnusable: 'Unavailable',
+  itemNeedsAction: 'Action needed',
   optionUnavailable: 'Cannot be changed right now',
   customOption: 'Custom',
   switchLayout: 'Switch layout',

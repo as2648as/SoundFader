@@ -156,7 +156,7 @@ impl Devices {
             commands.push(Command {
                 id: "recheckLimit".into(),
                 name: Text::new("command.recheckLimit").into(),
-                risky: false,
+                assignable: false,
                 ..Command::default()
             });
         }

@@ -65,7 +65,7 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
       const places = groupsOf(panel.snapshot, option)
       const owner = places[0] ?? option.targets.map((id) => faders[id]).find((item) => item !== undefined)
       return option.items
-        .filter((item) => item.hidden)
+        .filter((item) => !item.listed)
         .map((item) => ({
           key: `choice ${option.id} ${item.id}`,
           icon: panel.iconOf(owner?.icon ?? null),

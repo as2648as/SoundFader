@@ -40,7 +40,7 @@
     const options = optionsFor(data, host.shownGroup())
     const names = options.map(({ name }) => host.say(name))
     return [
-      ...Object.values(data.commands).map(({ id, plugin, name }) => ({
+      ...Object.values(data.commands).filter(({ assignable }) => assignable).map(({ id, plugin, name }) => ({
         id: `command ${id}`,
         title: host.say(name),
         note: t('commandOf', { plugin: pluginName(plugin) }),

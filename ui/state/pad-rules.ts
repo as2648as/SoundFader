@@ -57,13 +57,10 @@ export function mustConfirm(fn: Fn, data: Pick<Snapshot, 'options' | 'commands'>
 
 // ---- 調整的對象 ----
 
-/** 推桿的來源，也就是它屬於哪一類；總輸出自成一類。 */
-export const kindOf = ({ master, source }: Pick<Fader, 'master' | 'source'>): string | null => (master ? MASTERS : source)
-
 /** 現在對應到哪些推桿。 */
 export const fadersOf = (target: Target, faders: Snapshot['faders']): Fader[] =>
   'kind' in target
-    ? Object.values(faders).filter((fader) => kindOf(fader) === target.kind)
+    ? Object.values(faders).filter((fader) => fader.kinds.includes(target.kind))
     : target.faders.map((id) => faders[id]).filter((fader) => fader !== undefined)
 
 /** 對象在選單裡的值。 */
@@ -104,7 +101,7 @@ export function commonUse(use: CommonUse, data: Snapshot, shown: string | null, 
   const [first = members[0] ?? usable[0], second = first] = members.filter((fader) => fader.group === group?.id)
   const overall = (group && masterOf(data.faders, group)) ?? usable.find(({ master }) => master) ?? first
   const on = (fader: Fader | undefined, change: Change): Item[] => (fader ? [{ faders: [fader.id], ...change }] : [])
-  const kind = first && kindOf(first)
+  const kind = first?.kinds[0]
 
   switch (use) {
     case 'mute':

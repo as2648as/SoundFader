@@ -181,6 +181,7 @@ export class FakeCore implements Connection {
           name: say('matrix', 'restart'),
           risky: true,
           hold: false,
+          assignable: true,
           enabled: true,
         },
       },
@@ -455,7 +456,7 @@ export class FakeCore implements Connection {
       else if (this.unlicensed.has(item)) this.#refuseLicense(id, item)
       else {
         options[id].value = item
-        for (const entry of this.#sameItems(id, item)) entry.mark = null
+        for (const entry of this.#sameItems(id, item)) Object.assign(entry, { state: 'usable', mark: null })
       }
     }
   }
@@ -1054,6 +1055,7 @@ export class FakeCore implements Connection {
         if (user) throw new ApiError('conflict', user)
         Object.assign(fader, {
           source,
+          kinds: [source],
           defaultNames: [SOURCES[source as SourceId].name],
           mute: fader.removable || !this.#routed(fader.group, source),
           availability: 'active',
@@ -1071,7 +1073,7 @@ export class FakeCore implements Connection {
         this.#order.set(fader.group, [...shown])
         fader.slot = locked ? shown.indexOf(id) : null
       }
-      if (hidden !== undefined) Object.assign(fader, { hidden, solo: false })
+      if (hidden !== undefined) fader.hidden = hidden
       return {}
     },
     'fader.remove': ({ id }) => {
@@ -1103,10 +1105,7 @@ export class FakeCore implements Connection {
       const group = this.#state.groups[id]
       if (folded !== undefined) group.folded = folded
       if (name !== undefined) group.name = name?.trim() || null
-      if (hidden !== undefined) {
-        group.hidden = hidden
-        for (const member of group.faders) this.#state.faders[member].solo = false
-      }
+      if (hidden !== undefined) group.hidden = hidden
       return {}
     },
     'edit.begin': () => {
@@ -1383,12 +1382,12 @@ export class FakeCore implements Connection {
     this.#later(LICENSE_MS, () => {
       Object.assign(option, { value: before, pending: false })
       const mark = licenseMark(item)!
-      for (const entry of this.#sameItems(id, item)) entry.mark = mark
+      for (const entry of this.#sameItems(id, item)) Object.assign(entry, { state: 'needsAction', mark })
       this.#post({
         kind: 'option.failed',
         level: 'warning',
         title: { key: 'option.failed', args: { option: option.name } },
-        body: mark.body,
+        body: mark.note,
         attention: true,
       })
     })

@@ -4,12 +4,10 @@
 mod support;
 
 use sf_core::{
-    Amount, Error, Event, Failed, Function, Item, Key, Lamp, Layout, PadChoice, PluginEvent,
-    Pressed, Prop, PropKind, Reason, Until,
+    Amount, Error, Event, FaderPatch, Failed, Function, Item, Key, Lamp, Layout, PadChoice,
+    PluginEvent, Pressed, Prop, PropKind, Reason, Session, Until,
 };
-use sf_protocol::{
-    Choice, ChoiceItem, Connection, Db, Scope, State, StateItem, Text, UnusableItem, Value,
-};
+use sf_protocol::{Choice, ChoiceItem, Connection, Db, Scope, State, Text, Usability, Value};
 use support::*;
 
 fn lamp(desk: &Desk, pad: &str) -> Lamp {
@@ -1018,45 +1016,45 @@ fn 選了不能用的項目_隱藏並回報_存檔重開後仍隱藏() {
             hidden: Some("hall".into()),
         }]
     );
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
     let saved = serde_json::to_string(desk.core.layout()).unwrap();
     let layout: Layout = serde_json::from_str(&saved).unwrap();
-    assert!(layout.is_item_hidden(&option, "hall"));
-    assert!(!layout.is_item_hidden(&option, "room"));
+    let mut desk = Desk::open(layout, Session::default());
+    desk.connect(APPS);
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
+}
+
+/// 選項裡不列在選單的項目。
+fn hidden_items(desk: &Desk, option: &Key) -> Vec<String> {
+    let items = desk.core.option(option).unwrap().items.iter();
+    items
+        .map(|item| item.id.clone())
+        .filter(|item| desk.core.is_item_hidden(option, item))
+        .collect()
 }
 
 #[test]
-fn 隱藏的項目仍可嘗試_成功或在別處選用就取消隱藏() {
+fn 不能用的項目_插件說可以用或使用者選擇顯示後就列出() {
     let (mut desk, option) = unusable_hall();
-    let choose = |desk: &mut Desk| {
-        desk.core
-            .run_function(
-                ME,
-                Function::option(option.clone(), "hall".to_owned()),
-                desk.now,
-            )
-            .unwrap();
-        desk.run();
+    let tell = |desk: &mut Desk, state: Usability| {
+        let state = State {
+            choices: vec![item_state("effect", "hall", state)],
+            ..State::default()
+        };
+        desk.event(APPS, PluginEvent::State(state));
     };
-    choose(&mut desk);
-    choose(&mut desk);
-    assert!(desk.core.layout().is_item_hidden(&option, "hall"));
-    desk.software.get_mut(APPS).unwrap().unusable.clear();
-    choose(&mut desk);
-    assert!(!desk.core.layout().is_item_hidden(&option, "hall"));
-
-    let (mut desk, _) = unusable_hall();
-    choose(&mut desk);
-    let state = State {
-        items: vec![StateItem {
-            id: "effect".into(),
-            value: Some(Value::Choice("hall".into())),
-            ..StateItem::default()
-        }],
-        ..State::default()
-    };
+    tell(&mut desk, Usability::Unusable);
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
+    tell(&mut desk, Usability::Usable);
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
+    tell(&mut desk, Usability::Unusable);
     desk.core
-        .plugin_event(APPS, PluginEvent::State(state), desk.now);
-    assert!(!desk.core.layout().is_item_hidden(&option, "hall"));
+        .update_option_item(&option, "hall", false)
+        .unwrap();
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
+    // 之後又說不能用，仍以使用者選的為準
+    tell(&mut desk, Usability::Unusable);
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
 }
 
 #[test]
@@ -1072,16 +1070,12 @@ fn 改選別的之後才知道前一個不能用_只隱藏前一個() {
         .unwrap();
     desk.run();
     let state = State {
-        unusable: vec![UnusableItem {
-            option: "effect".into(),
-            item: "hall".into(),
-        }],
+        choices: vec![unusable_item("effect", "hall")],
         ..State::default()
     };
     desk.core
         .plugin_event(APPS, PluginEvent::State(state), desk.now);
-    let layout = desk.core.layout();
-    assert!(layout.is_item_hidden(&option, "hall") && !layout.is_item_hidden(&option, "room"));
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
     assert_eq!(
         desk.core.tuning(&option).value,
         Some(Value::Choice("room".into()))
@@ -1089,12 +1083,83 @@ fn 改選別的之後才知道前一個不能用_只隱藏前一個() {
 }
 
 #[test]
-fn 使用中與不存在的項目不能隱藏() {
+fn 輸出_推桿_總推桿與項目_使用中一定顯示_再看使用者的選擇與預設() {
+    // 依序是預設隱藏、使用者的選擇、使用中，以及應不應該顯示
+    let cases = [
+        (false, None, false, true),
+        (true, None, false, false),
+        (false, Some(false), false, false),
+        (true, Some(true), false, true),
+        (true, None, true, true),
+        (false, Some(false), true, true),
+    ];
+    for (default_hidden, chosen, in_use, expected) in cases {
+        let case = format!("{default_hidden} {chosen:?} {in_use}");
+        let mut desk = Desk::new();
+        let mixer = &mut desk.software.get_mut(MIXER).unwrap().catalog;
+        mixer
+            .groups
+            .iter_mut()
+            .for_each(|it| it.hidden = default_hidden);
+        mixer
+            .faders
+            .iter_mut()
+            .for_each(|it| it.hidden = default_hidden);
+        let effect = &mut desk.software.get_mut(APPS).unwrap().catalog.options[0];
+        effect
+            .items
+            .iter_mut()
+            .for_each(|it| it.hidden = default_hidden);
+        desk.connect(MIXER);
+        desk.connect(APPS);
+        let (mic, total) = (desk.add("mic", "main"), desk.master(MIXER, "main"));
+        desk.add("music", "main");
+        let group = desk.group(MIXER, "main");
+        // 新增的推桿沒有插件的預設可以看，由輸出、總推桿與項目確認
+        let patch = |hidden| FaderPatch {
+            hidden: Some(hidden),
+            ..FaderPatch::default()
+        };
+        if let Some(shown) = chosen {
+            let core = &mut desk.core;
+            core.update_group(&group, None, Some(!shown), None).unwrap();
+            core.update_fader(ME, &mic, patch(!shown)).unwrap();
+            core.update_fader(ME, &total, patch(!shown)).unwrap();
+        }
+        let effect = Key::new(APPS, "effect");
+        if let Some(shown) = chosen {
+            desk.core
+                .update_option_item(&effect, "room", !shown)
+                .unwrap();
+        }
+        if in_use {
+            desk.solo(&mic, true);
+            desk.mute(&total, true);
+            let room = Function::option(effect.clone(), "room".to_owned());
+            desk.core.run_function(ME, room, desk.now).unwrap();
+            desk.run();
+        }
+        assert_eq!(!desk.core.is_group_hidden(&group), expected, "輸出 {case}");
+        assert_eq!(!desk.core.hidden(&total), expected, "總推桿 {case}");
+        assert_eq!(
+            !desk.core.is_item_hidden(&effect, "room"),
+            expected,
+            "項目 {case}"
+        );
+        if chosen.is_some() {
+            assert_eq!(!desk.core.hidden(&mic), expected, "推桿 {case}");
+        }
+    }
+}
+
+#[test]
+fn 不存在的項目不能隱藏_使用中與代表關閉的可以() {
     let (mut desk, option) = unusable_hall();
     let mut hide = |item: &str| desk.core.update_option_item(&option, item, true);
-    assert!(hide("off").is_err());
     assert!(hide("missing").is_err());
-    assert!(hide("room").is_ok());
+    assert!(hide("off").is_ok());
+    // 使用中的仍列出
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
 }
 
 #[test]

@@ -333,7 +333,7 @@ async fn 套用設定_更新資訊_不能接受時說明原因並維持原本的
 }
 
 #[tokio::test]
-async fn 用檢查工具執行_只略過沒有出現的提醒_其他都通過() {
+async fn 用檢查工具執行_只略過沒有出現的提醒與項目狀態_其他都通過() {
     let options = sf_plugin_check::Options {
         change_values: true,
         builtin: true,
@@ -341,5 +341,5 @@ async fn 用檢查工具執行_只略過沒有出現的提醒_其他都通過() 
     };
     let report = sf_plugin_check::check(&plugin_folder("check", "test.demo"), &options).await;
     assert!(report.passed(), "{report}");
-    assert_eq!(report.skipped(), 1, "{report}");
+    assert_eq!(report.skipped(), 2, "{report}");
 }

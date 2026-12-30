@@ -14,7 +14,7 @@ use sf_core::{
     FaderLayout, GroupLayout, Id, Key, Layout, Level, Look, Restore, Session, SourceLayout,
     convert_pads,
 };
-use sf_protocol::{Db, Fader, Group, Label, Range, Source};
+use sf_protocol::{Db, Fader, Group, ItemState, Label, Range, Source, Usability};
 
 use jacks::{Point, Span, Splits, Wiring};
 use old::{Master, Origin, Part, WhenAbsent};
@@ -106,6 +106,42 @@ struct Strip<'a> {
     is_extra: bool,
 }
 
+/// 使用者選的顯示或隱藏。
+fn items(old: &old::Layout) -> BTreeMap<Key, BTreeMap<String, bool>> {
+    let mut items: BTreeMap<Key, BTreeMap<String, bool>> = BTreeMap::new();
+    let mut set = |key: &Key, names: &BTreeSet<String>, shown: bool| {
+        let own = items.entry(key.clone()).or_default();
+        own.extend(names.iter().map(|name| (name.clone(), shown)));
+    };
+    for (key, names) in &old.hidden_items {
+        set(key, names, false);
+    }
+    for (key, display) in &old.item_display {
+        set(key, &display.hidden, false);
+        set(key, &display.shown, true);
+    }
+    items
+}
+
+/// 說明文字等插件第一次回報後才有。
+fn item_states(old: &old::Layout) -> BTreeMap<Key, BTreeMap<String, ItemState>> {
+    let mut states: BTreeMap<Key, BTreeMap<String, ItemState>> = BTreeMap::new();
+    for (items, state) in [
+        (&old.unusable_items, Usability::Unusable),
+        (&old.marked_items, Usability::NeedsAction),
+    ] {
+        for (key, names) in items {
+            let state = ItemState {
+                state,
+                ..ItemState::default()
+            };
+            let names = names.iter().map(|name| (name.clone(), state.clone()));
+            states.entry(key.clone()).or_default().extend(names);
+        }
+    }
+    states
+}
+
 struct Upgrade {
     layout: Layout,
     targets: Targets,
@@ -123,10 +159,8 @@ impl Upgrade {
         let wirings: Vec<Wiring> = bound.iter().filter_map(|it| it.wiring.clone()).collect();
         let layout = Layout {
             next_id: old.next_id,
-            hidden_items: old.hidden_items.clone(),
-            item_display: old.item_display.clone(),
-            unusable_items: old.unusable_items.clone(),
-            marked_items: old.marked_items.clone(),
+            items: items(old),
+            item_states: item_states(old),
             layout_shared: old.layout_shared.clone(),
             ..Layout::default()
         };

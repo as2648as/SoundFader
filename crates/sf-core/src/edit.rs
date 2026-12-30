@@ -211,8 +211,10 @@ impl Core {
         if let Some(source) = &source {
             self.check_route(&fader.group, source, Some(id))?;
         }
-        if let Some(hidden) = patch.hidden {
-            self.hide_fader(id, hidden);
+        if let Some(hidden) = patch.hidden
+            && let Some(fader) = self.layout.faders.get_mut(id)
+        {
+            fader.shown = Some(!hidden);
         }
         if let Some(source) = source {
             self.reroute(id, &source, by);
@@ -242,16 +244,6 @@ impl Core {
             fader.guarded = false;
         }
         self.start_route(id, by);
-    }
-
-    /// 隱藏只影響畫面；先解除獨奏，避免找不到聲音消失的原因。
-    fn hide_fader(&mut self, id: &str, hidden: bool) {
-        if let Some(fader) = self.layout.faders.get_mut(id) {
-            fader.shown = Some(!hidden);
-        }
-        if hidden {
-            self.drop_solo(id);
-        }
     }
 
     fn lock(&mut self, id: &str, locked: bool) {
@@ -380,13 +372,6 @@ impl Core {
         }
         if let Some(hidden) = hidden {
             group.shown = Some(!hidden);
-            if hidden {
-                let faders = &self.layout.faders;
-                self.engaged.retain(|engaged| match &engaged.spot.owner {
-                    Owner::Solo(solo) => faders.get(solo).is_none_or(|fader| fader.group != id),
-                    _ => true,
-                });
-            }
         }
         if let Some(folded) = folded {
             group.folded = folded;
@@ -647,18 +632,15 @@ impl Core {
                 plugins.insert(old.plugin.clone());
             }
         }
+        layout.item_states.clone_from(&self.layout.item_states);
         layout.next_id = layout.next_id.max(self.layout.next_id);
         self.layout = layout;
         self.layout_changed = true;
-        let mut engaged = std::mem::take(&mut self.engaged);
-        engaged.retain(|engaged| match &engaged.spot.owner {
-            Owner::Solo(id) => {
-                let fader = self.layout.faders.get(id);
-                !self.hidden(id) && fader.is_some_and(|fader| !self.is_group_hidden(&fader.group))
-            }
+        let faders = &self.layout.faders;
+        self.engaged.retain(|engaged| match &engaged.spot.owner {
+            Owner::Solo(id) => faders.contains_key(id),
             _ => true,
         });
-        self.engaged = engaged;
         for plugin in plugins {
             self.rebind(&plugin, false);
             // 只查詢，不重新建立

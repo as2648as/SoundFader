@@ -408,24 +408,7 @@ fn 解除獨奏的指令送出前異常結束_重新開啟後仍恢復() {
 }
 
 #[test]
-fn 隱藏正在獨奏的推桿_解除獨奏() {
-    let mut desk = Desk::new();
-    desk.connect(MIXER);
-    let mic = desk.add("mic", "main");
-    desk.add("music", "main");
-    desk.solo(&mic, true);
-
-    let patch = FaderPatch {
-        hidden: Some(true),
-        ..FaderPatch::default()
-    };
-    desk.core.update_fader(ME, &mic, patch).unwrap();
-    desk.run();
-    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
-}
-
-#[test]
-fn 隱藏群組_解除組內的獨奏() {
+fn 隱藏獨奏中的推桿或輸出_獨奏不變而且仍顯示_解除後才隱藏() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
@@ -433,11 +416,21 @@ fn 隱藏群組_解除組內的獨奏() {
     let group = desk.group(MIXER, "main");
     desk.solo(&mic, true);
 
+    let patch = FaderPatch {
+        hidden: Some(true),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &mic, patch).unwrap();
     desk.core
         .update_group(&group, None, Some(true), None)
         .unwrap();
     desk.run();
+    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(true));
+    assert!(!desk.core.hidden(&mic) && !desk.core.is_group_hidden(&group));
+
+    desk.solo(&mic, false);
     assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
+    assert!(desk.core.hidden(&mic) && desk.core.is_group_hidden(&group));
 }
 
 #[test]
