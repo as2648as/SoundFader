@@ -349,7 +349,8 @@ fn 開啟App很久才失敗_期間照常操作且說明原因() {
     world.windows_event(&["app", "Dolby Access", "6000"]);
     let command = format!("{WINDOWS}/open:Dolby Access");
     app.until(|state| state["commands"][&command].is_object());
-    app.run("command.run", json!({ "id": command }));
+    let function = json!({ "type": "command", "command": command });
+    app.run("function.run", json!({ "function": function }));
     app.run("fader.set", json!({ "id": browser, "db": -20 }));
     app.until(|_| world.windows_writes().len() == 2);
     let explains = |state: &Json| {
@@ -385,10 +386,10 @@ fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音(
     };
     app.run("fader.solo", json!({ "id": browser, "solo": true }));
     app.until(|_| muted("2"));
-    app.run(
-        "option.set",
-        json!({ "id": format!("{WINDOWS}/defaultDevice"), "item": HEADPHONES }),
-    );
+    let device = format!("{WINDOWS}/defaultDevice");
+    let items = json!([{ "option": device, "item": HEADPHONES }]);
+    let function = json!({ "type": "set", "items": items });
+    app.run("function.run", json!({ "function": function }));
     world.windows_event(&["start", HEADPHONES, "10", "browser.exe"]);
     world.windows_event(&["start", HEADPHONES, "20", "chat.exe"]);
     let headphones = app.group("Headphones");

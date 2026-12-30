@@ -135,6 +135,23 @@ pub struct SetItem {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Run {
     pub command: String,
+    /// 只有 `hold` 或 `stateful` 的指令會收到 `start` 以外的
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub event: RunEvent,
+}
+
+/// 按鈕怎麼了。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RunEvent {
+    /// 按下，而且指令不亮、也沒有還沒做完的事
+    #[default]
+    Start,
+    /// 手放開了，或沒有人能繼續按著；只有 `hold` 的指令會收到
+    Release,
+    /// 按下，而且指令亮著或還沒做完；按鈕被修改或刪除時也會收到
+    End,
 }
 
 /// 完成，沒有其他內容。
@@ -244,6 +261,32 @@ pub struct State {
     /// 標示或取消項目的狀態，內容寫在項目的 `mark`；只列出有變動的
     #[serde(skip_serializing_if = "is_default")]
     pub marks: Vec<MarkedItem>,
+    /// `stateful` 的指令目前的狀態，不受 `watch` 限制，改變時就回報
+    #[serde(skip_serializing_if = "is_default")]
+    pub commands: Vec<CommandState>,
+}
+
+/// 指令的狀態。執行指令後，先送出狀態再回覆 `run`，「依序執行」才知道要不要等它做完。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct CommandState {
+    pub id: String,
+    /// 亮燈；代表再按一次會關掉
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lit: bool,
+    /// 還沒做完
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub busy: bool,
+    /// 按鈕上的第二行
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub text: Option<Label>,
+    /// 還剩多久 (毫秒)，由畫面倒數
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub left_ms: Option<u64>,
+    /// 目前不能按的原因
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blocked: Option<Text>,
 }
 
 /// 標示或取消選項的一個項目。有 `displaySet` 時套用到共用的所有選項。

@@ -124,6 +124,7 @@ fn read_log(workspace: &Path) -> String {
 fn run(command: &str) -> Run {
     Run {
         command: command.to_owned(),
+        ..Run::default()
     }
 }
 

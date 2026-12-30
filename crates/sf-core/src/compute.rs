@@ -5,8 +5,7 @@ use sf_protocol::{Availability, Db, Label, Range, Scope, Value};
 use crate::core::{Core, Engaged};
 use crate::layout::{FaderLayout, Id, Layout, Level};
 use crate::level::{FULL, add, clamp, from_user, same, same_value};
-use crate::operate::Hit;
-use crate::pad::{Action, Change, Mode, Pad, Prop, PropKind, Shift, Subject, Target};
+use crate::pad::{Change, Prop, PropKind, Shift, Subject, Target};
 use crate::plugin::{Item, Kind};
 use crate::{Key, MAX_DB};
 
@@ -30,27 +29,6 @@ pub struct StripState {
     pub channels: usize,
     /// 正在拖曳的連線
     pub held_by: Option<u64>,
-}
-
-/// 燈號以實際狀態為準，不是只記有沒有按過。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lamp {
-    None,
-    Off,
-    Half,
-    On,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PadState {
-    pub lamp: Lamp,
-    /// 多選項目前符合第幾個
-    pub current: Option<usize>,
-    pub armed: bool,
-    pub enabled: bool,
-    pub risky: bool,
-    /// 找不到目標的動作：第幾個選項、第幾個動作
-    pub broken: Vec<(Option<usize>, usize)>,
 }
 
 /// 選項或開關目前的值。
@@ -169,7 +147,7 @@ impl Core {
                 && match kind {
                     PropKind::Volume => fader.last.volumes.is_empty(),
                     PropKind::Mute => fader.last.mutes.is_empty(),
-                    PropKind::Value => false,
+                    PropKind::Value | PropKind::Solo => false,
                 }
         })
     }
@@ -283,11 +261,26 @@ impl Core {
 
     /// 同一群組有其他推桿獨奏，所以這支不出聲。
     pub(crate) fn excluded(&self, strip: &str) -> bool {
+        // 每次重算每個項目都會呼叫，平常沒有獨奏
+        if !self.engaged.iter().any(Engaged::is_solo) || self.is_master(strip) {
+            return false;
+        }
         let group = |id: &str| self.layout.faders.get(id).map(|fader| &fader.group);
-        !self.solo.is_empty()
-            && !self.solo.contains(strip)
-            && !self.is_master(strip)
-            && group(strip).is_some_and(|own| self.solo.iter().any(|id| group(id) == Some(own)))
+        let own = group(strip);
+        own.is_some() && !self.is_soloed(strip) && self.soloed().any(|other| group(other) == own)
+    }
+
+    /// 獨奏中的推桿。
+    fn soloed(&self) -> impl Iterator<Item = &Id> {
+        let layers = self.engaged.iter().flat_map(|engaged| &engaged.changes);
+        layers.filter_map(|change| match (&change.shift, &change.target) {
+            (Shift::Solo, Subject::Fader(id)) => Some(id),
+            _ => None,
+        })
+    }
+
+    pub(crate) fn is_soloed(&self, strip: &str) -> bool {
+        self.soloed().any(|id| id == strip)
     }
 
     /// 因為總靜音或別的推桿獨奏而不出聲，和推桿自己的靜音無關。
@@ -393,6 +386,7 @@ impl Core {
             PropKind::Volume => self.range(&prop.id).is_some() && self.ready(&prop.id),
             PropKind::Mute => self.can_mute(&prop.id) && self.ready(&prop.id),
             PropKind::Value => Key::parse(&prop.id).is_some_and(|key| self.tuning(&key).ready),
+            PropKind::Solo => self.ready(&prop.id),
         }
     }
 
@@ -428,7 +422,7 @@ impl Core {
             } else {
                 None
             },
-            solo: self.solo.contains(strip),
+            solo: self.is_soloed(strip),
             // 由我們計算的總靜音已經反映在每支推桿讀回的靜音
             silent: self.silent(strip)
                 || fader.is_some_and(|fader| {
@@ -549,187 +543,6 @@ impl Core {
         }
     }
 
-    pub(crate) fn action_broken(&self, action: &Action) -> bool {
-        // 插件還沒連線過就不知道有哪些選項，不能說找不到
-        let missing = |key: &Key, exists: &dyn Fn(&sf_protocol::Catalog) -> bool| {
-            self.plugins
-                .get(&key.plugin)
-                .is_none_or(|plugin| plugin.listed && !exists(&plugin.catalog))
-        };
-        match action {
-            Action::Mute { target, .. }
-            | Action::Volume { target, .. }
-            | Action::Adjust { target, .. } => match target {
-                Target::Faders(ids) => {
-                    ids.is_empty() || ids.iter().any(|id| self.plugin_of(id).is_none())
-                }
-                // 來源現在沒有推桿也有效，之後出現時才控制得到
-                kind => *kind != Target::masters() && !self.knows_kind(kind),
-            },
-            Action::Scene { scene } => !self.layout.scenes.contains_key(scene),
-            Action::Option { option, item } => missing(option, &|catalog| {
-                catalog.options.iter().any(|choice| {
-                    choice.id == option.id && choice.items.iter().any(|entry| entry.id == *item)
-                })
-            }),
-            Action::Switch { switch, .. } => missing(switch, &|catalog| {
-                catalog.switches.iter().any(|entry| entry.id == switch.id)
-            }),
-            Action::Command { command } => missing(command, &|catalog| {
-                catalog.commands.iter().any(|entry| entry.id == command.id)
-            }),
-        }
-    }
-
-    fn knows_kind(&self, target: &Target) -> bool {
-        matches!(target, Target::Kind(kind) if self.layout.sources.contains_key(kind))
-    }
-
-    pub(crate) fn risky_option(&self, key: &Key) -> bool {
-        self.plugins.get(&key.plugin).is_some_and(|plugin| {
-            let options = &plugin.catalog.options;
-            options
-                .iter()
-                .any(|option| option.id == key.id && option.risky)
-        })
-    }
-
-    pub(crate) fn risky_command(&self, key: &Key) -> bool {
-        self.plugins.get(&key.plugin).is_some_and(|plugin| {
-            let commands = &plugin.catalog.commands;
-            commands
-                .iter()
-                .any(|command| command.id == key.id && command.risky)
-        })
-    }
-
-    pub(crate) fn risky_pad(&self, pad: &Pad) -> bool {
-        pad.action_lists()
-            .flat_map(|(_, actions)| actions)
-            .any(|action| match action {
-                Action::Option { option, .. } => self.risky_option(option),
-                Action::Command { command } => self.risky_command(command),
-                _ => false,
-            })
-    }
-
-    pub fn pad(&self, id: &str) -> Option<PadState> {
-        let pad = self.layout.pads.get(id)?;
-        let mut broken = Vec::new();
-        let mut any = false;
-        let mut enabled = false;
-        for (option, actions) in pad.action_lists() {
-            for (index, action) in actions.iter().enumerate() {
-                if self.action_broken(action) {
-                    broken.push((option, index));
-                }
-                if let Action::Command { command } = action {
-                    any = true;
-                    enabled |= self
-                        .plugins
-                        .get(&command.plugin)
-                        .is_some_and(|plugin| plugin.connected());
-                }
-            }
-            for Hit { prop, .. } in self.hits(actions) {
-                any = true;
-                enabled |= self.ready_prop(&prop);
-            }
-        }
-        Some(PadState {
-            lamp: self.lamp(id, pad),
-            current: (pad.mode == Mode::Multi)
-                .then(|| self.current_option(id, pad))
-                .flatten(),
-            armed: self
-                .arms
-                .iter()
-                .any(|arm| arm.what.split('#').next() == Some(id)),
-            enabled: enabled || !any,
-            risky: self.risky_pad(pad),
-            broken,
-        })
-    }
-
-    pub(crate) fn lamp(&self, id: &str, pad: &Pad) -> Lamp {
-        if matches!(pad.mode, Mode::Tap | Mode::Multi) {
-            return Lamp::None;
-        }
-        if let Some(engaged) = self.engaged.iter().find(|engaged| engaged.pad == id) {
-            let mut total = 0;
-            let mut matched = 0;
-            for (Hit { prop, shift }, is_detached) in self.stacked_hits(engaged) {
-                // 按下時離線的，恢復連線前不算
-                if !self.prop_exists(&prop) || is_detached && !self.ready_prop(&prop) {
-                    continue;
-                }
-                total += 1;
-                matched += usize::from(match shift {
-                    Shift::Adjust(_) => !is_detached,
-                    _ => self.matches(&prop, &shift),
-                });
-            }
-            return match matched {
-                0 => Lamp::Off,
-                _ if matched == total => Lamp::On,
-                _ => Lamp::Half,
-            };
-        }
-        // 增減音量沒有固定的結果，沒按下就無法判斷
-        let adjusts = |action: &Action| matches!(action, Action::Adjust { .. });
-        if pad.mode == Mode::Hold || pad.actions.iter().any(adjusts) {
-            return Lamp::Off;
-        }
-        if self.all_match(&pad.actions) {
-            Lamp::On
-        } else {
-            Lamp::Off
-        }
-    }
-
-    /// 開啟中的按鈕對每個東西最後的效果，以及是不是已經脫離。
-    fn stacked_hits(&self, engaged: &Engaged) -> Vec<(Hit, bool)> {
-        let mut hits: Vec<(Hit, bool)> = Vec::new();
-        for change in &engaged.changes {
-            for prop in props_of(&self.layout, change) {
-                let is_detached = change.detached.contains(&prop.id);
-                match hits.iter_mut().find(|(hit, _)| hit.prop == prop) {
-                    Some((hit, detached)) => {
-                        hit.shift = change.shift.after(&hit.shift);
-                        *detached = is_detached;
-                    }
-                    None => hits.push((
-                        Hit {
-                            prop,
-                            shift: change.shift.clone(),
-                        },
-                        is_detached,
-                    )),
-                }
-            }
-        }
-        hits
-    }
-
-    pub(crate) fn current_option(&self, id: &str, pad: &Pad) -> Option<usize> {
-        let matches = |index: &usize| self.all_match(&pad.options[*index].actions);
-        // 有兩個選項的內容相同時，優先顯示剛選的那個
-        self.chosen
-            .get(id)
-            .copied()
-            .filter(|index| *index < pad.options.len() && matches(index))
-            .or_else(|| (0..pad.options.len()).find(matches))
-    }
-
-    fn all_match(&self, actions: &[Action]) -> bool {
-        let mut hits = self
-            .hits(actions)
-            .into_iter()
-            .filter(|hit| self.ready_prop(&hit.prop))
-            .peekable();
-        hits.peek().is_some() && hits.all(|hit| self.matches(&hit.prop, &hit.shift))
-    }
-
     pub(crate) fn matches(&self, prop: &Prop, shift: &Shift) -> bool {
         match shift {
             Shift::Level(db) => self
@@ -740,13 +553,15 @@ impl Core {
             Shift::Value(value) => Key::parse(&prop.id)
                 .and_then(|key| self.tuning(&key).value)
                 .is_some_and(|now| same_value(&now, value)),
-            Shift::Adjust(_) => false,
+            Shift::Adjust(_) | Shift::Solo => false,
         }
     }
 
-    fn prop_exists(&self, prop: &Prop) -> bool {
+    pub(crate) fn prop_exists(&self, prop: &Prop) -> bool {
         match prop.kind {
-            PropKind::Volume | PropKind::Mute => self.plugin_of(&prop.id).is_some(),
+            PropKind::Volume | PropKind::Mute | PropKind::Solo => {
+                self.plugin_of(&prop.id).is_some()
+            }
             PropKind::Value => Key::parse(&prop.id).is_some_and(|key| self.item(&key).is_some()),
         }
     }

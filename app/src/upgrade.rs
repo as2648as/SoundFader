@@ -9,16 +9,16 @@ mod targets;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value as Json;
+use serde_json::{Value as Json, json};
 use sf_core::{
-    FaderLayout, GroupLayout, Id, Key, Layout, Level, Look, Restore, Scene, SceneValue, Session,
-    SourceLayout, Target,
+    FaderLayout, GroupLayout, Id, Key, Layout, Level, Look, Restore, Session, SourceLayout,
+    convert_pads,
 };
 use sf_protocol::{Db, Fader, Group, Label, Range, Source};
 
 use jacks::{Point, Span, Splits, Wiring};
 use old::{Master, Origin, Part, WhenAbsent};
-use targets::{Item, Link, Program, Targets};
+use targets::{Link, Program, Targets};
 
 /// 程式的推桿在這個插件裡改成每一支的代號都包含裝置。
 const PROGRAMS: &str = "soundfader.windows";
@@ -607,16 +607,16 @@ impl Upgrade {
     fn finish(mut self, old: &old::Layout, session: old::Session) -> Option<Upgraded> {
         let pads = old.pads.iter();
         let pads = pads.map(|(id, pad)| (id.clone(), self.targets.pad(pad.clone())));
-        self.layout.pads = serde_json::from_value(Json::Object(pads.collect())).ok()?;
-        for (id, scene) in &old.scenes {
-            let scene = Scene {
-                name: scene.name.clone(),
-                values: self.scene_values(self.targets.scene(scene)),
-                options: scene.options.clone(),
-            };
-            self.layout.scenes.insert(id.clone(), scene);
-        }
-        self.layout.scene_order.clone_from(&old.scene_order);
+        let scenes = old.scene_order.iter().filter_map(|id| {
+            let scene = old.scenes.get(id)?;
+            let values = self.targets.scene(scene);
+            Some(json!({
+                "id": id, "name": scene.name, "values": values, "options": scene.options,
+            }))
+        });
+        let converted = convert_pads(Json::Object(pads.collect()), scenes.collect()).ok()?;
+        self.layout.pads = converted.pads;
+        self.layout.unplaced = converted.unplaced;
         let session = self.session(session);
         let settings = |settings: BTreeMap<String, String>| {
             let own = (!settings.is_empty()).then(|| (jacks::PLUGIN.to_owned(), settings));
@@ -631,26 +631,6 @@ impl Upgrade {
             joined: self.joined,
             hidden: self.hidden,
         })
-    }
-
-    fn scene_values(&self, items: Vec<Item>) -> BTreeMap<Id, SceneValue> {
-        let mut values: BTreeMap<Id, SceneValue> = BTreeMap::new();
-        for Item { target, db, mute } in items {
-            let ids = match target {
-                Target::Faders(ids) => ids,
-                Target::Kind(key) => {
-                    let faders = self.layout.faders.iter();
-                    let own = faders.filter(|(_, fader)| fader.source_key().as_ref() == Some(&key));
-                    own.map(|(id, _)| id.clone()).collect()
-                }
-            };
-            for id in ids {
-                let value = values.entry(id).or_default();
-                value.db = db.or(value.db);
-                value.mute = mute.or(value.mute);
-            }
-        }
-        values
     }
 
     fn session(&self, session: old::Session) -> Session {

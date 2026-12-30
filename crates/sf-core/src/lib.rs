@@ -1,4 +1,4 @@
-//! 規則與狀態：推桿、獨奏、按鈕、場景。
+//! 規則與狀態：推桿、獨奏與按鈕。
 //!
 //! 只做計算，不碰檔案、網路與視窗，也不認識任何特定的外部軟體。
 //!
@@ -10,34 +10,40 @@ mod catalog;
 mod compute;
 mod core;
 mod edit;
+mod function;
 mod items;
 mod key;
+mod lamp;
 mod layout;
 mod level;
+mod old_pads;
 mod operate;
 mod pad;
 mod plugin;
+mod press;
 mod readback;
 mod receipt;
 mod revert;
 
-pub use crate::core::{Core, Effect, EngagedPad, Event, Failed, Failure, Restore, Session};
+pub use crate::core::{
+    Core, Effect, EngagedPad, Event, Failed, Failure, Owner, Restore, Session, Stopped,
+};
 pub use arrange::is_item_id;
-pub use compute::{Lamp, PadState, StripState, Tuning};
+pub use compute::{StripState, Tuning};
 pub use edit::{FaderPatch, NewFader, PadPlace, SourcePatch};
+pub use function::{Amount, Function, Item, PadChoice, Path, Until};
 pub use items::display_key;
 pub use key::Key;
+pub use lamp::{Countdown, Lamp, Needs, PadState, Problem, Reason};
 pub use layout::{
-    FaderLayout, GroupLayout, Id, ItemDisplay, Layout, Level, Look, Scene, SceneValue,
-    SourceLayout, Title,
+    FaderLayout, GroupLayout, Id, ItemDisplay, Layout, Level, Look, ShownLevel, SourceLayout, Title,
 };
 pub use level::MAX_DB;
-pub use operate::{By, Pressed};
-pub use pad::{
-    Action, Align, Change, Mode, Pad, PadChoice, PadStyle, Pick, Prop, PropKind, Shift, Subject,
-    Switching, Target,
-};
+pub use old_pads::{Converted, convert_pads};
+pub use operate::By;
+pub use pad::{Align, Change, Pad, PadStyle, Prop, PropKind, Shift, Subject, Target};
 pub use plugin::{Phase, PluginEvent};
+pub use press::Pressed;
 pub use receipt::{Obstacle, Receipt, Unapplied};
 
 /// 操作不能執行的原因。

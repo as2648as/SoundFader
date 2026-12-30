@@ -17,8 +17,8 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 
 - Faders grouped by output device, with mute, solo, master volume and live meters
 - Volume and output device for individual Windows apps, plus switching the default device and spatial sound
-- Custom buttons that run several actions at once, with press, toggle, hold and multi-option modes
-- Scenes that save the current volumes, mutes and plugin options, and apply them again from a button
+- Custom buttons that change several things at once, and either keep the change, undo it on the next press, or undo it on release
+- Buttons can also run steps in order, wait for a set time, offer a menu of choices, or capture the current volumes, mutes and plugin options to return to later
 - Two-way sync with Matrix and Windows: faders update when a volume is changed elsewhere
 - Configurable fader styles, order, names, colors and icons, and window background; each fader can use a different style
 - Support for other software through plugins

@@ -7,10 +7,11 @@ use serde_json::Value as Json;
 use sf_protocol::{Availability, Db, Fader, Group, Source};
 
 use crate::Key;
+use crate::function::PadChoice;
 use crate::level::add;
 use crate::pad::Pad;
 
-/// 推桿 `f1`、群組 `g1`、按鈕 `p1`、場景 `s1`。總推桿和其他推桿相同，舊存檔轉換來的沿用群組的識別碼。
+/// 推桿 `f1`、群組 `g1`、按鈕 `p1`。總推桿和其他推桿相同，舊存檔轉換來的沿用群組的識別碼。
 pub type Id = String;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -23,8 +24,9 @@ pub struct Layout {
     /// 使用者對來源的設定，每個群組裡的推桿共用
     pub sources: BTreeMap<Key, SourceLayout>,
     pub pads: BTreeMap<Id, Pad>,
-    pub scenes: BTreeMap<Id, Scene>,
-    pub scene_order: Vec<Id>,
+    /// 舊版的場景中，按鈕區放不下的；清出位置後開啟時會放上去
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unplaced: Vec<PadChoice>,
     /// 每個選項隱藏的項目；插件回報不能用，或使用者選的。
     /// 有 `displaySet` 的選項不使用：0.1.0 存在這裡的紀錄會在讀到清單時清掉
     pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
@@ -243,18 +245,9 @@ impl Level {
     }
 }
 
-/// 所有推桿與總推桿的音量、靜音，以及插件的選項。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Scene {
-    pub name: String,
-    pub values: BTreeMap<Id, SceneValue>,
-    /// 選項目前是哪個項目；舊版存的場景沒有
-    #[serde(default)]
-    pub options: BTreeMap<Key, String>,
-}
-
+/// 使用者看到的音量與靜音。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct SceneValue {
+pub struct ShownLevel {
     pub db: Option<Db>,
     pub mute: Option<bool>,
 }

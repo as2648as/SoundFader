@@ -3,10 +3,12 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sf_protocol::{
-    Catalog, Form, Info, KnownRoute, Label, Notice, State, Status, Text, Value, Watch, Withdraw,
+    Catalog, Form, Info, KnownRoute, Label, Notice, RunEvent, State, Status, Text, Value, Watch,
+    Withdraw,
 };
 
-use crate::Key;
+use crate::core::Spot;
+use crate::lamp::Countdown;
 use crate::layout::Id;
 
 /// 插件目前的狀況。只有 `Connected` 能操作。
@@ -78,6 +80,7 @@ pub(crate) struct Plugin {
     pub listing: Option<Listing>,
     pub items: BTreeMap<String, Item>,
     pub notices: BTreeMap<String, Notice>,
+    pub reports: BTreeMap<String, Reported>,
     pub queue: VecDeque<Outgoing>,
     /// 同一時間只等一個回覆；等待期間只保留最新的值，不會排長隊
     pub in_flight: Option<InFlight>,
@@ -96,11 +99,27 @@ pub(crate) struct Listing {
 #[derive(Clone, Debug)]
 pub(crate) enum Outgoing {
     Set(Vec<Queued>),
-    Run {
-        command: String,
-        pad: Option<Id>,
-        wait: Wait,
-    },
+    Run { command: SentCommand, wait: Wait },
+}
+
+/// 要插件執行的指令，或通知它放開了。
+#[derive(Clone, Debug)]
+pub(crate) struct SentCommand {
+    pub id: String,
+    pub event: RunEvent,
+    /// 由哪裡執行
+    pub spot: Option<Spot>,
+}
+
+/// 插件替指令回報的狀態。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Reported {
+    pub lit: bool,
+    pub busy: bool,
+    pub text: Option<Label>,
+    pub wait: Option<Countdown>,
+    /// 不能按的原因
+    pub blocked: Option<Text>,
 }
 
 /// 等著送出的項目。
@@ -143,8 +162,8 @@ impl Wait {
 #[derive(Clone, Debug)]
 pub(crate) struct InFlight {
     pub batch: u64,
-    /// 指令與按下的按鈕；`None` 代表設定項目
-    pub command: Option<(Key, Option<Id>)>,
+    /// `None` 代表設定項目
+    pub command: Option<SentCommand>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -219,9 +238,10 @@ pub(crate) struct Pending {
 }
 
 /// 使用者操作了什麼，才會改變這個項目。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Cause {
-    Pad(Id),
+    /// 按鈕裡的功能
+    Function(Spot),
     /// 直接調整推桿或總推桿；總推桿會連帶改變其他推桿的項目
     Strip(Id),
 }
@@ -239,9 +259,9 @@ impl Pending {
 }
 
 impl Cause {
-    pub fn pad(&self) -> Option<&Id> {
+    pub fn spot(&self) -> Option<&Spot> {
         match self {
-            Self::Pad(id) => Some(id),
+            Self::Function(spot) => Some(spot),
             Self::Strip(_) => None,
         }
     }
@@ -313,7 +333,7 @@ impl Plugin {
         }
     }
 
-    pub fn enqueue_command(&mut self, command: String, pad: Option<Id>) {
+    pub fn enqueue_command(&mut self, command: SentCommand) {
         if let Some(Outgoing::Set(queued)) = self.queue.back_mut() {
             for Queued { id, value, .. } in queued {
                 let pending = self.items.get(id).and_then(|item| item.pending.as_ref());
@@ -322,7 +342,6 @@ impl Plugin {
         }
         self.queue.push_back(Outgoing::Run {
             command,
-            pad,
             wait: Wait::NEW,
         });
     }

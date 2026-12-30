@@ -3,7 +3,7 @@
 
 mod support;
 
-use sf_core::{Action, Key, Mode};
+use sf_core::{Function, Key, Until};
 use support::*;
 
 #[test]
@@ -37,7 +37,7 @@ fn 等存檔時再調整同一支推桿_存好後只送最後的值() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
+    let pad = desk.pad(Until::Press, vec![level_action(&mic, -20.0)]);
     desk.forget_sent();
     desk.is_disk_paused = true;
 
@@ -60,10 +60,10 @@ fn 指令前的靜音在等存檔_指令與之後的調整依原本的順序送�
     let mic = desk.add("mic", "main");
     desk.add("music", "main");
     let command = Key::new(MIXER, "tap");
-    let pad = desk.pad(
-        Mode::Tap,
-        vec![Action::Command { command }, level_action(&mic, -20.0)],
-    );
+    let pad = desk.function(Function::sequence(vec![
+        Function::command(command),
+        Function::set(Until::Stay, vec![level_action(&mic, -20.0)]),
+    ]));
     desk.forget_sent();
     desk.is_disk_paused = true;
 

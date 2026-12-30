@@ -292,7 +292,7 @@ fn 全部自動_使用者正在做的事結束前不重新啟動() {
             "按住按鈕",
             |rig, mic| {
                 let mut pad = mute_pad(0, mic);
-                pad["mode"] = "hold".into();
+                pad["function"]["until"] = "release".into();
                 let id = rig.run("pad.add", pad)["id"].clone();
                 rig.run("pad.press", json!({ "id": id }));
             },

@@ -4,10 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Value as Json, json};
-use sf_core::{Change, EngagedPad, Id, Key, PropKind, SceneValue, Shift, Subject, Target};
+use sf_core::{Change, EngagedPad, Id, Key, Owner, PropKind, Shift, Subject, Target};
 use sf_protocol::Db;
 
-use super::old;
+use super::old::{self, SceneValue};
 
 /// 舊的一支推桿現在的其中一支。
 #[derive(Clone, Debug)]
@@ -271,7 +271,8 @@ impl Targets {
             }
         }
         EngagedPad {
-            pad: engaged.pad,
+            owner: Owner::Pad(engaged.pad),
+            at: Vec::new(),
             changes: merged,
         }
     }

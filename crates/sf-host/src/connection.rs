@@ -193,6 +193,7 @@ mod tests {
         let (connection, _failed) = Connection::open(0, output, 0);
         let run = |command: &str| Run {
             command: command.to_owned(),
+            ..Run::default()
         };
         let (first, second) = (run("first"), run("second"));
         let limit = Duration::from_millis(20);

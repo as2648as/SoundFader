@@ -12,7 +12,7 @@ use sf_plugin_matrix::split::Splits;
 use sf_plugin_matrix::system::Windows;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::{self, Beat, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Configure, KnownRoute, Set, Watch};
+use sf_protocol::{Catalog, Configure, KnownRoute, RunEvent, Set, Watch};
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -106,7 +106,7 @@ impl Plugin for MatrixPlugin {
         });
     }
 
-    fn run(&mut self, command: &str) -> plugin::Result<()> {
+    fn run(&mut self, command: &str, _: RunEvent) -> plugin::Result<()> {
         let command = command.to_owned();
         self.call(move |engine, now, reply| reply(engine.run(now, &command)))
     }

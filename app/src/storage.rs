@@ -334,7 +334,7 @@ impl Storage {
         loaded.files.session = session.session;
         loaded.window = session.window;
         loaded.views = session.views;
-        loaded.files.messages = storage.load(MESSAGES, parse, deadline, &mut damaged);
+        loaded.files.messages = storage.load(MESSAGES, read_messages, deadline, &mut damaged);
         loaded.damaged = damaged;
         loaded.converted = Converted {
             joined: upgraded.joined,
@@ -608,6 +608,14 @@ fn parse<T: DeserializeOwned>(json: &[u8]) -> Option<T> {
         return None;
     }
     serde_json::from_slice(json).ok()
+}
+
+fn read_messages(json: &[u8]) -> Option<MessagesFile> {
+    let mut file: Json = parse(json)?;
+    if file["version"].as_u64()? < VERSION {
+        MessagesFile::convert(&mut file);
+    }
+    serde_json::from_value(file).ok()
 }
 
 fn version(json: &[u8]) -> Option<u64> {

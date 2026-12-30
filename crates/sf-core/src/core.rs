@@ -4,10 +4,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{KnownRoute, Run, Scope, Set, SetItem, Text, Value, Watch};
+use sf_protocol::{KnownRoute, Scope, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
 use crate::compute::{affects, props_of};
+use crate::function::{Function, Path, Until};
+use crate::lamp::Countdown;
 use crate::layout::{Id, Layout, Level};
 use crate::level::same_value;
 use crate::pad::{Change, Prop, PropKind, Shift, Subject};
@@ -46,7 +48,7 @@ pub enum Effect {
     Run {
         plugin: String,
         batch: u64,
-        request: Run,
+        request: sf_protocol::Run,
     },
     Event(Event),
 }
@@ -58,7 +60,12 @@ pub enum Event {
         pad: Id,
         failures: Vec<Failure>,
     },
-    /// 關閉的「切換」按鈕不是由它開啟的，沒有原本的值可以恢復，所以這些維持不變
+    /// 不再執行後面的步驟，已經做的維持不變
+    PadStopped {
+        pad: Id,
+        reason: Stopped,
+    },
+    /// 按下時亮著的按鈕不是由它開始的，沒有原本的值可以恢復，所以這些維持不變
     PadKept {
         pad: Id,
         kept: Vec<Prop>,
@@ -94,8 +101,22 @@ pub enum Event {
     },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stopped {
+    /// 時間到之後很久才輪到執行，例如電腦在睡眠
+    Late,
+    /// 結束程式
+    Quit,
+    /// 等待期間，後面的步驟變成要有人在場
+    NeedsPerson,
+    /// 正在等的插件中斷
+    Offline,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Failure {
+    /// 按鈕裡的哪一個功能
+    pub at: Path,
     pub what: Failed,
     pub reason: Option<Text>,
     /// 因此從清單隱藏的項目
@@ -113,7 +134,7 @@ pub enum Failed {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Session {
-    /// 開啟中的「切換」按鈕，重開後仍能關閉並恢復
+    /// 維持到再按一次的效果，重開後仍能結束並恢復
     pub engaged: Vec<EngagedPad>,
     /// 受這些按鈕影響的推桿原本的值，只有受影響的部分
     pub levels: BTreeMap<Id, Level>,
@@ -124,7 +145,11 @@ pub struct Session {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EngagedPad {
-    pub pad: Id,
+    #[serde(flatten)]
+    pub owner: Owner,
+    /// 裡面的第幾個；沒寫就是最外層
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at: Path,
     pub changes: Vec<Change>,
 }
 
@@ -164,14 +189,101 @@ impl Written {
     }
 }
 
-/// 開啟中的按鈕。
+/// 誰的效果。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Owner {
+    Pad(Id),
+    /// 沒有按鈕，直接執行的功能；內容相同就是同一個
+    Function(Box<Function>),
+    /// 獨奏的推桿
+    Solo(Id),
+}
+
+/// 按鈕裡的一個功能。
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Spot {
+    pub owner: Owner,
+    pub at: Path,
+}
+
+impl Spot {
+    /// 最外層。
+    pub fn of(owner: Owner) -> Self {
+        Self {
+            owner,
+            at: Path::new(),
+        }
+    }
+
+    pub fn child(&self, index: usize) -> Self {
+        self.at(&[index])
+    }
+
+    pub fn at(&self, inner: &[usize]) -> Self {
+        Self {
+            owner: self.owner.clone(),
+            at: [&self.at, inner].concat(),
+        }
+    }
+}
+
+/// 疊加中的一層。
 #[derive(Clone, Debug)]
 pub(crate) struct Engaged {
-    pub pad: Id,
-    /// 「按住」：放開、離線或結束程式時解除
+    pub spot: Spot,
+    /// 放開就恢復的與獨奏：放開、離線或結束程式時解除
     pub temporary: bool,
-    pub holders: Vec<u64>,
     pub changes: Vec<Change>,
+}
+
+impl Engaged {
+    pub fn is_solo(&self) -> bool {
+        matches!(self.spot.owner, Owner::Solo(_))
+    }
+}
+
+/// 按著，或還沒做完的按鈕。不存檔。
+#[derive(Clone, Debug)]
+pub(crate) struct Run {
+    pub owner: Owner,
+    /// 正按著的連線
+    pub holder: Option<u64>,
+    /// 開始了、要在放開時通知插件的指令
+    pub commands: Vec<Spot>,
+    pub stop: Option<Stop>,
+}
+
+impl Run {
+    pub fn new(owner: Owner) -> Self {
+        Self {
+            owner,
+            holder: None,
+            commands: Vec::new(),
+            stop: None,
+        }
+    }
+}
+
+/// 停在哪裡；做完才繼續後面的步驟。
+#[derive(Clone, Debug)]
+pub(crate) struct Stop {
+    pub at: Path,
+    pub reason: Halt,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Halt {
+    Wait(Countdown),
+    /// 等開啟選單的人選一個
+    Menu {
+        actor: u64,
+    },
+    /// 等插件回覆，而且不再回報還沒做完
+    Command {
+        command: Key,
+        is_answered: bool,
+    },
 }
 
 /// 和會移動推桿的選項一起指定的音量或靜音。
@@ -189,7 +301,7 @@ pub(crate) struct Kept {
 #[derive(Clone, Debug)]
 pub(crate) struct Arm {
     pub actor: u64,
-    pub what: String,
+    pub spot: Spot,
     pub until: u64,
 }
 
@@ -202,14 +314,15 @@ pub struct Core {
     pub(crate) fresh: BTreeMap<Id, bool>,
     /// 轉換舊存檔後找到並隱藏的推桿與群組，找完才說明
     pub(crate) left_over: BTreeSet<Id>,
-    pub(crate) solo: BTreeSet<Id>,
+    /// 疊加在基本值上的效果，由先開始的到後開始的
     pub(crate) engaged: Vec<Engaged>,
+    pub(crate) runs: Vec<Run>,
     pub(crate) held: BTreeMap<Id, u64>,
     pub(crate) arms: Vec<Arm>,
     /// 等推桿換到另一組後要補上的音量與靜音
     pub(crate) kept: Vec<Kept>,
-    /// 多選項按鈕剛選的項目
-    pub(crate) chosen: BTreeMap<Id, usize>,
+    /// 多選一最後選的
+    pub(crate) choices: Vec<(Spot, usize)>,
     /// 選項與開關在按鈕開啟前的值，等插件連線後使用
     pub(crate) saved_values: BTreeMap<Key, Value>,
     pub(crate) restore: BTreeMap<Key, Written>,
@@ -261,11 +374,27 @@ impl Core {
         core.engaged = session
             .engaged
             .into_iter()
-            .filter(|engaged| core.layout.pads.contains_key(&engaged.pad))
+            .filter(|engaged| {
+                let function = match &engaged.owner {
+                    Owner::Pad(id) => core.layout.pads.get(id).map(|pad| &pad.function),
+                    Owner::Function(function) => Some(&**function),
+                    Owner::Solo(_) => None,
+                };
+                let function = function.and_then(|function| function.at(&engaged.at));
+                matches!(
+                    function,
+                    Some(Function::Set {
+                        until: Until::Press,
+                        ..
+                    })
+                )
+            })
             .map(|engaged| Engaged {
-                pad: engaged.pad,
+                spot: Spot {
+                    owner: engaged.owner,
+                    at: engaged.at,
+                },
                 temporary: false,
-                holders: Vec::new(),
                 changes: engaged.changes,
             })
             .collect();
@@ -451,7 +580,7 @@ impl Core {
             written.original.clone_from(target);
             item.pending.is_some()
         });
-        if !self.solo.is_empty() || self.engaged.iter().any(|engaged| engaged.temporary) {
+        if self.engaged.iter().any(|engaged| engaged.temporary) {
             for (name, plugin) in &self.plugins {
                 if !plugin.connected() {
                     continue;
@@ -517,7 +646,7 @@ impl Core {
                 let (kind, ids) = match prop.kind {
                     PropKind::Volume => (Kind::Volume, self.volumes(&prop.id)),
                     PropKind::Mute => (Kind::Mute, self.mutes(&prop.id)),
-                    PropKind::Value => continue,
+                    PropKind::Value | PropKind::Solo => continue,
                 };
                 for id in ids {
                     let item = Item::new(kind, Some(prop.id.clone()));
@@ -549,12 +678,21 @@ impl Core {
         self.without_pads(|core| core.item_mute(&strip, id, false))
     }
 
-    /// 當作沒有任何按鈕開啟。
+    /// 當作沒有任何按鈕開啟；獨奏照舊。
     pub(crate) fn without_pads<T>(&mut self, work: impl FnOnce(&Self) -> T) -> T {
-        let engaged = mem::take(&mut self.engaged);
+        let pads = self.set_pads_aside();
         let result = work(self);
-        self.engaged = engaged;
+        self.put_pads_back(pads);
         result
+    }
+
+    pub(crate) fn set_pads_aside(&mut self) -> Vec<Engaged> {
+        self.engaged.extract_if(.., |it| !it.is_solo()).collect()
+    }
+
+    pub(crate) fn put_pads_back(&mut self, mut pads: Vec<Engaged>) {
+        pads.append(&mut self.engaged);
+        self.engaged = pads;
     }
 
     fn session(&self) -> Session {
@@ -563,7 +701,8 @@ impl Core {
             .iter()
             .filter(|engaged| !engaged.temporary)
             .map(|engaged| EngagedPad {
-                pad: engaged.pad.clone(),
+                owner: engaged.spot.owner.clone(),
+                at: engaged.spot.at.clone(),
                 changes: engaged.changes.clone(),
             })
             .collect();
@@ -665,15 +804,19 @@ impl Core {
                             request: Set { batch, items },
                         });
                     }
-                    Outgoing::Run { command, pad, .. } => {
+                    Outgoing::Run { command, .. } => {
+                        let request = sf_protocol::Run {
+                            command: command.id.clone(),
+                            event: command.event,
+                        };
                         plugin.in_flight = Some(InFlight {
                             batch,
-                            command: Some((Key::new(name, &command), pad)),
+                            command: Some(command),
                         });
                         self.effects.push(Effect::Run {
                             plugin: name.clone(),
                             batch,
-                            request: Run { command },
+                            request,
                         });
                     }
                 }
@@ -692,10 +835,10 @@ impl Core {
         })
     }
 
-    /// 有獨奏、按住中的按鈕或拖曳中的推桿；結束程式時會放開它們，聲音會跟著改變。
+    /// 有獨奏、按住中或還沒做完的按鈕，或拖曳中的推桿；結束程式時會放開或停止它們。
     pub fn has_temporary(&self) -> bool {
-        let is_pressed = self.engaged.iter().any(|engaged| engaged.temporary);
-        is_pressed || !self.solo.is_empty() || !self.held.is_empty()
+        let mut engaged = self.engaged.iter();
+        engaged.any(|engaged| engaged.temporary) || !self.runs.is_empty() || !self.held.is_empty()
     }
 
     /// 下一個需要呼叫 [`Core::tick`] 的時間。
@@ -706,7 +849,15 @@ impl Core {
             .flat_map(|plugin| plugin.items.values())
             .filter(|item| !self.is_held(item))
             .filter_map(|item| item.pending.as_ref()?.deadline);
-        self.arms.iter().map(|arm| arm.until).chain(settling).min()
+        let waiting = self.runs.iter().filter_map(|run| match &run.stop {
+            Some(Stop {
+                reason: Halt::Wait(countdown),
+                ..
+            }) => Some(countdown.ends),
+            _ => None,
+        });
+        let arms = self.arms.iter().map(|arm| arm.until);
+        arms.chain(settling).chain(waiting).min()
     }
 
     /// 處理到期的確認與讀回。
@@ -735,6 +886,7 @@ impl Core {
         for (name, ids) in late {
             self.give_up(&name, ids);
         }
+        self.continue_steps(now);
     }
 
     /// 拖曳中的推桿以手的位置為準，暫時不管讀回值。
@@ -758,13 +910,13 @@ impl Core {
     }
 
     /// 按鈕的效果做不到就當作沒按，其他按鈕的效果照舊。不知道是哪一顆時，拿掉最後疊加的。
-    pub(crate) fn drop_shift(&mut self, pad: Option<&str>, prop: &Prop) {
+    pub(crate) fn drop_shift(&mut self, spot: Option<&Spot>, prop: &Prop) {
         let affects = |engaged: &Engaged| self.is_affected(engaged, prop);
-        let is_cause = |engaged: &Engaged| Some(engaged.pad.as_str()) == pad && affects(engaged);
+        let is_cause = |engaged: &Engaged| Some(&engaged.spot) == spot && affects(engaged);
         let at = self.engaged.iter().position(is_cause);
         let at = at.or_else(|| self.engaged.iter().rposition(affects));
-        if let Some(pad) = at.map(|at| self.engaged[at].pad.clone()) {
-            self.detach_where(|engaged| engaged.pad == pad, |other| other == prop);
+        if let Some(spot) = at.map(|at| self.engaged[at].spot.clone()) {
+            self.detach_where(|engaged| engaged.spot == spot, |other| other == prop);
         }
     }
 
@@ -788,11 +940,10 @@ impl Core {
         });
     }
 
-    /// 推桿不再可用：解除它的獨奏、拖曳與指定它的「按住」。還原紀錄留著，回來時才能恢復。
+    /// 推桿不再可用：解除它的獨奏、拖曳與指定它、放開就恢復的效果。還原紀錄留著，回來時才能恢復。
     ///
     /// 指到同一類的「按住」仍然有效，程式換到別的裝置時才不會突然出聲。
     pub(crate) fn release_strip(&mut self, strip: &str) {
-        self.solo.remove(strip);
         self.held.remove(strip);
         self.held_failures.remove(strip);
         let is_fader =

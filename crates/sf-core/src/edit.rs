@@ -1,4 +1,4 @@
-//! 編輯版面：推桿、群組、按鈕與場景。
+//! 編輯版面：推桿、群組與按鈕。
 
 use std::collections::BTreeSet;
 
@@ -7,11 +7,15 @@ use sf_protocol::{Availability, Fader, Value};
 
 use crate::arrange::is_item_id;
 use crate::catalog::route_taken;
-use crate::core::Core;
-use crate::layout::{FaderLayout, Id, Layout, Level, Look, Scene, SceneValue, Title};
+use crate::core::{Core, Owner};
+use crate::function::{Amount, Function, Item, Until};
+use crate::lamp::Problem;
+use crate::layout::{FaderLayout, Id, Layout, Level, Look, ShownLevel, Title};
 use crate::level::{same, same_value};
 use crate::operate::By;
-use crate::pad::{Action, Mode, Pad, Prop, Shift, Subject, check_color, check_name};
+use crate::pad::{
+    COLUMNS, Pad, PadStyle, Prop, ROWS, Shift, Subject, Target, check_color, check_name,
+};
 use crate::plugin::Pending;
 use crate::receipt::Obstacle;
 use crate::{Error, Key};
@@ -246,7 +250,7 @@ impl Core {
             fader.shown = Some(!hidden);
         }
         if hidden {
-            self.solo.remove(id);
+            self.drop_solo(id);
         }
     }
 
@@ -378,8 +382,10 @@ impl Core {
             group.shown = Some(!hidden);
             if hidden {
                 let faders = &self.layout.faders;
-                self.solo
-                    .retain(|solo| faders.get(solo).is_none_or(|fader| fader.group != id));
+                self.engaged.retain(|engaged| match &engaged.spot.owner {
+                    Owner::Solo(solo) => faders.get(solo).is_none_or(|fader| fader.group != id),
+                    _ => true,
+                });
             }
         }
         if let Some(folded) = folded {
@@ -389,7 +395,8 @@ impl Core {
         Ok(())
     }
 
-    pub fn add_pad(&mut self, pad: Pad) -> Result<Id, Error> {
+    pub fn add_pad(&mut self, mut pad: Pad) -> Result<Id, Error> {
+        self.capture_marked(&mut pad);
         self.check_pad(&pad, None)?;
         let id = self.layout.new_id('p');
         self.layout.pads.insert(id.clone(), pad);
@@ -397,20 +404,60 @@ impl Core {
         Ok(id)
     }
 
-    /// 動作改變時先關閉按鈕並恢復原狀，否則會留下無法恢復的效果。
-    pub fn update_pad(&mut self, id: &str, pad: Pad) -> Result<(), Error> {
+    /// 功能改變時先結束並恢復原狀，否則會留下無法恢復的效果。
+    pub fn update_pad(&mut self, id: &str, mut pad: Pad) -> Result<(), Error> {
+        self.capture_marked(&mut pad);
         let old = self
             .layout
             .pads
             .get(id)
             .ok_or_else(|| Error::NotFound(id.to_owned()))?;
         self.check_pad(&pad, Some((id, old)))?;
-        if (old.mode, &old.actions) != (pad.mode, &pad.actions) {
-            self.disengage(id);
+        if old.function != pad.function {
+            self.clear_pad(id);
         }
         self.layout.pads.insert(id.to_owned(), pad);
         self.layout_changed = true;
         Ok(())
+    }
+
+    /// 把舊版沒有按鈕使用的場景放到第一個放得下的位置：好幾個放進同一顆多選一，只有一個就是那個場景的按鈕。
+    ///
+    /// 回傳新的按鈕；沒有場景要放，或按鈕區已滿時是 `None`。
+    pub fn place_scenes(&mut self, title: &str) -> Option<Id> {
+        if self.layout.unplaced.is_empty() {
+            return None;
+        }
+        let mut pad = [2, 1].into_iter().find_map(|w| {
+            let places = (0..ROWS).flat_map(|y| (0..=COLUMNS - w).map(move |x| (x, y)));
+            let mut pads = places.map(|(x, y)| Pad {
+                x,
+                y,
+                w,
+                h: 1,
+                text: String::new(),
+                style: PadStyle::default(),
+                function: Function::default(),
+            });
+            pads.find(|pad| !self.layout.pads.values().any(|other| pad.overlaps(other)))
+        })?;
+        let mut choices = std::mem::take(&mut self.layout.unplaced);
+        if choices.len() == 1 {
+            let choice = choices.remove(0);
+            pad.text = choice.name;
+            pad.function = choice.function;
+        } else {
+            title.clone_into(&mut pad.text);
+            pad.function = Function::Choose {
+                next: false,
+                choices,
+                confirm: false,
+            };
+        }
+        let id = self.layout.new_id('p');
+        self.layout.pads.insert(id.clone(), pad);
+        self.layout_changed = true;
+        Some(id)
     }
 
     /// 一次換好所有位置，才能對調兩顆按鈕。
@@ -441,9 +488,7 @@ impl Core {
     }
 
     fn discard_pad(&mut self, id: &str) {
-        self.disengage(id);
-        self.engaged.retain(|engaged| engaged.pad != id);
-        self.chosen.remove(id);
+        self.clear_pad(id);
         self.layout.pads.remove(id);
         self.layout_changed = true;
     }
@@ -460,98 +505,79 @@ impl Core {
                 return Err(Error::Conflict(id.clone()));
             }
         }
-        // 原本就找不到目標的動作可以留著，只檢查這次新增的
-        let kept = |action: &Action| {
-            old.is_some_and(|(_, old)| {
-                old.action_lists()
-                    .any(|(_, actions)| actions.contains(action))
+        // 原本就找不到對象的可以留著，只檢查這次新增的
+        let part = |function: &Function, problem: &Problem| {
+            let mut inner = function.at(&problem.at)?.clone();
+            inner.set_confirm(false);
+            Some(match (inner, problem.item) {
+                (Function::Set { items, .. }, Some(index)) => {
+                    Function::set(Until::Stay, vec![items.get(index)?.clone()])
+                }
+                (inner, _) => inner,
             })
         };
-        for action in pad.action_lists().flat_map(|(_, actions)| actions) {
-            if self.action_broken(action) && !kept(action) {
-                return Err(Error::Invalid("找不到動作的對象"));
+        let missing = |function: &Function| -> Vec<Function> {
+            let problems = self.missing_parts(function);
+            let parts = problems.iter().filter_map(|it| part(function, it));
+            parts.collect()
+        };
+        let kept = old.map_or_else(Vec::new, |(_, old)| missing(&old.function));
+        if missing(&pad.function).iter().any(|it| !kept.contains(it)) {
+            return Err(Error::Invalid("找不到要調整的對象"));
+        }
+        Ok(())
+    }
+
+    /// 標示要記下目前狀態的調整，換成現在的音量、靜音與選項。
+    fn capture_marked(&self, pad: &mut Pad) {
+        pad.function.sets_mut(&mut |capture, items| {
+            if std::mem::take(capture) {
+                *items = self.capture(items);
+            }
+        });
+    }
+
+    /// 離線的推桿與選項讀不到目前的值，保留 `before` 裡原本的。
+    fn capture(&self, before: &[Item]) -> Vec<Item> {
+        let mut items: Vec<Item> = Vec::new();
+        for item in before {
+            let is_unread = match item {
+                Item::Faders { target, .. } => {
+                    let strips = self.target_strips(target);
+                    !strips.is_empty() && !strips.iter().any(|id| self.ready(id))
+                }
+                Item::Option { option: key, .. } | Item::Switch { switch: key, .. } => {
+                    !self.tuning(key).ready
+                }
+            };
+            if is_unread {
+                items.push(item.clone());
             }
         }
-        let holds_risky = pad.actions.iter().any(
-            |action| matches!(action, Action::Option { option, .. } if self.risky_option(option)),
-        );
-        if pad.mode == Mode::Hold && holds_risky {
-            return Err(Error::Invalid(
-                "有風險的選項要再按一次確認，不能放在「按住」",
-            ));
-        }
-        Ok(())
-    }
-
-    /// 存下目前的音量、靜音與選項。
-    pub fn add_scene(&mut self, name: String) -> Result<Id, Error> {
-        check_name(&name)?;
-        let id = self.layout.new_id('s');
-        let mut scene = Scene {
-            name: name.trim().to_owned(),
-            ..Scene::default()
-        };
-        self.capture(&mut scene);
-        self.layout.scenes.insert(id.clone(), scene);
-        self.layout.scene_order.push(id.clone());
-        self.layout_changed = true;
-        Ok(id)
-    }
-
-    pub fn update_scene(
-        &mut self,
-        id: &str,
-        name: Option<String>,
-        capture: bool,
-    ) -> Result<(), Error> {
-        let mut scene = self
-            .layout
-            .scenes
-            .get(id)
-            .cloned()
-            .ok_or_else(|| Error::NotFound(id.to_owned()))?;
-        if let Some(name) = name {
-            check_name(&name)?;
-            name.trim().clone_into(&mut scene.name);
-        }
-        if capture {
-            self.capture(&mut scene);
-        }
-        self.layout.scenes.insert(id.to_owned(), scene);
-        self.layout_changed = true;
-        Ok(())
-    }
-
-    pub fn remove_scene(&mut self, id: &str) -> Result<(), Error> {
-        if self.layout.scenes.remove(id).is_none() {
-            return Err(Error::NotFound(id.to_owned()));
-        }
-        self.layout.scene_order.retain(|other| other != id);
-        self.layout_changed = true;
-        Ok(())
-    }
-
-    /// 離線的推桿讀不到目前的值，保留場景裡原本的。
-    fn capture(&self, scene: &mut Scene) {
         for id in self.layout.faders.keys().filter(|id| self.ready(id)) {
-            let value = SceneValue {
-                db: self.shown_volume(id),
-                mute: self.mute(id, true).filter(|_| self.can_mute(id)),
-            };
-            scene.values.insert(id.clone(), value);
+            let level = self.shown_volume(id).map(Amount::To);
+            let mute = self.mute(id, true).filter(|_| self.can_mute(id));
+            if level.is_some() || mute.is_some() {
+                items.push(Item::Faders {
+                    target: Target::Faders(vec![id.clone()]),
+                    level,
+                    mute,
+                });
+            }
         }
         for (name, plugin) in &self.plugins {
-            // 有風險的選項要再按一次確認，不能跟著場景改變
+            // 有風險的選項要再按一次確認，記下來的話整顆按鈕都要確認
             for option in plugin.catalog.options.iter().filter(|option| !option.risky) {
                 let key = Key::new(name, &option.id);
                 let tuning = self.tuning(&key);
                 if tuning.ready
                     && let Some(Value::Choice(item)) = tuning.value
                 {
-                    scene.options.insert(key, item);
+                    items.push(Item::Option { option: key, item });
                 }
             }
         }
+        items
     }
 
     /// 復原用：換成另一份版面。沒有變的推桿保留目前的音量。
@@ -571,13 +597,12 @@ impl Core {
                 layout
                     .pads
                     .get(*id)
-                    .is_none_or(|new| (new.mode, &new.actions) != (old.mode, &old.actions))
+                    .is_none_or(|new| new.function != old.function)
             })
             .map(|(id, _)| id.clone())
             .collect();
         for id in pads {
-            self.disengage(&id);
-            self.engaged.retain(|engaged| engaged.pad != id);
+            self.clear_pad(&id);
         }
         let changed: Vec<Id> = self
             .layout
@@ -625,22 +650,15 @@ impl Core {
         layout.next_id = layout.next_id.max(self.layout.next_id);
         self.layout = layout;
         self.layout_changed = true;
-        let hidden: Vec<Id> = self
-            .solo
-            .iter()
-            .filter(|id| {
-                self.hidden(id)
-                    || self
-                        .layout
-                        .faders
-                        .get(*id)
-                        .is_none_or(|fader| self.is_group_hidden(&fader.group))
-            })
-            .cloned()
-            .collect();
-        for id in hidden {
-            self.solo.remove(&id);
-        }
+        let mut engaged = std::mem::take(&mut self.engaged);
+        engaged.retain(|engaged| match &engaged.spot.owner {
+            Owner::Solo(id) => {
+                let fader = self.layout.faders.get(id);
+                !self.hidden(id) && fader.is_some_and(|fader| !self.is_group_hidden(&fader.group))
+            }
+            _ => true,
+        });
+        self.engaged = engaged;
         for plugin in plugins {
             self.rebind(&plugin, false);
             // 只查詢，不重新建立
@@ -699,15 +717,15 @@ impl Core {
     }
 
     /// 使用者看到的音量與靜音，用於整批操作的復原。
-    pub fn shown(&self, id: &str) -> SceneValue {
-        SceneValue {
+    pub fn shown(&self, id: &str) -> ShownLevel {
+        ShownLevel {
             db: self.shown_volume(id),
             mute: self.mute(id, true),
         }
     }
 
     /// 復原音量與靜音；之後又改過的部分不動。
-    pub fn revert_level(&mut self, by: By, id: &str, before: SceneValue, after: SceneValue) {
+    pub fn revert_level(&mut self, by: By, id: &str, before: ShownLevel, after: ShownLevel) {
         let now = self.shown(id);
         let volume = Prop::volume(id);
         if let (Some(before), Some(after), Some(now)) = (before.db, after.db, now.db)

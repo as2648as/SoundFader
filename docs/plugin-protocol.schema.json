@@ -263,8 +263,12 @@
       "type": "object"
     },
     "Command": {
-      "description": "執行一次的動作，沒有持續狀態。",
+      "description": "按鈕可以執行的動作。",
       "properties": {
+        "hold": {
+          "description": "要按住才有作用，放開時會收到 `release`；看不到畫面或不能按住的地方 (例如 AI) 不能執行",
+          "type": "boolean"
+        },
         "id": {
           "type": "string"
         },
@@ -274,11 +278,66 @@
         "risky": {
           "description": "有風險，要再按一次確認",
           "type": "boolean"
+        },
+        "stateful": {
+          "description": "會用 `state` 的 `commands` 回報狀態；亮著或還沒做完時，再按一次收到 `end`",
+          "type": "boolean"
         }
       },
       "required": [
         "id",
         "name"
+      ],
+      "type": "object"
+    },
+    "CommandState": {
+      "description": "指令的狀態。執行指令後，先送出狀態再回覆 `run`，「依序執行」才知道要不要等它做完。",
+      "properties": {
+        "blocked": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "目前不能按的原因"
+        },
+        "busy": {
+          "description": "還沒做完",
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "leftMs": {
+          "description": "還剩多久 (毫秒)，由畫面倒數",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lit": {
+          "description": "亮燈；代表再按一次會關掉",
+          "type": "boolean"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "按鈕上的第二行"
+        }
+      },
+      "required": [
+        "id"
       ],
       "type": "object"
     },
@@ -1421,12 +1480,42 @@
       "properties": {
         "command": {
           "type": "string"
+        },
+        "event": {
+          "$ref": "#/definitions/RunEvent",
+          "description": "只有 `hold` 或 `stateful` 的指令會收到 `start` 以外的"
         }
       },
       "required": [
         "command"
       ],
       "type": "object"
+    },
+    "RunEvent": {
+      "description": "按鈕怎麼了。",
+      "oneOf": [
+        {
+          "description": "按下，而且指令不亮、也沒有還沒做完的事",
+          "enum": [
+            "start"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "手放開了，或沒有人能繼續按著；只有 `hold` 的指令會收到",
+          "enum": [
+            "release"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "按下，而且指令亮著或還沒做完；按鈕被修改或刪除時也會收到",
+          "enum": [
+            "end"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "Scope": {
       "description": "選項屬於誰、提醒影響誰，或點了提醒要跳到哪裡。",
@@ -1604,6 +1693,13 @@
     "State": {
       "description": "實際的值，以及推桿、來源與群組的狀態。只需要列出有變動的部分。",
       "properties": {
+        "commands": {
+          "description": "`stateful` 的指令目前的狀態，不受 `watch` 限制，改變時就回報",
+          "items": {
+            "$ref": "#/definitions/CommandState"
+          },
+          "type": "array"
+        },
         "faders": {
           "description": "不受 `watch` 限制，改變時就回報",
           "items": {
