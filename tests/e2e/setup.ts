@@ -30,9 +30,14 @@ declare global {
 export async function openPanel(page: Page, levels: StillLevels = {}) {
   await page.addInitScript(() => {
     const SINGLE = 'soundfader.layouts/single'
+    /** 還沒用過的從預設的方向開始，不沿用原本那一種的，截圖才不受順序影響。 */
+    const usual = (id: string): Record<string, OptionValue> => {
+      const direction = window.panel.layouts.find((one) => one.id === id)?.options?.find((one) => one.id === 'direction')
+      return direction && !(id in window.panel.settings.layoutOptions) ? { direction: direction.default } : {}
+    }
     window.useLayout = (layout, options = {}) => {
       const id = layout.includes('/') ? layout : `soundfader.layouts/${layout}`
-      window.panel.updateSettings({ layout: id, layoutOptions: { [id]: options } })
+      window.panel.updateSettings({ layout: id, layoutOptions: { [id]: { ...usual(id), ...options } } })
     }
     window.useView = (view, direction) => {
       if (view === 'single') return window.useLayout('single', direction && { direction })
@@ -40,7 +45,9 @@ export async function openPanel(page: Page, levels: StillLevels = {}) {
       const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== SINGLE && options?.some(({ id }) => id === 'direction'))
       panel.updateSettings({
         layout: panel.settings.layout === SINGLE ? 'soundfader.layouts/fill' : panel.settings.layout,
-        layoutOptions: direction ? Object.fromEntries(turning.map(({ id }) => [id, { direction }])) : {},
+        layoutOptions: Object.fromEntries(
+          turning.map(({ id }) => [id, direction ? { direction } : usual(id)]),
+        ),
       })
     }
   })

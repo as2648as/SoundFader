@@ -518,11 +518,11 @@ test.describe('排法不能用', () => {
     expect(await page.evaluate(() => window.slowRuns)).toBe(1)
   })
 
-  test('內建排法停用_仍能顯示與操作推桿，重新啟用後恢復原本的排法與選項', async ({ panel, page }) => {
+  test('內建排法不能載入_仍能顯示與操作推桿，重新啟用後恢復原本的排法與選項', async ({ panel, page }) => {
     await chooseLayout(page, 1)
     await arranged(page)
     const expected = await lefts(page)
-    await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.layouts' }))
+    await page.evaluate(() => window.fakeCore.breakModules('soundfader.layouts'))
     for (const direction of ['horizontal', 'vertical'] as const) {
       await overview(page, direction)
       for (const width of [400, 1180]) {
@@ -596,7 +596,7 @@ test.describe('外部插件的排法', () => {
     await page.locator('footer').getByRole('button', { name: '設定' }).click()
   }
 
-  test('加入、同意、使用、停用再啟用_換回原本的排法與選項，和內建相同代號的互不影響', async ({ panel, page }) => {
+  test('加入、同意、使用、停用後換回上一個還在的、再啟用仍記得選項，和內建相同代號的互不影響', async ({ panel, page }) => {
     await openSettings(page)
     await page.getByRole('tab', { name: '＋ 加入插件' }).click()
     await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
@@ -627,11 +627,12 @@ test.describe('外部插件的排法', () => {
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await arranged(page)
     await expect(popup.locator('.layouts .layout')).toHaveCount(5)
-    // 用備用的排法顯示，不會標成選了別種
-    await expect(popup.locator('.layouts .layout[aria-pressed=true]')).toHaveCount(0)
+    // 上一個 `Fill too` 也不在了，所以換回更早用過的
+    await expect(popup.locator('.layouts .layout[aria-pressed=true]')).toHaveText('填滿空間')
     await expect(page.locator('.card').first()).toBeVisible()
-    expect((await panel.core()).settings.layout).toBe('external/stack')
+    expect((await panel.core()).settings.layout).toBe('soundfader.layouts/fill')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
+    await popup.getByRole('button', { name: 'Stack', exact: true }).click()
     await expect.poll(placed).toEqual(before)
     await expect(popup.getByRole('button', { name: 'Stack', exact: true })).toHaveAttribute('aria-pressed', 'true')
   })

@@ -30,6 +30,8 @@ const BARS: [&str; 3] = [
     "soundfader.styles/meter",
 ];
 
+const KNOB_STYLE: &str = "soundfader.styles/knob";
+
 /// 整份檔案由第 1 版轉成目前的版本。
 pub(crate) fn upgrade(file: &mut Json) {
     convert_remembered(file);
@@ -233,6 +235,7 @@ fn convert_style(settings: &mut Fields) {
         let style = format!("soundfader.styles/{style}");
         settings.insert("style".to_owned(), style.into());
     }
+    convert_title(settings);
     // 以前三種樣式共用，所以每一種都要有，換樣式時才維持相同
     for (old, option) in [
         ("knob", "cap"),
@@ -248,6 +251,25 @@ fn convert_style(settings: &mut Fields) {
                 && let Some(options) = object(all, bar)
             {
                 options.insert(option.to_owned(), value.clone());
+            }
+        }
+    }
+}
+
+/// 推桿標題以前由全部樣式共用。推桿可以單獨指定樣式，所以內建的每一種都要有，畫面才會相同；
+/// 其他樣式第一次使用時會沿用。
+fn convert_title(settings: &mut Fields) {
+    let Some(title) = settings.remove("title").filter(Json::is_string) else {
+        return;
+    };
+    let chosen = settings.get("style").and_then(Json::as_str);
+    let mut styles = BTreeSet::from([KNOB_STYLE].map(str::to_owned));
+    styles.extend(BARS.map(str::to_owned));
+    styles.extend(chosen.filter(|id| is_item_id(id)).map(str::to_owned));
+    if let Some(all) = object(settings, "styleOptions") {
+        for style in styles {
+            if let Some(options) = object(all, &style) {
+                options.entry("title").or_insert_with(|| title.clone());
             }
         }
     }

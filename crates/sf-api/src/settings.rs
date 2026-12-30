@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
-use sf_core::{Title, is_item_id};
+use sf_core::is_item_id;
 
 use sf_protocol::Ability;
 
@@ -86,7 +86,6 @@ pub struct Settings {
 
     pub background: Background,
     pub accent: String,
-    pub title: Option<Title>,
     /// 推桿的樣式，以及使用者改過的選項；和排法一樣，不認得的原樣保留
     pub style: String,
     pub style_options: Options,
@@ -149,7 +148,6 @@ impl Default for Settings {
             widget_options: BTreeMap::new(),
             background: Background::default(),
             accent: "#35e0c2".to_owned(),
-            title: None,
             style: INSIDE_STYLE.to_owned(),
             style_options: BTreeMap::new(),
             solo_button: true,
@@ -197,10 +195,45 @@ impl Default for Place {
     }
 }
 
+/// 由 `from` 換到 `to`：用過的恢復上次的選項，第一次用的沿用 `from` 相同的選項。
+///
+/// 有沒有用過就是有沒有紀錄，所以離開的那一種也要留下紀錄，就算是空的。
+fn switch(options: &mut Options, ability: Ability, from: &str, to: &str, declared: &Declared) {
+    // 不認得的寫法不能新增紀錄，否則整份設定都存不進去
+    if from == to || !is_item_id(from) {
+        return;
+    }
+    let before = options.entry(from.to_owned()).or_default();
+    let taken = declared.inherit(ability, from, before, to);
+    if let Some(taken) = taken {
+        options.entry(to.to_owned()).or_insert(taken);
+    }
+}
+
 impl Settings {
+    /// 一支推桿另外指定樣式：和全部推桿換樣式是同一條規則，`from` 是它原本用的。
+    pub(crate) fn use_style(&mut self, from: &str, to: &str, declared: &Declared) {
+        if is_item_id(&self.style) {
+            // 全部推桿正在用的一定算用過
+            self.style_options.entry(self.style.clone()).or_default();
+        }
+        switch(&mut self.style_options, Ability::Styles, from, to, declared);
+    }
+
     /// 只改有寫的欄位，並檢查範圍；不正確時原本的設定不變。
+    /// 排法、樣式或小工具的選項寫 `null` 時還原預設值。
     pub(crate) fn patched(&self, patch: &Json, declared: &Declared) -> Result<Self, ApiError> {
-        let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
+        let mut base = self.clone();
+        if let Some(layout) = patch["layout"].as_str() {
+            let options = &mut base.layout_options;
+            switch(options, Ability::Layouts, &self.layout, layout, declared);
+        }
+        if let Some(style) = patch["style"].as_str() {
+            let options = &mut base.style_options;
+            switch(options, Ability::Styles, &self.style, style, declared);
+        }
+        let mut json = serde_json::to_value(base).map_err(ApiError::invalid)?;
+        let mut patch = patch.clone();
         // 還沒選過的小工具沒有欄位可以合併，先補上
         if let (Some(shown), Some(changed)) = (
             json["widgets"].as_object_mut(),
@@ -211,12 +244,19 @@ impl Settings {
             }
         }
         for name in ["layoutOptions", "styleOptions", "widgetOptions"] {
-            let (Some(saved), Some(changed)) =
-                (json[name].as_object_mut(), patch[name].as_object())
-            else {
+            let (Some(saved), Some(changed)) = (
+                json[name].as_object_mut(),
+                patch.get_mut(name).and_then(Json::as_object_mut),
+            ) else {
                 continue;
             };
             for (item, options) in changed {
+                if options.is_null() {
+                    // 留下空的紀錄：仍算用過，下次換回來才不會又沿用別種的
+                    *options = json!({});
+                    saved.insert(item.clone(), json!({}));
+                    continue;
+                }
                 let current = saved.entry(item.clone()).or_insert_with(|| json!({}));
                 for option in options.as_object().into_iter().flat_map(Map::keys) {
                     if current.get(option).is_none() {
@@ -225,7 +265,7 @@ impl Settings {
                 }
             }
         }
-        merge(&mut json, patch)?;
+        merge(&mut json, &patch)?;
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;
         check_id("排法", &self.layout, &settings.layout)?;

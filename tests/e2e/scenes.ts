@@ -426,7 +426,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { tm: 'both', tmU: true }),
-    ours: () => window.panel.updateSettings({ title: 'both' }),
+    ours: () => window.panel.setStyleOption('title', 'both'),
   },
   {
     name: 'title-icon-overview',
@@ -435,7 +435,7 @@ export const SCENES: Scene[] = [
     levels: LEVELS,
     mockup: () => Object.assign(window.mockup.state, { tm: 'icon', tmU: true, view: 'all' }),
     ours: () => {
-      window.panel.updateSettings({ title: 'icon' })
+      window.panel.setStyleOption('title', 'icon')
       window.useView('overview')
     },
   },
@@ -822,7 +822,7 @@ export const SCENES: Scene[] = [
       for (const output of state.outs) output.tm = 'both'
     },
     ours: () => {
-      window.panel.updateSettings({ title: 'both' })
+      window.panel.setStyleOption('title', 'both')
       window.useLayout('single', { outputs: 'top' })
     },
   },

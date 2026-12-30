@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value as Json, json};
+use serde_json::{Map, Value as Json, json};
 use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, Session};
 use sf_protocol::{Ability, Catalog, Configure, Label, List, Run, Set, SettingValues, Text, Watch};
 
@@ -194,6 +194,14 @@ impl PluginInfo {
         // 讀不出來的當成有，才會顯示成無法啟動
         self.provides.is_empty() || self.provides.contains(&Ability::Device)
     }
+
+    /// 內建的排法與樣式是主畫面的基底，不能停用。
+    fn is_essential(&self) -> bool {
+        let provides = |ability| self.provides.contains(&ability);
+        self.builtin
+            && !self.has_device()
+            && (provides(Ability::Layouts) || provides(Ability::Styles))
+    }
 }
 
 /// `settings.json` 的內容。讀取用 [`SettingsFile::read`]，舊版的格式才會轉換。
@@ -335,11 +343,33 @@ pub struct Api {
     /// `session` 是第幾次要求存檔的
     session_number: u64,
     settings_changed: bool,
+    recent: Recent,
     updates: Updates,
     last_number: u64,
     outputs: Vec<Output>,
     /// 稍後才有結果的回覆；排在變更通知之後
     answers: Vec<Output>,
+}
+
+/// 這次開啟後用過的排法與樣式，最近的在最後面。
+#[derive(Default)]
+struct Recent {
+    layouts: Vec<String>,
+    styles: Vec<String>,
+}
+
+impl Recent {
+    fn note(&mut self, settings: &Settings) {
+        for (list, now) in [
+            (&mut self.layouts, &settings.layout),
+            (&mut self.styles, &settings.style),
+        ] {
+            if list.last() != Some(now) {
+                list.retain(|id| id != now);
+                list.push(now.clone());
+            }
+        }
+    }
 }
 
 /// 正在處理的要求。
@@ -370,7 +400,10 @@ impl Api {
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
         let updates = Updates::new(files.settings.updates);
-        let enabled = files.settings.plugins;
+        let mut enabled = files.settings.plugins;
+        // 舊版可以停用
+        let essential = plugins.iter().filter(|plugin| plugin.is_essential());
+        enabled.extend(essential.map(|plugin| plugin.id.clone()));
         for plugin in &plugins {
             if plugin.has_device() && enabled.contains(&plugin.id) {
                 core.add_plugin(&plugin.id);
@@ -428,6 +461,7 @@ impl Api {
             session,
             session_number: 0,
             settings_changed: false,
+            recent: Recent::default(),
             updates,
             outputs: Vec::new(),
             answers: Vec::new(),
@@ -982,7 +1016,10 @@ impl Api {
                 return Ok(self.ask_app(caller, AppAction::EnablePlugin(id)));
             }
             Operation::PluginDisable { id } => {
-                self.installed(&id)?;
+                if self.installed(&id)?.is_essential() {
+                    let reason = "內建的排法與樣式不能停用";
+                    return Err(ApiError::new(ErrorCode::Unsupported, reason));
+                }
                 self.turn_off(&id, time);
                 return Ok(self.ask_app(caller, AppAction::DisablePlugin(id)));
             }
@@ -1092,7 +1129,33 @@ impl Api {
         self.state.core.release_temporary(Some(id));
         self.flush_effects(time);
         self.settings_changed |= self.enabled.remove(id);
+        self.leave(id);
         self.forget_modules(id);
+    }
+
+    /// 正在用這個插件的排法或樣式時，換回上一個還在的；這次開啟後沒有用過別的就用預設的。
+    fn leave(&mut self, plugin: &str) {
+        let owner = |id: &str| id.split_once('/').map(|(owner, _)| owner.to_owned());
+        let default = Settings::default();
+        self.recent.note(&self.state.settings);
+        let last = |list: &[String], default: &str| {
+            let mut used = list.iter().rev();
+            let left = used.find(|id| owner(id).is_some_and(|owner| self.enabled.contains(&owner)));
+            left.map_or_else(|| default.to_owned(), Clone::clone)
+        };
+        let settings = &self.state.settings;
+        let mut change = Map::new();
+        if owner(&settings.layout).as_deref() == Some(plugin) {
+            let layout = last(&self.recent.layouts, &default.layout);
+            change.insert("layout".to_owned(), layout.into());
+        }
+        if owner(&settings.style).as_deref() == Some(plugin) {
+            let style = last(&self.recent.styles, &default.style);
+            change.insert("style".to_owned(), style.into());
+        }
+        if let Ok(next) = settings.patched(&change.into(), &self.state.declared) {
+            self.state.settings = next;
+        }
     }
 
     fn installed(&self, id: &str) -> Result<&PluginInfo, ApiError> {
@@ -1162,6 +1225,7 @@ impl Api {
     /// 每次操作或收到訊息後，把結果依序交給主程式。
     fn flush(&mut self, time: Time) -> Vec<Output> {
         self.advance_update();
+        self.recent.note(&self.state.settings);
         for (connection, table) in self.meters.rebuild(&mut self.state.core) {
             self.notify_table(connection, &table);
         }

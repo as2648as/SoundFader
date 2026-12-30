@@ -331,7 +331,7 @@ test.describe('上方分頁', () => {
     const tab = output(page, 'Topping DAC')
     await expect(tab).toHaveText('Topping DAC')
     await expect(tab.locator('.icon')).toHaveCount(0)
-    await page.evaluate(() => window.panel.updateSettings({ title: 'icon' }))
+    await page.evaluate(() => window.panel.setStyleOption('title', 'icon'))
     await expect(tab.locator('.icon')).toBeVisible()
     await expect(tab).toHaveText('')
     await expect(tab).toHaveAttribute('title', 'Topping DAC')

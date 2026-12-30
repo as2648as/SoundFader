@@ -502,7 +502,7 @@ test.describe('排法出錯', () => {
   })
 
   test('內建排法停用時的單一輸出_用備用的畫面，仍能調音量與切換總覽', async ({ panel, page }) => {
-    await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.layouts' }))
+    await page.evaluate(() => window.fakeCore.breakModules('soundfader.layouts'))
     await arranged(page)
     await expect(stage(page)).toHaveCount(0)
     await panel.slider('f1').press('ArrowUp')

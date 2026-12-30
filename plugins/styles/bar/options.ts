@@ -1,6 +1,7 @@
 /** 直條的選項。鍵與值存在使用者的設定，發布後不可更改。 */
 import type { Option } from '../../../ui/style-plugins/api.ts'
 import { EFFECTS } from '../../../ui/style-plugins/kit/effects.ts'
+import { TITLE } from '../../../ui/style-plugins/kit/title.ts'
 
 /** `inside` 音量表在推桿裡，`beside` 音量表在旁邊，`meter` 音量表佔滿操作區。 */
 export type Kind = 'inside' | 'beside' | 'meter'
@@ -35,6 +36,6 @@ const TICKS: Option = {
   default: true,
 }
 
-export const BAR_OPTIONS = [CHANNELS, CAP, TICKS, EFFECTS]
+export const BAR_OPTIONS = [TITLE, CHANNELS, CAP, TICKS, EFFECTS]
 /** 音量表為主時，推桿帽固定是細長的一塊。 */
-export const METER_OPTIONS = [CHANNELS, TICKS, EFFECTS]
+export const METER_OPTIONS = [TITLE, CHANNELS, TICKS, EFFECTS]

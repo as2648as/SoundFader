@@ -225,10 +225,10 @@ test('總推桿和群組的識別碼不同_選單與側欄仍是群組的', asyn
   expect(connection.sent[0]).toEqual(['group.update', { id: 'dac', hidden: true }])
 })
 
-test('整體標題設定與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
+test('樣式的標題選項與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
   const styles = () => panel.groups.slice(0, 2).map((group) => group.titleStyle)
   expect(styles()).toEqual(['text', 'text'])
-  panel.updateSettings({ title: 'both' })
+  panel.setStyleOption('title', 'both')
   await settle()
   const { rev, faders, groupOrder } = await connection.core.request('state.get', {})
   const master = { ...faders[groupOrder[0]], title: 'icon' as const }

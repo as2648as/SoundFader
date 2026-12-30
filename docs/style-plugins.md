@@ -170,7 +170,9 @@
 | `compact` | 精簡形式：`{ size, component }`。`full` 與 `compact` 至少要有一種 |
 
 - 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，預覽要切換到靜音與過載，所以同時把 `ALERTS` 放進 `previews`。
+- 推桿標題 (名稱、圖示或兩者) 也是樣式的選項：從 `ui/style-plugins/kit/title.ts` 匯入 `TITLE` 放進 `options`。主程式依它決定 `channel.titleStyle`，所以代號固定是 `title`。沒有這個選項時，插件提供圖示的推桿顯示圖示與名稱，其他只顯示名稱。
 - 選項由使用同一種樣式的推桿共用，每種樣式各記一份。
+- 第一次換到這種樣式時，主程式會沿用切換前那一種代號 (`id`) 相同、而且這裡接受的值，其他用預設值；用過的恢復上次的選項。所以**代號相同代表意思相同**，意思不同時換一個代號。內建的代號：`title` 推桿標題、`channels` 音量表聲道、`cap` 推桿帽、`ticks` 顯示刻度、`effects` 狀態特效。
 
 ### 完整與精簡
 
@@ -322,6 +324,7 @@ options: [
 |---|---|
 | `Title.svelte` | 名稱與圖示，包含標題設定、空間不足時只留圖示與兩行高 |
 | `Meter.svelte` | 綠、黃、紅漸層的音量表，可以分成各聲道 |
+| `title.ts` | 推桿標題的選項 `TITLE` |
 | `effects.ts` | 狀態特效的選項 `EFFECTS` 與它的預覽狀態 `ALERTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
 | `bar-size.ts` | 內建直條的 `size` |
 | `Dial.svelte` | 旋鈕 |

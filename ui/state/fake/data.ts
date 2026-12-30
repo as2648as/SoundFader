@@ -765,7 +765,6 @@ export const DEFAULT_SETTINGS: Settings = {
     place: { fit: 'fill', zoom: 100, x: 50, y: 50 },
   },
   accent: '#35e0c2',
-  title: null,
   style: `${STYLES}/inside`,
   styleOptions: {},
   soloButton: true,

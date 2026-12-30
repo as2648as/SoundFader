@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{By, Core, FaderPatch, Key, Pad, Pressed, SourcePatch};
+use sf_core::{By, Core, FaderPatch, Key, Layout, Pad, Pressed, SourcePatch};
 use sf_protocol::Db;
 
 use crate::ApiError;
@@ -52,7 +52,13 @@ impl State {
             Operation::FaderAdd(new) => return Ok(json!({ "id": core.add_fader(by, new)? })),
             Operation::FaderUpdate(params) => {
                 let (id, patch): (_, FaderPatch) = split_id(params)?;
+                let own = patch.style.clone().flatten();
+                let from = own_style(core.layout(), &id);
                 core.update_fader(by, &id, patch)?;
+                if let Some(own) = own {
+                    let from = from.unwrap_or_else(|| self.settings.style.clone());
+                    self.settings.use_style(&from, &own, &self.declared);
+                }
             }
             Operation::SourceUpdate(params) => {
                 let (id, patch): (_, SourcePatch) = split_id(params)?;
@@ -114,6 +120,14 @@ impl State {
         }
         Ok(json!({}))
     }
+}
+
+/// 這支推桿單獨指定的樣式；沒有時跟著全部推桿。
+fn own_style(layout: &Layout, id: &str) -> Option<String> {
+    let fader = layout.faders.get(id)?;
+    let source = fader.source_key().and_then(|key| layout.sources.get(&key));
+    let look = &fader.look.style;
+    look.clone().or_else(|| source?.look.style.clone())
 }
 
 pub(crate) fn press_result(pressed: Pressed) -> Json {
