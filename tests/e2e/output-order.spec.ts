@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { expect, painted, test } from './fixtures.ts'
 
 const MATRIX = ['m1', 'dac', 'win', 'vmic', 'm2', 'm3', 'phone']
 const WINDOWS = ['ws', 'ws2', 'ws3', 'ws4', 'ws5']
@@ -37,6 +37,8 @@ for (const [name, outputPosition, width] of [
     await page.setViewportSize({ width, height: 900 })
     await place(page, outputPosition)
     if (outputPosition === 'auto') await page.locator('[data-opens=outputs]').click()
+    // 視窗變窄後，下一次繪製清單才會跟著變窄
+    await painted(page)
     await dragPast(page, 'm1', 'win')
     const order = ['dac', 'win', 'm1', 'vmic', 'm2', 'm3', 'phone', ...WINDOWS]
     await expect.poll(() => shown(page)).toEqual(order)
