@@ -43,18 +43,15 @@ pub fn form(target: Target, devices: &Devices, splits: &Splits) -> Form {
     let fields: Vec<Field> = devices
         .sides
         .iter()
+        .filter(|active| can_split(&active.side, splits))
         .map(|active| Field {
             id: split_id(&active.side),
             name: devices.side_name(active),
-            note: Some(
-                Text::new(if active.side.is_input {
-                    "settings.split.input"
-                } else {
-                    "settings.split.output"
-                })
-                .arg("slot", active.side.slot())
-                .into(),
-            ),
+            note: Some(text(if active.side.is_input {
+                "settings.split.input"
+            } else {
+                "settings.split.output"
+            })),
             when: SettingValues::new(),
             kind: FieldKind::Split {
                 size: active.channels,
@@ -63,9 +60,8 @@ pub fn form(target: Target, devices: &Devices, splits: &Splits) -> Form {
         })
         .collect();
     let splits = (!fields.is_empty()).then(|| FieldGroup {
-        title: Some(text("settings.split.title")),
-        button: Some(text("settings.split")),
         fields,
+        ..FieldGroup::default()
     });
     Form {
         groups: [
@@ -104,6 +100,12 @@ pub fn form(target: Target, devices: &Devices, splits: &Splits) -> Form {
         .collect(),
         window: None,
     }
+}
+
+/// 只有 ASIO 的接孔要切；其他的插槽整組是一個聲音，使用者切過的才列出來。
+fn can_split(side: &Side, splits: &Splits) -> bool {
+    let chosen = splits.get(side).map(|split| &split.chosen);
+    side.is_asio() || chosen.is_some_and(|chosen| *chosen != Spans::default())
 }
 
 fn split_id(side: &Side) -> String {
@@ -186,20 +188,24 @@ pub fn info(
         outputs().find(|active| active.side.slot() == master || active.side.to_string() == master)
     });
 
-    let status = vec![
-        row("info.sampleRate", khz.clone().map(Label::from)),
-        row(
-            "info.buffer",
-            buffer.map(|buffer| format!("{buffer} samples").into()),
-        ),
-        row(
+    let latency_row = InfoRow {
+        note: Some(text("info.latency.note")),
+        ..row(
             "info.latency",
             latency.map(|latency| {
                 Text::new("info.latency.value")
                     .arg("ms", (latency * 10.0).round() / 10.0)
                     .into()
             }),
+        )
+    };
+    let status = vec![
+        row("info.sampleRate", khz.clone().map(Label::from)),
+        row(
+            "info.buffer",
+            buffer.map(|buffer| format!("{buffer} samples").into()),
         ),
+        latency_row,
         row(
             "info.masterClock",
             master.map(|active| devices.side_name(active)),
@@ -232,7 +238,7 @@ pub fn info(
     let mut sections = vec![InfoSection {
         title: None,
         rows: status,
-        note: Some(text("info.latency.note")),
+        note: None,
     }];
     if !devices.is_empty() {
         sections.push(InfoSection {
