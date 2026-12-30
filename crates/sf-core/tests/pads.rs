@@ -4,7 +4,7 @@
 mod support;
 
 use sf_core::{
-    Amount, Error, Event, FaderPatch, Failed, Function, Item, Key, Lamp, Layout, PadChoice,
+    Amount, Error, Event, FaderPatch, Failed, Function, Item, Key, Lamp, Layout, Pad, PadChoice,
     PluginEvent, Pressed, Prop, PropKind, Reason, Session, Until,
 };
 use sf_protocol::{Choice, ChoiceItem, Connection, Db, Scope, State, Text, Usability, Value};
@@ -1229,4 +1229,30 @@ fn 套用場景還沒確認就斷線_恢復連線後不補送場景的音量() {
     desk.change(APPS, "browser.volume", db(-8.0));
     assert_eq!(desk.shown(&browser), Some(-8.0));
     assert!(desk.sent(APPS).is_empty(), "{:?}", desk.sent(APPS));
+}
+
+#[test]
+fn 插件說不能放到按鈕的指令_不能存成按鈕但仍可執行() {
+    let mut desk = Desk::new();
+    let commands = &mut desk.software.get_mut(MIXER).unwrap().catalog.commands;
+    let tap = commands.iter_mut().find(|command| command.id == "tap");
+    tap.unwrap().assignable = false;
+    desk.connect(MIXER);
+    let command = Function::command(Key::new(MIXER, "tap"));
+    let pad = Pad {
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+        text: String::new(),
+        style: Default::default(),
+        function: command.clone(),
+    };
+    assert_eq!(
+        desk.core.add_pad(pad),
+        Err(Error::Unsupported("這個指令不能放到按鈕"))
+    );
+    desk.core.run_function(ME, command, desk.now).unwrap();
+    desk.run();
+    assert_eq!(desk.software[MIXER].log, ["tap"]);
 }

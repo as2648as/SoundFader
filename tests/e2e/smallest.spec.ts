@@ -1,13 +1,13 @@
 /** 視窗縮到最矮時：狀態列完整、內容都捲得到、浮動視窗不超出。 */
 import type { Page } from '@playwright/test'
-import { arranged, chooseLayout, expect, test } from './fixtures.ts'
+import { arranged, expect, test } from './fixtures.ts'
 
 test.use({ contextOptions: { reducedMotion: 'reduce' } })
 
 const SIZES = [[620, 428], [400, 428]] as const
 const DIRECTIONS = ['vertical', 'horizontal'] as const
 /** 推桿再矮就不好拖曳，改為捲動。 */
-const SHORTEST_FADER = 56
+const SHORTEST_FADER = 110
 
 /** 按鈕區改成幾列；0 是沒有按鈕，也就沒有按鈕區。 */
 const setPadRows = (page: Page, rows: number) =>
@@ -58,6 +58,8 @@ const findSqueezed = (page: Page) =>
   }, SHORTEST_FADER)
 
 const CONTENT = '.view [role=slider], .view [data-channel] button, .area > button, .area [data-pad]'
+/** 切換輸出的地方。 */
+const OUTPUTS: Record<string, string> = { list: ', .list .mute, .list .name', tabs: ', [role=tab]' }
 
 for (const [width, height] of SIZES) {
   test.describe(`${width} × ${height}`, () => {
@@ -67,14 +69,10 @@ for (const [width, height] of SIZES) {
       test(`按鈕 ${rows} 列_每種畫面的狀態列都完整，推桿與按鈕都捲得到且不重疊`, async ({ page }) => {
         await setPadRows(page, rows)
         for (const direction of DIRECTIONS) {
-          for (const layout of [null, 'fill', 'pack', 'side', 'grid'] as const) {
-            await page.evaluate(
-              ([view, to]) => window.useView(view, to),
-              [layout ? 'overview' : 'single', direction] as const,
-            )
-            if (layout) await chooseLayout(page, layout)
-            const where = `${layout ?? '單一輸出'} ${direction}`
-            expect(await findUnreachable(page, CONTENT), where).toEqual([])
+          for (const layout of ['list', 'tabs', 'flow', 'grid'] as const) {
+            await page.evaluate(([to, d]) => window.useLayout(to, { direction: d }), [layout, direction] as const)
+            const where = `${layout} ${direction}`
+            expect(await findUnreachable(page, CONTENT + (OUTPUTS[layout] ?? '')), where).toEqual([])
             expect(await findSqueezed(page), where).toEqual([])
           }
         }
@@ -103,13 +101,20 @@ for (const [width, height] of SIZES) {
       }
     })
 
-    test('總覽直向填滿空間_第一組推桿連同靜音按鈕不用捲動就看得完整', async ({ page }) => {
-      await page.evaluate(() => window.useView('overview', 'vertical'))
-      await arranged(page)
-      const view = (await page.locator('.view').boundingBox())!
-      const card = (await page.locator('.card').first().boundingBox())!
-      expect(card.y + card.height).toBeLessThanOrEqual(view.y + view.height)
-    })
+    for (const layout of ['list', 'tabs'] as const) {
+      test(`${layout === 'list' ? '清單' : '分頁'}有很多輸出_每一個都捲得到，選了就換過去`, async ({ page }) => {
+        await page.evaluate((to) => {
+          window.fakeCore.addManyOutputs()
+          window.useLayout(to)
+        }, layout)
+        expect(await findUnreachable(page, OUTPUTS[layout].slice(2))).toEqual([])
+        const outputs = page.locator(layout === 'list' ? '.list .name' : '[role=tab]')
+        await expect(outputs).toHaveCount(await page.evaluate(() => window.panel.groups.length))
+        await outputs.last().click()
+        await expect(outputs.last()).toHaveAttribute(layout === 'list' ? 'aria-pressed' : 'aria-selected', 'true')
+        await expect(outputs.last()).toBeInViewport({ ratio: 1 })
+      })
+    }
 
     test('設定的每一頁_捲得到最後一個項目', async ({ page }) => {
       await page.evaluate(() => window.fakeCore.setWindows(true))
@@ -117,8 +122,9 @@ for (const [width, height] of SIZES) {
       const pages = await page.locator('[data-page]').evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.page!))
       expect(pages).toHaveLength(9)
       for (const name of pages) {
-        await page.locator(`[data-page="${name}"]`).click()
+        await page.locator('button[data-pages]:visible').click()
         expect(await findUnreachable(page, `[data-page="${name}"]`), name).toEqual([])
+        await page.locator(`[data-page="${name}"]`).click()
         const problems = await page.evaluate(() => {
           const pane = document.querySelector<HTMLElement>('[role=tabpanel]')!
           pane.scrollTop = pane.scrollHeight
@@ -152,21 +158,13 @@ for (const [width, height] of SIZES) {
         await expectFits(page, '[data-popup] button')
       })
 
-      test('排法面板、展開的輸出清單與訊息_都完整', async ({ page }) => {
-        await page.evaluate(() => {
-          window.fakeCore.addManyOutputs()
-          window.panel.selectGroup('dac')
-        })
-        await page.locator('[data-opens=outputs]').click()
-        await expectFits(page, '[data-popup] [role=tab]')
-        await page.keyboard.press('Escape')
-        await page.locator('[data-opens=layout]').click()
-        await expectFits(page, '[data-popup] button, [data-popup] input')
-        await page.keyboard.press('Escape')
-        await page.evaluate(() => window.useView('overview'))
-        await chooseLayout(page, 'pack')
-        await page.locator('[data-opens=layout]').click()
-        await expectFits(page, '[data-popup] button, [data-popup] input')
+      test('排法面板與訊息_都完整', async ({ page }) => {
+        for (const layout of ['list', 'tabs', 'flow', 'grid']) {
+          await page.evaluate((to) => window.useLayout(to), layout)
+          await page.locator('[data-opens=layout]').click()
+          await expectFits(page, '[data-popup] button, [data-popup] input')
+          await page.keyboard.press('Escape')
+        }
         await page.evaluate(() => {
           for (let i = 0; i < 6; i++) window.fakeCore.setPluginState('matrix', i % 2 ? 'connected' : 'failed')
           window.fakeCore.offerUpdate('9.9.9', '- 新功能\n'.repeat(30))

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { expect, outputButton, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -116,10 +116,10 @@ test.describe('編輯模式', () => {
     }
   }
 
-  test('從分頁編輯群組_切到那個輸出', async ({ panel, page }) => {
-    await page.getByRole('tab', { name: '手機' }).click({ button: 'right' })
+  test('從清單編輯群組_切到那個輸出', async ({ panel, page }) => {
+    await outputButton(page, '手機').click({ button: 'right' })
     await page.getByRole('menuitem', { name: '編輯…' }).click()
-    await expect(page.getByRole('tab', { name: '手機' })).toHaveAttribute('aria-selected', 'true')
+    await expect(outputButton(page, '手機')).toHaveAttribute('aria-pressed', 'true')
     await expect(panel.inspector().getByRole('textbox', { name: '輸出名稱', exact: true })).toHaveValue('手機')
   })
 })
@@ -145,7 +145,7 @@ test.describe('推桿與總推桿', () => {
     await panel.inspector().getByRole('textbox', { name: '總輸出名稱與顏色' }).fill('總音量')
     await panel.inspector().getByRole('textbox', { name: '輸出名稱', exact: true }).fill('耳擴')
     await expect(panel.channel('dac').locator('[data-title-text]')).toHaveText('總音量')
-    await expect(page.getByRole('tab', { name: '耳擴' })).toBeVisible()
+    await expect(outputButton(page, '耳擴')).toBeVisible()
   })
 
   test('更改顏色、圖示與標題顯示_推桿跟著改變', async ({ panel }) => {
@@ -253,7 +253,7 @@ test.describe('推桿與總推桿', () => {
   })
 
   test('變更來源_按套用才改變', async ({ panel, page }) => {
-    await page.getByRole('tab', { name: '虛擬麥克風' }).click()
+    await outputButton(page, '虛擬麥克風').click()
     await panel.editChannel('f10')
     const inspector = panel.inspector()
     await inspector.getByRole('button', { name: '變更來源' }).click()
@@ -267,7 +267,7 @@ test.describe('推桿與總推桿', () => {
   })
 
   test('變更來源會換掉原本的_套用前提醒原本的來源仍會出聲', async ({ panel, page }) => {
-    await page.getByRole('tab', { name: '虛擬麥克風' }).click()
+    await outputButton(page, '虛擬麥克風').click()
     await panel.editChannel('f10')
     const inspector = panel.inspector()
     const warning = inspector.getByText('原本的來源仍會出聲')

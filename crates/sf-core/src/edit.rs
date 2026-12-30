@@ -9,7 +9,7 @@ use crate::arrange::is_item_id;
 use crate::catalog::route_taken;
 use crate::core::{Core, Owner};
 use crate::function::{Amount, Function, Item, Until};
-use crate::lamp::Problem;
+use crate::lamp::{Problem, commands_of};
 use crate::layout::{FaderLayout, Id, Layout, Level, Look, ShownLevel, Title};
 use crate::level::{same, same_value};
 use crate::operate::By;
@@ -509,6 +509,14 @@ impl Core {
         let kept = old.map_or_else(Vec::new, |(_, old)| missing(&old.function));
         if missing(&pad.function).iter().any(|it| !kept.contains(it)) {
             return Err(Error::Invalid("找不到要調整的對象"));
+        }
+        let is_assignable = |key: &Key| {
+            let commands = self.catalog(&key.plugin).map(|it| &it.commands);
+            let mut commands = commands.into_iter().flatten();
+            commands.all(|command| command.id != key.id || command.assignable)
+        };
+        if !commands_of(&pad.function).into_iter().all(is_assignable) {
+            return Err(Error::Unsupported("這個指令不能放到按鈕"));
         }
         Ok(())
     }

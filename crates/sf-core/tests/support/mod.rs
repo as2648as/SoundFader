@@ -849,6 +849,21 @@ pub fn level_item(target: Target, value: f64) -> Item {
     }
 }
 
+pub fn item_state(within: &str, item: &str, state: Usability) -> ChoiceState {
+    ChoiceState {
+        within: within.to_owned(),
+        item: item.to_owned(),
+        state: ItemState {
+            state,
+            ..ItemState::default()
+        },
+    }
+}
+
+pub fn unusable_item(option: &str, item: &str) -> ChoiceState {
+    item_state(option, item, Usability::Unusable)
+}
+
 pub fn adjust_item(target: Target, by: f64) -> Item {
     Item::Faders {
         target,
@@ -863,19 +878,4 @@ pub fn mute_action(ids: &[&Id]) -> Item {
 
 pub fn level_action(id: &Id, value: f64) -> Item {
     level_item(faders(&[id]), value)
-}
-
-pub fn item_state(within: &str, item: &str, state: Usability) -> ChoiceState {
-    ChoiceState {
-        within: within.to_owned(),
-        item: item.to_owned(),
-        state: ItemState {
-            state,
-            ..ItemState::default()
-        },
-    }
-}
-
-pub fn unusable_item(option: &str, item: &str) -> ChoiceState {
-    item_state(option, item, Usability::Unusable)
 }

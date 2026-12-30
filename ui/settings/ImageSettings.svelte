@@ -1,13 +1,14 @@
 <script lang="ts">
-  import Field from '../components/base/Field.svelte'
-  import RangeField from '../components/base/RangeField.svelte'
-  import Segmented from '../components/base/Segmented.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import { moveImage, placeImage } from '../layout/backdrop.ts'
   import type { BackgroundChange } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import LookFields from './LookFields.svelte'
+  import NumberBox from './parts/NumberBox.svelte'
+  import Pick from './parts/Pick.svelte'
+  import Row from './parts/Row.svelte'
+  import Wide from './parts/Wide.svelte'
 
   let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
@@ -87,76 +88,59 @@
 
 <svelte:window onresize={() => (view = { width: innerWidth, height: innerHeight })} />
 
-<div class="file">
-  <span>{chosen?.name ?? t('imageMissing')}</span>
+<Row
+  title={t('image')}
+  note={failed ? t('imageFailed') : (chosen?.name ?? t('imageMissing'))}
+  bad={failed}
+  live={failed ? 'alert' : undefined}
+>
   <button type="button" disabled={choosing} onclick={choose}>{t('chooseImage')}</button>
-</div>
-{#if failed}<small class="failed" role="alert">{t('imageFailed')}</small>{/if}
+</Row>
 {#if chosen}
-  <!-- 可以拖曳與用方向鍵操作，所以要能取得焦點 -->
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <div
-    class="position"
-    role="group"
-    tabindex="0"
-    aria-label={t('imagePosition')}
-    style:aspect-ratio="{view.width} / {view.height}"
-    style:max-width="{Math.round((200 * view.width) / view.height)}px"
-    bind:clientWidth={shown}
-    {onpointerdown}
-    {onpointermove}
-    onlostpointercapture={() => (last = null)}
-    {onkeydown}
-  >
-    <canvas {@attach draw}></canvas>
-  </div>
-  <small class="note">{t('moveImage')}</small>
-  <Field label={t('imageFit')} group>
-    <Segmented
-      label={t('imageFit')}
-      options={[
-        { value: 'fill', label: t('fitFill') },
-        { value: 'contain', label: t('fitContain') },
-      ]}
-      value={place.fit}
-      onchange={(fit) => move({ fit })}
-    />
-  </Field>
-  <RangeField label={t('zoom')} min={100} max={300} unit="%" value={place.zoom} onchange={(zoom) => move({ zoom })} />
-  <LookFields {look} onchange={(image) => update({ image })} />
-  <button type="button" class="reset" onclick={() => update(DEFAULT)}>{t('resetImage')}</button>
+  <Row title={t('imagePosition')} note={t('moveImage')} />
+  <Wide>
+    <!-- 可以拖曳與用方向鍵操作，所以要能取得焦點 -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="position"
+      role="group"
+      tabindex="0"
+      aria-label={t('imagePosition')}
+      style:aspect-ratio="{view.width} / {view.height}"
+      style:max-width="{Math.round((200 * view.width) / view.height)}px"
+      bind:clientWidth={shown}
+      {onpointerdown}
+      {onpointermove}
+      onlostpointercapture={() => (last = null)}
+      {onkeydown}
+    >
+      <canvas {@attach draw}></canvas>
+    </div>
+  </Wide>
 {/if}
+<Row title={t('imageFit')} disabled={!chosen}>
+  <Pick
+    label={t('imageFit')}
+    options={[
+      { value: 'fill', label: t('fitFill') },
+      { value: 'contain', label: t('fitContain') },
+    ]}
+    value={place.fit}
+    onchange={(fit) => move({ fit })}
+  />
+</Row>
+<Row title={t('zoom')} disabled={!chosen}>
+  <NumberBox label={t('zoom')} min={100} max={300} unit="%" live value={place.zoom} onchange={(zoom) => move({ zoom })} />
+</Row>
+<LookFields {look} disabled={!chosen} onchange={(image) => update({ image })} />
+<Row title={t('resetImage')} disabled={!chosen}>
+  <button type="button" onclick={() => update(DEFAULT)}>{t('reset')}</button>
+</Row>
 
 <style>
-  .file {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 10px;
-
-    span {
-      flex: 1;
-      min-width: 0;
-      color: var(--dim);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    button {
-      flex: none;
-    }
-  }
-
-  .failed {
-    color: var(--warn);
-    font-size: 12px;
-  }
-
   .position {
-    margin-top: 10px;
-    border: 1px solid var(--line);
-    border-radius: 9px;
+    border: 1px solid var(--set-line);
+    border-radius: 6px;
     background: var(--bg);
     overflow: hidden;
     cursor: grab;
@@ -171,9 +155,5 @@
     display: block;
     width: 100%;
     height: 100%;
-  }
-
-  .reset {
-    margin-top: 12px;
   }
 </style>

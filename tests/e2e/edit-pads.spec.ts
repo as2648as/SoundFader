@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, recordRequests, test, type PanelPage } from './fixtures.ts'
+import { expect, outputButton, recordRequests, test, type PanelPage } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 900 } })
 
@@ -413,7 +413,7 @@ test.describe('記下目前的狀態', () => {
     await panel.slider('f1').press('End')
     await panel.slider('dac').press('ArrowDown')
     await panel.channel('f2').getByRole('button', { name: '靜音' }).click()
-    await page.getByRole('tab', { name: '喇叭' }).click()
+    await outputButton(page, '喇叭').click()
     await page.getByRole('button', { name: /虛擬音效/ }).click()
     await page.getByRole('menuitemradio', { name: 'Dolby Atmos' }).click()
     await panel.channel('w1').locator('.title').click()

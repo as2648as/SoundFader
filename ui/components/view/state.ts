@@ -59,6 +59,7 @@ const groupOf = (group: GroupView): GroupState => ({
   name: group.name,
   shortName: group.shortName,
   icon: iconOf(group.icon),
+  titleStyle: group.titleStyle,
   source: group.source,
   folded: group.folded,
   foldable: group.foldable,

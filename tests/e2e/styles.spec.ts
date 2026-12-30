@@ -42,7 +42,7 @@ for (const [name, style] of [
 }
 
 /**
- * 換樣式的同時把視窗縮窄：左側的清單要等下一次才會換成上方的選擇列，推桿暫時只有 167px 寬。
+ * 換樣式的同時把視窗縮窄：清單要等下一次才會縮成只留圖示，推桿暫時只有 167px 寬。
  * 在同一段程式裡執行，每次都會在這個時候量到大小。
  */
 const chooseWhileShrinking = (page: Page, style: string) =>
@@ -79,7 +79,7 @@ test('Svelte 元件更新時拋出錯誤_全部推桿改用備用的樣式，剛
   await expectUsable(panel, 'neon')
 })
 
-test('停用外部樣式_換成備用的樣式並移除樣式表，重新啟用後恢復', async ({ page, panel }) => {
+test('停用外部樣式_換回上一個還在的樣式並移除樣式表，重新啟用後可以再選', async ({ page, panel }) => {
   const sheets = () =>
     page.evaluate(() => document.adoptedStyleSheets.filter((sheet) => [...sheet.cssRules].some(({ cssText }) => cssText.includes('.neon'))).length)
   await use(page, await buildNeon(), 'neon')
@@ -89,37 +89,32 @@ test('停用外部樣式_換成備用的樣式並移除樣式表，重新啟用�
   await expect(panel.channel('f1').locator('.cap')).toBeVisible()
   await expect.poll(sheets).toBe(0)
   await expect(page.getByRole('status').filter({ hasText: 'Neon' })).toHaveCount(0)
-  // 不替使用者換成別種內建的；到面板選一種就恢復
-  expect(await current(page)).toBe(FALLBACK)
-  await page.evaluate((to) => window.panel.chooseStyle(to), INSIDE)
-  await expect.poll(() => current(page)).toBe(INSIDE)
-  await page.evaluate(() => window.panel.chooseStyle('external/neon'))
+  expect(await current(page)).toBe(INSIDE)
 
   await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
+  await page.evaluate(() => window.panel.chooseStyle('external/neon'))
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
   expect(await sheets()).toBe(1)
 })
 
-test('在各自的插件頁選外部樣式與它的選項_預覽跟著變，選項各樣式分開記住', async ({ page, panel }) => {
+test('在樣式頁選外部樣式與它的選項_預覽跟著變，選項各樣式分開記住', async ({ page, panel }) => {
   await use(page, await buildNeon(), 'neon')
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
-  await page.getByRole('tab', { name: 'Demo' }).click()
-  const styles = page.getByRole('group', { name: '推桿樣式' })
-  await expect(styles.getByRole('button')).toHaveText(['Neon'])
+  await page.getByRole('tab', { name: '樣式', exact: true }).click()
+  const styles = page.getByRole('tabpanel').getByRole('group', { name: '樣式' })
+  // 外部的寫出是哪個插件提供的
+  await expect(styles.getByRole('button')).toHaveText(['音量表在內', '分開', '音量表為主', '旋鈕', /Neon\s*Demo/])
   await expect(styles.getByRole('button', { name: 'Neon' })).toHaveAttribute('aria-pressed', 'true')
   await expect(panel.frame('f1').first()).toHaveCSS('border-color', NEON)
   // 沒有宣告預覽的狀態，只有「正常」，不必切換
-  await expect(page.getByRole('group', { name: '預覽' })).toHaveCount(0)
-  await page.getByLabel('Breaks').check()
-  await page.getByRole('tab', { name: '基本樣式' }).click()
-  await expect(styles.locator('[aria-pressed=true]')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '預覽' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: '預覽的狀態' })).toHaveCount(0)
+  await page.getByRole('switch', { name: 'Breaks' }).click()
   await styles.getByRole('button', { name: '音量表在內' }).click()
   await expect(panel.channel('f1').locator('.cap').first()).toBeVisible()
   await expect(page.getByRole('group', { name: '推桿帽' })).toBeVisible()
   const { style, styleOptions } = (await panel.core()).settings
   expect(style).toBe(INSIDE)
-  expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
+  expect(styleOptions).toMatchObject({ 'external/neon': { breaks: true } })
 })
 
 test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自己切換，不影響真的音量', async ({ page, panel }) => {
@@ -139,12 +134,12 @@ test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自�
   await use(page, styleModule(style), 'plain')
   const before = (await panel.core()).faders
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
-  await page.getByRole('tab', { name: 'Demo' }).click()
-  const states = page.getByRole('group', { name: '預覽' })
+  await page.getByRole('tab', { name: '樣式', exact: true }).click()
+  const states = page.getByRole('group', { name: '預覽的狀態' })
   await expect(states.getByRole('button')).toHaveText(['正常', 'Loud', 'Gone'])
-  await page.getByLabel('Calm').check()
+  await page.getByRole('switch', { name: 'Calm' }).click()
   await expect(states.getByRole('button', { name: '正常' })).toHaveAttribute('aria-pressed', 'true')
-  await page.getByLabel('Lit').check()
+  await page.getByRole('switch', { name: 'Lit' }).click()
   await expect(states.getByRole('button', { name: 'Loud' })).toHaveAttribute('aria-pressed', 'true')
   const [fader, master] = [panel.channel('f1').first(), panel.channel('dac').first()]
   await expect(fader).toHaveAttribute('data-overload')

@@ -1,8 +1,8 @@
-<!-- 狀態列打開的面板：選排法、釘選、改選項與執行動作，以及選推桿樣式 -->
+<!-- 狀態列打開的面板：選排法、改選項與執行動作，以及選推桿樣式 -->
 <script lang="ts">
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import type { Action, Layout, OptionValue } from '../layout-plugins/api.ts'
+  import type { Action, Layout, Option, OptionValue } from '../layout-plugins/api.ts'
   import { shownActions, textOf } from '../layout/arranging.ts'
   import type { ReadyStyle } from '../style-plugins/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
@@ -14,16 +14,16 @@
     layouts: readonly Layout[]
     /** 目前的排法；沒有排法可以用時是備用的，不在 `layouts` 裡。 */
     layout: Layout
+    /** 要列出的選項。 */
+    fields: readonly Option[]
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
     say: (say: Say) => string
-    pinned: readonly string[]
     /** 提供目前的排法的插件。 */
     source: string | null
     /** 量出畫面上推桿的高度。 */
     measure: () => number
     onlayout: (id: string) => void
-    onpin: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
     /** 執行排法的動作。 */
     onaction: (action: Action) => void
@@ -34,20 +34,19 @@
     /** 全部推桿目前的樣式。 */
     style: string
     onstyle: (id: string) => void
-    /** 開啟樣式的選項與預覽；沒有地方可以開時沒有。 */
-    onstyleoptions?: () => void
+    /** 開啟樣式的選項與預覽。 */
+    onstyleoptions: () => void
   }
 
   let {
     layouts,
     layout,
+    fields,
     options,
     say,
-    pinned,
     source,
     measure,
     onlayout,
-    onpin,
     onoption,
     onaction,
     editing,
@@ -72,13 +71,12 @@
 <div class="popup scroll" data-popup role="group" aria-label={t('layoutsAndStyles')}>
   <div class="header">
     <span>{t('ability.layouts')}</span>
-    {#if layouts.length > 0}<small>{t('pinHint')}</small>{/if}
   </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
-    <div class="options"><SettingFields fields={layout.options} values={options} {say} live {faderHeight} onchange={onoption} /></div>
+    <div class="options"><SettingFields {fields} values={options} {say} live {faderHeight} onchange={onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {options} {say} {pinned} {faderHeight} {onlayout} {onpin} {onoption} />
+    <LayoutChoices {layouts} {layout} {fields} {options} {say} {faderHeight} {onlayout} {onoption} />
   {/if}
   {#if actions.length > 0}
     <div class="actions">
@@ -92,7 +90,7 @@
     <div class="section">
       <div class="header">
         <span>{t('faderStyle')}</span>
-        {#if onstyleoptions}<button type="button" class="link" onclick={onstyleoptions}>{t('optionsAndPreview')} ›</button>{/if}
+        <button type="button" class="link" onclick={onstyleoptions}>{t('optionsAndPreview')} ›</button>
       </div>
       {#if styles.length === 0}
         <small>{t('noStyles')}</small>

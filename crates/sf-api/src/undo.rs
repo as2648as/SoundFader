@@ -206,7 +206,7 @@ fn reorder(before: &Json, after: &Json, current: Json) -> Json {
 }
 
 /// 編輯版面時會改變的設定；其他設定不跟著版面復原。
-const EDITED_SETTINGS: [&str; 2] = ["layout", "layoutOptions"];
+const EDITED_SETTINGS: [&str; 4] = ["layout", "layoutOptions", "style", "styleOptions"];
 
 impl UndoRecord {
     /// 編輯版面的一步：只有版面和它的設定，不含音量、靜音與選項。

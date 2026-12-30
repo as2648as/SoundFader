@@ -36,7 +36,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
   }
 
   button {
@@ -52,7 +52,9 @@
   }
 
   input {
-    width: 36px;
+    width: 44px;
+    min-height: 28px;
+    height: 28px;
     padding: 2px;
   }
 </style>

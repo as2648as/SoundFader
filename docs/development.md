@@ -26,7 +26,11 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 `settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`：
 
 - 損壞或不見時，用最近的一份恢復，並馬上寫回。
-- `settings.json` 的格式改變時加一版，在 `crates/sf-api/src/settings/old.rs` 轉換，開啟時只轉換一次並馬上存成新的格式。轉換前的最後一份備份會一直保留，換回舊版的程式時由它恢復。
+- 格式改變時加一版，開啟時只轉換一次並馬上存成新的格式，其他程式只認得目前的格式：
+  - `settings.json` 在 `crates/sf-api/src/settings/old.rs` 轉換。
+  - `layout.json` 與 `session.json` 在 `app/src/upgrade.rs` 一起轉換，因為還原紀錄用到版面的代號。轉換不寫入音量，各版本的存檔在 `app/tests/fixtures/saves/`。
+  - 版面最後才寫。中途結束時版面還是舊的，下次會重新轉換，結果相同。
+- 轉換前的最後一份備份會一直保留，換回舊版的程式時由它恢復；還沒備份好就不會取代原檔。
 - 沒有備份才算第一次開啟，所以要重設時，連 `backups/` 裡的一起刪除。
 - 讀不到時先重試幾秒，仍讀不到就不開啟，也不更動檔案。
 
@@ -55,13 +59,13 @@ target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 
 開啟、閒置與關閉都不會寫入音量或靜音，`app/tests/safety.rs` 與 `app/tests/devices.rs` 用假的 Matrix 與假的 Windows 音效確認，後者包含裝置在使用中停止與恢復。
 
-來源與輸出第一次出現時，會列出已經接通的路由；之後才在 Matrix 接通的不會自動加入。裝置停止時不算查過，恢復後會補列。查過的組合存在 `session.json` 的 `queried`。
+在 Matrix 接通的路由都會自動列出，不想看的用隱藏。由舊版更新時，更新前就接通、但版面沒有的推桿先隱藏：還沒找完的輸出記在 `layout.json` 的 `unconverted`，找完就拿掉；當時不在的裝置等它回來再處理。
 
 沒有設定檔時會先出現第一次開啟的畫面 (`ui/setup/`)，完成時由 `setup.finish` 一次套用插件、推桿與名稱：
 
 - 插件的清單有 `sources` 才需要挑選推桿；沒有的由插件自動列出，不能用插件的名稱判斷。
 - 完成前關閉時，下次從頭開始。
-- 選了「先不建立」的插件存在 `queried` 的 `declined`，之後不再自動列出它的路由。
+- 沒有選的推桿改成隱藏；之後才接通的照常出現。
 - 0.1.0 的設定檔讀取時當成已經完成，不會出現第一次開啟與使用教學。
 
 要重看時，正式版換一個 `--data` 資料夾；預覽頁按「第一次開啟」。
@@ -80,7 +84,7 @@ pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.htm
 介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。`tests/e2e/mockup/` 的基準圖由介面模擬頁產生。模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo；改版後要重新產生：
 
 ```sh
-node tests/e2e/capture-mockup.ts <模擬頁的路徑>
+node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
 ```
 
 README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-readme.ts` 更新 `docs/images/`。
@@ -90,7 +94,7 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 插件是一個資料夾，可以提供裝置、主畫面的排法、推桿的樣式與狀態列的小工具，一種以上，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
-- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「單一輸出」(`plugins/layouts/single/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
+- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「清單」(`plugins/layouts/list/`) 與「分頁」(`plugins/layouts/tabs/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 - 樣式是打包後的 Svelte 元件，寫法見[寫一種推桿樣式](style-plugins.md)。內建的在 `plugins/styles/`，載入方式和排法相同，主程式自己也只有一種備用樣式。
 - 小工具是在畫面裡執行的 JavaScript 模組，寫法見[寫一個狀態列小工具](widget-plugins.md)，接口在 `ui/widget-plugins/api.ts`。
   - 插件回報的 `summary` 也是一個小工具。
@@ -171,7 +175,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 ## 發布
 
 1. 修改 `Cargo.toml` 的 `[workspace.package] version`。版本只寫在這裡；執行 `cargo check` 更新 `Cargo.lock`。
-2. 在 `CHANGELOG.md` 加上這個版本的一節，用「### 新功能」「### 修正」分類。它會接在發布頁的下載表格後面，也會以純文字顯示在 SoundFader 裡「有新版」的內容。
+2. 在 `CHANGELOG.md` 加上這個版本的一節，用「### 更新後會改變」「### 新功能」「### 修正」分類。它會接在發布頁的下載表格後面，也會以純文字顯示在 SoundFader 裡「有新版」的內容。
 3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
 4. 檢查草稿，保留「Set as a pre-release」後按發布，這一版就是測試版，只有打開「接收測試版」的使用者收得到。要重做時先刪除草稿再重新執行。
 5. 用測試版確認安裝、更新與這一版的改動。發現問題時不更換已經發布的檔案，修正後用下一個版本號從第 1 步重來。
@@ -201,7 +205,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
 | `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
 | `plugins/demo/` | 範例插件，同時提供裝置、排法與樣式，也是測試用的假軟體 |
-| `plugins/layouts/` | 內建的排法：「單一輸出」與群組並列的各種排法 |
+| `plugins/layouts/` | 內建的排法：清單、分頁、依序排列與自由擺放 |
 | `plugins/styles/` | 內建的推桿樣式 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |

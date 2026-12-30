@@ -17,9 +17,8 @@ const savedFolds = (page: Page) =>
     const { groups, groupOrder } = await window.fakeCore.request('state.get', {})
     return groupOrder.filter((id) => groups[id].folded)
   })
-const note = (page: Page) => page.getByRole('paragraph').filter({ hasText: '展開到這裡' })
 
-for (const layout of ['fill', 'pack', 'side', 'grid'] as const) {
+for (const layout of ['flow', 'grid'] as const) {
   for (const direction of ['vertical', 'horizontal'] as const) {
     test(`${layout} ${direction}_沒有箭頭與數量，點標題沒有作用，其他群組照常收合`, async ({ page }) => {
       await overview(page, direction)
@@ -75,16 +74,17 @@ test('只剩一個群組有來源推桿_選單沒有收合其他與全部展開'
 
 test('來源推桿消失再出現_依存的狀態顯示；編輯版面時隱藏的推桿也算', async ({ panel, page }) => {
   await overview(page, 'vertical')
-  await chooseLayout(page, 'side')
+  await chooseLayout(page, 'flow')
   await arranged(page)
   const open = await places(page)
   await hideSources(page, true)
-  await expect(card(page, 'phone')).toHaveAttribute('data-form', 'line')
+  await expect(card(page, 'phone')).toHaveAttribute('data-folded')
+  await expect(arrow(page, 'phone')).toHaveCount(0)
   await panel.startEditing()
-  await expect(card(page, 'phone')).toHaveAttribute('data-form', 'strips')
+  await expect(card(page, 'phone')).not.toHaveAttribute('data-folded')
   await expect(arrow(page, 'phone')).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('button', { name: '完成' }).click()
-  await expect(card(page, 'phone')).toHaveAttribute('data-form', 'line')
+  await expect(card(page, 'phone')).toHaveAttribute('data-folded')
   await hideSources(page, false)
   await expect(arrow(page, 'phone')).toHaveAttribute('aria-expanded', 'true')
   expect(await places(page)).toEqual(open)
@@ -95,23 +95,6 @@ test('來源推桿消失再出現_依存的狀態顯示；編輯版面時隱藏�
   await expect(arrow(page, 'phone')).toHaveCount(0)
   await hideSources(page, false)
   await expect(arrow(page, 'phone')).toHaveAttribute('aria-expanded', 'false')
-})
-
-test('收合側欄_側欄裡沒有可以展開的群組時沒有說明，有的時候才有', async ({ page }) => {
-  await overview(page, 'vertical')
-  await chooseLayout(page, 'side')
-  await page.evaluate(async () => {
-    for (const { id, master } of Object.values(window.panel.snapshot.faders)) {
-      if (!master) await window.fakeCore.request('fader.update', { id, hidden: true })
-    }
-  })
-  await arranged(page)
-  expect(new Set(Object.values(await places(page)).map(({ x }) => x))).toEqual(new Set([0]))
-  await expect(note(page)).toHaveCount(0)
-  await hideSources(page, false)
-  await expect(card(page, 'phone')).toHaveAttribute('data-form', 'strips')
-  await title(page, 'phone').click()
-  await expect(note(page)).toBeVisible()
 })
 
 test('編輯版面_只有總輸出的群組仍可拖曳排序與編輯總輸出', async ({ panel, page }) => {

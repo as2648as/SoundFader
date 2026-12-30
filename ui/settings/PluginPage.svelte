@@ -1,18 +1,18 @@
 <script lang="ts">
-  import Field from '../components/base/Field.svelte'
-  import SwitchRow from '../components/base/SwitchRow.svelte'
-  import LayoutChoices from '../components/LayoutChoices.svelte'
-  import SettingFields from '../components/SettingFields.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import { hasDevice, MODULES, type Plugin } from '../state/api.ts'
   import { hiddenItems } from '../state/hidden.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import { abilitiesOf } from './abilities.ts'
   import EnableDialog from './EnableDialog.svelte'
   import HiddenList from './HiddenList.svelte'
-  import InfoRows from './InfoRows.svelte'
+  import InfoCard from './InfoCard.svelte'
+  import Card from './parts/Card.svelte'
+  import Fields from './parts/Fields.svelte'
+  import Row from './parts/Row.svelte'
+  import Section from './parts/Section.svelte'
+  import Toggle from './parts/Toggle.svelte'
   import PluginOptions from './PluginOptions.svelte'
-  import StyleSection from './StyleSection.svelte'
+  import Problem from './Problem.svelte'
 
   let { panel, plugin }: { panel: Panel; plugin: Plugin } = $props()
 
@@ -30,30 +30,25 @@
     failed: 'plugin.failed.body',
     incompatible: 'plugin.incompatible.body',
   } satisfies Partial<Record<Plugin['state'], MessageKey>>
+  /** 不在這一頁選的能力，說明在哪裡。 */
+  const ELSEWHERE = { layouts: 'onLayoutsPage', styles: 'onStylesPage' } as const
 
   const { say } = $derived(panel)
   const name = $derived(say(plugin.name))
   /** 裝置的狀態；沒有要連線的軟體時沒有。 */
   const phase = $derived(!plugin.enabled || plugin.state === 'active' || !hasDevice(plugin) ? 'disabled' : plugin.state)
-  const about = $derived(
-    [
-      // 內建插件的版本和 SoundFader 相同，不必列出
-      ...(plugin.builtin ? [t('builtin')] : [t('external'), plugin.version]),
-      abilitiesOf(plugin),
-      plugin.software && say(plugin.software),
-    ]
-      .filter(Boolean)
-      .join(' · '),
-  )
   const help = $derived(
-    phase in BROKEN ? t(BROKEN[phase as keyof typeof BROKEN]) : plugin.reason ? say(plugin.reason) : '',
+    phase in BROKEN ? t(BROKEN[phase as keyof typeof BROKEN]) : plugin.reason ? say(plugin.reason) : undefined,
   )
-  const layouts = $derived(panel.layoutsOf(plugin.id))
-  const { layout } = $derived(panel)
-  const styles = $derived(panel.stylesOf(plugin.id))
+  const elsewhere = $derived((['layouts', 'styles'] as const).filter((ability) => plugin.provides.includes(ability)))
   const widgets = $derived(panel.widgetsOf(plugin.id))
   const status = $derived(plugin.info.filter((section) => section.title === null))
   const lists = $derived(plugin.info.filter((section) => section.title !== null))
+  /** 收合時看得到的狀態。 */
+  const summary = $derived.by(() => {
+    const value = plugin.summary?.value ?? status[0]?.rows[0]?.value
+    return value === undefined ? '' : say(value)
+  })
 
   let asking = $state(false)
   let failure = $state('')
@@ -81,147 +76,71 @@
   }
 </script>
 
-<div class="page" data-plugin={plugin.id}>
-  <small class="about">{about}</small>
-  <Field label={t('enable')}>
-    <input
-      type="checkbox"
-      checked={plugin.enabled}
-      onchange={(event) => {
-        const on = event.currentTarget.checked
-        // 外部插件要先同意，勾選要等核心回報才改變
-        event.currentTarget.checked = plugin.enabled
-        enable(on)
-      }}
-    />
-  </Field>
-  {#if phase !== 'connected' && phase !== 'disabled'}
-    <div class="state" role="status">
-      <p>{t(STATES[phase], { plugin: name })}{#if help}<small>{help}</small>{/if}</p>
-      {#if phase in BROKEN}
-        <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
-      {/if}
-    </div>
-  {/if}
-  {#each MODULES as ability (ability)}
-    {const problem = $derived(plugin[ability]?.problem)}
-    {#if problem}
-      <div class="state" role="status">
-        <p>{t(`${ability}.failed`, { plugin: name })}<small>{t(`module.failed.${problem}`)}</small></p>
-        <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
-      </div>
+<div data-plugin={plugin.id}>
+  <Section>
+    <Card icon="power" title={t('enable')} note={plugin.builtin ? undefined : t('externalNote')}>
+      {#snippet control()}<Toggle waits label={t('enable')} checked={plugin.enabled} onchange={enable} />{/snippet}
+    </Card>
+    {#if phase in BROKEN}
+      <Card icon="alert" title={t(STATES[phase], { plugin: name })} note={help} bad live="status">
+        {#snippet control()}
+          <button type="button" onclick={() => panel.run('plugin.restart', { id: plugin.id })}>{t('button.restart')}</button>
+        {/snippet}
+      </Card>
+    {:else if phase !== 'connected' && phase !== 'disabled'}
+      <Card icon="alert" title={t(STATES[phase], { plugin: name })} note={help} bad live="status" />
     {/if}
-  {/each}
-  {#if plugin.enabled}
-    {#if plugin.refused}
-      <small class="note failed">{t('settingsNotUsed', { reason: say(plugin.refused) })}</small>
+    {#each MODULES as ability (ability)}<Problem {panel} {plugin} {ability} />{/each}
+    {#if plugin.enabled && plugin.refused}
+      <Card icon="alert" title={t('settingsNotUsed', { reason: say(plugin.refused) })} />
     {/if}
-    {#if status.length > 0}
-      <h3>{t('status')}</h3>
-      {#each status as section, index (index)}<InfoRows {section} {say} />{/each}
-    {/if}
-    <PluginOptions {panel} {plugin} />
-    {#if layouts.length > 0}
-      <h3>{t('ability.layouts')}</h3>
-      <LayoutChoices
-        {layouts}
-        {layout}
-        options={panel.layoutOptions}
-        {say}
-        pinned={panel.settings.pinnedLayouts}
-        onlayout={panel.chooseLayout}
-        onpin={panel.togglePinned}
-        onoption={panel.setLayoutOption}
+    {#if elsewhere.length > 0}
+      <Card
+        icon="puzzle-outline"
+        title={elsewhere.map((ability) => t(`ability.${ability}`)).join(' · ')}
+        note={elsewhere.map((ability) => t(ELSEWHERE[ability])).join('\n')}
       />
     {/if}
-    {#if styles.length > 0}<StyleSection {panel} {styles} />{/if}
-    {#if widgets.length > 0}
-      <h3>{t('statusBarWidgets')}</h3>
-      {#each widgets as widget (widget.id)}
-        <SwitchRow label={widget.name} checked={widget.shown} onchange={(on) => panel.setWidgetShown(widget.id, on)} />
-        {#if widget.shown && 'module' in widget && widget.module.options?.length}
-          {const { module } = $derived(widget)}
-          <div class="widget-options">
-            <SettingFields
-              fields={module.options}
-              values={panel.widgetOptionsOf(module)}
-              {say}
-              live
-              onchange={(id, value) => panel.setWidgetOption(module, id, value)}
-            />
-          </div>
-        {/if}
+    {#if plugin.enabled}<PluginOptions {panel} {plugin} />{/if}
+  </Section>
+  <!-- 有摘要時，第一張卡片用摘要的名稱，所以另外寫這一段是什麼 -->
+  <Section title={plugin.enabled && plugin.summary ? t('status') : undefined}>
+    {#if plugin.enabled}
+      {#if status.length > 0}
+        <InfoCard icon="pulse" title={plugin.summary ? say(plugin.summary.name) : t('status')} {summary} sections={status} {say} />
+      {/if}
+      {#each lists as section, index (index)}
+        <InfoCard icon="format-list-bulleted" title={say(section.title!)} summary={t('count', { count: section.rows.length })} sections={[section]} {say} />
       {/each}
+      {#if widgets.length > 0}
+        <Card icon="dock-bottom" title={t('statusBarWidgets')}>
+          {#each widgets as widget (widget.id)}
+            <Row title={widget.name}>
+              <Toggle label={widget.name} checked={widget.shown} onchange={(on) => panel.setWidgetShown(widget.id, on)} />
+            </Row>
+            {#if widget.shown && 'module' in widget}
+              {const { module } = $derived(widget)}
+              <Fields
+                fields={module.options}
+                values={panel.widgetOptionsOf(module)}
+                {say}
+                live
+                onchange={(id, value) => panel.setWidgetOption(module, id, value)}
+              />
+            {/if}
+          {/each}
+        </Card>
+      {/if}
     {/if}
-  {/if}
-  <HiddenList items={hiddenItems(panel, plugin.id)} />
-  {#if plugin.enabled}
-    {#each lists as section, index (index)}
-      <h3>{say(section.title!)}</h3>
-      <InfoRows {section} {say} />
-    {/each}
-  {/if}
-  {#if !plugin.builtin}
-    <button type="button" class="remove" onclick={remove}>{t('remove')}</button>
-    {#if failure}<small class="note failed" role="alert">{failure}</small>{/if}
-    <small class="note">{t('externalNote')}</small>
-  {/if}
+    <HiddenList items={hiddenItems(panel, plugin.id)} />
+    {#if !plugin.builtin}
+      <Card icon="trash-can-outline" title={t('removeTitle')} note={failure || undefined} bad live={failure ? 'alert' : undefined}>
+        {#snippet control()}<button type="button" onclick={remove}>{t('remove')}</button>{/snippet}
+      </Card>
+    {/if}
+  </Section>
 </div>
 
 {#if asking}
   <EnableDialog {plugin} {name} onagree={agree} onclose={() => (asking = false)} />
 {/if}
-
-<style>
-  .about {
-    display: block;
-    margin: -8px 0 10px;
-    color: var(--dim);
-    font-size: 12px;
-  }
-
-  input {
-    display: block;
-    width: 18px;
-    height: 18px;
-    min-height: 0;
-    accent-color: var(--live);
-  }
-
-  p {
-    margin: 0;
-  }
-
-  .state {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
-    margin-top: 12px;
-
-    small {
-      display: block;
-      color: var(--dim);
-      font-size: 12px;
-    }
-
-    button {
-      flex: none;
-    }
-  }
-
-  .widget-options {
-    display: grid;
-    gap: 10px;
-    padding: 4px 0 12px 16px;
-    font-size: 13px;
-  }
-
-  .remove {
-    margin-top: 24px;
-  }
-
-  .failed {
-    color: var(--warn);
-  }
-</style>

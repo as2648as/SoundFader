@@ -10,9 +10,10 @@
     "aiMark": "tag",
     "updateMode": "onQuit",
     "betaUpdates": false,
-    "layout": "soundfader.layouts/pack",
+    "layout": "soundfader.layouts/flow",
     "layoutOptions": {
-      "soundfader.layouts/fill": {
+      "soundfader.layouts/flow": {
+        "columns": "3",
         "direction": "vertical",
         "faderAlign": "left",
         "verticalHeight": 240
@@ -21,28 +22,13 @@
         "direction": "vertical",
         "faderAlign": "left"
       },
-      "soundfader.layouts/pack": {
-        "columns": "3",
-        "direction": "vertical",
-        "faderAlign": "left",
-        "verticalHeight": 240
-      },
-      "soundfader.layouts/side": {
-        "direction": "vertical",
-        "faderAlign": "left",
-        "verticalHeight": 240
-      },
-      "soundfader.layouts/single": {
+      "soundfader.layouts/list": {
         "direction": "horizontal",
         "faderAlign": "left",
         "listWidth": 230,
-        "outputs": "right"
+        "side": "right"
       }
     },
-    "pinnedLayouts": [
-      "soundfader.layouts/single",
-      "soundfader.layouts/pack"
-    ],
     "widgets": {
       "com.example.studio/summary": false,
       "soundfader.mixer/summary": true
@@ -73,26 +59,31 @@
       }
     },
     "accent": "#58a6ff",
-    "title": "both",
     "style": "soundfader.styles/beside",
     "styleOptions": {
       "soundfader.styles/beside": {
         "cap": "line",
         "channels": "split",
         "effects": "subtle",
-        "ticks": false
+        "ticks": false,
+        "title": "both"
       },
       "soundfader.styles/inside": {
         "cap": "line",
         "channels": "split",
         "effects": "subtle",
-        "ticks": false
+        "ticks": false,
+        "title": "both"
+      },
+      "soundfader.styles/knob": {
+        "title": "both"
       },
       "soundfader.styles/meter": {
         "cap": "line",
         "channels": "split",
         "effects": "subtle",
-        "ticks": false
+        "ticks": false,
+        "title": "both"
       }
     },
     "soloButton": false,

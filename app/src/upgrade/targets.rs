@@ -4,12 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Value as Json, json};
-use sf_core::{
-    Change, EngagedPad, Id, Key, Owner, Path, PropKind, Shift, ShownLevel, Subject, Target,
-};
+use sf_core::{Change, EngagedPad, Id, Key, Owner, PropKind, Shift, Subject, Target};
 use sf_protocol::Db;
 
-use super::old;
+use super::old::{self, SceneValue};
 
 /// 舊的一支推桿現在的其中一支。
 #[derive(Clone, Debug)]
@@ -169,8 +167,8 @@ impl Targets {
     }
 
     /// 每支推桿在場景裡的值。好幾支合併成一支時採用比較小聲的。
-    fn values(&self, scene: &old::Scene) -> BTreeMap<Id, ShownLevel> {
-        let mut values: BTreeMap<Id, ShownLevel> = BTreeMap::new();
+    fn values(&self, scene: &old::Scene) -> BTreeMap<Id, SceneValue> {
+        let mut values: BTreeMap<Id, SceneValue> = BTreeMap::new();
         for is_stale in [false, true] {
             for (id, value) in &scene.values {
                 let links = self.links(id).into_iter();
@@ -196,7 +194,7 @@ impl Targets {
     /// 依套用的順序：先指到程式的，再指定某一支的，各支自己的音量才不會被蓋掉。
     pub fn scene(&self, scene: &old::Scene) -> Vec<Item> {
         let (mut kinds, mut faders) = (Vec::new(), Vec::new());
-        for (id, ShownLevel { db, mute }) in self.values(scene) {
+        for (id, SceneValue { db, mute }) in self.values(scene) {
             let own = |db, mute| Item {
                 target: Target::Faders(vec![id.clone()]),
                 db,
@@ -274,7 +272,7 @@ impl Targets {
         }
         EngagedPad {
             owner: Owner::Pad(engaged.pad),
-            at: Path::new(),
+            at: Vec::new(),
             changes: merged,
         }
     }

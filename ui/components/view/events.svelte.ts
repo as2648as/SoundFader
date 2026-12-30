@@ -8,9 +8,6 @@ import type { FaderMove } from '../fader-move.svelte.ts'
 export interface Popups {
   /** 選單開著的自訂按鈕。 */
   readonly menuPad: string | null
-  /** 選擇列是否展開全部輸出。 */
-  readonly outputsOpen: boolean
-  openOutputs: (open: boolean) => void
   /** 有寫 `option` 時只開啟這個選項的清單。 */
   openChannelMenu: (id: string, x: number, y: number, option?: string) => void
   /** 按下自訂按鈕；要從選單選時，在按鈕旁邊開啟。 */
@@ -66,8 +63,6 @@ export class ViewEvents {
   outputs: OutputEvents = $derived.by(() => {
     const { dragging, grab, nudge } = this.#outputs
     return {
-      select: (id) => this.#panel.selectGroup(id),
-      menu: this.#popups.openChannelMenu,
       move: this.move,
       edit: this.#panel.editor.active ? { dragging, grab, nudge } : undefined,
     }
@@ -76,11 +71,11 @@ export class ViewEvents {
 
 /** 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單。 */
 export const menuFromEvent = (open: Popups['openChannelMenu']) => (event: MouseEvent) => {
-  const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-group], [data-copy]')
+  const channel = (event.target as Element).closest<HTMLElement>('[data-channel], [data-output], [data-group]')
   if (!channel) return
   event.preventDefault()
   const box = channel.getBoundingClientRect()
   // 用鍵盤開啟時沒有滑鼠位置
-  const { channel: fader, group, copy } = channel.dataset
-  open((fader ?? group ?? copy)!, event.clientX || box.left + 20, event.clientY || box.top + 40)
+  const { channel: fader, output, group } = channel.dataset
+  open((fader ?? output ?? group)!, event.clientX || box.left + 20, event.clientY || box.top + 40)
 }

@@ -15,9 +15,11 @@ export interface FaderStyle {
   /** 小寫英數與連字號，存檔用，發布後不可更改。 */
   id: string
   name: Text
+  /** 34 x 22 的 SVG path，顯示在選樣式的地方；沒寫時用共用的圖。 */
+  icon?: string
   /** 主程式依宣告畫出選項；格式和排法相同，另外可以寫 `preview`。 */
   options?: StyleOption[]
-  /** 插件頁的預覽可以切換的狀態，接在「正常」後面；沒寫時只有「正常」。 */
+  /** 樣式頁的預覽可以切換的狀態，接在「正常」後面；沒寫時只有「正常」。 */
   previews?: Preview[]
   /**
    * 完整形式有沒有獨奏按鈕。`button`：`channel.hasSolo` 時放上 `controls.solo`；
@@ -86,6 +88,10 @@ export interface Shape {
   place: FullPlace
   /** 標題只顯示圖示，不顯示名稱。 */
   iconOnly: boolean
+  /** 橫向的名稱欄需要多寬 (px)；同一個畫面的每一列都相同，太長的名稱會省略。直向是 0。 */
+  titleWidth: number
+  /** 同一組有獨奏按鈕，橫向的每一列都要留位置。 */
+  soloSpace: boolean
   /** 使用者固定的「推桿高度」；直向是操作區的高度，橫向是整列的高度。null 是自動。 */
   fixed: number | null
 }
@@ -160,7 +166,7 @@ export interface Channel {
  * - `title`：開啟選單，編輯版面時改成選取。
  * - `level`：輸入數值。元素裡只放 `channel.level` 的文字，主程式會換成輸入框，沿用元素的字型、顏色與對齊。
  * - `fader`：拖曳、滾輪、鍵盤與雙擊。拖曳的行程是元素扣掉 padding 的長度；
- *   需要不同的長度時，在元素的 CSS 寫 `--drag-length: 160px`。
+ *   需要不同的長度時，在元素的 CSS 寫 `--drag-length: 160px`，這時往上與往右拖都是變大，適合旋鈕。
  * - `mute`、`solo`：建議用 `<button>`。
  *
  * 編輯版面時，除了 `title` 都沒有作用，外觀不變。

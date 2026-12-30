@@ -57,9 +57,12 @@
 - `group.order`：`{"ids": [依順序的輸出]}`
 - `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}}`
   - 一次換好輸出的順序、收合、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只收合一個輸出時用 `group.update`。
-  - 內容的格式由排法決定。內建的「單一輸出」「靠左貼齊」「填滿空間」「收合側欄」沒有內容可以改，「自由網格」見下面。
+  - 內容的格式由排法決定。內建的「分頁」「依序排列」沒有內容可以改，「清單」與「自由擺放」見下面。
   - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
-  - 「自由網格」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，直向與橫向各一份，沒寫的方向會清掉。
+  - 「清單」(`soundfader.layouts/list`) 只用 `shared`：`{"version": 1, "open": [輸出], "folded": [插件]}`。
+    - `open` 是同時顯示的輸出，兩個以上才寫；只看一個時是空的。
+    - `folded` 是清單裡收合的段落，以插件的識別碼表示，例如 `matrix`。
+  - 「自由擺放」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，直向與橫向各一份，沒寫的方向會清掉。
     - 排列是 `{"x", "y", "w"?, "h"?, "turn"?, "form"?: "strips|rows", "sizes"?}`。寬度分成 12 欄，一列 48px，`x`、`y` 從 0 開始。
     - `w`、`h` 是目前看到的格數，用來判斷收合後誰要靠回來，不會改變大小。要改大小時寫 `sizes`：`{"strips"|"rows"|"strips-folded"|"rows-folded": [寬, 高]}`，`null` 是依內容決定。
     - `form` 單獨決定這個輸出的方向：`strips` 直向、`rows` 橫向，沒寫就用這種排法的 `direction` 選項。
@@ -89,15 +92,21 @@
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
   - `startHidden` 是開啟時隱藏到系統匣，預設是 `false`。下次開啟時生效，不影響目前的視窗。
     - 設為 `true` 後，開機自動啟動與使用者自己開啟都不顯示視窗。按系統匣圖示或再開啟一次才會顯示。
-  - `layout` 是主畫面的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。方向、推桿高度、對齊與輸出位置都是排法的選項，每種排法各記一份。
-    - 排法由插件提供，識別碼像 `soundfader.layouts/fill`。`get_state` 帶 `settings: true` 時，`layouts` 列出目前可以選的排法、選項與可以填的值。
+  - `layout` 是主畫面的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。方向、推桿高度、對齊與清單的位置都是排法的選項，每種排法各記一份。
+    - 第一次換到一種排法時，代號相同的選項沿用原本那一種目前的值，其他用預設值；用過的恢復上次的選項。
+    - 還原一種排法的預設值：`{"layoutOptions": {"soundfader.layouts/flow": null}}`。
+    - 排法由插件提供，識別碼像 `soundfader.layouts/flow`。`get_state` 帶 `settings: true` 時，`layouts` 列出目前可以選的排法、選項與可以填的值。
       - `items` 的 `id` 是可以填的值；數字在 `min` 與 `max` 之間並從 `min` 起對齊 `step`，有 `auto` 時也可以填 `"auto"`。
       - 沒有這個選項，或值不符合時，整批都不套用。
       - 有 `when` 的選項，只在其他選項是那些值時有作用。
-    - 一次看一個輸出並改成橫向：`{"layout": "soundfader.layouts/single", "layoutOptions": {"soundfader.layouts/single": {"direction": "horizontal"}}}`。
-    - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/fill": {"direction": "vertical", "verticalHeight": 300}}}`。
-  - `pinnedLayouts` 是工具列上可以直接切換的排法，依排法的順序顯示；要寫出全部，目前的排法一定會顯示。
-  - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式和排法相同。
+    - 內建的有四種：`soundfader.layouts/list` 清單、`tabs` 分頁、`flow` 依序排列、`grid` 自由擺放。
+      - `direction` 是推桿方向：`vertical` 或 `horizontal`。
+      - `faderAlign` 是直向的推桿對齊：`left`、`center`、`right`。
+      - `verticalHeight` 與 `horizontalHeight` 是推桿高度，自由擺放沒有。
+      - 清單另有 `side` (`left` 或 `right`) 與 `listWidth` (64 到 320 px)；依序排列另有 `columns`，是每列幾個 (`auto` 或 `"1"` 到 `"4"`)。
+    - 用清單看一個輸出並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。
+    - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/flow": {"direction": "vertical", "verticalHeight": 300}}}`。
+  - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式、沿用與還原都和排法相同。推桿標題是樣式的選項 `title`。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
   - `widgets` 是狀態列的小工具要不要顯示：`{"<小工具>": true}`；沒有寫的都顯示。
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。

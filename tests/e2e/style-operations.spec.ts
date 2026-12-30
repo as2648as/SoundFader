@@ -57,7 +57,7 @@ async function operate(panel: PanelPage, horizontal: boolean) {
 }
 
 test('沒有可以用的樣式而改用備用的_仍能一直拖曳音量', async ({ page, panel }) => {
-  await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.styles' }))
+  await page.evaluate(() => window.fakeCore.breakModules('soundfader.styles'))
   await expect(panel.channel('f1').locator('.well')).toBeVisible()
   const move = await panel.grab('f1')
   const levels: number[] = []

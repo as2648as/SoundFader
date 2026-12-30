@@ -1,5 +1,4 @@
-/** 橫向推桿短於這個長度就難以操作，改成只顯示圖示來讓出空間。 */
-const SHORTEST_ROW_FADER = 110
+import { SHORTEST_FADER } from '../style-plugins/kit/bar-size.ts'
 
 export interface TitleSize {
   hasIcon: boolean
@@ -23,6 +22,6 @@ export function showIconsOnly(space: TitleSpace, iconKeys?: readonly string[], h
   const crowded =
     space.layout === 'strips'
       ? space.strips.some(({ width, truncated }) => width < 72 && truncated)
-      : (space.oneLine && space.faderWidth < SHORTEST_ROW_FADER) || (space.truncated && space.rowWidth < 200)
+      : (space.oneLine && space.faderWidth < SHORTEST_FADER) || (space.truncated && space.rowWidth < 200)
   return crowded && !hasDefaultIcon && (iconKeys === undefined || iconKeys.length < 2 || new Set(iconKeys).size === iconKeys.length)
 }

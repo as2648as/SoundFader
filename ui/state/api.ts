@@ -116,6 +116,9 @@ export type FieldShape = { id: string; name: Say; note?: Say | null; when?: Reco
   | { type: 'split'; size: number; auto: string | null }
 )
 
+/** 可以放在對話框與主畫面的；切分只有設定頁畫得出來。 */
+export type OptionShape = Exclude<FieldShape, { type: 'split' }>
+
 export type Field = FieldShape & { value: SettingValue }
 
 export interface Group {
@@ -191,7 +194,7 @@ export interface OptionItem {
   note: Say | null
   /** `needsAction` 要先處理，例如取得授權；兩種都仍可選擇。 */
   state: 'usable' | 'needsAction' | 'unusable'
-  /** 插件對狀態的說明；`command` 用 `function.run` 執行。 */
+  /** 插件對狀態的說明；`command` 是可以執行的指令。 */
   mark: { label: Say | null; note: Say | null; command: { id: string; name: Say } | null } | null
   /** 這一項代表的群組；那個群組會直接顯示這一項。 */
   group: string | null
@@ -233,10 +236,10 @@ export interface Command {
   plugin: string
   name: Say
   risky: boolean
-  /** 按住時有作用，放開就停止。 */
-  hold: boolean
   /** 能不能放到按鈕。 */
   assignable: boolean
+  /** 按住時有作用，放開就停止。 */
+  hold: boolean
   enabled: boolean
 }
 
@@ -368,14 +371,12 @@ export interface Settings {
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
   /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
-  pinnedLayouts: string[]
   /** 狀態列的小工具要不要顯示；沒有寫的都顯示。 */
   widgets: Record<string, boolean>
   widgetOptions: Record<string, Record<string, OptionValue>>
 
   background: Background
   accent: string
-  title: 'text' | 'icon' | 'both' | null
   /** 推桿的樣式，寫成「插件識別碼/樣式代號」；和排法一樣不一定找得到。 */
   style: string
   /** 使用者改過的選項：樣式的識別碼 → 選項 → 值。 */
@@ -424,13 +425,15 @@ export interface Remembered {
   image: { name: string } | null
 }
 
-/** 更新設定時，巢狀物件也只要寫要改的欄位。 */
+/** 更新設定時，巢狀物件也只要寫要改的欄位；一種排法、樣式或小工具的選項寫 null 時還原預設值。 */
 export type SettingsChange = {
   [K in keyof Settings]?: K extends 'background'
     ? BackgroundChange
-    : K extends 'layoutOptions' | 'styleOptions' | 'widgets' | 'widgetOptions'
-      ? Partial<Settings[K]>
-      : Settings[K]
+    : K extends 'layoutOptions' | 'styleOptions' | 'widgetOptions'
+      ? Record<string, Record<string, OptionValue> | null>
+      : K extends 'widgets'
+        ? Partial<Settings[K]>
+        : Settings[K]
 }
 
 export const changeBackground = (now: Background, change: BackgroundChange = {}): Background => ({

@@ -46,13 +46,13 @@ test.describe('自己走的時鐘', () => {
     await expect.poll(ticks).toBeGreaterThan(0)
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await page.getByRole('tab', { name: 'Demo' }).click()
-    await page.getByRole('checkbox', { name: '時鐘' }).click()
+    await page.getByRole('switch', { name: '時鐘' }).click()
     await expect(widget(page, 'clock')).toHaveCount(0)
     expect((await saved(page)).widgets).toEqual({ 'external/clock': false })
     const stopped = await ticks()
     await page.waitForTimeout(400)
     expect(await ticks()).toBe(stopped)
-    await page.getByRole('checkbox', { name: '時鐘' }).click()
+    await page.getByRole('switch', { name: '時鐘' }).click()
     await expect.poll(ticks).toBeGreaterThan(stopped)
   })
 
@@ -216,7 +216,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
     await page.evaluate((to) => {
       window.fakeCore.setWindows(true)
       window.fakeCore.addManyOutputs()
-      window.panel.updateSettings({ language: to, pinnedLayouts: window.panel.layouts.map(({ id }) => id) })
+      window.panel.updateSettings({ language: to })
     }, language)
     for (const [width, height] of [[400, 428], [620, 428], [900, 700], [1920, 900]]) {
       await page.setViewportSize({ width, height })

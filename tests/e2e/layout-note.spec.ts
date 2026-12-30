@@ -42,7 +42,7 @@ test('說明_依語言顯示在區域中央並換行，換成沒有說明的排�
   }
   // 沒有寫的語言改用英文
   await expect(note(page)).toHaveText('Click a group on the left to open it here')
-  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/fill' }))
+  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))
   await expect(note(page)).toHaveCount(0)
 })
 

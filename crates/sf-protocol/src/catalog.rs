@@ -234,15 +234,15 @@ pub struct Command {
     /// 有風險，要再按一次確認
     #[serde(default, skip_serializing_if = "is_default")]
     pub risky: bool,
+    /// 使用者能不能放到按鈕，沒寫是可以；只給提醒或插件頁使用的寫 `false`
+    #[serde(default = "yes", skip_serializing_if = "is_yes")]
+    pub assignable: bool,
     /// 要按住才有作用，放開時會收到 `release`；看不到畫面或不能按住的地方 (例如 AI) 不能執行
     #[serde(default, skip_serializing_if = "is_default")]
     pub hold: bool,
     /// 會用 `state` 的 `commands` 回報狀態；亮著或還沒做完時，再按一次收到 `end`
     #[serde(default, skip_serializing_if = "is_default")]
     pub stateful: bool,
-    /// 使用者能不能放到按鈕，沒寫是可以；只給提醒或插件頁使用的寫 `false`
-    #[serde(default = "yes", skip_serializing_if = "is_yes")]
-    pub assignable: bool,
 }
 
 impl Default for Command {
@@ -251,9 +251,9 @@ impl Default for Command {
             id: String::new(),
             name: Label::default(),
             risky: false,
+            assignable: true,
             hold: false,
             stateful: false,
-            assignable: true,
         }
     }
 }

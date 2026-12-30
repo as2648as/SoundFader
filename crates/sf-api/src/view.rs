@@ -293,7 +293,7 @@ pub struct OptionItemView {
 pub struct ItemMarkView {
     pub label: Option<Say>,
     pub note: Option<Say>,
-    /// 用 `command.run` 執行的指令
+    /// 用 `function.run` 執行的指令
     pub command: Option<MarkCommandView>,
 }
 
@@ -318,9 +318,9 @@ pub struct CommandView {
     pub plugin: String,
     pub name: Say,
     pub risky: bool,
-    pub hold: bool,
     /// 使用者能不能放到按鈕
     pub assignable: bool,
+    pub hold: bool,
     pub enabled: bool,
 }
 
@@ -584,8 +584,8 @@ impl Snapshot {
                     plugin: plugin.to_owned(),
                     name: Say::label(plugin, &command.name),
                     risky: command.risky,
-                    hold: command.hold,
                     assignable: command.assignable,
+                    hold: command.hold,
                     enabled: online(plugin),
                 };
                 snapshot.commands.insert(id, view);

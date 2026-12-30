@@ -612,7 +612,7 @@ impl Needs {
     }
 }
 
-fn commands_of(function: &Function) -> Vec<&Key> {
+pub(crate) fn commands_of(function: &Function) -> Vec<&Key> {
     let functions = function.walk().into_iter();
     let commands = functions.filter_map(|(_, function)| match function {
         Function::Command { command, .. } => Some(command),

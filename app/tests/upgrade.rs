@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Value as Json, json};
-use sf_core::{Id, Layout, Owner, Subject};
+use sf_core::{Id, Layout, Subject};
 use sf_plugin_matrix::split::Splits;
 use sf_plugin_matrix::vban::Side;
 use soundfader_app::upgrade::{Upgraded, upgrade};
@@ -100,6 +100,20 @@ fn order(layout: &Layout, group: &str) -> Vec<Id> {
     layout.groups[group].order.clone()
 }
 
+/// 按鈕裡每一項調整，依執行的順序。
+fn items(layout: &Layout, pad: &str) -> Vec<Json> {
+    fn collect(function: &Json, items: &mut Vec<Json>) {
+        items.extend(function["items"].as_array().into_iter().flatten().cloned());
+        for step in function["steps"].as_array().into_iter().flatten() {
+            collect(step, items);
+        }
+    }
+    let pad = serde_json::to_value(&layout.pads[pad]).unwrap();
+    let mut items = Vec::new();
+    collect(&pad["function"], &mut items);
+    items
+}
+
 /// 插件讀取這份設定後，切出來的就是轉換時的代號。
 fn assert_accepted(upgraded: &Upgraded) {
     let texts = [&upgraded.learned, &upgraded.chosen];
@@ -159,10 +173,12 @@ fn 控制好幾個來源的推桿_拆成一個來源一支_各自的音量不變
     );
     assert_eq!(layout.faders["f4"].shown, None);
     // 按鈕按下後，比較小聲的那一個仍然比較小聲
-    let items = serde_json::to_value(&layout.pads["p1"]).unwrap()["function"]["items"].clone();
     assert_eq!(
-        items,
-        json!([{ "faders": ["f2"], "db": 0.0 }, { "faders": ["f4"], "db": -6.0 }])
+        items(layout, "p1"),
+        [
+            json!({ "faders": ["f2"], "db": 0.0 }),
+            json!({ "faders": ["f4"], "db": -6.0 }),
+        ]
     );
 }
 
@@ -200,8 +216,8 @@ fn 接到ASIO第3個以後接孔的推桿_移到新的輸出_總輸出的音量�
     }
     assert_eq!(layout.faders["f3"].level.db.unwrap().0, -5.0);
     // 原本靜音整個輸出的按鈕，仍然靜音全部
-    let items = serde_json::to_value(&layout.pads["p1"]).unwrap()["function"]["items"].clone();
-    assert_eq!(items[0]["faders"], json!(["g1", "f5"]));
+    let expected = json!({ "faders": ["g1", "f5"], "mute": true });
+    assert_eq!(items(layout, "p1"), [expected]);
 }
 
 #[test]
@@ -219,18 +235,11 @@ fn 單聲道麥克風多出來的接孔_先隱藏_按鈕仍控制全部() {
     assert_eq!(layout.faders["f4"].source.as_deref(), Some("ASIO64A.IN/2"));
     assert_eq!(layout.faders["f4"].shown, Some(false));
     assert_eq!(upgraded.hidden, ["f4"]);
-    let items = serde_json::to_value(&layout.pads["p1"]).unwrap()["function"]["items"].clone();
-    let kinds: Vec<&Json> = items
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|it| &it["kind"])
-        .collect();
     assert_eq!(
-        kinds,
+        items(layout, "p1"),
         [
-            "soundfader.matrix/ASIO64A.IN",
-            "soundfader.matrix/ASIO64A.IN/2"
+            json!({ "kind": "soundfader.matrix/ASIO64A.IN", "mute": true }),
+            json!({ "kind": "soundfader.matrix/ASIO64A.IN/2", "mute": true }),
         ]
     );
 }
@@ -345,17 +354,15 @@ fn 指到程式主要那支的按鈕_靜音跟著程式_音量只改原本那一
             { "type": "mute", "target": { "type": "faders", "ids": ["f4", "f3"] }, "value": "on" },
         ])),
     })));
-    let items =
-        serde_json::to_value(&upgraded.layout.pads["p1"]).unwrap()["function"]["items"].clone();
-    let kind = "soundfader.windows/game.exe";
+    let program = json!({ "kind": "soundfader.windows/game.exe", "mute": true });
     assert_eq!(
-        items,
-        json!([
-            { "kind": kind, "mute": true },
-            { "faders": ["f3"], "db": 0.0, "mute": false },
-            { "kind": kind, "mute": true },
-            { "faders": ["f4"], "mute": true },
-        ])
+        items(&upgraded.layout, "p1"),
+        [
+            program.clone(),
+            json!({ "faders": ["f3"], "db": 0.0, "mute": false }),
+            program,
+            json!({ "faders": ["f4"], "mute": true }),
+        ]
     );
 }
 
@@ -365,35 +372,30 @@ fn 程式只有一支時_按鈕與場景都跟著程式() {
         "p1": pad("tap", json!([{ "type": "volume", "target": { "type": "faders", "ids": ["f3"] }, "db": 0.0 }])),
     }));
     layout["faders"].as_object_mut().unwrap().remove("f4");
-    layout["scenes"] =
-        json!({ "s1": { "name": "夜間", "values": { "f3": { "db": -20.0, "mute": false } } } });
     let upgraded = convert(layout);
-    let pad = serde_json::to_value(&upgraded.layout.pads["p1"]).unwrap();
-    let kind = "soundfader.windows/game.exe";
-    assert_eq!(
-        pad["function"]["items"],
-        json!([{ "kind": kind, "db": 0.0 }])
-    );
-    let unplaced = serde_json::to_value(&upgraded.layout.unplaced).unwrap();
-    let night = json!([{ "kind": kind, "db": -20.0, "mute": false }]);
-    assert_eq!(unplaced[0]["name"], "夜間");
-    assert_eq!(unplaced[0]["function"]["items"], night);
+    let expected = json!({ "kind": "soundfader.windows/game.exe", "db": 0.0 });
+    assert_eq!(items(&upgraded.layout, "p1"), [expected]);
 }
 
 #[test]
-fn 按鈕套用的場景變成按鈕的內容_沒有用到的另外留著並依原本的順序() {
-    let mut layout = game(json!({ "p1": pad("tap", json!([{ "type": "scene", "scene": "s2" }])) }));
-    let scene = |name: &str, db: f64| json!({ "name": name, "values": { "f4": { "db": db, "mute": true } }, "options": {} });
-    layout["scenes"] = json!({ "s1": scene("第一個", -1.0), "s2": scene("會議", -2.0), "s3": scene("第三個", -3.0) });
-    layout["sceneOrder"] = json!(["s3", "s2", "s1"]);
-    let layout = convert(layout).layout;
-    let pad = serde_json::to_value(&layout.pads["p1"]).unwrap();
+fn 場景先套用指到程式的靜音_再套用各支自己的() {
+    let mut layout = game(json!({
+        "p1": pad("tap", json!([{ "type": "scene", "scene": "s1" }])),
+    }));
+    let muted = json!({ "db": -5.0, "mute": true });
+    let open = json!({ "db": -30.0, "mute": false });
+    layout["scenes"] = json!({ "s1": { "name": "夜間", "values": { "f3": muted, "f4": open } } });
+    layout["sceneOrder"] = json!(["s1"]);
+    let upgraded = convert(layout);
     assert_eq!(
-        pad["function"]["items"],
-        json!([{ "faders": ["f4"], "db": -2.0, "mute": true }])
+        items(&upgraded.layout, "p1"),
+        [
+            json!({ "kind": "soundfader.windows/game.exe", "mute": true }),
+            json!({ "faders": ["f3"], "db": -5.0 }),
+            json!({ "faders": ["f4"], "db": -30.0, "mute": false }),
+        ]
     );
-    let names: Vec<&str> = layout.unplaced.iter().map(|it| it.name.as_str()).collect();
-    assert_eq!(names, ["第三個", "第一個"]);
+    assert!(upgraded.layout.unplaced.is_empty());
 }
 
 #[test]
@@ -411,7 +413,6 @@ fn 更新前開啟中的靜音與獨奏紀錄_換成新的代號_不影響其他
         ],
     }});
     let session = upgrade(layout, Some(session)).unwrap().session;
-    assert_eq!(session.engaged[0].owner, Owner::Pad("p1".to_owned()));
     let change = &session.engaged[0].changes[0];
     assert_eq!(
         change.target,

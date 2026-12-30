@@ -33,7 +33,7 @@ fn share(rig: &mut Rig) {
     software.catalog.commands = vec![sf_protocol::Command {
         id: "open".into(),
         name: "Open".into(),
-        ..Default::default()
+        ..sf_protocol::Command::default()
     }];
     let off = software.values["effect"].clone();
     software.values.insert("other".into(), off);

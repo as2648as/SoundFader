@@ -58,7 +58,6 @@
         panel: { width: number; height: number }
       }
     | { kind: 'layout' }
-    | { kind: 'outputs' }
     | { kind: 'messages' }
     /** 放不下、收起來的小工具。 */
     | { kind: 'widgets' }
@@ -80,8 +79,10 @@
   /** 同時只開一個浮動視窗。 */
   let popup = $state.raw<Popup | null>(null)
   let inSettings = $state(false)
-  /** 設定要停在哪個插件的頁面；從齒輪開啟時沒有。 */
-  let settingsPlugin = $state<string>()
+  /** 設定要停在哪一頁；從齒輪開啟時沒有。 */
+  let settingsPage = $state<string>()
+  /** 開啟設定前推桿的高度；設定頁看不到主畫面，要先量好。 */
+  let faderHeight = $state<number>()
   /** 排不出來、已經改用備援的排法。 */
   let failedLayout = $state.raw<Layout | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
@@ -128,8 +129,8 @@
   }
 
   function open(next: Popup) {
-    // 教學只能操作圈住的目標；展開輸出清單是其中一種
-    if (panel?.touring && next.kind !== 'outputs') return
+    // 教學只能操作圈住的目標
+    if (panel?.touring) return
     const focused = document.activeElement as HTMLElement | null
     // 從浮動視窗裡開啟另一個時，原本的項目會消失，焦點要還給最初的元素
     if (!focused?.closest('[data-popup]')) opener = focused
@@ -156,10 +157,6 @@
     get menuPad() {
       return padPopup?.id ?? null
     },
-    get outputsOpen() {
-      return popup?.kind === 'outputs'
-    },
-    openOutputs: (show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true)),
     openChannelMenu,
     pressPad: (id, pad) => void pressPad(id, pad),
     get panelOwner() {
@@ -290,14 +287,15 @@
 
   /** 編輯到一半也可以開設定，回來時照原本的樣子繼續。 */
   function toggleSettings() {
+    if (!inSettings) return openSettings()
     close()
-    settingsPlugin = undefined
-    inSettings = !inSettings
+    inSettings = false
   }
 
-  function openPluginPage(plugin: string) {
+  function openSettings(page?: string) {
     close()
-    settingsPlugin = plugin
+    settingsPage = page
+    faderHeight = measureHeight(root) || undefined
     inSettings = true
   }
 
@@ -335,6 +333,8 @@
     const name = CSS.escape(id)
     const element = root.querySelector<HTMLElement>(type === 'pad' ? `[data-pad=${name}]` : `[data-channel=${name}]`)
     if (!element?.checkVisibility()) return false
+    // 群組還在移到新位置的途中時，量到的是原本的位置
+    for (const animation of element.closest('.card')?.getAnimations() ?? []) animation.finish()
     // 底部面板打開時，主畫面可能比推桿矮，這時先露出名稱
     const isTall = element.offsetHeight > (element.closest('main, [data-region]')?.clientHeight ?? Infinity)
     element.scrollIntoView({ block: position === 'center' && isTall ? 'start' : position, inline: position })
@@ -374,6 +374,8 @@
   {#if panel && settings}<Backdrop {scenery} background={settings.background} hasImage={panel.remembered.image !== null} />{/if}
   <TitleBar
     maximized={controls.maximized}
+    pinned={settings ? settings.alwaysOnTop : null}
+    onpin={(alwaysOnTop) => panel?.updateSettings({ alwaysOnTop })}
     onminimize={controls.minimize}
     ontogglemaximize={controls.toggleMaximize}
     onclose={controls.close}
@@ -382,7 +384,7 @@
     {#if !panel.hasSeen('setup')}
       <SetupView {panel} />
     {:else if inSettings}
-      <SettingsView {panel} {scenery} plugin={settingsPlugin} onback={toggleSettings} ontour={startTour} />
+      <SettingsView {panel} {scenery} page={settingsPage} {faderHeight} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
     {/if}
@@ -399,7 +401,7 @@
         layout={panel.layout}
         options={panel.layoutOptions}
         say={panel.say}
-        pinned={panel.pinnedLayouts}
+        layouts={panel.layouts}
         editing={panel.editor.active}
         open={popup?.kind === 'layout'}
         onoption={panel.setLayoutOption}
@@ -453,24 +455,22 @@
         onclose={() => close(true)}
       />
     {:else if popup?.kind === 'layout'}
-      {const styleSource = $derived(panel.styleSource)}
       <LayoutPopover
         layouts={panel.layouts}
         layout={panel.layout}
+        fields={panel.layoutFields}
         options={panel.layoutOptions}
         say={panel.say}
-        pinned={settings.pinnedLayouts}
         source={panel.layoutSource}
         measure={() => measureHeight(root)}
         onlayout={panel.chooseLayout}
-        onpin={panel.togglePinned}
         onoption={panel.setLayoutOption}
         onaction={(action) => panel.actOnLayout?.(action)}
         editing={panel.editor.active}
         styles={panel.usesStyles ? panel.styles : undefined}
         style={panel.style.id}
         onstyle={panel.chooseStyle}
-        onstyleoptions={styleSource === null ? undefined : () => openPluginPage(styleSource)}
+        onstyleoptions={() => openSettings('stylesPage')}
       />
     {:else if popup?.kind === 'messages'}
       <MessageCenter

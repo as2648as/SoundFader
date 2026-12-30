@@ -641,20 +641,14 @@ impl Upgrade {
     fn finish(mut self, old: &old::Layout, session: old::Session) -> Option<Upgraded> {
         let pads = old.pads.iter();
         let pads = pads.map(|(id, pad)| (id.clone(), self.targets.pad(pad.clone())));
-        let pads = Json::Object(pads.collect());
-        let unlisted = |id: &&Id| !old.scene_order.contains(id);
-        let order = old.scene_order.iter();
-        let order = order.chain(old.scenes.keys().filter(unlisted));
-        let scenes = order.filter_map(|id| {
+        let scenes = old.scene_order.iter().filter_map(|id| {
             let scene = old.scenes.get(id)?;
+            let values = self.targets.scene(scene);
             Some(json!({
-                "id": id,
-                "name": scene.name,
-                "values": self.targets.scene(scene),
-                "options": scene.options,
+                "id": id, "name": scene.name, "values": values, "options": scene.options,
             }))
         });
-        let converted = convert_pads(pads, scenes.collect()).ok()?;
+        let converted = convert_pads(Json::Object(pads.collect()), scenes.collect()).ok()?;
         self.layout.pads = converted.pads;
         self.layout.unplaced = converted.unplaced;
         let session = self.session(session);

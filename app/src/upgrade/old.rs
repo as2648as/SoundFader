@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::Value as Json;
-use sf_core::{Id, Key, Level, Look, Prop, Restore, Shift, ShownLevel};
-use sf_protocol::{Availability, Label, Range, Value};
+use sf_core::{Id, Key, Level, Look, Prop, Restore, Shift};
+use sf_protocol::{Availability, Db, Label, Range, Value};
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -161,9 +161,16 @@ pub struct Part {
 #[derive(Deserialize)]
 pub struct Scene {
     pub name: String,
-    pub values: BTreeMap<Id, ShownLevel>,
+    pub values: BTreeMap<Id, SceneValue>,
     #[serde(default)]
     pub options: BTreeMap<Key, String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+pub struct SceneValue {
+    pub db: Option<Db>,
+    pub mute: Option<bool>,
 }
 
 /// `session.json` 的 `core`。

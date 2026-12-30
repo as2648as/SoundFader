@@ -3,12 +3,15 @@
 
   interface Props {
     maximized: boolean
+    /** 視窗保持在最上層；還沒連到核心時是 null，不顯示圖釘。 */
+    pinned: boolean | null
+    onpin: (pinned: boolean) => void
     onminimize: () => void
     ontogglemaximize: () => void
     onclose: () => void
   }
 
-  let { maximized, onminimize, ontogglemaximize, onclose }: Props = $props()
+  let { maximized, pinned, onpin, onminimize, ontogglemaximize, onclose }: Props = $props()
 
   const buttons = $derived([
     { label: t('minimize'), path: 'M0 5.5h10', onclick: onminimize },
@@ -24,6 +27,21 @@
 <header class="window-drag">
   <span class="logo">Sound<span class="accent">Fader</span></span>
   <div class="buttons window-no-drag">
+    {#if pinned !== null}
+      <button
+        type="button"
+        class="pin"
+        aria-pressed={pinned}
+        title={t('alwaysOnTop')}
+        aria-label={t('alwaysOnTop')}
+        onclick={() => onpin(!pinned)}
+      >
+        <!-- Material Design Icons (Apache-2.0) 的 pin -->
+        <svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z" />
+        </svg>
+      </button>
+    {/if}
     {#each buttons as { label, path, onclick }}
       <!-- 視窗按鈕和系統標題列一樣不排進 Tab 順序，鍵盤用 Alt + 空白鍵 -->
       <button type="button" tabindex="-1" title={label} aria-label={label} {onclick}>
@@ -41,6 +59,7 @@
     height: 38px;
     padding-left: 12px;
     border-bottom: 1px solid var(--line);
+    background: var(--bar);
   }
 
   .logo {
@@ -82,5 +101,28 @@
   svg {
     fill: none;
     stroke: currentColor;
+  }
+
+  .pin {
+    color: var(--dim);
+
+    svg {
+      rotate: 45deg;
+      fill: currentColor;
+      stroke: none;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    &[aria-pressed='true'] {
+      background: color-mix(in srgb, var(--live) 18%, transparent);
+      color: var(--live);
+
+      svg {
+        rotate: none;
+      }
+    }
   }
 </style>

@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
 use sf_core::{Id, Key};
 
 use crate::Say;
@@ -97,6 +98,23 @@ pub struct MessagesFile {
 }
 
 impl MessagesFile {
+    /// 第 1 版可以跳到場景，現在場景是按鈕的內容，所以不再跳轉。
+    pub fn convert(file: &mut Json) {
+        let messages = file.get_mut("messages").and_then(Json::as_array_mut);
+        for message in messages.into_iter().flatten() {
+            let drop_scene = |target: Option<&mut Json>| {
+                if let Some(target) = target.filter(|target| target["type"] == "scene") {
+                    *target = Json::Null;
+                }
+            };
+            drop_scene(message.get_mut("target"));
+            let items = message.get_mut("items").and_then(Json::as_array_mut);
+            for item in items.into_iter().flatten() {
+                drop_scene(item.get_mut("target"));
+            }
+        }
+    }
+
     /// 有些推桿合併成一支，跳過去的目標也要跟著換。
     pub fn rename(&mut self, merged: &BTreeMap<Id, Id>) {
         for message in &mut self.messages {
@@ -181,7 +199,7 @@ impl Messages {
     pub fn file(&self) -> MessagesFile {
         let live: BTreeSet<_> = self.conditions.values().flatten().collect();
         MessagesFile {
-            version: 1,
+            version: 2,
             messages: self
                 .entries
                 .values()

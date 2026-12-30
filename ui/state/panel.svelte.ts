@@ -1,9 +1,9 @@
 import { groupOf, masterOf } from './master.ts'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
-import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
+import type { Action, Json, Layout, Option as LayoutOption, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
-import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
+import { FALLBACK_STYLE, styleWith } from '../components/fader/fallback.ts'
 import { accepts, checkShared, nearest, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
@@ -124,6 +124,8 @@ export class Panel {
   picked = $state.raw<Picked>({})
   /** 由主畫面執行排法的動作；排法不處理時回傳 false。沒有顯示主畫面時是 null。 */
   actOnLayout: ((action: Action) => boolean) | null = null
+  /** 自己畫的排法宣告的動作現在有沒有作用；沒有顯示這種排法時是 null。 */
+  canActOnLayout: ((key: string, id: string) => boolean) | null = null
   /** 請自己畫的排法讓這支推桿出現在畫面上；做不到時回傳 false。沒有顯示這種排法時是 null。 */
   revealOnLayout: ((id: string) => boolean) | null = null
   /** 選的排法出錯，或顯示不了要跳到的推桿，先用備用的代替；再選一次排法時重試。 */
@@ -169,6 +171,7 @@ export class Panel {
       padTexts: this.padTexts,
       channelName: this.#channelName,
       styleField: (own) => this.styleField(own),
+      titleStyle: (fader) => this.#titleStyle(fader),
       groupName: this.#groupName,
       shownGroup: () => this.selectedGroup?.id ?? null,
       showGroup: (id) => this.selectGroup(id),
@@ -335,11 +338,22 @@ export class Panel {
     return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
   })
 
-  /** 工具列上一按就切換的排法：釘選的、目前的，以及使用者選的；暫時改用別種時才換得回來。 */
-  get pinnedLayouts(): Layout[] {
-    const { pinnedLayouts: pinned, layout: chosen } = this.settings
-    return this.layouts.filter((layout) => layout === this.layout || layout.id === chosen || pinned.includes(layout.id))
+  /** 可以改的排法選項；樣式的大小固定時，推桿高度改了也沒有作用，所以不列。 */
+  get layoutFields(): LayoutOption[] {
+    const { options = [] } = this.layout
+    return options.filter((option) => !('measure' in option && option.measure) || this.#isStretchy)
   }
+
+  /** 推桿的高度會跟著「推桿高度」改變。 */
+  #isStretchy: boolean = $derived.by(() => {
+    if (!this.#snapshot) return true
+    const horizontal = runLook(this.layout, this.layoutOptions).look.form === 'rows'
+    const { size } = styleWith(this.style, 'full').full
+    const [auto, fixed] = [null, 100].map(
+      (fixed) => size({ master: false, horizontal, place: 'group', iconOnly: false, fixed, titleWidth: 0, soloSpace: true }).natural[1],
+    )
+    return auto !== fixed
+  })
 
   /** 提供目前的排法的插件名稱；備用的排法沒有。 */
   get layoutSource(): string | null {
@@ -375,12 +389,6 @@ export class Panel {
   /** 全部推桿目前的樣式；選的不能用時用備用的，設定維持原樣。 */
   get style(): ReadyStyle {
     return this.#styleFor(null)
-  }
-
-  /** 提供目前的樣式的插件；備用的樣式沒有。 */
-  get styleSource(): string | null {
-    const plugin = ownerOf(this.style.id)
-    return plugin in this.#data.plugins ? plugin : null
   }
 
   /** 目前的排法使用推桿樣式；自己畫推桿外觀的不用。 */
@@ -514,7 +522,7 @@ export class Panel {
       id: group.id,
       name: this.#groupName(group),
       icon: this.#icons.view(icon),
-      titleStyle: this.#titleStyle(masterOf(faders, group) ?? { title: null, icon }),
+      titleStyle: this.#titleStyle(masterOf(faders, group) ?? { title: null, icon, style: null }),
       source: { id: group.plugin, name: this.#texts.say(plugins[group.plugin].name) },
       online: group.online,
       absent: group.availability === 'absent',
@@ -572,9 +580,11 @@ export class Panel {
     return (id in changed ? changed[id] : layoutData[layout]) ?? null
   }
 
-  /** 自己的設定優先，其次是整體設定；都沒有時，有插件圖示的顯示圖示加文字。 */
-  #titleStyle({ title, icon }: Pick<Fader, 'title' | 'icon'>): TitleStyle {
-    return title ?? this.settings.title ?? (icon !== null && 'plugin' in icon ? 'both' : 'text')
+  /** 自己的設定優先，其次是樣式的選項；都沒有決定時，有插件圖示的顯示圖示加文字。 */
+  #titleStyle = ({ title, icon, style }: Pick<Fader, 'title' | 'icon' | 'style'>): TitleStyle => {
+    const { title: shared } = this.#styleOptions(this.#styleFor(style))
+    const isChosen = shared === 'text' || shared === 'icon' || shared === 'both'
+    return title ?? (isChosen ? shared : icon !== null && 'plugin' in icon ? 'both' : 'text')
   }
 
   /** 編輯版面時只能選取與移動，所有會改變聲音的操作都沒有作用。 */
@@ -748,6 +758,9 @@ export class Panel {
   updateSettings(change: SettingsChange) {
     const { settings } = this.#data
     if (change.layout !== undefined) this.#unusable = null
+    const isSame = (kind: 'layout' | 'style') => change[kind] === undefined || change[kind] === settings[kind]
+    // 換排法或樣式時由核心決定沿用哪些選項，等它回覆才不會先閃過預設的樣子
+    if (!isSame('layout') || !isSame('style')) return this.#send(this.#request('settings.update', change))
     // 先套用再送出，拖動高度拉桿時畫面才跟得上
     this.#snapshot = {
       ...this.#data,
@@ -817,13 +830,6 @@ export class Panel {
     return true
   }
 
-  /** 釘選到工具列，或取消。 */
-  togglePinned = (layout: string) => {
-    const { pinnedLayouts } = this.settings
-    const others = pinnedLayouts.filter((id) => id !== layout)
-    this.updateSettings({ pinnedLayouts: others.length < pinnedLayouts.length ? others : [...pinnedLayouts, layout] })
-  }
-
   /** 改目前這種排法的選項，每種排法各記一份；沒有宣告或值不對時不改。 */
   setLayoutOption = (key: string, value: OptionValue) => this.#setOption('layoutOptions', this.layout, key, value)
 
@@ -857,6 +863,10 @@ export class Panel {
   }
 
   chooseStyle = (style: string) => this.updateSettings({ style })
+
+  /** 目前這一種的選項全部還原，其他種不變。 */
+  resetLayout = () => this.updateSettings({ layoutOptions: { [this.layout.id]: null } })
+  resetStyle = () => this.updateSettings({ styleOptions: { [this.style.id]: null } })
 
   /** 改全部推桿目前這種樣式的選項；每種樣式各記一份。 */
   setStyleOption = (key: string, value: OptionValue) => this.#setOption('styleOptions', this.style, key, value)
@@ -1097,7 +1107,7 @@ export class Panel {
       if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup) {
-      const actions = group.hidden ? [] : shownActions(this.layout, 'group', this.editor.active)
+      const actions = group.hidden ? [] : shownActions(this.layout, 'group', this.editor.active).filter(({ key }) => this.canActOnLayout?.(key, group.id) ?? true)
       if (actions.length > 0) {
         const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
         sections.push({ heading: null, items: own })
@@ -1437,8 +1447,8 @@ const chooseItem = (option: string, item: string): Fn => ({ type: 'set', until: 
 /** 排法、樣式與小工具的選項，格式相同。 */
 type SavedOptions = Record<string, Record<string, OptionValue>>
 
-function mergeOptions(options: SavedOptions, change: Partial<SavedOptions> = {}): SavedOptions {
-  const changed = Object.entries(change).map(([id, values]) => [id, { ...options[id], ...values }])
+function mergeOptions(options: SavedOptions, change: Record<string, SavedOptions[string] | null> = {}): SavedOptions {
+  const changed = Object.entries(change).map(([id, values]) => [id, values ? { ...options[id], ...values } : {}])
   return { ...options, ...Object.fromEntries(changed) }
 }
 

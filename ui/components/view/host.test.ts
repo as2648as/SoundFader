@@ -35,9 +35,7 @@ beforeEach(async () => {
   menus.length = 0
   const popups: Popups = {
     menuPad: null,
-    outputsOpen: false,
     panelOwner: null,
-    openOutputs() {},
     pressPad() {},
     openChannelMenu: (...args) => menus.push(args),
     togglePanel() {},

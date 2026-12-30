@@ -10,15 +10,12 @@
     "aiMark": "flash",
     "updateMode": "auto",
     "betaUpdates": true,
-    "layout": "soundfader.layouts/fill",
+    "layout": "soundfader.layouts/flow",
     "layoutOptions": {
-      "soundfader.layouts/fill": {
+      "soundfader.layouts/flow": {
         "verticalHeight": 300
       }
     },
-    "pinnedLayouts": [
-      "soundfader.layouts/fill"
-    ],
     "widgets": {
       "soundfader.mixer/summary": false
     },
@@ -52,9 +49,21 @@
       }
     },
     "accent": "#35e0c2",
-    "title": "icon",
     "style": "soundfader.styles/meter",
-    "styleOptions": {},
+    "styleOptions": {
+      "soundfader.styles/beside": {
+        "title": "icon"
+      },
+      "soundfader.styles/inside": {
+        "title": "icon"
+      },
+      "soundfader.styles/knob": {
+        "title": "icon"
+      },
+      "soundfader.styles/meter": {
+        "title": "icon"
+      }
+    },
     "soloButton": true,
     "step": 1.0,
     "fineStep": 0.5

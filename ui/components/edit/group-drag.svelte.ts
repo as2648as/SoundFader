@@ -7,12 +7,9 @@ import { arrowStep, scrollNearEdge, trackPointer } from './drag.ts'
 
 type Kind = 'move' | 'resize'
 
-/** 正在拖曳的卡片；同一個群組可能另外有一張副本。 */
+/** 正在拖曳的群組。 */
 interface Dragged {
   id: string
-  /** 卡片的代號，見 overview-layout.svelte.ts。 */
-  card: string
-  isCopy: boolean
   kind: Kind
 }
 
@@ -49,6 +46,8 @@ export class GroupDrag {
   #cards: HTMLElement | null = null
   /** 滑鼠帶著群組的左上角到哪裡。 */
   #position: { x: number; y: number } | null = null
+  /** 按住時群組多寬，以及按在寬度的幾分之幾。 */
+  #held = { width: 0, part: 0 }
 
   constructor(host: Host) {
     this.#host = host
@@ -58,7 +57,7 @@ export class GroupDrag {
     const start = this.#host.placed()
     if (event.button !== 0 || !start) return
     const card = (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-card]')!
-    const dragged: Dragged = { id, card: card.dataset.card!, isCopy: card.hasAttribute('data-copy'), kind }
+    const dragged: Dragged = { id, kind }
     const cards = card.parentElement!
     const view = cards.parentElement!
     const at = ({ clientX, clientY }: MouseEvent) => {
@@ -66,10 +65,11 @@ export class GroupDrag {
       return { x: clientX - left, y: clientY - top }
     }
     const from = at(event)
-    const box = boxOf(start, dragged)!
+    const box = start.result.boxes[id]
     const editor = this.#host.editor()
     const base = editor.arrangement
     const isFree = start.plugin.edit?.move === 'free'
+    this.#held = { width: box.width, part: (from.x - box.x) / box.width }
     let over: string | undefined
 
     trackPointer(event, {
@@ -88,7 +88,7 @@ export class GroupDrag {
         else {
           const { input, result } = this.#host.placed()!
           const ids = input.groups.map((group) => group.id)
-          const next = ids.find((other) => other !== id && [result.boxes[other], result.copies?.[other]].some((one) => one && contains(one, now)))
+          const next = ids.find((other) => other !== id && contains(result.boxes[other], now))
           // 停在同一個群組上時不再換，否則換完位置後會來回跳動
           const order = next !== undefined && next !== over ? reorder(ids, id, ids.indexOf(next)) : undefined
           over = next
@@ -112,19 +112,22 @@ export class GroupDrag {
     const { active } = this
     const placed = this.#host.placed()
     if (!active || !this.#cards || !this.#position || !placed) return
-    const box = boxOf(placed, active)
+    const box: Box | undefined = placed.result.boxes[active.id]
     if (!box) return
     if (placed.plugin.edit?.move === 'free') this.drop = box
-    const card = this.#cardOf(active.card)
-    if (card) card.style.translate = `${this.#position.x - box.x}px ${this.#position.y - box.y}px`
+    const card = this.#cardOf(active.id)
+    // 換順序後寬度可能跟著同一列的其他群組改變，仍要按在同樣的比例上，才不會離開滑鼠
+    const { width, part } = this.#held
+    const x = this.#position.x + part * (width - box.width)
+    if (card) card.style.translate = `${x - box.x}px ${this.#position.y - box.y}px`
   }
 
-  #cardOf = (card: string) => this.#cards?.querySelector<HTMLElement>(`:scope > [data-card="${CSS.escape(card)}"]`)
+  #cardOf = (id: string) => this.#cards?.querySelector<HTMLElement>(`:scope > [data-card="${CSS.escape(id)}"]`)
 
   #stop() {
-    const { card } = this.active!
+    const { id } = this.active!
     this.#host.settle()
-    this.#cardOf(card)?.style.removeProperty('translate')
+    this.#cardOf(id)?.style.removeProperty('translate')
     this.active = this.drop = this.#position = this.#cards = null
   }
 
@@ -174,8 +177,6 @@ export class GroupDrag {
     requestAnimationFrame(() => grip.closest('[data-card]')?.scrollIntoView({ block: 'nearest' }))
   }
 }
-
-const boxOf = ({ result }: Placed, { id, isCopy }: Dragged): Box | undefined => (isCopy ? result.copies : result.boxes)?.[id]
 
 const contains = (box: Box, { x, y }: { x: number; y: number }) =>
   x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height

@@ -113,7 +113,7 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
     for (const id of ['ws', 'ws2', 'ws3']) window.panel.chooseMenuItem(id, `option\nwindows/spatial-${id}\ndolby`)
     window.panel.chooseMenuItem('ws', 'option\nwindows/communications\nws')
   })
-  for (const layout of ['fill', 'side', 1, 2, 3, 4] as const) {
+  for (const layout of ['flow', 'grid', 1, 2, 3, 4] as const) {
     for (const width of WIDTHS) {
       await page.setViewportSize({ width, height: 640 })
       await chooseLayout(page, layout)
@@ -183,7 +183,7 @@ test('視窗最小時_有應用圖示的名稱與 M、S 按鈕完整顯示', asy
   await page.setViewportSize({ width: 620, height: 520 })
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ title: 'both' })
+    window.panel.setStyleOption('title', 'both')
     window.panel.selectGroup('ws')
   })
   const problems = () =>
@@ -201,13 +201,17 @@ test('視窗最小時_有應用圖示的名稱與 M、S 按鈕完整顯示', asy
   await expect.poll(problems).toEqual([])
 })
 
-test('視窗最小時_單一輸出的五支推桿與名稱完整顯示', async ({ panel, page }) => {
+test('視窗最小時_一個輸出的五支推桿名稱都沒有截斷，分頁不用捲動，清單可以橫向捲到', async ({ panel, page }) => {
   await page.setViewportSize({ width: 400, height: 520 })
-  for (const id of ['f1', 'f2', 'f3', 'f4', 'dac']) {
-    await expect(panel.channel(id)).toBeInViewport({ ratio: 1 })
-    const title = panel.channel(id).locator('[data-title-text]')
-    const cut = await title.evaluate((text) => text.scrollWidth - text.clientWidth)
-    expect(cut).toBeLessThanOrEqual(1)
+  for (const layout of ['tabs', 'list'] as const) {
+    await page.evaluate((to) => window.useLayout(to, { direction: 'vertical' }), layout)
+    for (const id of ['f1', 'f2', 'f3', 'f4', 'dac']) {
+      const channel = page.locator('.view').locator(panel.channel(id))
+      if (layout === 'list') await channel.scrollIntoViewIfNeeded()
+      await expect(channel, `${layout} ${id}`).toBeInViewport({ ratio: 1 })
+      const cut = await channel.locator('[data-title-text]').evaluate((text) => text.scrollWidth - text.clientWidth)
+      expect(cut, `${layout} ${id}`).toBeLessThanOrEqual(1)
+    }
   }
 })
 
@@ -234,7 +238,7 @@ test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
 test('總覽橫向每列 3 組_預設視窗看得到名稱，更窄時一起只留圖示', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ title: 'both' })
+    window.panel.setStyleOption('title', 'both')
     window.useView('overview')
   })
   await chooseLayout(page, 3)
@@ -273,7 +277,7 @@ test('只用鍵盤_能走到每一種操作', async ({ page }) => {
     )
   }
   const channel = ['slider', '麥克風', '麥克風 dB', '麥克風 靜音', '麥克風 獨奏']
-  const others = ['tab', '所有輸出靜音', '填滿空間', '橫向', '排法與推桿樣式', '編輯版面', '設定', '訊息']
+  const others = ['視窗保持在最上層', '總輸出 靜音', 'Topping DAC', '所有輸出靜音', '清單', '橫向', '排法與推桿樣式', '編輯版面', '設定', '訊息']
   for (const target of [...channel, ...others]) expect([...reached]).toContain(target)
 })
 

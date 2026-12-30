@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Component } from 'svelte'
+  import { tick, type Component } from 'svelte'
   import LampDot from '../components/LampDot.svelte'
+  import { fadeEdges } from '../components/panel-layout.ts'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import { hasDevice, type Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
@@ -12,35 +13,45 @@
   import AiAccess from './AiAccess.svelte'
   import Appearance from './Appearance.svelte'
   import General from './General.svelte'
+  import LayoutsPage from './LayoutsPage.svelte'
+  import Icon from './parts/Icon.svelte'
+  import type { SettingIcon } from './parts/icons.ts'
   import PluginPage from './PluginPage.svelte'
+  import StylesPage from './StylesPage.svelte'
 
   interface Props {
     panel: Panel
     scenery: Scenery
-    /** 開啟時停在這個插件的頁面；沒有時是「一般」。 */
-    plugin?: string
+    /** 開啟時停在哪一頁；沒有時是「一般」。 */
+    page?: string
+    /** 開啟前主畫面上推桿的高度；沒有顯示推桿時沒有。 */
+    faderHeight?: number
     onback: () => void
     /** 重看使用教學。 */
     ontour: () => void
   }
 
-  let { panel, scenery, plugin: opened, onback, ontour }: Props = $props()
+  let { panel, scenery, page: opened, faderHeight, onback, ontour }: Props = $props()
 
-  type PageComponent = Component<{ panel: Panel; scenery: Scenery; ontour: () => void }>
+  type PageProps = { panel: Panel; scenery: Scenery; faderHeight?: number; ontour: () => void }
   const PAGES = {
-    general: General as PageComponent,
-    appearance: Appearance as PageComponent,
-    aiPage: AiAccess as PageComponent,
-    about: About as PageComponent,
-  } satisfies Partial<Record<MessageKey, PageComponent>>
+    general: { icon: 'cog', page: General },
+    appearance: { icon: 'palette', page: Appearance },
+    layoutsPage: { icon: 'view-dashboard-outline', page: LayoutsPage },
+    stylesPage: { icon: 'tune-vertical', page: StylesPage },
+    aiPage: { icon: 'creation', page: AiAccess },
+    about: { icon: 'information-outline', page: About },
+  } as const satisfies Partial<Record<MessageKey, { icon: SettingIcon; page: Component<any> }>>
   type Fixed = keyof typeof PAGES
-  const ABOVE: Fixed[] = ['general', 'appearance']
+  const ABOVE: Fixed[] = ['general', 'appearance', 'layoutsPage', 'stylesPage']
   const BELOW: Fixed[] = ['aiPage', 'about']
   const ADD = 'addPlugin'
   /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */
   const pageOf = (plugin: string) => `plugin:${plugin}`
 
-  const { plugins } = $derived(panel)
+  /** 內建的排法與樣式不能停用，選項在固定的頁面，不必另外列。 */
+  const isListed = ({ builtin, provides }: Plugin) => !builtin || provides.some((ability) => ability !== 'layouts' && ability !== 'styles')
+  const plugins = $derived(panel.plugins.filter(isListed))
   /** 沒有自行加入的插件時，第二段不顯示。 */
   const sections = $derived(
     [
@@ -52,73 +63,125 @@
 
   // 只決定一開始在哪一頁
   // svelte-ignore state_referenced_locally
-  let chosen = $state<string>(opened === undefined ? 'general' : pageOf(opened))
+  let chosen = $state<string>(opened ?? 'general')
   // 正在看的插件被移除時，停在「加入插件」
   const page = $derived(names.includes(chosen) ? chosen : ADD)
   const plugin = $derived(plugins.find(({ id }) => pageOf(id) === page))
-  const Current = $derived(page in PAGES ? PAGES[page as Fixed] : null)
-  const title = $derived(plugin ? panel.say(plugin.name) : (page === ADD ? t('addPluginPage') : t(page as Fixed)))
+  const Current = $derived(page in PAGES ? (PAGES[page as Fixed].page as Component<PageProps>) : null)
+  const title = $derived(plugin ? panel.say(plugin.name) : page === ADD ? t('addPluginPage') : t(page as Fixed))
+  const about = $derived(
+    plugin &&
+      [
+        // 內建插件的版本和 SoundFader 相同，不必列出
+        ...(plugin.builtin ? [t('builtin')] : [t('external'), plugin.version]),
+        abilitiesOf(plugin),
+        plugin.software && panel.say(plugin.software),
+      ]
+        .filter(Boolean)
+        .join(' · '),
+  )
 
-  /** 只有排法的插件沒有連線狀態，不顯示燈號。 */
+  /** 沒有要連線的軟體時沒有連線狀態，不顯示燈號。 */
   const lampOf = (plugin: Plugin) =>
-    hasDevice(plugin) ? (panel.lamps.find((lamp) => lamp.id === plugin.id)?.state ?? 'offline') : null
+    hasDevice(plugin) ? (panel.lamps.find((lamp) => lamp.id === plugin.id)?.state ?? 'offline') : undefined
 
-  /** 窄視窗的分頁排成一列，放不下時把選到的捲到中間。 */
-  const center = (tab: HTMLElement) => tab.scrollIntoView({ block: 'nearest', inline: 'center' })
+  /** 窄視窗打開頁面清單。 */
+  let listing = $state(false)
+  let nav: HTMLElement
+  let opener: HTMLElement
+
+  async function toggleList() {
+    listing = !listing
+    if (!listing) return
+    await tick()
+    nav.querySelector<HTMLElement>('[aria-selected=true]')?.focus()
+  }
+
+  function choose(name: string) {
+    chosen = name
+    listing = false
+  }
+
+  const show = (tab: HTMLElement) => tab.scrollIntoView({ block: 'nearest' })
+
+  /** 清單的長度會隨插件與視窗改變。 */
+  function fades(list: HTMLElement) {
+    const observer = new ResizeObserver(() => fadeEdges(list))
+    observer.observe(list)
+    for (const child of list.children) observer.observe(child)
+    return () => observer.disconnect()
+  }
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[event.key]
+    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
     if (!step) return
     event.preventDefault()
     chosen = names[(names.indexOf(page) + step + names.length) % names.length]
     event.currentTarget.querySelector<HTMLElement>(`[data-page=${CSS.escape(chosen)}]`)?.focus()
   }
+
+  /** Esc 先關清單，再按一次才離開設定。 */
+  function closeList(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !listing) return
+    event.preventDefault()
+    listing = false
+    opener.focus()
+  }
 </script>
 
-{#snippet tab(name: string, label: string, plugin?: { lamp: LampView['state'] | null; note: string })}
+<svelte:window
+  onkeydowncapture={closeList}
+  onpointerdown={({ target }) => {
+    if (listing && !(target as Element).closest('[data-pages]')) listing = false
+  }}
+/>
+
+{#snippet tab(name: string, icon: SettingIcon, label: string, lamp?: LampView['state'])}
   <button
     type="button"
     role="tab"
-    aria-label={plugin && label}
-    aria-describedby={plugin?.note ? `${name}-abilities` : undefined}
     data-page={name}
     aria-selected={name === page}
     tabindex={name === page ? 0 : -1}
-    onclick={() => (chosen = name)}
-    {@attach name === page && center}
+    onclick={() => choose(name)}
+    {@attach name === page && show}
   >
-    {#if plugin}
-      <!-- 沒有燈號時留下位置，名稱才會對齊 -->
-      <span class="lamp">{#if plugin.lamp}<LampDot state={plugin.lamp} />{/if}</span>
-      <span>{label}{#if plugin.note}<small id="{name}-abilities">{plugin.note}</small>{/if}</span>
-    {:else}{label}{/if}
+    <span class="icon"><Icon name={icon} />{#if lamp}<span class="lamp"><LampDot state={lamp} /></span>{/if}</span>
+    <span class="name">{label}</span>
   </button>
 {/snippet}
 
 <div class="settings">
-  <nav>
-    <button type="button" class="back" onclick={onback}>← {t('back')}</button>
+  <div class="bar">
+    <button type="button" onclick={onback}><span class="icon"><Icon name="arrow-left" /></span>{t('back')}</button>
+    <button type="button" data-pages aria-expanded={listing} bind:this={opener} onclick={toggleList}>
+      <span class="icon"><Icon name="menu" /></span>{t('pages')}
+    </button>
+  </div>
+  <nav class={{ listing }} data-pages data-scroll data-fades bind:this={nav} onscroll={(event) => fadeEdges(event.currentTarget)} {@attach fades}>
+    <button type="button" class="back" onclick={onback}><span class="icon"><Icon name="arrow-left" /></span><span>{t('back')}</span></button>
     <div class="tabs" role="tablist" aria-orientation="vertical" tabindex="-1" {onkeydown}>
-      {#each ABOVE as name (name)}{@render tab(name, t(name))}{/each}
+      {#each ABOVE as name (name)}{@render tab(name, PAGES[name].icon, t(name))}{/each}
       {#each sections as { heading, plugins } (heading)}
         <span class="heading" role="presentation">{t('plugins')} · {heading}</span>
         {#each plugins as plugin (plugin.id)}
-          {@render tab(pageOf(plugin.id), panel.say(plugin.name), { lamp: lampOf(plugin), note: abilitiesOf(plugin) })}
+          {@render tab(pageOf(plugin.id), hasDevice(plugin) ? 'speaker' : 'puzzle-outline', panel.say(plugin.name), lampOf(plugin))}
         {/each}
       {/each}
-      {@render tab(ADD, `＋ ${t('addPluginPage')}`)}
-      <span class="line" role="presentation"></span>
-      {#each BELOW as name (name)}{@render tab(name, t(name))}{/each}
+      {@render tab(ADD, 'plus', t('addPluginPage'))}
+      <span class="space" role="presentation"></span>
+      {#each BELOW as name (name)}{@render tab(name, PAGES[name].icon, t(name))}{/each}
     </div>
   </nav>
   {#key page}
     <div class="pane scroll" role="tabpanel" aria-label={title}>
       <div class="content">
         <h2>{title}</h2>
+        {#if about}<p>{about}</p>{/if}
         {#if plugin}
           <PluginPage {panel} {plugin} />
         {:else if Current}
-          <Current {panel} {scenery} {ontour} />
+          <Current {panel} {scenery} {faderHeight} {ontour} />
         {:else}
           <AddPlugin {panel} onadded={(id) => (chosen = pageOf(id))} />
         {/if}
@@ -129,191 +192,206 @@
 
 <style>
   .settings {
+    position: relative;
     display: grid;
     flex: 1;
-    grid-template-columns: 168px minmax(0, 1fr);
+    grid-template-columns: 208px minmax(0, 1fr);
     min-height: 0;
+    background: var(--set-page);
+    line-height: 20px;
   }
 
-  nav,
-  .tabs {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+  .icon {
+    position: relative;
+    display: block;
+    flex: none;
+    width: var(--set-icon);
+    height: var(--set-icon);
+  }
+
+  .lamp {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    border-radius: 50%;
+    background: #1a202d;
+    box-shadow: 0 0 0 2px #1a202d;
   }
 
   nav {
-    padding: 14px 10px;
-    border-right: 1px solid var(--line);
-    overflow: auto;
-    scrollbar-width: none;
+    --scrollbar: 0.4;
+
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    padding: 12px 8px;
+    border-right: 1px solid var(--set-line);
+    overflow: hidden auto;
+
+    &:global([data-more-above]) {
+      --fade-top: 36px;
+    }
+
+    &:global([data-more-below]) {
+      --fade-bottom: 36px;
+    }
+
+    &::-webkit-scrollbar {
+      width: 8px;
+    }
 
     button {
+      position: relative;
+      display: grid;
+      flex: none;
+      grid-template-columns: var(--set-icon) minmax(0, 1fr);
+      align-items: center;
+      gap: 12px;
       min-height: 36px;
-      padding: 6px 12px;
+      padding: 4px 12px;
       border: 0;
       background: none;
       color: var(--dim);
       text-align: left;
-      white-space: nowrap;
-
-      &[role='tab'] {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-      }
-
-      small {
-        display: block;
-        color: var(--dim);
-        font-size: 11px;
-        line-height: 1.3;
-      }
 
       &:hover {
+        background: var(--set-card);
         color: var(--text);
+      }
+
+      &:focus-visible {
+        outline-offset: -2px;
       }
 
       &[aria-selected='true'] {
-        background: var(--raise);
-        box-shadow: inset 3px 0 var(--live);
+        background: var(--set-line);
         color: var(--text);
-      }
-    }
 
-    .back {
-      margin-bottom: 10px;
-      color: var(--text);
+        &::before {
+          content: '';
+          position: absolute;
+          top: 10px;
+          left: 0;
+          width: 3px;
+          height: 16px;
+          border-radius: 2px;
+          background: var(--live);
+        }
+      }
     }
   }
 
-  .lamp {
-    flex: none;
-    width: 9px;
+  .tabs {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .heading {
-    padding: 14px 12px 4px;
+    padding: 12px 12px 4px;
     color: var(--dim);
     font-size: 12px;
+    line-height: 18px;
   }
 
-  .line {
-    margin: 8px 4px;
-    border-top: 1px solid var(--line);
+  /* 「AI 工具」與「關於」固定在最下面 */
+  .space {
+    flex: 1 0 12px;
+  }
+
+  .bar {
+    display: none;
   }
 
   .pane {
     container: pane / inline-size;
     min-width: 0;
-    padding: 20px 28px 28px;
-    background: var(--panel);
+    padding: 24px 24px 32px;
     overflow: hidden auto;
+    scrollbar-gutter: stable both-edges;
   }
 
   .content {
-    max-width: 560px;
-
-    &:has(:global([data-wide])) {
-      max-width: 720px;
-    }
-
-    :global(h3) {
-      margin: 24px 0 8px;
-      color: var(--dim);
-      font-size: 13px;
-      font-weight: 600;
-    }
-
-    :global(.note) {
-      display: block;
-      margin-top: 8px;
-      color: var(--dim);
-      font-size: 12px;
-    }
-
-    :global(h2 + *) {
-      margin-top: 0;
-    }
-
-    :global(.segmented) {
-      display: flex;
-      width: max-content;
-      max-width: 100%;
-    }
-
-    :global(.segmented button) {
-      min-width: 0;
-      padding: 3px 8px;
-      white-space: normal;
-    }
+    max-width: 800px;
+    margin-inline: auto;
   }
 
   h2 {
-    margin: 0 0 12px;
-    font-size: 18px;
+    margin: 0 0 20px;
+    font-size: 28px;
+    font-weight: 600;
+    line-height: 36px;
+
+    &:has(+ p) {
+      margin-bottom: 4px;
+    }
   }
 
-  @container panel (max-width: 640px) {
+  p {
+    margin: 0 0 20px;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  @container panel (max-width: 735px) {
     .settings {
       grid-template-rows: auto minmax(0, 1fr);
       grid-template-columns: minmax(0, 1fr);
     }
 
-    nav,
-    .tabs {
-      flex-direction: row;
+    .bar {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 16px;
+      border-bottom: 1px solid var(--set-line);
+
+      button {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 32px;
+        margin-inline: -8px;
+        padding: 4px 8px;
+        border: 0;
+        background: none;
+      }
     }
 
     nav {
-      justify-content: safe center;
-      padding: 8px;
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
+      display: none;
 
-      button {
-        flex: none;
-
-        &[aria-selected='true'] {
-          box-shadow: inset 0 -3px var(--live);
-        }
-
-        /* 排成一列時放不下，插件的頁面上仍然看得到 */
-        small {
-          display: none;
-        }
-      }
-
-      .lamp:empty {
-        display: none;
+      &.listing {
+        position: absolute;
+        top: 48px;
+        right: 8px;
+        z-index: 8;
+        display: flex;
+        width: 240px;
+        max-width: calc(100% - 16px);
+        max-height: calc(100% - 56px);
+        border: 1px solid var(--popup-line);
+        border-radius: 8px;
+        background: var(--popup);
+        box-shadow: var(--popup-shadow);
       }
 
       .back {
-        margin: 0;
+        display: none;
       }
     }
 
-    /* 縮小的話，捲到最後會少了右側的留白 */
-    .tabs {
-      flex: none;
-    }
-
-    .heading {
-      flex: none;
-      align-self: center;
-      padding: 0 4px 0 12px;
-    }
-
-    .line {
-      display: none;
-    }
-
     .pane {
-      padding: 16px 16px 28px;
-    }
-
-    .content {
-      max-width: none;
+      padding: 20px 16px 28px;
+      scrollbar-gutter: auto;
     }
   }
 </style>

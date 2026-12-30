@@ -4,11 +4,11 @@ import { arranged, card, expect, overview, test, type PanelPage } from './fixtur
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
-const output = (page: Page) => page.locator('[role=tab][data-output=phone]')
+const output = (page: Page) => page.locator('.list [data-output=phone] .name')
 
 const DRAGS: [name: string, target: (page: Page) => ReturnType<Page['locator']>, clicked: (panel: PanelPage) => Promise<boolean>][] = [
   ['群組標題', (page) => card(page, 'phone').getByRole('heading'), async (panel) => (await panel.core()).groups.phone.folded],
-  ['輸出', output, async ({ page }) => (await output(page).getAttribute('aria-selected')) === 'true'],
+  ['輸出', output, async ({ page }) => (await output(page).getAttribute('aria-pressed')) === 'true'],
   ['按鈕', (page) => page.locator('[data-pad=micall]'), async (panel) => (await panel.inspector().count()) > 0],
 ]
 

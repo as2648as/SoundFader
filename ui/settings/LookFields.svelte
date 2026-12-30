@@ -1,30 +1,33 @@
 <!-- 疊在底色上的圖怎麼調整；每種來源都用同一組 -->
 <script lang="ts">
-  import RangeField from '../components/base/RangeField.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import type { Look } from '../state/api.ts'
+  import NumberBox from './parts/NumberBox.svelte'
+  import Row from './parts/Row.svelte'
 
   interface Props {
     look: Look
     /** 其他的由 Windows 決定，不能調整。 */
     dimOnly?: boolean
+    /** 顯示在壓暗的說明。 */
+    note?: string
+    disabled?: boolean
     onchange: (change: Partial<Look>) => void
   }
 
-  let { look, dimOnly = false, onchange }: Props = $props()
+  let { look, dimOnly = false, note, disabled, onchange }: Props = $props()
 </script>
 
 {#if !dimOnly}
-  <RangeField label={t('blur')} min={0} max={100} value={Math.round(look.blur)} onchange={(blur) => onchange({ blur })} />
+  <Row title={t('blur')} {disabled}>
+    <NumberBox label={t('blur')} min={0} max={100} live value={Math.round(look.blur)} onchange={(blur) => onchange({ blur })} />
+  </Row>
 {/if}
-<RangeField label={t('dim')} min={20} max={100} unit="%" value={look.dim} onchange={(dim) => onchange({ dim })} />
+<Row title={t('dim')} {note} {disabled}>
+  <NumberBox label={t('dim')} min={20} max={100} unit="%" live value={look.dim} onchange={(dim) => onchange({ dim })} />
+</Row>
 {#if !dimOnly}
-  <RangeField
-    label={t('saturation')}
-    min={0}
-    max={200}
-    unit="%"
-    value={look.saturation}
-    onchange={(saturation) => onchange({ saturation })}
-  />
+  <Row title={t('saturation')} {disabled}>
+    <NumberBox label={t('saturation')} min={0} max={200} unit="%" live value={look.saturation} onchange={(saturation) => onchange({ saturation })} />
+  </Row>
 {/if}
