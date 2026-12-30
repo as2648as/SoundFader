@@ -310,6 +310,8 @@ pub struct Api {
     updates: Updates,
     last_number: u64,
     outputs: Vec<Output>,
+    /// 稍後才有結果的回覆；排在變更通知之後
+    answers: Vec<Output>,
 }
 
 /// 正在處理的要求。
@@ -389,6 +391,7 @@ impl Api {
             settings_changed: false,
             updates: Updates::new(files.settings.updates),
             outputs: Vec::new(),
+            answers: Vec::new(),
         }
     }
 
@@ -588,7 +591,7 @@ impl Api {
 
     fn reply_later(&mut self, ticket: u64, result: Result<Json, ApiError>) {
         if let Some(ticket) = self.tickets.remove(&ticket) {
-            self.outputs.push(Output::Reply {
+            self.answers.push(Output::Reply {
                 connection: ticket.connection,
                 id: ticket.request,
                 result,
@@ -723,6 +726,12 @@ impl Api {
     /// 結束程式前解除獨奏與「按住」。主程式要等插件確認或逾時才關閉插件。
     pub fn shutdown(&mut self, time: Time) -> Vec<Output> {
         self.state.core.release_temporary(None);
+        self.flush(time)
+    }
+
+    /// 等不到插件確認就要結束程式：沒有送到的調整退回，下次開啟時總推桿才不會停在新的值。
+    pub fn abandon(&mut self, time: Time) -> Vec<Output> {
+        self.state.core.abandon();
         self.flush(time)
     }
 
@@ -1136,6 +1145,7 @@ impl Api {
         if std::mem::take(&mut self.messages.changed) {
             self.outputs.push(Output::Save(File::Messages));
         }
+        self.outputs.append(&mut self.answers);
         std::mem::take(&mut self.outputs)
     }
 

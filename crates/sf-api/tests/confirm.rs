@@ -4,7 +4,8 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{ConnectionId, ErrorCode};
+use sf_api::{ConnectionId, ErrorCode, Output, PluginRequest, Request};
+use sf_core::PluginEvent;
 use sf_protocol::Connection;
 use support::{core, *};
 
@@ -224,7 +225,7 @@ fn 套用場景時程式沒有開啟_不算沒有生效() {
         .catalog
         .faders
         .retain(|fader| fader.id != "browser");
-    rig.event(APPS, sf_core::PluginEvent::Changed);
+    rig.event(APPS, PluginEvent::Changed);
     let ops = json!([{ "method": "scene.apply", "params": { "id": scene } }]);
     assert_eq!(apply(&mut rig, ai, ops).unwrap()["status"], "applied");
 }
@@ -296,4 +297,51 @@ fn 視窗的調整與整批_不等插件就回覆() {
     assert_eq!(set["db"], -20.0);
     let ops = json!({ "ops": [level(&music, -30.0)] });
     assert_eq!(rig.run("changes.apply", ops)["status"], "applied");
+}
+
+#[test]
+fn 訂閱狀態的外部連線調整_先收到變更再收到結果() {
+    let (mut rig, music, _, ai) = panel();
+    rig.call(ai, "state.subscribe", json!({})).unwrap();
+    let request = Request {
+        id: 99,
+        method: "changes.apply".to_owned(),
+        params: Some(json!({ "ops": [level(&music, -20.0)] })),
+    };
+    let set = rig.api.handle(ai, request, rig.time);
+    let batch = set.iter().find_map(|output| match output {
+        Output::Plugin {
+            request: PluginRequest::Set { batch, .. },
+            ..
+        } => Some(*batch),
+        _ => None,
+    });
+    let failed = PluginEvent::SetDone {
+        batch: batch.unwrap(),
+        result: Err(None),
+    };
+    let outputs = rig.api.plugin(MIXER, failed, rig.time);
+    let at = |wanted: fn(&Output) -> bool| outputs.iter().position(wanted).unwrap();
+    let changed = at(|output| matches!(output, Output::Notify { .. }));
+    let reply = at(|output| matches!(output, Output::Reply { id: 99, .. }));
+    assert!(changed < reply, "{outputs:?}");
+}
+
+#[test]
+fn 等不到插件確認就結束程式_重新開啟後總推桿與推桿維持原本的音量() {
+    let (mut rig, music, _, _) = panel();
+    let main = rig.group("main");
+    rig.pause(MIXER);
+    rig.run("fader.set", json!({ "id": main, "db": -20 }));
+    let outputs = rig.api.shutdown(rig.time);
+    rig.perform(outputs);
+    let outputs = rig.api.abandon(rig.time);
+    rig.perform(outputs);
+
+    let mut rig = rig.reopen();
+    rig.software.get_mut(MIXER).unwrap().paused = false;
+    rig.start(MIXER);
+    let state = rig.state();
+    assert_eq!(state["faders"][&main]["db"], 0.0);
+    assert_eq!(state["faders"][&music]["db"], -6.0);
 }

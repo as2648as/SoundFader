@@ -103,7 +103,7 @@ impl Api {
                 if !is_done {
                     params["failed"] = json!(failed);
                 }
-                self.outputs.push(Output::Notify {
+                self.answers.push(Output::Notify {
                     connection,
                     method: "proposal.decided",
                     params,

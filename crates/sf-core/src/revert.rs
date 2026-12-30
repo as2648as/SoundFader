@@ -208,6 +208,15 @@ impl Core {
         changed.into_iter().collect()
     }
 
+    /// 不再等插件確認，沒有送到的調整全部退回。
+    pub fn abandon(&mut self) {
+        let mut waiting: Vec<String> = self.plugins.keys().cloned().collect();
+        waiting.retain(|name| !self.is_settled(name));
+        for name in waiting {
+            self.withdraw_unconfirmed(&name);
+        }
+    }
+
     /// 還沒確認就中斷：直接調整的部分退回原本的樣子，不會一直顯示沒有送到的設定，恢復後也不會補送。
     ///
     /// 獨奏與按鈕疊加在推桿上的留著，恢復連線後依還原紀錄處理。

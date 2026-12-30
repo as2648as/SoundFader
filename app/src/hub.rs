@@ -452,6 +452,9 @@ impl Worker {
             }
             self.finish_stopping();
         }
+        // 插件馬上就要停止，不會再送出要求
+        let outputs = self.api.abandon(self.time());
+        self.perform(outputs);
         self.save_all();
         // 可能只是剛好被別的程式占用，再等一下才放棄
         let limit = Instant::now() + SETTLE_LIMIT;
