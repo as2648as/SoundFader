@@ -10,15 +10,12 @@
     "aiMark": "flash",
     "updateMode": "auto",
     "betaUpdates": true,
-    "layout": "soundfader.layouts/fill",
+    "layout": "soundfader.layouts/flow",
     "layoutOptions": {
-      "soundfader.layouts/fill": {
+      "soundfader.layouts/flow": {
         "verticalHeight": 300
       }
     },
-    "pinnedLayouts": [
-      "soundfader.layouts/fill"
-    ],
     "widgets": {
       "soundfader.mixer/summary": false
     },

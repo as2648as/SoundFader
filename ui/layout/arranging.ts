@@ -49,8 +49,8 @@ export function nearest({ min, max, step = 1 }: { min: number; max: number; step
 }
 
 /** 依其他選項目前的值，要列出來的選項。 */
-export const shownOptions = <One extends Pick<Option, 'when'>>(options: readonly One[] = [], values: Readonly<Record<string, unknown>>): One[] =>
-  options.filter(({ when = {} }) => Object.entries(when).every(([id, value]) => values[id] === value))
+export const shownOptions = <One extends Pick<Option, 'when' | 'hidden'>>(options: readonly One[] = [], values: Readonly<Record<string, unknown>>): One[] =>
+  options.filter(({ when = {}, hidden }) => !hidden && Object.entries(when).every(([id, value]) => values[id] === value))
 
 /** 這個範圍現在可以執行的動作；有些只在編輯版面時列出來。 */
 export const shownActions = ({ actions = [] }: Pick<Layout, 'actions'>, scope: ActionItem['scope'], editing: boolean): ActionItem[] =>
@@ -131,15 +131,13 @@ export function prepare(
     ...group,
     shown: picked[group.id] ?? defaultShown(group),
     forms: formsOf(contents.get(group.id)!),
-    ...(group.folded
-      ? { openForms: formsOf(contentOf(group.id, undefined, !group.foldable)) }
-      : { foldedForms: formsOf(contentOf(group.id, undefined, true)) }),
+    ...(group.folded && { openForms: formsOf(contentOf(group.id, undefined, !group.foldable)) }),
   }))
   return { input: { ...rest, groups: complete }, picked, problems, contents }
 }
 
 /** 結果哪裡不正確；null 是可以使用。 */
-export function problemOf({ area, groups, pads: needed }: Input, { height, boxes, copies = {}, sections = [], locked, note, pads }: Result): string | null {
+export function problemOf({ area, groups, pads: needed }: Input, { height, boxes, sections = [], locked, note, pads }: Result): string | null {
   if (locked !== undefined && !locked?.en) return 'locked 要寫原因，至少要有英文 (en)'
   if (!Number.isFinite(height) || height < 0) return `整體高度是 ${height}`
   if (Object.keys(boxes).length !== groups.length) return '群組的數量不對'
@@ -161,11 +159,6 @@ export function problemOf({ area, groups, pads: needed }: Input, { height, boxes
   }
   for (const { id, forms } of groups) {
     const problem = Object.hasOwn(boxes, id) ? place(id, boxes[id], forms) : `少了 ${id}`
-    if (problem !== null) return problem
-  }
-  for (const [id, box] of Object.entries(copies)) {
-    const forms = groups.find((group) => group.id === id)?.foldedForms
-    const problem = forms ? place(`${id} 的副本`, box, forms) : `copies 只能列展開的群組，不能有 ${id}`
     if (problem !== null) return problem
   }
   return (
@@ -249,14 +242,8 @@ export function runArrange(plugin: LayoutPlugin, input: Input): Result {
  */
 export function settle(plugin: LayoutPlugin, measured: Input, first: Result): Result {
   const result = runArrange(plugin, measured)
-  if (Object.keys(result.copies ?? {}).sort().join() !== Object.keys(first.copies ?? {}).sort().join()) throw new Error('量出高度後，copies 不是同一批群組')
-  const keep = (boxes: Result['boxes'], before: Result['boxes']) =>
-    Object.fromEntries(Object.entries(boxes).map(([id, box]) => [id, { ...box, width: before[id].width, form: before[id].form }]))
-  const settled = {
-    ...result,
-    boxes: keep(result.boxes, first.boxes),
-    ...(result.copies && { copies: keep(result.copies, first.copies!) }),
-  }
+  const boxes = Object.fromEntries(Object.entries(result.boxes).map(([id, box]) => [id, { ...box, width: first.boxes[id].width, form: first.boxes[id].form }]))
+  const settled = { ...result, boxes }
   const problem = problemOf(measured, settled)
   if (problem !== null) throw new Error(problem)
   return settled

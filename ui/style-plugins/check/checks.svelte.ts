@@ -8,6 +8,8 @@ import type { ChannelView } from '../../state/view.ts'
 import type { FaderStyleProps, Option, OptionValue, Place, ReadyStyle } from '../api.ts'
 import type { Scene } from './page.ts'
 
+/** 和 Stage.svelte 的 --title-column 相同。 */
+const TITLE_WIDTH = 70
 const USUAL_DB = -20
 const OVERLOAD_DB = 3
 const FRAME_MS = 33
@@ -159,7 +161,7 @@ export class StyleChecks {
   }
 
   #sizeOf = (style: ReadyStyle, channel: ChannelView, horizontal: boolean, place: Place) =>
-    place === 'compact' ? styleWith(style, 'compact').compact.size : styleWith(style, 'full').full.size(shapeOf(channel, { horizontal, place, fixed: null }))
+    place === 'compact' ? styleWith(style, 'compact').compact.size : styleWith(style, 'full').full.size(shapeOf(channel, { horizontal, place, fixed: null, titleWidth: horizontal ? TITLE_WIDTH : 0, soloSpace: true }))
 
   #body = (name: string) =>
     document.querySelector<HTMLElement>(`[data-scene="${CSS.escape(`${this.#round} ${name}`)}"] .body`)!

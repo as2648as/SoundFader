@@ -1,6 +1,6 @@
 <!-- 清單的邊線，拖曳或用方向鍵調整寬度 -->
 <script lang="ts">
-  import { LIST_WIDTH, stepListWidth } from './outputs.ts'
+  import { LIST_WIDTH, stepListWidth } from './list-width.ts'
 
   interface Props {
     label: string

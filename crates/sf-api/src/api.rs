@@ -15,7 +15,7 @@ use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
 use crate::remembered::{BackgroundImage, Remembered};
-use crate::settings::{AccessLevel, Place, Settings, convert_background, upgrade};
+use crate::settings::{AccessLevel, Place, Settings, convert_background, convert_layouts, upgrade};
 use crate::undo::UndoRecord;
 use crate::update::{UpdateAction, UpdateRecord};
 use crate::view::{Inputs, Snapshot};
@@ -225,6 +225,9 @@ pub struct SettingsFile {
     pub learned: BTreeMap<String, BTreeMap<String, String>>,
     pub access: BTreeMap<String, AccessLevel>,
     pub updates: Option<UpdateRecord>,
+    /// 剛由收合側欄轉換而來，清單還沒顯示原本展開的輸出，見 [`show_opened`](crate::show_opened)
+    #[serde(skip)]
+    pub was_side: bool,
 }
 
 impl SettingsFile {
@@ -238,10 +241,9 @@ impl SettingsFile {
         if version > Self::VERSION.into() {
             return None;
         }
-        if version < Self::VERSION.into() {
-            upgrade(&mut file);
-        }
-        serde_json::from_value(file).ok()
+        let was_side = version < Self::VERSION.into() && upgrade(&mut file);
+        let file: Self = serde_json::from_value(file).ok()?;
+        Some(Self { was_side, ..file })
     }
 
     /// 由舊版的格式轉換而來，還沒存成目前的格式。
@@ -389,11 +391,12 @@ enum Answer {
 
 impl Api {
     pub fn new(mut files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
-        // 更新前還沒決定的改動，仍要能復原背景
+        // 更新前還沒決定的改動，仍要能復原背景與排法
         for undo in &mut files.session.undo {
             for side in [&mut undo.settings.before, &mut undo.settings.after] {
                 if let Json::Object(settings) = side {
                     convert_background(settings);
+                    convert_layouts(settings, false);
                 }
             }
         }
@@ -484,6 +487,7 @@ impl Api {
             learned: self.learned.clone(),
             access: self.access.clone(),
             updates: self.updates.record(),
+            was_side: false,
         }
     }
 

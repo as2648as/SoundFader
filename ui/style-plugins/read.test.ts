@@ -16,7 +16,7 @@ test('兩個插件有相同的樣式代號_識別碼不同，各自使用自己�
   const [a] = readStyles('com.example.a', { default: [wide(81)] })
   const [b] = readStyles('com.example.b', { default: [wide(82)] })
   expect([a.id, b.id]).toEqual(['com.example.a/bar', 'com.example.b/bar'])
-  const shape = { master: false, horizontal: false, place: 'group', iconOnly: false, fixed: null } as const
+  const shape = { master: false, horizontal: false, place: 'group', iconOnly: false, fixed: null, titleWidth: 0, soloSpace: true } as const
   expect([a, b].map((one) => one.full!.size(shape).natural[0])).toEqual([81, 82])
 })
 

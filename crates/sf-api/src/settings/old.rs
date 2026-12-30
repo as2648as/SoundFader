@@ -5,16 +5,24 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value as Json, json};
-use sf_core::is_item_id;
+use sf_core::{Layout, is_item_id};
 
-use super::{FILL_LAYOUT, INSIDE_STYLE, SINGLE_LAYOUT, SUMMARY_WIDGET};
+use super::{INSIDE_STYLE, LIST_LAYOUT, SUMMARY_WIDGET};
 
 type Fields = Map<String, Json>;
 
+const SINGLE_LAYOUT: &str = "soundfader.layouts/single";
+const FILL_LAYOUT: &str = "soundfader.layouts/fill";
 const PACK_LAYOUT: &str = "soundfader.layouts/pack";
 const SIDE_LAYOUT: &str = "soundfader.layouts/side";
 /// 合併到 [`SIDE_LAYOUT`] 的排法
 const OLD_SIDE_LAYOUT: &str = "soundfader.layouts/rail";
+/// 換成清單、分頁與依序排列的排法，依以前畫面上的順序。自由網格只改名稱，代號與內容不變
+const REPLACED_LAYOUTS: [&str; 4] = [SINGLE_LAYOUT, PACK_LAYOUT, FILL_LAYOUT, SIDE_LAYOUT];
+const TABS_LAYOUT: &str = "soundfader.layouts/tabs";
+const FLOW_LAYOUT: &str = "soundfader.layouts/flow";
+/// 收合側欄的寬度；清單預設較窄
+const SIDE_WIDTH: u32 = 250;
 /// 舊存檔的總覽可以選的排法，共用方向、對齊與推桿高度；最後一種不使用推桿高度
 const OVERVIEW_LAYOUTS: [&str; 4] = [
     FILL_LAYOUT,
@@ -32,8 +40,8 @@ const BARS: [&str; 3] = [
 
 const KNOB_STYLE: &str = "soundfader.styles/knob";
 
-/// 整份檔案由第 1 版轉成目前的版本。
-pub(crate) fn upgrade(file: &mut Json) {
+/// 整份檔案由第 1 版轉成目前的版本。傳回以前是不是用收合側欄，這時清單要顯示原本展開的輸出，見 [`show_opened`]。
+pub(crate) fn upgrade(file: &mut Json) -> bool {
     convert_remembered(file);
     convert_updates(file);
     if let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) {
@@ -42,7 +50,11 @@ pub(crate) fn upgrade(file: &mut Json) {
         convert_view(settings);
         convert_style(settings);
         convert_summaries(settings);
+        let was_side = settings.get("layout").is_some_and(|id| id == SIDE_LAYOUT);
+        convert_layouts(settings, true);
+        return was_side;
     }
+    false
 }
 
 /// 更新方式以前存在更新紀錄裡；紀錄則是每種結果各記一個版本，最近找到的是提示過的那一版。
@@ -212,6 +224,127 @@ fn convert_view(settings: &mut Fields) {
         SINGLE_LAYOUT.clone_into(&mut chosen);
     }
     settings.insert("layout".to_owned(), chosen.into());
+}
+
+/// 四種舊的排法換成清單、分頁與依序排列。
+///
+/// 兩種變成同一種時只留一份選項：用目前正在用的，其次是釘選的，再來依以前畫面上的順序。
+/// 沒有存過選項的不算用過。`is_whole` 是整份設定；復原紀錄只有當時改變的部分，不補上沒有寫的內容。
+pub(crate) fn convert_layouts(settings: &mut Fields, is_whole: bool) {
+    let chosen = settings.get("layout").and_then(Json::as_str);
+    let chosen = chosen.unwrap_or_default().to_owned();
+    let pinned = settings.remove("pinnedLayouts").unwrap_or_default();
+    let is_pinned = |id: &str| {
+        let mut pinned = pinned.as_array().into_iter().flatten();
+        pinned.any(|other| other == id)
+    };
+    let mut old = REPLACED_LAYOUTS;
+    // 排序是穩定的，同樣優先的維持原本的順序
+    old.sort_by_key(|id| (*id != chosen, !is_pinned(id)));
+    for id in old {
+        let is_chosen = id == chosen;
+        let saved = settings
+            .get_mut("layoutOptions")
+            .and_then(Json::as_object_mut)
+            .and_then(|all| all.remove(id));
+        if saved.is_none() && !is_chosen {
+            continue;
+        }
+        let saved = saved.unwrap_or_else(|| json!({}));
+        let Json::Object(options) = &saved else {
+            continue;
+        };
+        let (new, options) = replaced(id, options, is_whole);
+        if is_chosen {
+            settings.insert("layout".to_owned(), new.into());
+        }
+        if (is_whole || !options.is_empty())
+            && let Some(all) = object(settings, "layoutOptions")
+        {
+            all.entry(new).or_insert(options.into());
+        }
+    }
+}
+
+/// 一種舊的排法換成哪一種，以及它的選項。
+fn replaced(old: &str, saved: &Fields, is_whole: bool) -> (&'static str, Fields) {
+    let position = saved.get("outputs").and_then(Json::as_str);
+    // 沒有寫的用舊排法的預設值；和新排法相同的不必寫
+    let (new, usual) = match old {
+        SINGLE_LAYOUT if position == Some("top") => (TABS_LAYOUT, json!({})),
+        SINGLE_LAYOUT if position == Some("right") => (LIST_LAYOUT, json!({ "side": "right" })),
+        SINGLE_LAYOUT => (LIST_LAYOUT, json!({})),
+        SIDE_LAYOUT => (
+            LIST_LAYOUT,
+            json!({ "direction": "horizontal", "listWidth": SIDE_WIDTH }),
+        ),
+        // 以前的「自動」固定排成一欄
+        PACK_LAYOUT => (FLOW_LAYOUT, json!({ "columns": "1" })),
+        _ => (FLOW_LAYOUT, json!({})),
+    };
+    let kept: &[&str] = match (old, new) {
+        (SINGLE_LAYOUT, LIST_LAYOUT) => &["direction", "faderAlign", "listWidth"],
+        (SINGLE_LAYOUT, _) => &["direction", "faderAlign"],
+        (SIDE_LAYOUT, _) => &[
+            "direction",
+            "faderAlign",
+            "verticalHeight",
+            "horizontalHeight",
+            "side",
+        ],
+        (PACK_LAYOUT, _) => &[
+            "direction",
+            "faderAlign",
+            "verticalHeight",
+            "horizontalHeight",
+            "columns",
+        ],
+        _ => &[
+            "direction",
+            "faderAlign",
+            "verticalHeight",
+            "horizontalHeight",
+        ],
+    };
+    let mut options = match usual {
+        // 位置是由舊的選項換來的，不是補上的
+        Json::Object(usual) if is_whole || old == SINGLE_LAYOUT => usual,
+        _ => Fields::new(),
+    };
+    for name in kept {
+        if let Some(value) = saved.get(*name)
+            && !(old == PACK_LAYOUT && *name == "columns" && value == "auto")
+        {
+            options.insert((*name).to_owned(), value.clone());
+        }
+    }
+    (new, options)
+}
+
+/// 以前用收合側欄時，讓清單同時顯示原本展開的輸出；全部收合時不寫，顯示目前選到的。
+///
+/// 只在 [`SettingsFile::was_side`] 是 true 時執行一次，結果要和轉換後的設定一起存檔。
+///
+/// [`SettingsFile::was_side`]: crate::SettingsFile::was_side
+pub fn show_opened(layout: &mut Layout) {
+    let is_opened = |id: &&String| {
+        let group = layout.groups.get(*id);
+        let has_sources = || {
+            let mut faders = layout.faders.values();
+            faders.any(|it| it.group == **id && it.listed && !it.is_master())
+        };
+        group.is_some_and(|it| it.listed && !it.folded && it.shown != Some(false)) && has_sources()
+    };
+    let open: Vec<_> = layout
+        .group_order
+        .iter()
+        .filter(is_opened)
+        .cloned()
+        .collect();
+    if !open.is_empty() {
+        let shown = json!({ "version": 1, "open": open, "folded": [] });
+        layout.layout_shared.insert(LIST_LAYOUT.to_owned(), shown);
+    }
 }
 
 /// 舊存檔沒有寫，或不能當成選項的內容，就用排法的預設值。

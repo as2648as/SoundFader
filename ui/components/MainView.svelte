@@ -6,7 +6,6 @@
   import EditPanel from './edit/EditPanel.svelte'
   import Overview from './Overview.svelte'
   import { fadeEdges } from './panel-layout.ts'
-  import { watchPanning } from './panning.ts'
   import { menuFromEvent, ViewEvents, type Popups } from './view/events.svelte.ts'
   import PadsPart from './view/parts/PadsPart.svelte'
   import ViewStage from './view/ViewStage.svelte'
@@ -50,7 +49,7 @@
       {#if layout.pads !== 'own'}<div class="pads">{@render pads()}</div>{/if}
     {/if}
   {:else}
-    <main class="scroll" {@attach watchPanning}>
+    <main class="scroll">
       <div class="frame">
         <!-- 右鍵只是名稱選單的捷徑，鍵盤可以從名稱開啟同一個選單 -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -66,7 +65,7 @@
               <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
             </div>
           {:else if !panel.stylePending && !panel.layoutPending}
-            <Overview {panel} {layout} events={events.channels} onmenu={popups.openChannelMenu} onproblem={onlayoutproblem} {pads} />
+            <Overview {panel} {layout} options={panel.layoutOptions} groups={panel.groups} events={events.channels} onmenu={popups.openChannelMenu} onproblem={onlayoutproblem} {pads} />
           {/if}
         </div>
       </div>

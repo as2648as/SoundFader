@@ -64,7 +64,8 @@ const isMasterOnly = ({ folded, faders, shown }: Pick<Group, 'folded' | 'faders'
 const PADS = { width: 300, height: 120 }
 
 /** 大小依直條的樣式計算；推桿換成別的樣式時只有數字不同。 */
-const stripSize = (master: boolean, iconOnly: boolean): StripSize => (situation) => barSize({ ...situation, master, iconOnly })
+const stripSize = (master: boolean, iconOnly: boolean): StripSize => (situation) =>
+  barSize({ ...situation, master, iconOnly, titleWidth: situation.horizontal ? 70 : 0, soloSpace: true })
 
 /** 和主程式一樣，先讓排法挑選推桿，再依挑選的填上大小；挑選不正確時用預設的，由另一項檢查列出原因。 */
 export function sized(plugin: LayoutPlugin, input: Unsized): Input {
@@ -77,6 +78,7 @@ export function sized(plugin: LayoutPlugin, input: Unsized): Input {
     return {
       strips: shown.map((fader) => sizes.get(fader)!),
       masterOnly: isMasterOnly({ faders, folded, shown }),
+      titleWidth: 140,
       fixed,
     }
   }).input
@@ -151,7 +153,7 @@ export const measured = (input: Input): Input => ({
       const least = isScrolled ? min.height : height - (natural.height - min.height)
       return [form, { min: { ...min, height: least }, natural: { ...natural, height }, max: { ...max, height: Math.max(max.height, height) } }]
     }))
-    return { ...one, forms: taller(one.forms), ...(one.foldedForms && { foldedForms: taller(one.foldedForms) }) }
+    return { ...one, forms: taller(one.forms) }
   }),
 })
 
@@ -192,14 +194,10 @@ export function applied(plugin: LayoutPlugin, input: Input, { data = {}, shared 
 }
 
 /** 前面的群組不能排到後面的右下方；橫向每欄、每個區塊各自保留順序。 */
-function orderProblem(plugin: LayoutPlugin, { groups, options }: Input, { boxes, copies = {}, sections = [] }: Result): string | null {
+function orderProblem(plugin: LayoutPlugin, { groups, options }: Input, { boxes, sections = [] }: Result): string | null {
   const isVertical = runLook(plugin, options).look.form === 'strips'
   const sectionOf = (box: Box) => sections.findIndex((section) => isInSection(box, section))
-  // 展開的群組的副本，和折疊的群組一起比較
-  const placed = groups.flatMap(({ id, folded }) => [
-    { id, folded, box: boxes[id] },
-    ...(Object.hasOwn(copies, id) ? [{ id, folded: true, box: copies[id] }] : []),
-  ])
+  const placed = groups.map(({ id, folded }) => ({ id, folded, box: boxes[id] }))
   for (const [index, later] of placed.entries()) {
     const before = placed.slice(0, index).find(({ folded, box: a }) => {
       const b = later.box
@@ -303,8 +301,8 @@ export const CHECKS: { name: string; run: (plugin: LayoutPlugin) => string[] }[]
     name: '量到的高度和估計不同_寬度與呈現方式不變，結果仍然正確',
     run: (plugin) => {
       const shape = (input: Input) => {
-        const { boxes, copies = {} } = plugin.arrange(input)
-        return input.groups.flatMap(({ id }) => [boxes[id], ...(copies[id] ? [copies[id]] : [])].map(({ width, form }) => `${width} ${form}`)).join()
+        const { boxes } = plugin.arrange(input)
+        return input.groups.map(({ id }) => `${boxes[id].width} ${boxes[id].form}`).join()
       }
       return problems(casesFor(plugin), (input) => {
         const actual = frozen(measured(input))

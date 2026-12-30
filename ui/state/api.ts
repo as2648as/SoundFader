@@ -317,7 +317,6 @@ export interface Settings {
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
   /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
-  pinnedLayouts: string[]
   /** 狀態列的小工具要不要顯示；沒有寫的都顯示。 */
   widgets: Record<string, boolean>
   widgetOptions: Record<string, Record<string, OptionValue>>

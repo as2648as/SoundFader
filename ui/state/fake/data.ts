@@ -752,9 +752,8 @@ export const DEFAULT_SETTINGS: Settings = {
   aiMark: 'flash',
   updateMode: 'ask',
   betaUpdates: false,
-  layout: `${LAYOUTS}/single`,
+  layout: `${LAYOUTS}/list`,
   layoutOptions: {},
-  pinnedLayouts: [`${LAYOUTS}/single`, `${LAYOUTS}/fill`],
   widgets: {},
   widgetOptions: {},
   background: {
