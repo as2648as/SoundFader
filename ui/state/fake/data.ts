@@ -757,9 +757,8 @@ export const DEFAULT_SETTINGS: Settings = {
   aiMark: 'flash',
   updateMode: 'ask',
   betaUpdates: false,
-  layout: `${LAYOUTS}/single`,
+  layout: `${LAYOUTS}/list`,
   layoutOptions: {},
-  pinnedLayouts: [`${LAYOUTS}/single`, `${LAYOUTS}/fill`],
   widgets: {},
   widgetOptions: {},
   background: {
@@ -770,7 +769,6 @@ export const DEFAULT_SETTINGS: Settings = {
     place: { fit: 'fill', zoom: 100, x: 50, y: 50 },
   },
   accent: '#35e0c2',
-  title: null,
   style: `${STYLES}/inside`,
   styleOptions: {},
   soloButton: true,

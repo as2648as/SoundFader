@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value as Json, json};
+use serde_json::{Map, Value as Json, json};
 use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, Session};
 use sf_protocol::{Ability, Catalog, Configure, Label, List, Run, Set, SettingValues, Text, Watch};
 
@@ -194,6 +194,14 @@ impl PluginInfo {
         // 讀不出來的當成有，才會顯示成無法啟動
         self.provides.is_empty() || self.provides.contains(&Ability::Device)
     }
+
+    /// 內建的排法與樣式是主畫面的基底，不能停用。
+    fn is_essential(&self) -> bool {
+        let provides = |ability| self.provides.contains(&ability);
+        self.builtin
+            && !self.has_device()
+            && (provides(Ability::Layouts) || provides(Ability::Styles))
+    }
 }
 
 /// `settings.json` 的內容。讀取用 [`SettingsFile::read`]，舊版的格式才會轉換。
@@ -217,6 +225,9 @@ pub struct SettingsFile {
     pub learned: BTreeMap<String, BTreeMap<String, String>>,
     pub access: BTreeMap<String, AccessLevel>,
     pub updates: Option<UpdateRecord>,
+    /// 剛由收合側欄轉換而來，清單還沒顯示原本展開的輸出，見 [`show_opened`](crate::show_opened)
+    #[serde(skip)]
+    pub was_side: bool,
 }
 
 impl SettingsFile {
@@ -230,10 +241,9 @@ impl SettingsFile {
         if version > Self::VERSION.into() {
             return None;
         }
-        if version < Self::VERSION.into() {
-            upgrade(&mut file);
-        }
-        serde_json::from_value(file).ok()
+        let was_side = version < Self::VERSION.into() && upgrade(&mut file);
+        let file: Self = serde_json::from_value(file).ok()?;
+        Some(Self { was_side, ..file })
     }
 
     /// 由舊版的格式轉換而來，還沒存成目前的格式。
@@ -335,11 +345,33 @@ pub struct Api {
     /// `session` 是第幾次要求存檔的
     session_number: u64,
     settings_changed: bool,
+    recent: Recent,
     updates: Updates,
     last_number: u64,
     outputs: Vec<Output>,
     /// 稍後才有結果的回覆；排在變更通知之後
     answers: Vec<Output>,
+}
+
+/// 這次開啟後用過的排法與樣式，最近的在最後面。
+#[derive(Default)]
+struct Recent {
+    layouts: Vec<String>,
+    styles: Vec<String>,
+}
+
+impl Recent {
+    fn note(&mut self, settings: &Settings) {
+        for (list, now) in [
+            (&mut self.layouts, &settings.layout),
+            (&mut self.styles, &settings.style),
+        ] {
+            if list.last() != Some(now) {
+                list.retain(|id| id != now);
+                list.push(now.clone());
+            }
+        }
+    }
 }
 
 /// 正在處理的要求。
@@ -362,7 +394,10 @@ impl Api {
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
         let updates = Updates::new(files.settings.updates);
-        let enabled = files.settings.plugins;
+        let mut enabled = files.settings.plugins;
+        // 舊版可以停用
+        let essential = plugins.iter().filter(|plugin| plugin.is_essential());
+        enabled.extend(essential.map(|plugin| plugin.id.clone()));
         for plugin in &plugins {
             if plugin.has_device() && enabled.contains(&plugin.id) {
                 core.add_plugin(&plugin.id);
@@ -380,7 +415,8 @@ impl Api {
             let number = undo.id.strip_prefix('u')?;
             number.parse().ok()
         });
-        Self {
+        let placed = core.place_scenes("場景");
+        let mut api = Self {
             state: State {
                 core,
                 settings: files.settings.settings,
@@ -420,10 +456,13 @@ impl Api {
             session,
             session_number: 0,
             settings_changed: false,
+            recent: Recent::default(),
             updates,
             outputs: Vec::new(),
             answers: Vec::new(),
-        }
+        };
+        api.explain_scenes(placed, time);
+        api
     }
 
     pub fn layout(&self) -> &Layout {
@@ -442,6 +481,7 @@ impl Api {
             learned: self.learned.clone(),
             access: self.access.clone(),
             updates: self.updates.record(),
+            was_side: false,
         }
     }
 
@@ -830,6 +870,7 @@ impl Api {
             by: By {
                 actor: connection,
                 local: client == Client::Window,
+                can_hold: client == Client::Window,
             },
             client,
             level,
@@ -860,15 +901,15 @@ impl Api {
         let core = &mut self.state.core;
         let json = match operation {
             Operation::StateGet {} => {
-                self.refresh_snapshot();
-                self.snapshot.json(self.rev)?
+                self.refresh_snapshot(time);
+                self.snapshot.json(self.rev, time.ticks)?
             }
             Operation::StateSubscribe {} => {
-                self.refresh_snapshot();
+                self.refresh_snapshot(time);
                 if let Some(connection) = self.connections.get_mut(&connection) {
                     connection.subscribed = true;
                 }
-                self.snapshot.json(self.rev)?
+                self.snapshot.json(self.rev, time.ticks)?
             }
             Operation::StateUnsubscribe {} => {
                 if let Some(connection) = self.connections.get_mut(&connection) {
@@ -903,8 +944,8 @@ impl Api {
                 core.hold_fader(by, &id, held, time.ticks)?;
                 json!({})
             }
-            Operation::PadPress { id } => {
-                let pressed = core.press_pad(by, &id, time.ticks)?;
+            Operation::PadPress { id, at } => {
+                let pressed = core.press_pad(by, &id, &at, time.ticks)?;
                 self.retire_failures(&id);
                 press_result(pressed)
             }
@@ -912,18 +953,12 @@ impl Api {
                 core.release_pad(by, &id)?;
                 json!({})
             }
-            Operation::PadChoose { id, option } => {
-                let pressed = core.choose_option(by, &id, option, time.ticks)?;
-                self.retire_failures(&id);
-                press_result(pressed)
-            }
-            Operation::SwitchSet { id, on } => {
-                core.set_switch(by, &id, on)?;
+            Operation::PadClose { id } => {
+                core.close_pad(&id)?;
                 json!({})
             }
-            Operation::CommandRun { id } => press_result(core.run_command(by, &id, time.ticks)?),
-            Operation::ActionRun { action } => {
-                press_result(core.run_action(by, &action, time.ticks)?)
+            Operation::FunctionRun { function } => {
+                press_result(core.run_function(by, function, time.ticks)?)
             }
 
             Operation::MessageRead { ids } => {
@@ -993,7 +1028,10 @@ impl Api {
                 return Ok(self.ask_app(caller, AppAction::EnablePlugin(id)));
             }
             Operation::PluginDisable { id } => {
-                self.installed(&id)?;
+                if self.installed(&id)?.is_essential() {
+                    let reason = "內建的排法與樣式不能停用";
+                    return Err(ApiError::new(ErrorCode::Unsupported, reason));
+                }
                 self.turn_off(&id, time);
                 return Ok(self.ask_app(caller, AppAction::DisablePlugin(id)));
             }
@@ -1076,9 +1114,7 @@ impl Api {
                 json!({})
             }
 
-            operation @ (Operation::FaderRemove { .. }
-            | Operation::PadRemove { .. }
-            | Operation::SceneRemove { .. })
+            operation @ (Operation::FaderRemove { .. } | Operation::PadRemove { .. })
                 if !is_editing =>
             {
                 let before = self.state.clone();
@@ -1103,7 +1139,33 @@ impl Api {
         self.state.core.release_temporary(Some(id));
         self.flush_effects(time);
         self.settings_changed |= self.enabled.remove(id);
+        self.leave(id);
         self.forget_modules(id);
+    }
+
+    /// 正在用這個插件的排法或樣式時，換回上一個還在的；這次開啟後沒有用過別的就用預設的。
+    fn leave(&mut self, plugin: &str) {
+        let owner = |id: &str| id.split_once('/').map(|(owner, _)| owner.to_owned());
+        let default = Settings::default();
+        self.recent.note(&self.state.settings);
+        let last = |list: &[String], default: &str| {
+            let mut used = list.iter().rev();
+            let left = used.find(|id| owner(id).is_some_and(|owner| self.enabled.contains(&owner)));
+            left.map_or_else(|| default.to_owned(), Clone::clone)
+        };
+        let settings = &self.state.settings;
+        let mut change = Map::new();
+        if owner(&settings.layout).as_deref() == Some(plugin) {
+            let layout = last(&self.recent.layouts, &default.layout);
+            change.insert("layout".to_owned(), layout.into());
+        }
+        if owner(&settings.style).as_deref() == Some(plugin) {
+            let style = last(&self.recent.styles, &default.style);
+            change.insert("style".to_owned(), style.into());
+        }
+        if let Ok(next) = settings.patched(&change.into(), &self.state.declared) {
+            self.state.settings = next;
+        }
     }
 
     fn installed(&self, id: &str) -> Result<&PluginInfo, ApiError> {
@@ -1173,13 +1235,14 @@ impl Api {
     /// 每次操作或收到訊息後，把結果依序交給主程式。
     fn flush(&mut self, time: Time) -> Vec<Output> {
         self.advance_update();
+        self.recent.note(&self.state.settings);
         for (connection, table) in self.meters.rebuild(&mut self.state.core) {
             self.notify_table(connection, &table);
         }
         self.flush_effects(time);
         self.messages.sync_conditions(self.conditions(), time.utc);
         if self.connections.values().any(|other| other.subscribed) {
-            self.refresh_snapshot();
+            self.refresh_snapshot(time);
         }
         if std::mem::take(&mut self.settings_changed) {
             self.outputs.push(Output::Save(File::Settings));
@@ -1252,7 +1315,7 @@ impl Api {
     }
 
     /// 重算快照，並把有變的部分送給訂閱者。
-    fn refresh_snapshot(&mut self) {
+    fn refresh_snapshot(&mut self, time: Time) {
         let snapshot = self.build_snapshot();
         // 都是自己定義的型別，不會有無法轉成 JSON 的內容
         let Ok(Some(state)) = snapshot.changes(&self.snapshot) else {
@@ -1260,7 +1323,7 @@ impl Api {
         };
         self.snapshot = snapshot;
         self.rev += 1;
-        let params = json!({ "rev": self.rev, "state": state });
+        let params = json!({ "rev": self.rev, "ticks": time.ticks, "state": state });
         for (id, connection) in &self.connections {
             if connection.subscribed {
                 self.outputs.push(Output::Notify {

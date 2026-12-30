@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
-use sf_api::{Files, MessagesFile, Remembered, SessionFile, SettingsFile};
+use sf_api::{Files, MessagesFile, Remembered, SessionFile, SettingsFile, show_opened};
 use sf_core::{Id, Layout};
 use sf_protocol::{Label, SettingValue};
 
@@ -293,6 +293,17 @@ impl Storage {
             None => {}
         }
         let has_layout_converted = !storage.before_layout.is_empty();
+        let mut was_side = std::mem::take(&mut loaded.files.settings.was_side);
+        if has_layout_converted && !loaded.files.settings.is_converted() {
+            // 上次只存好設定就中斷，版面要重新轉換，所以看設定轉換前的備份
+            was_side = storage.was_side_before();
+        }
+        if was_side {
+            show_opened(&mut loaded.files.layout);
+            if !loaded.unsaved.contains(&sf_api::File::Layout) {
+                loaded.unsaved.push(sf_api::File::Layout);
+            }
+        }
         // 轉換過的馬上存成新的格式，之後才不會再轉換一次
         let is_converted = loaded.files.settings.is_converted();
         if is_converted && !is_replaced(SETTINGS) {
@@ -323,7 +334,7 @@ impl Storage {
         loaded.files.session = session.session;
         loaded.window = session.window;
         loaded.views = session.views;
-        loaded.files.messages = storage.load(MESSAGES, parse, deadline, &mut damaged);
+        loaded.files.messages = storage.load(MESSAGES, read_messages, deadline, &mut damaged);
         loaded.damaged = damaged;
         loaded.converted = Converted {
             joined: upgraded.joined,
@@ -395,6 +406,14 @@ impl Storage {
             return Ok(());
         }
         replace(&self.backup_path(name), json)
+    }
+
+    fn was_side_before(&self) -> bool {
+        let backups = self.backups(SETTINGS).unwrap_or_default();
+        let mut contents = backups.iter().rev().filter_map(|path| fs::read(path).ok());
+        let old = contents.find(|json| version(json) < Some(SettingsFile::VERSION.into()));
+        old.and_then(|json| SettingsFile::read(&json))
+            .is_some_and(|file| file.was_side)
     }
 
     fn backup_path(&self, name: &str) -> PathBuf {
@@ -589,6 +608,14 @@ fn parse<T: DeserializeOwned>(json: &[u8]) -> Option<T> {
         return None;
     }
     serde_json::from_slice(json).ok()
+}
+
+fn read_messages(json: &[u8]) -> Option<MessagesFile> {
+    let mut file: Json = parse(json)?;
+    if file["version"].as_u64()? < VERSION {
+        MessagesFile::convert(&mut file);
+    }
+    serde_json::from_value(file).ok()
 }
 
 fn version(json: &[u8]) -> Option<u64> {

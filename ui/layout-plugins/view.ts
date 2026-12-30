@@ -7,7 +7,7 @@
 import type { Component } from 'svelte'
 import type { Action } from '../state/api.ts'
 import type { Meter } from '../style-plugins/api.ts'
-import type { ActionItem, Direction, Json, Look, Option, OptionValue, Text } from './api.ts'
+import type { ActionItem, Direction, Json, LayoutPlugin, Look, Option, OptionValue, Text } from './api.ts'
 
 /** `run` 執行的動作，和自訂按鈕的「動作」是同一種格式。 */
 export type { Action, Target } from '../state/api.ts'
@@ -57,6 +57,8 @@ export interface MountedView {
   reveal?(id: string): boolean
   /** 使用者執行了 `actions` 宣告的動作；`group` 範圍的才有 `id`。 */
   act?(key: string, id?: string): void
+  /** 這個動作現在有沒有作用；false 時不列在選單。沒寫時一律列出。 */
+  can?(key: string, id?: string): boolean
 }
 
 /** 只能讀取，不可修改；每次讀取都是目前的內容。 */
@@ -89,6 +91,8 @@ export interface GroupState {
   /** 省略結尾的括號，給空間小的地方使用。 */
   readonly shortName: string
   readonly icon: IconState
+  /** 使用者要標題顯示名稱、圖示或兩者。 */
+  readonly titleStyle: 'text' | 'icon' | 'both'
   /** 提供這個輸出的插件。 */
   readonly source: { readonly id: string; readonly name: string }
   readonly folded: boolean
@@ -295,8 +299,8 @@ export interface Parts {
   group: Part<GroupPart>
   /** 輸出的標題。沒有內容可以顯示時，元素是空的。 */
   title: Part<TitlePart>
-  /** 選輸出的清單，填滿元素的寬度。 */
-  outputs: Part<OutputsPart>
+  /** 好幾個輸出各自一張卡片，位置由只算位置的排法決定；元素是看得到的範圍，內容較高時由它捲動。 */
+  cards: Part<CardsPart>
   /** 整個自訂按鈕區；沒有按鈕時，元素是空的。 */
   pads: Part<void>
   /** 單獨一顆自訂按鈕，填滿元素。 */
@@ -310,7 +314,7 @@ export interface Parts {
   drag: Part<{ id: string }>
   /**
    * 可以放下推桿的輸出。拖曳時元素有 `data-accepts`：`yes` 可以放下、`here` 是目前所在、`no` 不行；
-   * 指著可以放下的時還有 `data-over`。主程式有基本的外觀，也可以自己畫。`outputs` 與有外框的 `group` 已經有。
+   * 指著可以放下的時還有 `data-over`。主程式有基本的外觀，也可以自己畫。`controls` 的 `output`、`cards` 與有外框的 `group` 已經有。
    */
   drop: Part<{ id: string }>
   /** 一小塊圖示與文字，可以按；狀態列的小工具用它就和其他的一致。 */
@@ -346,9 +350,22 @@ export interface ControlsPart {
   direction?: Direction
   /**
    * `channel` 放在整支推桿的外框：右鍵選單、從訊息跳過來，以及換順序時的位置都看它。
+   * `output` 放在代表一個輸出的元素，`id` 是輸出：右鍵選單、放下推桿，以及編輯版面時拖曳或按 Alt + 方向鍵換順序；
+   * 同一段的元素要在同一個上層元素裡。過載時有 `data-overload` 屬性，拖曳中有 `data-dragging`。
    * 其他的和推桿樣式的 `controls` 相同；拖曳中的 `fader` 有 `data-dragging` 屬性。
    */
-  kind: 'channel' | 'title' | 'level' | 'fader' | 'mute' | 'solo'
+  kind: 'channel' | 'output' | 'title' | 'level' | 'fader' | 'mute' | 'solo'
+}
+
+export interface CardsPart {
+  /** 顯示哪些輸出，依使用者的順序排。 */
+  groups: readonly string[]
+  /** 決定位置與推桿怎麼畫，和只算位置的排法相同；同一個物件才不會重新建立。 */
+  layout: Pick<LayoutPlugin, 'arrange' | 'look'>
+  /** 傳給 `layout` 的選項。 */
+  options: Record<string, OptionValue>
+  /** 使用者按了標題的「收起」。 */
+  onclose: (group: string) => void
 }
 
 export interface GroupPart {
@@ -369,11 +386,6 @@ export interface TitlePart {
   id: string
   /** `options`：不要名稱與折疊的箭頭，只要裝置標籤與選項。 */
   only?: 'options'
-}
-
-export interface OutputsPart {
-  /** `tabs` 是橫的分頁；`list` 是直的清單，`icons` 是只留圖示的窄清單；`picker` 只顯示目前的一個，按下展開全部。 */
-  shape: 'tabs' | 'list' | 'icons' | 'picker'
 }
 
 export interface GripPart {

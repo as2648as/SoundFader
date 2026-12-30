@@ -3,16 +3,19 @@ import { mount, unmount, untrack, type Component } from 'svelte'
 import type { ControlsPart, Part, Parts, ScrollPart } from '../../layout-plugins/view.ts'
 import type { MeterBoard } from '../../state/meters.ts'
 import type { Panel } from '../../state/panel.svelte.ts'
+import { t } from '../../i18n/index.svelte.ts'
 import type { ChannelEvents } from '../../state/view.ts'
+import AiMark from '../AiMark.svelte'
 import { StyleControls } from '../fader/controls.ts'
+import { arrowStep } from '../edit/drag.ts'
+import { channelIds, outputTitle } from '../output.ts'
 import { fadeEdges } from '../panel-layout.ts'
-import { watchPanning } from '../panning.ts'
 import { menuFromEvent, type Popups, type ViewEvents } from './events.svelte.ts'
+import CardsPart from './parts/CardsPart.svelte'
 import ChipPart from './parts/ChipPart.svelte'
 import FaderPart from './parts/FaderPart.svelte'
 import GripPart from './parts/GripPart.svelte'
 import GroupPart from './parts/GroupPart.svelte'
-import OutputsPart from './parts/OutputsPart.svelte'
 import PadPart from './parts/PadPart.svelte'
 import PadsPart from './parts/PadsPart.svelte'
 import TitlePart from './parts/TitlePart.svelte'
@@ -53,7 +56,7 @@ export interface PartUi {
 const NOTHING = { update() {}, destroy() {} }
 
 export function createParts(
-  { panel, events, popups, context, placeInspector, lease, isClosed, onerror, hold }: PartsHost & { hold: ChannelEvents['hold'] },
+  { panel, board, events, popups, context, placeInspector, lease, isClosed, onerror, hold }: PartsHost & { hold: ChannelEvents['hold'] },
 ): Parts {
   /** 排法移除時還按著的推桿要放開，所以「按住」要經過接口。 */
   const channels = $derived({ ...events.channels, hold })
@@ -101,14 +104,19 @@ export function createParts(
     fader: drawn(FaderPart),
     group: drawn(GroupPart),
     title: drawn(TitlePart),
-    outputs: drawn(OutputsPart),
+    cards: drawn(CardsPart),
     pads: drawn(PadsPart),
     pad: drawn(PadPart),
     grip: drawn(GripPart),
     chip: drawn(ChipPart),
     drag: attached((element, props) => events.move.source(element, () => props().id)),
     drop: attached((element, props) => events.move.target(element, () => props().id)),
-    controls: attached((element, props) => attachControls(element, props, ui)),
+    controls: attached((element, props) => {
+      const isOutput = $derived(props().kind === 'output')
+      return $effect.root(() => {
+        $effect(() => (isOutput ? attachOutput(element, () => props().id, ui, board) : attachControls(element, props, ui)))
+      })
+    }),
     scroll: attached((element, props) => watchScroll(element, props)),
     workspace: attached((element) => {
       element.setAttribute('data-workspace', '')
@@ -118,6 +126,57 @@ export function createParts(
         back()
       }
     }),
+  }
+}
+
+/** 代表一個輸出的元素：右鍵選單、過載標示、放下推桿，以及編輯版面時換順序。 */
+function attachOutput(element: HTMLElement, id: () => string, ui: PartUi, board: MeterBoard): () => void {
+  const listening = new AbortController()
+  const { signal } = listening
+  const group = $derived(ui.panel.groups.find((one) => one.id === id()))
+  const editing = () => (group && !group.hidden ? ui.outputs.edit : undefined)
+  /** 主畫面沒有顯示這個輸出時，在這裡標示裡面的 AI 改動。 */
+  const mark = $derived(group && ui.panel.selectedGroup?.id !== group.id ? group.aiMark : null)
+  element.addEventListener('contextmenu', menuFromEvent(ui.popups.openChannelMenu), { signal })
+  element.addEventListener('pointerdown', (event) => editing()?.grab(id(), event), { signal })
+  element.addEventListener(
+    'keydown',
+    (event) => {
+      const step = event.altKey && arrowStep(event)
+      const edit = editing()
+      if (!step || !edit) return
+      event.preventDefault()
+      edit.nudge(id(), step, element)
+    },
+    { signal },
+  )
+  const stops = [
+    ui.outputs.move.target(element, id),
+    board.overload(() => (group ? channelIds(group) : []), element),
+    $effect.root(() => {
+      $effect(() => {
+        element.dataset.output = id()
+      })
+      $effect(() => {
+        if (group) element.title = [outputTitle(group), editing() && t('moveOutput')].filter(Boolean).join(' · ')
+      })
+      $effect(() => {
+        if (!mark) return
+        const shown = mount(AiMark, { target: element, props: { mark, label: false } })
+        return () => void unmount(shown)
+      })
+      $effect(() => {
+        const edit = editing()
+        element.style.touchAction = edit ? 'none' : ''
+        element.toggleAttribute('data-dragging', edit?.dragging === id())
+      })
+    }),
+  ]
+  return () => {
+    listening.abort()
+    for (const stop of stops) stop()
+    element.style.touchAction = ''
+    for (const name of ['data-output', 'data-dragging', 'title']) element.removeAttribute(name)
   }
 }
 
@@ -141,6 +200,7 @@ function attachControls(element: HTMLElement, props: () => ControlsPart, ui: Par
     $effect(() => {
       const [wanted, shown] = [kind, id]
       if (!exists) return
+      if (wanted === 'output') return
       if (wanted !== 'channel') return untrack(() => controls.attachments[wanted](element) as () => void)
       const onmenu = menuFromEvent(ui.popups.openChannelMenu)
       element.dataset.channel = shown
@@ -160,7 +220,6 @@ function attachControls(element: HTMLElement, props: () => ControlsPart, ui: Par
 
 function watchScroll(element: HTMLElement, props: () => ScrollPart): () => void {
   element.setAttribute('data-scroll', '')
-  const stopPanning = watchPanning(element)
   const update = () => {
     const isFading = props()?.fade === true
     element.toggleAttribute('data-fades', isFading)
@@ -178,7 +237,6 @@ function watchScroll(element: HTMLElement, props: () => ScrollPart): () => void 
   observe()
   element.addEventListener('scroll', update)
   return () => {
-    stopPanning()
     sizes.disconnect()
     children.disconnect()
     element.removeEventListener('scroll', update)

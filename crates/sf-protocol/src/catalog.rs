@@ -225,7 +225,7 @@ pub struct ChoiceItem {
     pub hidden: bool,
 }
 
-/// 執行一次的動作，沒有持續狀態。
+/// 按鈕可以執行的動作。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Command {
@@ -237,6 +237,12 @@ pub struct Command {
     /// 使用者能不能放到按鈕，沒寫是可以；只給提醒或插件頁使用的寫 `false`
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub assignable: bool,
+    /// 要按住才有作用，放開時會收到 `release`；看不到畫面或不能按住的地方 (例如 AI) 不能執行
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hold: bool,
+    /// 會用 `state` 的 `commands` 回報狀態；亮著或還沒做完時，再按一次收到 `end`
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub stateful: bool,
 }
 
 impl Default for Command {
@@ -246,6 +252,8 @@ impl Default for Command {
             name: Label::default(),
             risky: false,
             assignable: true,
+            hold: false,
+            stateful: false,
         }
     }
 }

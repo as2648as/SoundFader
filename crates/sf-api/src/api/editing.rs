@@ -104,9 +104,7 @@ impl Api {
     ) -> Result<Json, ApiError> {
         let is_removal = matches!(
             operation,
-            Operation::FaderRemove { .. }
-                | Operation::PadRemove { .. }
-                | Operation::SceneRemove { .. }
+            Operation::FaderRemove { .. } | Operation::PadRemove { .. }
         );
         let before = self.edited();
         let result = self.state.edit(caller.by, operation, time)?;

@@ -327,14 +327,12 @@ export interface Settings {
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
   /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
-  pinnedLayouts: string[]
   /** 狀態列的小工具要不要顯示；沒有寫的都顯示。 */
   widgets: Record<string, boolean>
   widgetOptions: Record<string, Record<string, OptionValue>>
 
   background: Background
   accent: string
-  title: 'text' | 'icon' | 'both' | null
   /** 推桿的樣式，寫成「插件識別碼/樣式代號」；和排法一樣不一定找得到。 */
   style: string
   /** 使用者改過的選項：樣式的識別碼 → 選項 → 值。 */
@@ -383,13 +381,15 @@ export interface Remembered {
   image: { name: string } | null
 }
 
-/** 更新設定時，巢狀物件也只要寫要改的欄位。 */
+/** 更新設定時，巢狀物件也只要寫要改的欄位；一種排法、樣式或小工具的選項寫 null 時還原預設值。 */
 export type SettingsChange = {
   [K in keyof Settings]?: K extends 'background'
     ? BackgroundChange
-    : K extends 'layoutOptions' | 'styleOptions' | 'widgets' | 'widgetOptions'
-      ? Partial<Settings[K]>
-      : Settings[K]
+    : K extends 'layoutOptions' | 'styleOptions' | 'widgetOptions'
+      ? Record<string, Record<string, OptionValue> | null>
+      : K extends 'widgets'
+        ? Partial<Settings[K]>
+        : Settings[K]
 }
 
 export const changeBackground = (now: Background, change: BackgroundChange = {}): Background => ({

@@ -170,7 +170,9 @@
 | `compact` | 精簡形式：`{ size, component }`。`full` 與 `compact` 至少要有一種 |
 
 - 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，預覽要切換到靜音與過載，所以同時把 `ALERTS` 放進 `previews`。
+- 推桿標題 (名稱、圖示或兩者) 也是樣式的選項：從 `ui/style-plugins/kit/title.ts` 匯入 `TITLE` 放進 `options`。主程式依它決定 `channel.titleStyle`，所以代號固定是 `title`。沒有這個選項時，插件提供圖示的推桿顯示圖示與名稱，其他只顯示名稱。
 - 選項由使用同一種樣式的推桿共用，每種樣式各記一份。
+- 第一次換到這種樣式時，主程式會沿用切換前那一種代號 (`id`) 相同、而且這裡接受的值，其他用預設值；用過的恢復上次的選項。所以**代號相同代表意思相同**，意思不同時換一個代號。內建的代號：`title` 推桿標題、`channels` 音量表聲道、`cap` 推桿帽、`ticks` 顯示刻度、`effects` 狀態特效。
 
 ### 完整與精簡
 
@@ -219,7 +221,7 @@ options: [
 
 ### 操作
 
-- `fader`：拖曳、滾輪、鍵盤與雙擊。整段行程是元素扣掉 `padding` 的長度；長度和元素無關時，例如旋鈕，在元素的 CSS 寫 `--drag-length: 160px`。
+- `fader`：拖曳、滾輪、鍵盤與雙擊。整段行程是元素扣掉 `padding` 的長度；長度和元素無關時，例如旋鈕，在元素的 CSS 寫 `--drag-length: 160px`，這時往上或往右拖都是變大。
 - `level`：元素裡只放 `channel.level` 的文字。主程式換成輸入框，沿用元素的字型、顏色與對齊；要限制寬度時寫 `--level-width`。
 - `title`：開啟選單，編輯版面時改成選取。插件讓推桿換到別的輸出時，也從這裡開始拖曳。
 - 編輯版面時，除了 `title` 以外的操作都沒有作用，主程式會處理；`channel.disabled` 不變，音量也照常更新，所以外觀維持平常的樣子。
@@ -241,7 +243,7 @@ options: [
 
 | `place` | 位置 |
 |---|---|
-| `single` | 單一輸出，空間最大 |
+| `single` | 只看一個輸出，空間最大 |
 | `group` | 群組並列的排法 |
 | `folded` | 折疊後只剩總輸出的群組。橫向時名稱已經在群組標題，不必再畫 |
 | `line` | 更矮的一行，只有橫向，其他和 `folded` 相同 |
@@ -249,7 +251,7 @@ options: [
 
 依寬度改變排列時，用主程式的容器：
 
-- `@container content`：單一輸出的內容區。
+- `@container content`：只看一個輸出時的內容區。
 - `@container card`：群組並列時的一個群組。
 - `@container panel (height < 520px)`：視窗很矮。
 
@@ -269,7 +271,9 @@ options: [
 完整形式的 `size(shape)` 傳回 `{ min: [寬, 高], natural: [寬, 高] }`，主程式加上間距與群組標題後交給排法。
 
 - `min`：再小就不能操作。`natural`：所有內容都完整顯示。
-- 只能依 `shape` 計算：`horizontal`、`place`、`master` (總輸出)、`iconOnly` (只顯示圖示) 與 `fixed` (使用者固定的推桿高度，沒有時是 null)。
+- 只能依 `shape` 計算：`horizontal`、`place`、`master` (總輸出)、`iconOnly` (只顯示圖示)、`fixed` (使用者固定的推桿高度，沒有時是 null)、`titleWidth` (橫向的名稱欄多寬) 與 `soloSpace` (橫向的每一列要不要留獨奏按鈕的位置)。
+- 橫向的 `natural` 寬度要加上 `titleWidth`，名稱才會完整顯示。
+- 推桿能操作的長度，直向與橫向最短都是 110 px，`min` 要放得下。可以用 `ui/style-plugins/kit/bar-size.ts` 的 `SHORTEST_FADER`。
 - 直向時高度的 `min` 比 `natural` 小，主程式就會依空間拉高或縮短。兩者相同時高度固定，和其他樣式放在一起時靠下對齊。
 - 橫向的寬度一定會填滿群組。
 
@@ -322,6 +326,7 @@ options: [
 |---|---|
 | `Title.svelte` | 名稱與圖示，包含標題設定、空間不足時只留圖示與兩行高 |
 | `Meter.svelte` | 綠、黃、紅漸層的音量表，可以分成各聲道 |
+| `title.ts` | 推桿標題的選項 `TITLE` |
 | `effects.ts` | 狀態特效的選項 `EFFECTS` 與它的預覽狀態 `ALERTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
 | `bar-size.ts` | 內建直條的 `size` |
 | `Dial.svelte` | 旋鈕 |

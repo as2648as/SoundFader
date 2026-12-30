@@ -10,7 +10,7 @@ test.afterEach(() => world.close())
 const setup = (page: Page, name: string) => page.locator(`[data-setup=${name}]`)
 /** 接上路由的輸出；其他輸出只有總推桿。 */
 async function showOutput(page: Page) {
-  await page.getByRole('tab', { name: 'Studio DAC ASIO' }).click()
+  await page.locator('.list [data-name][aria-label*="Studio DAC ASIO"]').click()
   await expect(page.locator('[data-channel]', { hasText: '系統' })).toBeVisible()
 }
 const seen = () => JSON.parse(readFileSync(path.join(world.data, 'settings.json'), 'utf8')).remembered.seen

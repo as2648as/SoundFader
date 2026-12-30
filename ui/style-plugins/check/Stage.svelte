@@ -74,7 +74,7 @@
 
   .group {
     --fader-flex: 1 1 150px;
-    --fader-min: 56px;
+    --fader-min: 110px;
 
     > .card {
       container: card / inline-size;

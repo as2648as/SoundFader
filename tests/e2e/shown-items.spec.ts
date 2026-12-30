@@ -1,6 +1,6 @@
 /** 選單裡勾選要顯示的項目，以及需要授權的標示。 */
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { expect, outputButton, test } from './fixtures.ts'
 
 const ATMOS = 'Dolby Atmos for Headphones'
 const DTS = 'DTS Headphone:X'
@@ -14,7 +14,7 @@ const formats = (page: Page) =>
 
 /** 打開一個 Windows 輸出的虛擬音效選單。 */
 async function openMenu(page: Page, output = '喇叭') {
-  await page.getByRole('tab', { name: output }).click()
+  await outputButton(page, output).click()
   await page.getByRole('button', { name: /^虛擬音效/ }).click()
   await expect(menu(page)).toBeVisible()
 }

@@ -132,12 +132,18 @@ fn 開啟舊版的設定檔_只轉換一次_轉換前的檔案一直保留() {
 /// 用同名的資料夾擋住暫存檔，和磁碟滿了的結果相同。
 #[test]
 fn 轉換時任何一個檔案寫不進去_下次開啟的結果相同() {
-    let whole = copy("whole", "05175d6");
+    // 收合側欄換成清單時，版面也要跟著改，不能只做一半
+    const SIDE: &str = r#"{"version":1,"settings":{"layout":"soundfader.layouts/side","pinnedLayouts":[]},"plugins":["soundfader.matrix"]}"#;
+    let whole = copy("whole", "0.1.0");
+    fs::write(whole.join("settings.json"), SIDE).unwrap();
     let expected = Storage::open(&whole, 1).unwrap().1.files;
+    let shown = &expected.layout.layout_shared["soundfader.layouts/list"]["open"];
+    assert!(shown.as_array().unwrap().contains(&json!("g29")));
     for name in ["session", "settings", "layout"] {
-        let dir = copy(name, "05175d6");
+        let dir = copy(name, "0.1.0");
         let old = fs::read(dir.join("layout.json")).unwrap();
         let blocked = dir.join(format!("{name}.json.tmp"));
+        fs::write(dir.join("settings.json"), SIDE).unwrap();
         fs::create_dir(&blocked).unwrap();
         let (mut storage, loaded) = Storage::open(&dir, 1).unwrap();
         assert_eq!(loaded.files.layout, expected.layout, "{name}");

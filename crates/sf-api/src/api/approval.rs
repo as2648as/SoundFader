@@ -1,7 +1,7 @@
 //! 提案、使用者同意、復原，以及訊息上的按鈕。
 
 use serde_json::{Value as Json, json};
-use sf_core::{By, Key, Receipt};
+use sf_core::{By, Function, Key, Receipt};
 use sf_protocol::NoticeAction;
 
 use super::confirm::Awaiting;
@@ -47,6 +47,7 @@ impl Api {
         let by = By {
             actor: connection,
             local: false,
+            can_hold: false,
         };
         let next = self.plan(&change, by, time)?.0;
         let items = self.proposal_items(&next);
@@ -110,7 +111,6 @@ impl Api {
             }
             JumpKind::Group => layout.groups.contains_key(&target.id),
             JumpKind::Pad => layout.pads.contains_key(&target.id),
-            JumpKind::Scene => layout.scenes.contains_key(&target.id),
             JumpKind::Settings | JumpKind::Plugin => true,
         }
     }
@@ -406,14 +406,11 @@ impl Api {
             .map(|button| button.action.clone())
             .ok_or_else(|| ApiError::not_found(button))?;
         let core = &mut self.state.core;
-        let pressed = match action {
-            NoticeAction::Command { id } => {
-                core.run_command(by, &Key::new(plugin, id), time.ticks)?
-            }
-            NoticeAction::Option { id, item } => {
-                core.set_option(by, &Key::new(plugin, id), &item, time.ticks)?
-            }
+        let function = match action {
+            NoticeAction::Command { id } => Function::command(Key::new(plugin, id)),
+            NoticeAction::Option { id, item } => Function::option(Key::new(plugin, id), item),
         };
+        let pressed = core.run_function(by, function, time.ticks)?;
         Ok(Answer::Now(press_result(pressed)))
     }
 
@@ -428,6 +425,7 @@ impl Api {
         let by = By {
             actor: proposal.connection,
             local: false,
+            can_hold: false,
         };
         let client = &proposal.client;
         let (next, receipt) = match self.plan(&proposal.change, by, time) {

@@ -2,11 +2,11 @@
 
 mod old;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
-use sf_core::{Title, is_item_id};
+use sf_core::is_item_id;
 
 use sf_protocol::Ability;
 
@@ -14,6 +14,7 @@ use crate::ApiError;
 use crate::module::Declared;
 use crate::update::UpdateMode;
 
+pub use old::show_opened;
 pub(crate) use old::upgrade;
 
 macro_rules! choices {
@@ -43,9 +44,7 @@ choices! {
     AccessLevel { Off, View, Control, Ask }
 }
 
-const SINGLE_LAYOUT: &str = "soundfader.layouts/single";
-const FILL_LAYOUT: &str = "soundfader.layouts/fill";
-const MAX_PINNED: usize = 64;
+const LIST_LAYOUT: &str = "soundfader.layouts/list";
 
 const INSIDE_STYLE: &str = "soundfader.styles/inside";
 
@@ -78,15 +77,12 @@ pub struct Settings {
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
     pub layout: String,
     pub layout_options: Options,
-    /// 釘選在工具列、一按就切換的排法
-    pub pinned_layouts: Vec<String>,
     /// 狀態列的小工具要不要顯示；沒有選過的都顯示
     pub widgets: BTreeMap<String, bool>,
     pub widget_options: Options,
 
     pub background: Background,
     pub accent: String,
-    pub title: Option<Title>,
     /// 推桿的樣式，以及使用者改過的選項；和排法一樣，不認得的原樣保留
     pub style: String,
     pub style_options: Options,
@@ -142,14 +138,12 @@ impl Default for Settings {
             ai_mark: AiMark::Flash,
             update_mode: UpdateMode::Ask,
             beta_updates: false,
-            layout: SINGLE_LAYOUT.to_owned(),
+            layout: LIST_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
-            pinned_layouts: vec![SINGLE_LAYOUT.to_owned(), FILL_LAYOUT.to_owned()],
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
             background: Background::default(),
             accent: "#35e0c2".to_owned(),
-            title: None,
             style: INSIDE_STYLE.to_owned(),
             style_options: BTreeMap::new(),
             solo_button: true,
@@ -197,10 +191,45 @@ impl Default for Place {
     }
 }
 
+/// 由 `from` 換到 `to`：用過的恢復上次的選項，第一次用的沿用 `from` 相同的選項。
+///
+/// 有沒有用過就是有沒有紀錄，所以離開的那一種也要留下紀錄，就算是空的。
+fn switch(options: &mut Options, ability: Ability, from: &str, to: &str, declared: &Declared) {
+    // 不認得的寫法不能新增紀錄，否則整份設定都存不進去
+    if from == to || !is_item_id(from) {
+        return;
+    }
+    let before = options.entry(from.to_owned()).or_default();
+    let taken = declared.inherit(ability, from, before, to);
+    if let Some(taken) = taken {
+        options.entry(to.to_owned()).or_insert(taken);
+    }
+}
+
 impl Settings {
+    /// 一支推桿另外指定樣式：和全部推桿換樣式是同一條規則，`from` 是它原本用的。
+    pub(crate) fn use_style(&mut self, from: &str, to: &str, declared: &Declared) {
+        if is_item_id(&self.style) {
+            // 全部推桿正在用的一定算用過
+            self.style_options.entry(self.style.clone()).or_default();
+        }
+        switch(&mut self.style_options, Ability::Styles, from, to, declared);
+    }
+
     /// 只改有寫的欄位，並檢查範圍；不正確時原本的設定不變。
+    /// 排法、樣式或小工具的選項寫 `null` 時還原預設值。
     pub(crate) fn patched(&self, patch: &Json, declared: &Declared) -> Result<Self, ApiError> {
-        let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
+        let mut base = self.clone();
+        if let Some(layout) = patch["layout"].as_str() {
+            let options = &mut base.layout_options;
+            switch(options, Ability::Layouts, &self.layout, layout, declared);
+        }
+        if let Some(style) = patch["style"].as_str() {
+            let options = &mut base.style_options;
+            switch(options, Ability::Styles, &self.style, style, declared);
+        }
+        let mut json = serde_json::to_value(base).map_err(ApiError::invalid)?;
+        let mut patch = patch.clone();
         // 還沒選過的小工具沒有欄位可以合併，先補上
         if let (Some(shown), Some(changed)) = (
             json["widgets"].as_object_mut(),
@@ -211,12 +240,19 @@ impl Settings {
             }
         }
         for name in ["layoutOptions", "styleOptions", "widgetOptions"] {
-            let (Some(saved), Some(changed)) =
-                (json[name].as_object_mut(), patch[name].as_object())
-            else {
+            let (Some(saved), Some(changed)) = (
+                json[name].as_object_mut(),
+                patch.get_mut(name).and_then(Json::as_object_mut),
+            ) else {
                 continue;
             };
             for (item, options) in changed {
+                if options.is_null() {
+                    // 留下空的紀錄：仍算用過，下次換回來才不會又沿用別種的
+                    *options = json!({});
+                    saved.insert(item.clone(), json!({}));
+                    continue;
+                }
                 let current = saved.entry(item.clone()).or_insert_with(|| json!({}));
                 for option in options.as_object().into_iter().flat_map(Map::keys) {
                     if current.get(option).is_none() {
@@ -225,7 +261,7 @@ impl Settings {
                 }
             }
         }
-        merge(&mut json, patch)?;
+        merge(&mut json, &patch)?;
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;
         check_id("排法", &self.layout, &settings.layout)?;
@@ -265,7 +301,6 @@ impl Settings {
         if settings.widgets.len() > MAX_WIDGETS {
             return Err(ApiError::invalid("小工具太多"));
         }
-        check_pinned(&self.pinned_layouts, &settings.pinned_layouts)?;
         Ok(settings)
     }
 
@@ -337,24 +372,6 @@ fn check_options(name: &str, before: &Options, after: &Options) -> Result<(), Ap
     }
     if json!(after).to_string().len() > MAX_OPTIONS {
         return Err(ApiError::invalid(format!("{name}的選項太多")));
-    }
-    Ok(())
-}
-
-/// 釘選的排法可能停用或來自別的版本，所以只檢查新加入的寫法。
-fn check_pinned(before: &[String], pinned: &[String]) -> Result<(), ApiError> {
-    if before == pinned {
-        return Ok(());
-    }
-    let distinct: BTreeSet<&String> = pinned.iter().collect();
-    if distinct.len() != pinned.len() || pinned.len() > MAX_PINNED {
-        return Err(ApiError::invalid("釘選的排法重複或太多"));
-    }
-    if !pinned
-        .iter()
-        .all(|id| before.contains(id) || is_item_id(id))
-    {
-        return Err(ApiError::invalid("排法要寫成 插件識別碼/代號"));
     }
     Ok(())
 }

@@ -2,10 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value as Json;
+use serde_json::{Map, Value as Json};
 use sf_core::{
-    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Mode, Pad, Receipt, SceneValue, Switching,
-    Target, display_key,
+    Amount, By, Core, FaderLayout, Function, GroupLayout, Id, Item, Key, Pad, Receipt, ShownLevel,
+    Target, Until, display_key,
 };
 use sf_protocol::{Db, Value};
 
@@ -54,7 +54,7 @@ fn run_one(
     let (_, operation) = Operation::parse(&op.method, params)?;
     let result = state.edit(by, operation, time)?;
     if result["status"] == "confirm" {
-        return Err(ApiError::invalid("有風險的選項要單獨操作"));
+        return Err(ApiError::invalid("要再按一次確認的內容要單獨操作"));
     }
     if let Some(alias) = &op.alias {
         let id = result["id"]
@@ -189,40 +189,6 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
             body: Vec::new(),
             target: None,
         });
-    }
-
-    for (id, scene) in &new.scenes {
-        let previous = old.scenes.get(id);
-        let mut body = Vec::new();
-        let key = match previous {
-            None => "change.scene.add",
-            Some(previous) if previous != scene => {
-                if previous.name != scene.name {
-                    body.push(Say::key("field.name").with("value", scene.name.clone()));
-                }
-                if (&previous.values, &previous.options) != (&scene.values, &scene.options) {
-                    body.push(Say::key("field.values"));
-                }
-                "change.scene.update"
-            }
-            Some(_) => continue,
-        };
-        items.push(MessageItem {
-            title: Say::key(key).with("scene", scene.name.clone()),
-            body,
-            target: Some(Jump::new(JumpKind::Scene, id)),
-        });
-    }
-    for (_, scene) in old
-        .scenes
-        .iter()
-        .filter(|(id, _)| !new.scenes.contains_key(*id))
-    {
-        items.push(removed(
-            "change.scene.remove",
-            "scene",
-            scene.name.clone().into(),
-        ));
     }
 
     for id in old.faders.keys() {
@@ -379,7 +345,7 @@ fn say_level(key: &str, db: Db) -> Say {
     }
 }
 
-fn level_changes(before: SceneValue, after: SceneValue) -> Vec<Say> {
+fn level_changes(before: ShownLevel, after: ShownLevel) -> Vec<Say> {
     let mut body = Vec::new();
     if let Some(db) = after.db.filter(|_| before.db != after.db) {
         body.push(say_level("field.volume", db));
@@ -402,86 +368,114 @@ fn pad_changes(core: &Core, old: Option<&Pad>, pad: &Pad) -> Vec<Say> {
         if (old.x, old.y, old.w, old.h) != (pad.x, pad.y, pad.w, pad.h) {
             body.push(Say::key("field.position"));
         }
-        if (old.mode, old.confirm, old.pick) != (pad.mode, pad.confirm, pad.pick) {
-            body.push(Say::key("field.mode"));
-        }
-        if (&old.actions, &old.options) == (&pad.actions, &pad.options) {
+        if old.function == pad.function {
             return body;
         }
+        body.push(Say::key("field.function"));
     }
-    if pad.mode == Mode::Multi {
-        for option in &pad.options {
-            body.push(Say::key("action.choice").with("name", option.name.clone()));
-            body.extend(
-                option
-                    .actions
-                    .iter()
-                    .flat_map(|action| say_action(core, action)),
-            );
-        }
-    } else {
-        body.extend(
-            pad.actions
-                .iter()
-                .flat_map(|action| say_action(core, action)),
-        );
-    }
+    say_function(core, &pad.function, &mut Vec::new(), &mut body);
     body
 }
 
+/// 逐層列出步驟與選項；裡面的前面加上是第幾個，例如「2.1」。
+fn say_function(core: &Core, function: &Function, at: &mut Vec<String>, body: &mut Vec<Say>) {
+    let mut lines = Vec::new();
+    match function {
+        Function::Set { until, items, .. } => {
+            lines.extend(items.iter().flat_map(|item| say_item(core, item)));
+            lines.push(Say::key(match until {
+                _ if items.is_empty() => "function.empty",
+                Until::Stay => "function.until.stay",
+                Until::Press => "function.until.press",
+                Until::Release => "function.until.release",
+            }));
+        }
+        Function::Sequence { .. } => lines.push(Say::key("function.sequence")),
+        Function::Choose { next, .. } => lines.push(Say::key(if *next {
+            "function.choose.next"
+        } else {
+            "function.choose.menu"
+        })),
+        Function::Wait { seconds, .. } => {
+            let (unit, count) = match seconds {
+                hours if hours % 3_600 == 0 => ("hours", hours / 3_600),
+                minutes if minutes % 60 == 0 => ("minutes", minutes / 60),
+                seconds => ("seconds", *seconds),
+            };
+            let key = format!("function.wait.{unit}");
+            lines.push(Say::key(key).with_number("n", count.into()));
+        }
+        Function::Command { command, .. } => {
+            lines.push(Say::key("action.command").with("command", command_name(core, command)));
+        }
+    }
+    let needs = core.own_needs(function);
+    if function.confirm() || needs.confirm {
+        lines.push(Say::key("function.confirm"));
+    }
+    if needs.person {
+        lines.push(Say::key("function.person"));
+    }
+    body.extend(lines.into_iter().map(|line| say_at(at, line)));
+    let names = match function {
+        Function::Choose { choices, .. } => choices.iter().map(|it| it.name.as_str()).collect(),
+        _ => Vec::new(),
+    };
+    for (index, child) in function.children().into_iter().enumerate() {
+        at.push((index + 1).to_string());
+        if let Some(name) = names.get(index) {
+            body.push(say_at(at, Say::key("function.choice").with("name", *name)));
+        }
+        say_function(core, child, at, body);
+        at.pop();
+    }
+}
+
+fn say_at(at: &[String], line: Say) -> Say {
+    if at.is_empty() {
+        return line;
+    }
+    Say::key("function.at")
+        .with("at", at.join("."))
+        .with("what", line)
+}
+
 /// 多個對象各自一句，才看得出會動到哪些推桿。
-fn say_action(core: &Core, action: &Action) -> Vec<Say> {
-    let targets = |target: &Target| -> Vec<Say> {
-        match target {
-            Target::Faders(ids) => ids.iter().map(|id| strip_name(core, id)).collect(),
-            kind if *kind == Target::masters() => vec![Say::key("target.masters")],
-            Target::Kind(id) => {
-                vec![Say::key("target.source").with("source", source_name(core, id))]
-            }
+fn say_item(core: &Core, item: &Item) -> Vec<Say> {
+    let on_off = |key: &str, on: bool| Say::key(format!("{key}.{}", if on { "on" } else { "off" }));
+    match item {
+        Item::Faders {
+            target,
+            level,
+            mute,
+        } => {
+            let targets: Vec<Say> = match target {
+                Target::Faders(ids) => ids.iter().map(|id| strip_name(core, id)).collect(),
+                kind if *kind == Target::masters() => vec![Say::key("target.masters")],
+                Target::Kind(id) => {
+                    vec![Say::key("target.source").with("source", source_name(core, id))]
+                }
+            };
+            let say = |target: Say| {
+                let level = level.map(|level| match level {
+                    Amount::To(db) => say_level("action.volume", db),
+                    Amount::By(by) => Say::key("action.adjust").with_number("by", by),
+                });
+                let mute = mute.map(|on| on_off("action.mute", on));
+                let lines = level.into_iter().chain(mute);
+                lines
+                    .map(|line| line.with("target", target.clone()))
+                    .collect::<Vec<_>>()
+            };
+            targets.into_iter().flat_map(say).collect()
         }
-    };
-    let suffix = |value: Switching| match value {
-        Switching::On => "on",
-        Switching::Off => "off",
-        Switching::Toggle => "toggle",
-    };
-    match action {
-        Action::Mute { target, value } => targets(target)
-            .into_iter()
-            .map(|target| {
-                Say::key(format!("action.mute.{}", suffix(*value))).with("target", target)
-            })
-            .collect(),
-        Action::Volume { target, db } => targets(target)
-            .into_iter()
-            .map(|target| say_level("action.volume", *db).with("target", target))
-            .collect(),
-        Action::Adjust { target, by } => targets(target)
-            .into_iter()
-            .map(|target| {
-                Say::key("action.adjust")
-                    .with("target", target)
-                    .with_number("by", *by)
-            })
-            .collect(),
-        Action::Scene { scene } => {
-            let name = core.layout().scenes.get(scene).map_or_else(
-                || Say::key("target.missing"),
-                |scene| scene.name.clone().into(),
-            );
-            vec![Say::key("action.scene").with("scene", name)]
-        }
-        Action::Option { option, item } => vec![
+        Item::Option { option, item } => vec![
             Say::key("action.option")
                 .with("option", option_name(core, option))
                 .with("item", item_name(core, option, item)),
         ],
-        Action::Switch { switch, value } => vec![
-            Say::key(format!("action.switch.{}", suffix(*value)))
-                .with("switch", option_name(core, switch)),
-        ],
-        Action::Command { command } => {
-            vec![Say::key("action.command").with("command", command_name(core, command))]
+        Item::Switch { switch, on } => {
+            vec![on_off("action.switch", *on).with("switch", option_name(core, switch))]
         }
     }
 }
@@ -574,6 +568,13 @@ fn setting_changes(before: &State, after: &State) -> Vec<Say> {
 
 /// 巢狀的設定逐項列出，例如 `image.dim`；第一次選的也一樣。
 fn list_settings(prefix: &str, old: &Json, new: &Json, body: &mut Vec<Say>) {
+    // 還原成預設值的選項不再有紀錄
+    for name in old.as_object().into_iter().flat_map(Map::keys) {
+        if new.get(name).is_none() {
+            let say = Say::key("field.setting").with("name", format!("{prefix}{name}"));
+            body.push(say.with("value", Say::key("field.setting.default")));
+        }
+    }
     for (name, value) in new.as_object().into_iter().flatten() {
         let before = &old[name];
         let name = format!("{prefix}{name}");

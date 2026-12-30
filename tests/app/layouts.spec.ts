@@ -9,10 +9,10 @@ test.afterEach(() => world.close())
 /** 排法面板裡，每一種排法的按鈕。 */
 async function openLayouts(page: Page) {
   await page.getByRole('button', { name: '排法與推桿樣式' }).click()
-  return page.getByRole('group', { name: '排法與推桿樣式' }).locator('.layouts .layout')
+  return page.getByRole('group', { name: '排法與推桿樣式' }).locator('.layouts > button')
 }
 
-/** 用名稱選，等它出現在清單裡：剛啟用的插件還在載入時，清單裡只有內建的。 */
+/** 用名稱選，等它出現在面板裡：剛啟用的插件還在載入時，面板裡只有內建的。 */
 async function chooseLayout(page: Page, name: string) {
   await (await openLayouts(page)).filter({ hasText: name }).click()
 }
@@ -20,7 +20,7 @@ async function chooseLayout(page: Page, name: string) {
 /** 每個群組各佔一列，靠右 7px；`before` 在檔案開頭執行，`during` 在排列時執行。 */
 const stack = ({ before = '', during = '' } = {}) => `${before}
 export default [{
-  api: 1, id: 'fill', name: { en: 'Stack' }, icon: 'M1 1h32v20H1z',
+  api: 1, id: 'stack', name: { en: 'Stack' }, icon: 'M1 1h32v20H1z',
   arrange({ area, gap, groups }) {
     ${during}
     let y = 0
@@ -44,9 +44,9 @@ test('內建排法_從插件資料夾載入並沿用舊版的每列幾組，沒�
   await app.reload()
   await app.page.locator('.card').first().waitFor()
   const layouts = await openLayouts(app.page)
-  await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格'])
-  await expect(layouts.nth(1)).toHaveAttribute('aria-pressed', 'true')
-  await expect(app.page.getByRole('group', { name: '每列幾個輸出' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(layouts).toHaveText(['清單', '分頁', '依序排列', '自由擺放'])
+  await expect(layouts.nth(2)).toHaveAttribute('aria-pressed', 'true')
+  await expect(app.page.getByRole('group', { name: '每列幾個' }).getByRole('button', { name: '2' })).toHaveAttribute('aria-pressed', 'true')
   expect(app.errors).toEqual([])
 })
 
@@ -58,11 +58,11 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   await enable(app.page, 'Studio')
   await app.page.keyboard.press('Escape')
   const layouts = await openLayouts(app.page)
-  await expect(layouts).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格', 'Stack'])
+  await expect(layouts).toHaveText(['清單', '分頁', '依序排列', '自由擺放', 'Stack'])
   await layouts.last().click()
   await expect.poll(() => lefts(app.page)).toEqual([7])
   expect(app.errors).toEqual([])
-  await world.saved('settings.json', 'com.example.studio/fill')
+  await world.saved('settings.json', 'com.example.studio/stack')
   await app.quit()
 
   const again = await world.open()
@@ -81,30 +81,33 @@ test('外部排法_同意後載入並用來排列，重新開啟後直接使用'
   expect(await status(file)).toBe('refused')
 })
 
-test('收合側欄_重新開啟後保留選擇、側欄位置與折疊，說明照樣顯示', async () => {
-  world = new World('side')
+test('清單_重新開啟後保留選擇、清單位置與同時顯示的輸出', async () => {
+  world = new World('list')
   const app = await world.open()
   await app.reload()
   await app.page.locator('.card').first().waitFor()
-  await chooseLayout(app.page, '收合側欄')
-  await app.page.getByRole('group', { name: '側欄位置' }).getByRole('button', { name: '右側' }).click()
+  await chooseLayout(app.page, '清單')
+  await app.page.getByRole('group', { name: '清單放在' }).getByRole('button', { name: '右側' }).click()
   await app.page.keyboard.press('Escape')
-  for (const title of await app.page.locator('.card h3').all()) await title.click()
-  const note = (page: Page) => page.getByText('點右側的輸出，展開到這裡')
-  await expect(note(app.page)).toBeVisible()
-  const before = await lefts(app.page)
-  expect(before).toHaveLength(1)
+  const cards = (page: Page) => page.locator('.card').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.group))
+  const isOnRight = (page: Page) =>
+    page.evaluate(() => document.querySelector('.list')!.getBoundingClientRect().left > document.querySelector('main')!.getBoundingClientRect().left)
+  await app.page.locator('.list [data-output]').nth(1).getByRole('button', { name: /^同時顯示/ }).click()
+  await expect(app.page.locator('.card')).toHaveCount(2)
+  const before = await cards(app.page)
+  expect(await isOnRight(app.page)).toBe(true)
   expect(app.errors).toEqual([])
-  await world.saved('settings.json', 'soundfader.layouts/side')
-  await world.saved('layout.json', '"folded": true')
+  await world.saved('settings.json', '"side": "right"')
+  await world.saved('layout.json', '"open"')
   await app.quit()
 
   const again = await world.open()
-  await expect(note(again.page)).toBeVisible()
-  expect(await lefts(again.page)).toEqual(before)
+  await expect(again.page.locator('.card')).toHaveCount(2)
+  expect(await cards(again.page)).toEqual(before)
+  expect(await isOnRight(again.page)).toBe(true)
 })
 
-test('自由網格_拖曳與縮放可以逐步復原，重新開啟後位置與大小相同', async () => {
+test('自由擺放_拖曳與縮放可以逐步復原，重新開啟後位置與大小相同', async () => {
   world = new World('grid')
   const app = await world.open()
   await app.reload()
@@ -116,7 +119,7 @@ test('自由網格_拖曳與縮放可以逐步復原，重新開啟後位置與�
         return [(one as HTMLElement).dataset.group, offsetLeft, offsetTop, offsetWidth, offsetHeight].join(' ')
       }),
     )
-  await chooseLayout(app.page, '自由網格')
+  await chooseLayout(app.page, '自由擺放')
   await app.page.keyboard.press('Escape')
   await app.page.getByRole('button', { name: '編輯版面', exact: true }).click()
   await app.page.locator('[data-guides]').waitFor()
@@ -149,15 +152,15 @@ test('自由網格_拖曳與縮放可以逐步復原，重新開啟後位置與�
   expect(app.errors).toEqual([])
 })
 
-test('單一輸出與自己畫的外部排法_從插件資料夾載入並可以操作，沒有被內容安全政策擋下', async () => {
+test('清單與自己畫的外部排法_從插件資料夾載入並可以操作，沒有被內容安全政策擋下', async () => {
   world = new World('view')
   world.addPlugin('com.example.view', 'View', 'layouts', `export default [${plainView()}]`)
   const app = await world.open()
   await app.reload()
   await app.page.locator('.card').first().waitFor()
   const stage = (page: Page) => page.locator('[data-stage]')
-  await app.page.getByRole('button', { name: '單一輸出' }).click()
-  await expect(stage(app.page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+  await app.page.getByRole('button', { name: '清單', exact: true }).click()
+  await expect(stage(app.page)).toHaveAttribute('data-stage', 'soundfader.layouts/list')
   await app.page.locator('[data-tour=outputs]').waitFor()
   await app.page.locator('[data-channel] .body > *').first().waitFor()
   // 樣式表沒有被擋下
@@ -187,7 +190,7 @@ const LATER = 'setTimeout(() => { for (;;); }, 1500);'
 
 for (const [when, layout, script] of [
   ['放上之後', 'plain', `export default [${plainView({ before: LATER })}]`],
-  ['排列之後', 'fill', stack({ during: LATER })],
+  ['排列之後', 'stack', stack({ during: LATER })],
   ['載入時', null, stack({ before: 'for (;;);' })],
 ] as const) {
   test(`外部排法在${when}無窮迴圈_仍能結束程式，重新開啟後說明並可以調音量與換排法`, async () => {
@@ -198,7 +201,7 @@ for (const [when, layout, script] of [
     // 畫面會停住，所以不等這些操作完成
     void enable(app.page, 'Loop')
       .then(() => app.page.keyboard.press('Escape'))
-      .then(() => layout && chooseLayout(app.page, layout === 'fill' ? 'Stack' : 'Plain'))
+      .then(() => layout && chooseLayout(app.page, layout === 'stack' ? 'Stack' : 'Plain'))
       .catch(() => {})
     await world.saved('settings.json', layout ? `com.example.loop/${layout}` : 'com.example.loop')
     // 選好之後過一段時間才停住
@@ -216,7 +219,7 @@ for (const [when, layout, script] of [
     const before = await level.inputValue()
     await again.page.getByRole('slider').first().press('ArrowDown')
     await expect(level).not.toHaveValue(before)
-    await chooseLayout(again.page, '填滿空間')
+    await chooseLayout(again.page, '依序排列')
     await expect(again.page.locator('.card').first()).toBeVisible()
     await openPlugin(again.page, 'Loop')
     const pane = again.page.getByRole('tabpanel')
@@ -236,7 +239,7 @@ test('畫面當掉_第一次照常使用外部排法，再當掉就先不載入�
   await app.page.keyboard.press('Escape')
   await chooseLayout(app.page, 'Stack')
   await expect.poll(() => lefts(app.page)).toEqual([7])
-  await world.saved('settings.json', 'com.example.studio/fill')
+  await world.saved('settings.json', 'com.example.studio/stack')
 
   await app.crash()
   await expect.poll(() => lefts(app.page)).toEqual([7])

@@ -11,12 +11,12 @@
     group: GroupView
     /** 折疊或被排法藏起來，看不到的推桿。 */
     concealed: ChannelView[]
-    /** 畫成折疊後的樣子；預設依群組的狀態。展開的群組在別的地方放一份時，這一份仍是折疊的樣子。 */
-    folded?: boolean
     soloButton: boolean
     /** 開啟一個選項的清單。 */
     onmenu: (x: number, y: number, option: string) => void
     ontoggle: () => void
+    /** 有寫時不能折疊，箭頭改成收起整個群組。 */
+    onclose?: () => void
     /** 編輯版面時，總覽的排法支援哪些動作。 */
     edit?: {
       move?: { hint: string; grab: (event: PointerEvent) => void; onkeydown: (event: KeyboardEvent) => void }
@@ -24,10 +24,11 @@
     }
   }
 
-  let { group, concealed, folded = group.folded, soloButton, onmenu, ontoggle, edit }: Props = $props()
+  let { group, concealed, soloButton, onmenu, ontoggle, onclose, edit }: Props = $props()
 
   const board = useMeters()
-  const { foldable } = $derived(group)
+  const { folded } = $derived(group)
+  const foldable = $derived(group.foldable && !onclose)
   const opened = $derived(!group.folded)
   const soloed = $derived(soloButton && concealed.some((fader) => fader.soloed))
   const action = $derived(t(opened ? 'foldGroup' : 'unfoldGroup'))
@@ -39,7 +40,7 @@
     board.overload(() => (folded ? group.channels : concealed).map(({ id }) => id), element)
 
   function onclick(event: MouseEvent) {
-    if (!(event.target as Element).closest('.options, [data-group-tool]')) ontoggle()
+    if (foldable && !(event.target as Element).closest('.options, [data-group-tool]')) ontoggle()
   }
 
   /** 會影響寬度的內容；改變時重新決定要收起什麼。 */
@@ -68,7 +69,11 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class={['group-title', { folded, opened, foldable, movable: edit?.move }]} {onclick} {onpointerdown} {@attach fit}>
   <div class="side">
-    {#if foldable}
+    {#if onclose}
+      <button type="button" class="arrow" title={t('closeGroup')} aria-label="{group.name}：{t('closeGroup')}" onclick={onclose}>
+        <svg class="close" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6h7" /></svg>
+      </button>
+    {:else if foldable}
       <button
         type="button"
         class="arrow"
@@ -222,6 +227,7 @@
     stroke-width: 1.6;
     rotate: 90deg;
 
+    &.close,
     .group-title:not(.opened) & {
       rotate: none;
     }

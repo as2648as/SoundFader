@@ -204,9 +204,6 @@ export interface StyleField {
 /** 每支推桿都相同、不屬於樣式的設定。 */
 export type FaderLook = Pick<Settings, 'soloButton' | 'step' | 'fineStep'>
 
-/** 輸出的顯示方式：上方分頁、清單、只留圖示的清單、展開的清單，以及選擇列上目前的輸出。 */
-export type OutputShape = 'tab' | 'row' | 'rail' | 'option' | 'current'
-
 /** 把推桿拖到別的輸出；內建畫面與自己畫的排法共用，見 fader-move.svelte.ts。 */
 export interface Moving {
   /** 正在拖曳的推桿。 */
@@ -215,15 +212,13 @@ export interface Moving {
   canMove: (id: string) => boolean
   /** 從這個元素開始拖曳；回傳移除的函式。 */
   source: (element: HTMLElement, fader: () => string) => () => void
-  /** 可以放下的輸出；`open` 在指著時展開裡面的輸出。回傳移除的函式。 */
-  target: (element: HTMLElement, group: () => string, open?: () => void) => () => void
+  /** 可以放下的輸出。回傳移除的函式。 */
+  target: (element: HTMLElement, group: () => string) => () => void
 }
 
-/** 切換輸出的分頁、清單與選擇列回報的操作。 */
+/** 切換輸出的分頁與清單回報的操作。 */
 export interface OutputEvents {
   move: Moving
-  select: (id: string) => void
-  menu: (id: string, x: number, y: number) => void
   /** 編輯版面時才有。 */
   edit?: {
     /** 正在拖曳排序的輸出。 */

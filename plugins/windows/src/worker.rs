@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Beat, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Configure, Icon, KnownRoute, Set, Watch};
+use sf_protocol::{Catalog, Configure, Icon, KnownRoute, RunEvent, Set, Watch};
 
 use crate::audio::Audio;
 use crate::mixer::Mixer;
@@ -107,7 +107,7 @@ impl<A: Audio + 'static> Plugin for WindowsPlugin<A> {
         self.call(move |mixer, now| mixer.set(now, set));
     }
 
-    fn run(&mut self, command: &str) -> plugin::Result<()> {
+    fn run(&mut self, command: &str, _: RunEvent) -> plugin::Result<()> {
         let id = command.to_owned();
         let open = self.call(move |mixer, _| mixer.command(&id))?;
         // 開啟 App 可能要很久：先回覆，否則會被當成卡住而重新啟動

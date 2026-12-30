@@ -15,6 +15,8 @@
   "command.restart": "デモエンジンを再起動",
   "command.limit": "ゲインを制限",
   "command.unlimit": "ゲイン制限を解除",
+  "command.talkback": "トークバック",
+  "command.talkback.on": "通話中",
   "notice.limited.title": "デモソフトがゲインを制限しています",
   "notice.limited.item": "{max} dB を超えられません",
   "error.missing": "このルートはまだ存在しません",

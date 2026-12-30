@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { arranged, card, chooseLayout, drag, expect, grip, openLayouts, overview, painted, places, test } from './fixtures.ts'
+import { arranged, card, chooseLayout, drag, expect, grip, openLayouts, outputButton, overview, painted, places, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -10,7 +10,7 @@ const order = (page: Page) =>
 /** 焦點在哪裡；掉到頁面外時是 BODY。 */
 const focused = (page: Page) => page.evaluate(() => document.activeElement!.tagName)
 
-test('自由網格拖曳與縮放群組_各算一步，按 Ctrl+Z 逐步回到原位', async ({ panel, page }) => {
+test('自由擺放時拖曳與縮放群組_各算一步，按 Ctrl+Z 逐步回到原位', async ({ panel, page }) => {
   await overview(page, 'horizontal')
   await chooseLayout(page, 'grid')
   await panel.startEditing()
@@ -44,8 +44,8 @@ test('編輯中換排法、方向、折疊其他群組_每個動作一步並依�
   await overview(page, 'horizontal')
   await panel.startEditing()
   const start = await places(page)
-  await openLayouts(page)
-  await page.getByRole('button', { name: '自由網格', exact: true }).click()
+  const popup = await openLayouts(page)
+  await popup.getByRole('button', { name: '自由擺放', exact: true }).click()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: '直向', exact: true }).click()
   await arranged(page)
@@ -167,14 +167,15 @@ test('改變的地方目前看不到_復原後切換過去', async ({ panel, pag
   await panel.startEditing()
   await panel.editChannel('f1')
   await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
-  await page.getByRole('tab', { name: '手機' }).click()
+  await outputButton(page, '手機').click()
+  await expect(outputButton(page, 'Topping DAC')).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Control+z')
-  await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true')
+  await expect(outputButton(page, 'Topping DAC')).toHaveAttribute('aria-pressed', 'true')
 
-  await page.getByRole('button', { name: '填滿空間', exact: true }).click()
+  await page.getByRole('button', { name: '依序排列', exact: true }).click()
   await card(page, 'win').locator('h3').click({ button: 'right' })
   await page.getByRole('menuitem', { name: '收合輸出' }).click()
-  await page.getByRole('button', { name: '單一輸出' }).click()
+  await page.getByRole('button', { name: '清單', exact: true }).click()
   await expect(card(page, 'win')).toHaveCount(0)
   // 換排法本身是一步，先換回看得到折疊的排法
   await page.keyboard.press('Control+z')

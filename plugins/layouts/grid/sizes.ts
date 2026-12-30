@@ -1,4 +1,4 @@
-/** 自由網格的外框大小：依內容決定，使用者拉過時改用拉的，兩者都對齊格線並有上下限。 */
+/** 自由擺放的外框大小：依內容決定，使用者拉過時改用拉的，兩者都對齊格線並有上下限。 */
 import type { Form, Group, Input, Size, Sizes } from '../../../ui/layout-plugins/api.ts'
 import { directionOf } from '../../../ui/layout-plugins/kit/options.ts'
 import { formFor } from '../shared/flow.ts'
@@ -90,10 +90,10 @@ export function itemOf(group: Group, saved: Arrangement, { area, options }: Inpu
     return { id, group, saved, form, shape: form, ...now, size: cellsOf(now), open: cellsOf(now) }
   }
   const shape: Shape = `${form}-folded`
-  // 折疊後不變的那一邊，沿用展開時拉的大小
-  const kept: Drawn = form === 'rows' ? [opened[0], null] : [null, opened[1]]
-  const now = fit(form, forms[form]!, kept, saved.drawn[shape] ?? AUTO, area, scale)
   const open = fit(form, openForms![form]!, AUTO, opened, area, scale)
+  // 折疊後不變的那一邊，沿用展開時的大小；橫向變窄的話，旁邊的會靠過來擋住下面的
+  const kept: Drawn = form === 'rows' ? [open.width.cells, null] : [null, opened[1]]
+  const now = fit(form, forms[form]!, kept, saved.drawn[shape] ?? AUTO, area, scale)
   return { id, group, saved, form, shape, ...now, size: cellsOf(now), open: cellsOf(open) }
 }
 

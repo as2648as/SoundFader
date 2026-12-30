@@ -7,8 +7,8 @@ use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
     Availability, Catalog, Choice, ChoiceItem, ChoiceState, Configure, Connection, Db, Fader,
     Field, FieldGroup, FieldKind, Form, Group, Icon, ItemState, KnownRoute, Meter, MeterItem,
-    Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem, SettingValues,
-    Source, State, StateItem, Status, Text, Usability, Value, Watch,
+    Notice, NoticeAction, NoticeButton, Range, RpcError, RunEvent, Scope, Set, SetItem,
+    SettingValues, Source, State, StateItem, Status, Text, Usability, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -321,7 +321,7 @@ impl Plugin for Faulty {
 
     fn set(&mut self, _: Set) {}
 
-    fn run(&mut self, _: &str) -> plugin::Result<()> {
+    fn run(&mut self, _: &str, _: RunEvent) -> plugin::Result<()> {
         Ok(())
     }
 

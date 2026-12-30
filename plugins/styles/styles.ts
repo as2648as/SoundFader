@@ -3,6 +3,7 @@ import type { FaderStyle } from '../../ui/style-plugins/api.ts'
 import { barSize } from '../../ui/style-plugins/kit/bar-size.ts'
 import { ALERTS, EFFECTS } from '../../ui/style-plugins/kit/effects.ts'
 import { SMALL_KNOB } from '../../ui/style-plugins/kit/small-knob.ts'
+import { TITLE } from '../../ui/style-plugins/kit/title.ts'
 import Beside from './bar/Beside.svelte'
 import Inside from './bar/Inside.svelte'
 import MeterFirst from './bar/MeterFirst.svelte'
@@ -45,7 +46,7 @@ export default [
     api: 1,
     id: 'knob',
     name: { en: 'Knob', 'zh-TW': '旋鈕', 'zh-CN': '旋钮', ja: 'ノブ' },
-    options: [EFFECTS],
+    options: [TITLE, EFFECTS],
     previews: [ALERTS],
     solo: 'button',
     full: { size: knobSize, component: Knob },

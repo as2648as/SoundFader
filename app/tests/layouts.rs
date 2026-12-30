@@ -6,7 +6,7 @@ mod support;
 use std::fs;
 
 use serde_json::{Value as Json, json};
-use sf_api::ErrorCode;
+use sf_api::{ErrorCode, Settings};
 use support::*;
 
 const ROUTES: usize = 2;
@@ -38,7 +38,7 @@ fn old_settings(columns: Json) -> Json {
 }
 
 #[test]
-fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_停用後重開仍是停用() {
+fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_不能停用() {
     let world = World::new("layouts-upgrade");
     let write = |columns: Json| {
         fs::create_dir_all(world.dir.join("data")).unwrap();
@@ -49,16 +49,13 @@ fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_停用
     let mut app = world.open();
     app.until_ready(ROUTES);
     let settings = &app.state["settings"];
-    assert_eq!(settings["layout"], "soundfader.layouts/pack");
+    assert_eq!(settings["layout"], "soundfader.layouts/flow");
     let options = settings["layoutOptions"].clone();
     assert_eq!(
-        options["soundfader.layouts/pack"],
+        options["soundfader.layouts/flow"],
         json!({ "columns": "3", "direction": "horizontal", "faderAlign": "left", "verticalHeight": 240 })
     );
-    assert_eq!(
-        options["soundfader.layouts/single"]["direction"],
-        "vertical"
-    );
+    assert_eq!(options["soundfader.layouts/list"]["direction"], "vertical");
     assert_eq!(settings["style"], "soundfader.styles/beside");
     assert_eq!(
         settings["styleOptions"]["soundfader.styles/beside"],
@@ -67,17 +64,18 @@ fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_停用
     assert_eq!(app.state["plugins"][STYLES]["state"], "active");
     assert_eq!(app.state["access"]["ai"], "view");
     assert_eq!(app.state["plugins"][LAYOUTS]["enabled"], true);
-    app.run("plugin.disable", json!({ "id": LAYOUTS }));
+    let refused = app.call("plugin.disable", json!({ "id": LAYOUTS }));
+    assert_eq!(refused.unwrap_err().code, ErrorCode::Unsupported);
     app.close();
     let mut app = world.open();
     app.until_ready(ROUTES);
-    assert_eq!(app.state["plugins"][LAYOUTS]["enabled"], false);
+    assert_eq!(app.state["plugins"][LAYOUTS]["enabled"], true);
     assert_eq!(app.state["settings"]["layoutOptions"], options);
     app.close();
 
     write(Json::Null);
     let app = world.open();
-    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/fill");
+    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/flow");
     app.close();
     world.assert_no_writes();
 }
@@ -93,10 +91,10 @@ fn 設定檔壞掉而備份是舊格式_用備份轉換_原檔都還在() {
     fs::write(data.join("settings.json"), &old[..old.len() / 2]).unwrap();
     let app = world.open();
     let settings = &app.state["settings"];
-    assert_eq!(settings["layout"], "soundfader.layouts/pack");
-    let pack = &settings["layoutOptions"]["soundfader.layouts/pack"];
-    assert_eq!(pack["columns"], "2");
-    assert_eq!(pack["verticalHeight"], 240);
+    assert_eq!(settings["layout"], "soundfader.layouts/flow");
+    let flow = &settings["layoutOptions"]["soundfader.layouts/flow"];
+    assert_eq!(flow["columns"], "2");
+    assert_eq!(flow["verticalHeight"], 240);
     app.close();
     // 轉換前的內容留在備份，壞掉的檔案也留著
     let kept = |name: &str| {
@@ -109,7 +107,7 @@ fn 設定檔壞掉而備份是舊格式_用備份轉換_原檔都還在() {
 }
 
 #[test]
-fn 內建排法_使用中才開放檔案_每次啟用的編號都不同() {
+fn 內建排法_開啟後就開放檔案_重新啟動後編號不同() {
     let world = World::new("layouts-builtin");
     let mut app = world.open();
     let first = layouts(&app, LAYOUTS)["load"].clone();
@@ -120,10 +118,7 @@ fn 內建排法_使用中才開放檔案_每次啟用的編號都不同() {
     assert_eq!(app.module(MATRIX, "layouts", &first), None);
     assert_eq!(app.state["plugins"][MATRIX]["layouts"], Json::Null);
 
-    app.run("plugin.disable", json!({ "id": LAYOUTS }));
-    assert_eq!(app.module(LAYOUTS, "layouts", &first), None);
-    assert_eq!(layouts(&app, LAYOUTS)["state"], "disabled");
-    app.run("plugin.enable", json!({ "id": LAYOUTS }));
+    app.run("plugin.restart", json!({ "id": LAYOUTS }));
     assert_ne!(layouts(&app, LAYOUTS)["load"], first);
     assert!(served(&app, LAYOUTS).is_some());
     // 舊的網址不能再用
@@ -207,6 +202,8 @@ fn 只有排法的外部插件_加入同意使用停用再啟用_設定保留() 
     app.run("plugin.disable", json!({ "id": STUDIO }));
     assert_eq!(served(&app, STUDIO), None);
     assert_eq!(layouts(&app, STUDIO)["items"], json!([]));
+    // 換回上一個還在的排法，其他的都留著
+    let expected = json!([Settings::default().layout, { "size": 3 }, { "x": 4 }, [1]]);
     assert_eq!(kept(&app), expected);
     app.close();
 

@@ -42,10 +42,12 @@ fn 訂閱後依序合併變更_和完整快照相同() {
     let pad = rig.mute_pad(0, &mic);
     rig.run("pad.press", json!({ "id": pad }));
     rig.run("fader.solo", json!({ "id": mic, "solo": true }));
-    rig.run("scene.add", json!({ "name": "日常" }));
     rig.run("settings.update", json!({ "step": 2 }));
-    rig.run("settings.update", json!({ "title": "both" }));
-    rig.run("settings.update", json!({ "title": null }));
+    rig.run("settings.update", json!({ "layout": "test.layouts/a" }));
+    rig.run(
+        "settings.update",
+        json!({ "layoutOptions": { "test.layouts/a": null } }),
+    );
     rig.unlink("music>main");
     rig.run("fader.remove", json!({ "id": music }));
     rig.status(MIXER, Connection::Offline);
@@ -165,19 +167,31 @@ fn 沒有設定過的外部連線_不能連線() {
 }
 
 #[test]
-fn 權限改為關閉_中斷連線並放開按住的按鈕() {
+fn 權限改為關閉_中斷連線並放開拖曳中的推桿() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let mic = rig.add("mic", "main");
+    let ai = rig.ai();
+    rig.call(ai, "fader.hold", json!({ "id": mic, "held": true }))
+        .unwrap();
+    assert_eq!(rig.state()["faders"][&mic]["heldBy"], "ai");
+
+    rig.run("access.set", json!({ "client": "ai", "level": "off" }));
+    assert_eq!(rig.closed, [ai]);
+    assert_eq!(rig.state()["faders"][&mic]["heldBy"], Json::Null);
+}
+
+#[test]
+fn 外部連線不能按住_要按住的按鈕拒絕() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let mic = rig.add("mic", "main");
     let mut hold = mute_pad(0, &mic);
-    hold["mode"] = json!("hold");
+    hold["function"]["until"] = json!("release");
     let pad = rig.run("pad.add", hold)["id"].clone();
     let ai = rig.ai();
-    rig.call(ai, "pad.press", json!({ "id": pad })).unwrap();
-    assert_eq!(rig.state()["faders"][&mic]["mute"], true);
-
-    rig.run("access.set", json!({ "client": "ai", "level": "off" }));
-    assert_eq!(rig.closed, [ai]);
+    let error = rig.call(ai, "pad.press", json!({ "id": pad }));
+    assert_eq!(error.unwrap_err().code, ErrorCode::Unsupported);
     assert_eq!(rig.state()["faders"][&mic]["mute"], false);
 }
 
@@ -190,11 +204,7 @@ fn 只能在視窗操作的項目_外部連線一律拒絕() {
         ("access.set", json!({ "client": "ai", "level": "ask" })),
         ("plugin.enable", json!({ "id": "test.external" })),
         ("plugin.restart", json!({ "id": MIXER })),
-        ("command.run", json!({ "id": format!("{MIXER}/restart") })),
-        (
-            "action.run",
-            json!({ "action": { "type": "mute", "target": { "kind": "soundfader/master" }, "value": "on" } }),
-        ),
+        ("function.run", run_command(&format!("{MIXER}/restart"))),
     ] {
         let error = rig.call(ai, method, params).unwrap_err();
         assert_eq!(error.code, ErrorCode::LocalOnly, "{method}");
@@ -205,32 +215,34 @@ fn 只能在視窗操作的項目_外部連線一律拒絕() {
 fn 有風險的指令_再按一次才執行() {
     let mut rig = Rig::new();
     rig.start(MIXER);
-    let command = json!({ "id": format!("{MIXER}/restart") });
-    assert_eq!(rig.run("command.run", command.clone())["status"], "confirm");
+    let command = run_command(&format!("{MIXER}/restart"));
+    assert_eq!(
+        rig.run("function.run", command.clone())["status"],
+        "confirm"
+    );
     assert!(rig.software[MIXER].log.is_empty());
-    assert_eq!(rig.run("command.run", command)["status"], "done");
+    assert_eq!(rig.run("function.run", command)["status"], "done");
     assert_eq!(rig.software[MIXER].log, ["restart"]);
 }
 
 #[test]
-fn 執行一個動作_格式和按鈕相同_結果也和按鈕相同() {
+fn 執行一個功能_格式和按鈕相同_結果也和按鈕相同() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     rig.start(APPS);
     let mic = rig.add("mic", "main");
     let night = format!("{APPS}/night");
     let effect = format!("{APPS}/effect");
-    let target = json!({ "faders": [mic] });
-    let scene = rig.run("scene.add", json!({ "name": "原本" }))["id"].clone();
-    for action in [
-        json!({ "type": "volume", "target": target, "db": -20 }),
-        json!({ "type": "adjust", "target": target, "by": 3 }),
-        json!({ "type": "mute", "target": target, "value": "toggle" }),
-        json!({ "type": "switch", "switch": night, "value": "toggle" }),
-        json!({ "type": "option", "option": effect, "item": "hall" }),
+    let before = rig.capture();
+    for function in [
+        json!({ "type": "set", "items": [{ "faders": [mic], "db": -20 }] }),
+        json!({ "type": "set", "items": [{ "faders": [mic], "by": 3 }] }),
+        json!({ "type": "set", "until": "press", "items": [{ "faders": [mic], "mute": true }] }),
+        json!({ "type": "set", "until": "press", "items": [{ "switch": night, "on": true }] }),
+        json!({ "type": "set", "items": [{ "option": effect, "item": "hall" }] }),
     ] {
-        let result = rig.run("action.run", json!({ "action": action }));
-        assert_eq!(result, json!({ "status": "done" }), "{action}");
+        let result = rig.run("function.run", json!({ "function": function }));
+        assert_eq!(result, json!({ "status": "done" }), "{function}");
     }
     let state = rig.state();
     let fader = &state["faders"][&mic];
@@ -241,10 +253,7 @@ fn 執行一個動作_格式和按鈕相同_結果也和按鈕相同() {
     assert_eq!(state["switches"][&night]["on"], true);
     assert_eq!(state["options"][&effect]["value"], "hall");
 
-    rig.run(
-        "action.run",
-        json!({ "action": { "type": "scene", "scene": scene } }),
-    );
+    rig.run("function.run", json!({ "function": before }));
     let state = rig.state();
     assert_eq!(state["faders"][&mic]["db"], -12.0);
     assert_eq!(state["faders"][&mic]["mute"], false);
@@ -252,45 +261,37 @@ fn 執行一個動作_格式和按鈕相同_結果也和按鈕相同() {
 }
 
 #[test]
-fn 執行有風險的動作_再執行一次才算確認() {
+fn 執行有風險的功能_再執行一次才算確認() {
     let mut rig = Rig::new();
     rig.start(MIXER);
-    let run = |command: &str| {
-        let command = format!("{MIXER}/{command}");
-        json!({ "action": { "type": "command", "command": command } })
-    };
-    assert_eq!(rig.run("action.run", run("restart"))["status"], "confirm");
+    let run = |command: &str| run_command(&format!("{MIXER}/{command}"));
+    assert_eq!(rig.run("function.run", run("restart"))["status"], "confirm");
     // 中間執行了別的，要重新確認
-    assert_eq!(rig.run("action.run", run("tap"))["status"], "done");
+    assert_eq!(rig.run("function.run", run("tap"))["status"], "done");
     rig.time.ticks += 3_000;
-    assert_eq!(rig.run("action.run", run("restart"))["status"], "confirm");
+    assert_eq!(rig.run("function.run", run("restart"))["status"], "confirm");
     assert_eq!(rig.software[MIXER].log, ["tap"]);
-    assert_eq!(rig.run("action.run", run("restart"))["status"], "done");
+    assert_eq!(rig.run("function.run", run("restart"))["status"], "done");
     assert_eq!(rig.software[MIXER].log, ["tap", "restart"]);
 }
 
 #[test]
-fn 執行做不到的動作_回報原因_什麼都不改變() {
+fn 執行做不到的功能_回報原因_什麼都不改變() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let mic = rig.add("mic", "main");
     let before = rig.state();
-    let faders = |ids: Json| json!({ "faders": ids });
     for (action, code) in [
-        (
-            json!({ "type": "scene", "scene": "s9" }),
-            ErrorCode::NotFound,
-        ),
         (
             json!({ "type": "command", "command": format!("{MIXER}/nothing") }),
             ErrorCode::NotFound,
         ),
         (
-            json!({ "type": "volume", "target": faders(json!(["f99"])), "db": 0 }),
+            json!({ "type": "set", "items": [{ "faders": ["f99"], "db": 0 }] }),
             ErrorCode::NotFound,
         ),
         (
-            json!({ "type": "adjust", "target": faders(json!([mic])), "by": 99 }),
+            json!({ "type": "set", "items": [{ "faders": [mic], "by": 99 }] }),
             ErrorCode::InvalidParams,
         ),
         (
@@ -298,7 +299,7 @@ fn 執行做不到的動作_回報原因_什麼都不改變() {
             ErrorCode::InvalidParams,
         ),
     ] {
-        let error = rig.call(rig.window, "action.run", json!({ "action": action }));
+        let error = rig.call(rig.window, "function.run", json!({ "function": action }));
         assert_eq!(error.unwrap_err().code, code, "{action}");
     }
     assert_eq!(rig.state(), before);
@@ -306,15 +307,15 @@ fn 執行做不到的動作_回報原因_什麼都不改變() {
     let software = rig.software.get_mut(MIXER).unwrap();
     software.refused.insert("mic>main.mute".to_owned());
     rig.run(
-        "action.run",
-        json!({ "action": { "type": "mute", "target": faders(json!([mic])), "value": "on" } }),
+        "function.run",
+        json!({ "function": { "type": "set", "items": [{ "faders": [mic], "mute": true }] } }),
     );
     assert_eq!(rig.messages("fader.failed").len(), 1);
     rig.status(MIXER, sf_protocol::Connection::Offline);
     let error = rig.call(
         rig.window,
-        "action.run",
-        json!({ "action": { "type": "mute", "target": { "kind": "soundfader/master" }, "value": "on" } }),
+        "function.run",
+        json!({ "function": { "type": "set", "items": [{ "kind": "soundfader/master", "mute": true }] } }),
     );
     assert_eq!(error.unwrap_err().code, ErrorCode::Offline);
 }
@@ -383,9 +384,7 @@ fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
         json!({ "background": "mica" }),
         json!({ "accent": "red" }),
         json!({ "view": "single" }),
-        json!({ "pinnedLayouts": null }),
-        json!({ "pinnedLayouts": ["fill"] }),
-        json!({ "pinnedLayouts": ["a.layouts/x", "a.layouts/x"] }),
+        json!({ "pinnedLayouts": [] }),
         json!({ "stepp": 1 }),
     ] {
         let error = rig.call(window, "settings.update", patch).unwrap_err();
@@ -402,16 +401,31 @@ fn open_with_settings(settings: Json) -> Rig {
     })
 }
 
+const LIST: &str = "soundfader.layouts/list";
+const TABS: &str = "soundfader.layouts/tabs";
+const FLOW: &str = "soundfader.layouts/flow";
+const GRID: &str = "soundfader.layouts/grid";
+/// 以前的排法。
 const SINGLE: &str = "soundfader.layouts/single";
 const FILL: &str = "soundfader.layouts/fill";
 const PACK: &str = "soundfader.layouts/pack";
 const SIDE: &str = "soundfader.layouts/side";
+const RAIL: &str = "soundfader.layouts/rail";
+
+/// 轉換後的排法與選項。
+fn converted(old: Json) -> (Json, Json) {
+    let settings = open_with_settings(old).state()["settings"].clone();
+    assert_eq!(settings.get("pinnedLayouts"), None);
+    (
+        settings["layout"].clone(),
+        settings["layoutOptions"].clone(),
+    )
+}
 
 #[test]
-fn 全新安裝_顯示單一輸出並釘選單一輸出與填滿空間() {
+fn 全新安裝_顯示清單而且沒有改過的選項() {
     let settings = Rig::new().state()["settings"].clone();
-    assert_eq!(settings["layout"], SINGLE);
-    assert_eq!(settings["pinnedLayouts"], json!([SINGLE, FILL]));
+    assert_eq!(settings["layout"], LIST);
     assert_eq!(settings["layoutOptions"], json!({}));
 }
 
@@ -426,17 +440,15 @@ fn 舊設定的檢視與方向等_轉成排法與它的選項() {
     });
     let mut rig = open_with_settings(old);
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], SIDE);
-    assert_eq!(settings["pinnedLayouts"], json!([SINGLE, SIDE]));
-    let shared = json!({ "direction": "vertical", "faderAlign": "right", "verticalHeight": 240 });
-    let mut side = shared.clone();
-    side["side"] = "right".into();
+    assert_eq!(settings["layout"], LIST);
     assert_eq!(
         settings["layoutOptions"],
         json!({
-            SINGLE: { "direction": "horizontal", "faderAlign": "right", "outputs": "top", "listWidth": 240 },
-            FILL: shared, PACK: shared, SIDE: side,
-            "soundfader.layouts/grid": { "direction": "vertical", "faderAlign": "right" },
+            LIST: { "direction": "vertical", "faderAlign": "right", "verticalHeight": 240, "side": "right", "listWidth": 250 },
+            TABS: { "direction": "horizontal", "faderAlign": "right" },
+            // 靠左貼齊與填滿空間都沒有在用，也沒有釘選，用原本排在前面的
+            FLOW: { "direction": "vertical", "faderAlign": "right", "verticalHeight": 240, "columns": "1" },
+            GRID: { "direction": "vertical", "faderAlign": "right" },
         })
     );
     assert_eq!(settings["step"], 2.0);
@@ -448,112 +460,150 @@ fn 舊設定的檢視與方向等_轉成排法與它的選項() {
         "outputPosition",
         "outputListWidth",
         "columns",
+        "pinnedLayouts",
     ] {
         assert_eq!(settings.get(name), None, "{name}");
     }
 
     // 之後改的不能在重新開啟時又被轉換蓋掉
-    let change = json!({
-        "layout": FILL, "pinnedLayouts": [],
-        "layoutOptions": { SINGLE: { "direction": "vertical" } },
-    });
+    let change =
+        json!({ "layout": FLOW, "layoutOptions": { LIST: { "direction": "horizontal" } } });
     rig.run("settings.update", change);
     let settings = rig.reopen().state()["settings"].clone();
-    assert_eq!(settings["layout"], FILL);
-    assert_eq!(settings["pinnedLayouts"], json!([]));
-    assert_eq!(settings["layoutOptions"][SINGLE]["direction"], "vertical");
-    assert_eq!(settings["layoutOptions"][FILL]["direction"], "vertical");
+    assert_eq!(settings["layout"], FLOW);
+    assert_eq!(settings["layoutOptions"][LIST]["direction"], "horizontal");
+}
+
+#[test]
+fn 舊排法各自的選項_換成新的排法後看到的相同() {
+    for (layout, options, new, expected) in [
+        (SINGLE, json!({}), LIST, json!({})),
+        (
+            SINGLE,
+            json!({ "outputs": "auto", "listWidth": 230, "direction": "horizontal" }),
+            LIST,
+            json!({ "listWidth": 230, "direction": "horizontal" }),
+        ),
+        (
+            SINGLE,
+            json!({ "outputs": "right" }),
+            LIST,
+            json!({ "side": "right" }),
+        ),
+        (
+            SINGLE,
+            json!({ "outputs": "top", "listWidth": 230, "faderAlign": "left" }),
+            TABS,
+            json!({ "faderAlign": "left" }),
+        ),
+        // 收合側欄預設是橫向，側欄也比較寬
+        (
+            SIDE,
+            json!({ "keepOpen": true, "fillWhenFolded": true, "horizontalHeight": 60 }),
+            LIST,
+            json!({ "direction": "horizontal", "listWidth": 250, "horizontalHeight": 60 }),
+        ),
+        (
+            FILL,
+            json!({ "direction": "vertical", "verticalHeight": 300 }),
+            FLOW,
+            json!({ "direction": "vertical", "verticalHeight": 300 }),
+        ),
+        // 靠左貼齊的「自動」固定排成一欄
+        (PACK, json!({}), FLOW, json!({ "columns": "1" })),
+        (
+            PACK,
+            json!({ "columns": "auto", "align": "right" }),
+            FLOW,
+            json!({ "columns": "1" }),
+        ),
+        (
+            PACK,
+            json!({ "columns": "3" }),
+            FLOW,
+            json!({ "columns": "3" }),
+        ),
+        (
+            GRID,
+            json!({ "faderAlign": "left" }),
+            GRID,
+            json!({ "faderAlign": "left" }),
+        ),
+    ] {
+        let old =
+            json!({ "layout": layout, "layoutOptions": { layout: options }, "pinnedLayouts": [] });
+        let expected = (json!(new), json!({ new: expected }));
+        assert_eq!(converted(old), expected, "{layout} {options}");
+    }
+}
+
+/// 兩種變成同一種時只留一份。
+#[test]
+fn 兩種舊排法變成同一種_依序用正在用的_釘選的_原本排在前面的() {
+    let wide = |height: u32| json!({ "verticalHeight": height });
+    let options = json!({ FILL: wide(100), PACK: { "columns": "2", "verticalHeight": 200 } });
+    let height = |layout: &str, pinned: Json| {
+        let old = json!({ "layout": layout, "layoutOptions": options, "pinnedLayouts": pinned });
+        converted(old).1[FLOW]["verticalHeight"].clone()
+    };
+    assert_eq!(height(FILL, json!([PACK])), 100);
+    assert_eq!(height(PACK, json!([FILL])), 200);
+    assert_eq!(height(SINGLE, json!([SINGLE, FILL])), 100);
+    assert_eq!(height(SINGLE, json!([FILL, PACK])), 200);
+    assert_eq!(height(SINGLE, json!([])), 200);
+}
+
+/// 只釘選、沒有改過選項的不算用過，第一次選用時才會接手目前的選項。
+#[test]
+fn 沒有用過的舊排法_不留下紀錄() {
+    let old = json!({ "layout": SINGLE, "layoutOptions": {}, "pinnedLayouts": [SINGLE, FILL] });
+    assert_eq!(converted(old), (json!(LIST), json!({ LIST: {} })));
 }
 
 /// 「固定側欄」合併到「收合側欄」之前存的設定。
 #[test]
-fn 舊設定的固定側欄_轉成收合側欄_正在用時採用它的選項() {
-    let old = "soundfader.layouts/rail";
+fn 舊設定的固定側欄_轉成清單_正在用時採用它的選項() {
     let (rail, side) = (json!({ "side": "right" }), json!({ "side": "left" }));
-    let convert = |layout: &str, options: Json, pinned: Json| {
-        let settings =
-            json!({ "layout": layout, "layoutOptions": options, "pinnedLayouts": pinned });
-        open_with_settings(settings).state()["settings"].clone()
+    let list = |side: Json| {
+        let mut options = json!({ "direction": "horizontal", "listWidth": 250 });
+        if !side.is_null() {
+            options["side"] = side;
+        }
+        options
     };
-    for (layout, options, now, kept) in [
+    for (layout, options, kept) in [
         (
-            old,
-            json!({ old: rail, SIDE: side }),
-            SIDE,
-            json!({ SIDE: rail }),
+            RAIL,
+            json!({ RAIL: rail, SIDE: side }),
+            list("right".into()),
         ),
         // 沒有改過選項時是預設值，不能換成另一種的
-        (old, json!({ SIDE: side }), SIDE, json!({})),
-        (
-            FILL,
-            json!({ old: rail, SIDE: side }),
-            FILL,
-            json!({ SIDE: side }),
-        ),
-        (
-            SIDE,
-            json!({ old: rail, SIDE: side }),
-            SIDE,
-            json!({ SIDE: side }),
-        ),
-        (FILL, json!({ old: rail }), FILL, json!({ SIDE: rail })),
+        (RAIL, json!({ SIDE: side }), list(Json::Null)),
+        (GRID, json!({ RAIL: rail, SIDE: side }), list("left".into())),
+        (SIDE, json!({ RAIL: rail, SIDE: side }), list("left".into())),
+        (GRID, json!({ RAIL: rail }), list("right".into())),
     ] {
-        let settings = convert(layout, options.clone(), json!([]));
-        assert_eq!(settings["layout"], now, "{options}");
-        assert_eq!(settings["layoutOptions"], kept, "{layout} {options}");
+        let old = json!({ "layout": layout, "layoutOptions": options, "pinnedLayouts": [] });
+        let (now, all) = converted(old);
+        assert_eq!(now, if layout == GRID { GRID } else { LIST }, "{options}");
+        assert_eq!(all, json!({ LIST: kept }), "{layout} {options}");
     }
-    for (pinned, kept) in [
-        (json!([old, FILL, SIDE, PACK]), json!([SIDE, FILL, PACK])),
-        (json!([SIDE, FILL, old]), json!([SIDE, FILL])),
-        (json!([FILL, old, PACK]), json!([FILL, SIDE, PACK])),
-    ] {
-        let settings = convert(FILL, json!({}), pinned);
-        assert_eq!(settings["pinnedLayouts"], kept);
-    }
-
-    // 更舊的存檔沒有釘選，也還沒有各自的選項
-    let older =
-        json!({ "view": "overview", "layout": old, "directions": { "overview": "vertical" } });
-    let mut rig = open_with_settings(older);
-    let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], SIDE);
-    assert_eq!(settings["pinnedLayouts"], json!([SINGLE, SIDE]));
-    assert_eq!(
-        settings["layoutOptions"][SIDE],
-        json!({ "direction": "vertical" })
-    );
-    assert_eq!(settings["layoutOptions"].get(old), None);
-
-    // 之後改的不能在重新開啟時又被轉換蓋掉
-    let change = json!({ "layout": FILL, "layoutOptions": { SIDE: { "side": "right" } } });
-    rig.run("settings.update", change);
-    let settings = rig.reopen().state()["settings"].clone();
-    assert_eq!(settings["layout"], FILL);
-    assert_eq!(
-        settings["layoutOptions"][SIDE],
-        json!({ "direction": "vertical", "side": "right" })
-    );
 }
 
 #[test]
-fn 舊設定停在單一輸出_釘選原本在總覽選的那一種() {
+fn 舊設定停在單一輸出_顯示清單() {
     let external = "com.example.studio/board";
-    for (old, overview) in [
-        (json!({ "view": "single", "layout": external }), external),
-        (json!({ "view": "single", "columns": 3 }), PACK),
-        (json!({ "view": "single", "columns": null }), FILL),
+    for old in [
+        json!({ "view": "single", "layout": external }),
+        json!({ "view": "single", "columns": 3 }),
         // 沒有寫檢視時，以前顯示單一輸出
-        (json!({ "layout": SIDE }), SIDE),
-        (json!({}), FILL),
+        json!({ "layout": SIDE }),
+        json!({}),
     ] {
-        let settings = open_with_settings(old).state()["settings"].clone();
-        assert_eq!(settings["layout"], SINGLE);
-        assert_eq!(settings["pinnedLayouts"], json!([SINGLE, overview]));
+        assert_eq!(converted(old).0, LIST);
     }
     let old = json!({ "view": "overview", "layout": external });
-    let settings = open_with_settings(old).state()["settings"].clone();
-    assert_eq!(settings["layout"], external);
-    assert_eq!(settings["layoutOptions"], json!({}));
+    assert_eq!(converted(old), (json!(external), json!({})));
 }
 
 #[test]
@@ -563,13 +613,13 @@ fn 舊設定的一項內容壞掉_只有那一項用預設值() {
         "heights": "x", "align": null, "outputPosition": { "a": 1 }, "outputListWidth": "寬", "step": 2,
     });
     let settings = open_with_settings(old).state()["settings"].clone();
-    assert_eq!(settings["layout"], PACK);
+    assert_eq!(settings["layout"], FLOW);
     assert_eq!(settings["step"], 2.0);
     let options = &settings["layoutOptions"];
     // 值合不合適由排法判斷，這裡只看能不能當成選項
-    assert_eq!(options[SINGLE], json!({ "listWidth": "寬" }));
+    assert_eq!(options[LIST]["listWidth"], "寬");
     assert_eq!(
-        options[PACK],
+        options[FLOW],
         json!({ "columns": "3", "direction": "vertical" })
     );
 }
@@ -624,23 +674,23 @@ fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維�
     rig.run(
         "settings.update",
         change(
-            "soundfader.layouts/pack",
-            json!({ "soundfader.layouts/pack": { "columns": "2", "align": "left" } }),
+            "soundfader.layouts/flow",
+            json!({ "soundfader.layouts/flow": { "columns": "2", "faderAlign": "left" } }),
         ),
     );
     rig.run(
         "settings.update",
         change(
-            "soundfader.layouts/side",
-            json!({ "soundfader.layouts/pack": { "align": "right" }, "soundfader.layouts/side": { "side": "right" } }),
+            "soundfader.layouts/list",
+            json!({ "soundfader.layouts/flow": { "faderAlign": "right" }, "soundfader.layouts/list": { "side": "right" } }),
         ),
     );
     let mut rig = rig.reopen();
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], "soundfader.layouts/side");
+    assert_eq!(settings["layout"], "soundfader.layouts/list");
     assert_eq!(
         settings["layoutOptions"],
-        json!({ "soundfader.layouts/pack": { "columns": "2", "align": "right" }, "soundfader.layouts/side": { "side": "right" } })
+        json!({ "soundfader.layouts/flow": { "columns": "2", "faderAlign": "right" }, "soundfader.layouts/list": { "side": "right" } })
     );
 
     let window = rig.window;
@@ -649,10 +699,10 @@ fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維�
         json!({ "layout": "" }),
         json!({ "layout": "fill" }),
         json!({ "layout": "layouts/fill" }),
-        json!({ "layoutOptions": { "soundfader.layouts/pack": 3 } }),
-        json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": [1] } } }),
-        json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": null } } }),
-        json!({ "layoutOptions": { "soundfader.layouts/pack": { "columns": "x".repeat(9000) } } }),
+        json!({ "layoutOptions": { "soundfader.layouts/flow": 3 } }),
+        json!({ "layoutOptions": { "soundfader.layouts/flow": { "columns": [1] } } }),
+        json!({ "layoutOptions": { "soundfader.layouts/flow": { "columns": null } } }),
+        json!({ "layoutOptions": { "soundfader.layouts/flow": { "columns": "x".repeat(9000) } } }),
         json!({ "style": "knob" }),
         json!({ "styleOptions": { "soundfader.styles/inside": { "cap": null } } }),
     ] {
@@ -666,14 +716,9 @@ fn 選擇排法與選項_各種排法的選項分開記住且重新開啟後維�
 #[test]
 fn 存檔有不認得的排法_原樣保留() {
     let options = json!({ "future": { "zones": [1, { "a": 2 }] } });
-    let saved =
-        json!({ "layout": "Future.2", "layoutOptions": options, "pinnedLayouts": ["Future.2"] });
+    let saved = json!({ "layout": "Future.2", "layoutOptions": options, "pinnedLayouts": [] });
     let mut rig = open_with_settings(saved);
     rig.run("settings.update", json!({ "step": 2 }));
-    rig.run(
-        "settings.update",
-        json!({ "pinnedLayouts": ["Future.2", FILL] }),
-    );
     let mut rig = rig.reopen();
     let settings = rig.state()["settings"].clone();
     assert_eq!(settings["step"], 2.0);
@@ -881,7 +926,7 @@ fn 不能用的項目隱藏後_按訊息的按鈕重新顯示() {
     software.unusable.insert("hall".to_owned());
     let id = format!("{APPS}/effect");
     let hidden = |rig: &mut Rig| rig.state()["options"][&id]["items"][1]["hidden"].clone();
-    rig.run("option.set", json!({ "id": id, "item": "hall" }));
+    rig.run("function.run", set_option(&id, "hall"));
     assert_eq!(hidden(&mut rig), true);
     let message = rig.messages("option.failed").remove(0);
     assert_eq!(
@@ -908,8 +953,8 @@ fn 按鈕選了不能用的項目_同一則訊息可以重新顯示() {
     let pad = rig.run(
         "pad.add",
         json!({
-            "x": 0, "y": 0, "w": 1, "h": 1, "text": "音效", "mode": "tap",
-            "actions": [{ "type": "option", "option": option, "item": "hall" }],
+            "x": 0, "y": 0, "w": 1, "h": 1, "text": "音效",
+            "function": { "type": "set", "items": [{ "option": option, "item": "hall" }] },
         }),
     );
     rig.run("pad.press", json!({ "id": pad["id"] }));

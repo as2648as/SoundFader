@@ -134,11 +134,14 @@
 | 欄位 | 內容 |
 |---|---|
 | `bar` | `true` 也放在工具列，`'edit'` 只在編輯版面時放；`text` 不能用。放不下時先收起來，所以重要的說明不要只放在那裡；排法面板一定會列出 |
+| `hidden` | `true` 時不列在面板與設定，只由排法自己的畫面修改，例如「清單」拖曳邊線改的寬度。仍會存檔與檢查 |
 | `measure` | 寫 `'faderHeight'` 時，數字在自動時從畫面上量到的推桿高度開始 |
 
 名稱與說明可以直接寫各種語言 (`{ en: 'Side', 'zh-TW': '側邊' }`，至少要有英文)，或寫語言檔的代號 (`{ key: 'side' }`)。
 
 內建排法的方向、推桿高度與對齊用 `ui/layout-plugins/kit/options.ts` 的 `direction`、`faderHeight` 與 `faderAlign` 產生，可以照著寫，或打包進自己的檔案。
+
+第一次換到這種排法時，SoundFader 會沿用切換前那一種代號 (`id`) 相同、而且這裡接受的值，其他用預設值；用過的恢復上次的選項。所以**代號相同代表意思相同**：和內建的意思相同時用同一個代號，意思不同時換一個。
 
 ### 推桿的對齊與高度
 
@@ -198,10 +201,10 @@ look: ({ direction, height }) => ({
 
 大小已經包含每支推桿使用的樣式，排法不必知道是哪一種。同一個群組裡可能混用高度不同的樣式，全部都是固定高度的樣式時，直向的三種高度相同。
 
-- 內建 `fill` 排法的直向自動高度依每列最高的 `min.height` 決定可見列數，平均分配可見列高度並受 `max.height` 限制。其餘列在下方捲動。固定推桿高度時沿用原本列高。
+- 內建的「依序排列」直向時，全部放得下就把每一列拉高填滿，不超過 `max.height`；放不下時用最矮的高度並往下捲動。
 - 直向的群組比 `natural` 寬時，推桿不會變寬，左右是空白；要讓外框貼齊內容，寬度用到 `natural.width` 就好。比 `natural` 高或矮時，推桿跟著變長或變短。
 - 橫向的群組變寬時，推桿跟著變長。比 `natural` 矮時，在群組裡面捲動；比較高時每一列平均拉高。
-- `max` 只是建議，超過也可以。
+- `max` 只是建議，超過也可以。推桿越長越好微調，所以寬度沒有實際的上限，`max.width` 是很大的數字。
 
 折疊的群組另外有 `group.openForms`，格式相同，是展開並顯示全部推桿時需要的大小，用來預留位置。展開的群組沒有這個欄位，因為 `forms` 就是展開時的大小：
 
@@ -213,8 +216,6 @@ const { natural } = (group.openForms ?? group.forms)[form]
 - 高度一直是估計值，因為沒有畫出來。
 - 沒有 `line`。
 - 排法用 `select` 在展開時少顯示幾支推桿的話，實際的大小會比較小。
-
-展開的群組則有 `group.foldedForms`，是折疊後只顯示總輸出時需要的大小，用在「折疊後的副本」。
 
 ### 推桿
 
@@ -246,7 +247,7 @@ select({ groups }) {
 }
 ```
 
-- 傳入 `options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms`、`foldedForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
+- 傳入 `options`、`groups` 與 `shared`，內容和 `arrange` 的相同，但群組沒有 `forms`、`openForms` 與 `shown`：大小依挑選的結果計算，所以挑選時還不知道。
 - 傳回群組的 `id` 對應推桿的 `id`，畫面依這個順序顯示。
 - 只能列那個群組的 `faders` 裡有的，不可重複，至少一支。不符合的群組改用預設的，其他群組照用，並提示一次。
 - 執行的順序固定是 `select`、計算 `forms`、`arrange`。`arrange` 與 `change` 的 `group.faders` 仍是全部，`group.shown` 是目前顯示的 `id`。
@@ -267,27 +268,6 @@ select({ groups }) {
 
 `select` 只在兩次之前執行一次。
 
-### 折疊後的副本
-
-`arrange` 的結果可以加上 `copies`，替展開的群組另外放一份折疊後的樣子。例如內建的「收合側欄」打開「展開時保留在側欄」後，側欄一直列出全部群組，順序與位置不因展開而改變：
-
-```js
-const copies = {}
-groups.forEach(({ id, folded, forms, foldedForms }, index) => {
-  const { natural } = (folded ? forms : foldedForms).line
-  const box = { x: 0, y: index * (natural.height + gap), width: natural.width, height: natural.height, form: 'line' }
-  if (folded) boxes[id] = box
-  else copies[id] = box // boxes[id] 是展開的那一份，放在旁邊
-})
-```
-
-- 只能列展開的群組。大小看 `group.foldedForms`，其他規則和 `boxes` 相同，也不可以和任何群組、區塊的標題、說明文字或按鈕區重疊。
-- 副本固定只顯示總輸出，不受 `select` 影響。
-- 主程式標示它目前是展開的。點兩邊的標題都能折疊，總輸出的音量與靜音也是同一個。
-- 折疊時，把 `boxes` 的位置放在原本副本的位置，那一格就不會移動，鍵盤的焦點也留在原處。
-- 編輯版面時，`move: 'order'` 的排法拖曳任一份都能換順序；其他的動作只能在 `boxes` 的那一份操作。
-- 不需要時不寫，行為和以前相同。
-
 ### 分區
 
 `arrange` 的結果可以加上 `sections`，把群組分成幾區。外框與標題由主程式畫：
@@ -303,7 +283,7 @@ sections: [{ id: 'live', title: { en: 'Live', 'zh-TW': '直播' }, x: 0, y: 0, w
 
 ### 說明文字
 
-排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如內建的「收合側欄」 (`plugins/layouts/side/index.ts`) 把折疊的群組都放在左側，沒有展開的群組時，右邊是空的。沒有任何群組的 `foldable` 是 true 時，點了也不會展開，就不要寫：
+排完後有一塊刻意空著的地方時，`arrange` 的結果可以加上 `note`，告訴使用者那裡可以做什麼。例如把折疊的群組都放在左側的排法，沒有展開的群組時，右邊是空的。沒有任何群組的 `foldable` 是 true 時，點了也不會展開，就不要寫：
 
 ```js
 note: { text: { en: 'Click an output on the left to open it here', 'zh-TW': '點左側的輸出，展開到這裡' }, x: 240, y: 0, width: 460, height: 650 }
@@ -340,7 +320,6 @@ arrange({ area, gap, pads, groups }) {
 - 不重疊，不超出左右邊界，也不高過 `height`。
 - 寬高不小於 `min`。區域比 `min.width` 還窄時，寬度可以縮到區域的寬度。
 - 數字都是有限的。
-- 有 `copies` 時，符合「折疊後的副本」的規則。
 - 有 `sections` 時，符合「分區」的規則；有 `note` 時，符合「說明文字」的規則；有 `pads` 時，符合「自訂按鈕區」的規則。
 
 結果不符合、拋出錯誤，或 `select`、`arrange` 其中一次超過 500 毫秒時，主程式改用自己的備用排法顯示並提示一次。排法停用、載入失敗，或顯示不了使用者要跳到的推桿時，也改用同一種備用排法；直向或橫向依 `look` 決定。使用者的設定與排法存的內容都不會改變。算太久的排法在重新載入畫面前不再執行。

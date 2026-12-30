@@ -2,7 +2,7 @@
 import type { Locator, Page } from '@playwright/test'
 import { plainView } from '../fixtures/plain-view.ts'
 import { openWithViews } from './fake-views.ts'
-import { arranged, card, chooseLayout, expect, painted, recordRequests, test } from './fixtures.ts'
+import { arranged, card, expect, painted, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -30,7 +30,7 @@ const declare = (page: Page, change: object = {}) =>
   }, change)
 
 const title = (page: Page, id = 'f1') => page.locator(`[data-channel="${id}"] [data-title]`)
-const output = (page: Page, id: string) => page.locator(`[role=tab][data-output=${id}]`)
+const output = (page: Page, id: string) => page.locator(`[data-output=${id}]`)
 const ghost = (page: Page) => page.locator('[data-moved]')
 /** 每個輸出是不同的推桿，換過去後代號是 `<原本的>@<輸出>`。 */
 const groupOf = (page: Page, id = 'f1') =>
@@ -56,11 +56,11 @@ async function pick(page: Page, source = title(page)) {
 }
 
 /** 每個輸出能不能放下。 */
-const marks = (page: Page, where = '[role=tab]') =>
+const marks = (page: Page, where = '[data-output]') =>
   page.locator(`${where}[data-accepts]`).evaluateAll((all) =>
     Object.fromEntries(all.map((one) => {
-      const { output, group, copy, accepts } = (one as HTMLElement).dataset
-      return [output ?? group ?? copy, accepts]
+      const { output, group, accepts } = (one as HTMLElement).dataset
+      return [output ?? group, accepts]
     })),
   )
 const MARKS = { dac: 'here', win: 'yes', vmic: 'yes', phone: 'no' }
@@ -277,7 +277,7 @@ test('拖曳經過推桿並轉動滾輪_音量與選到的輸出都不變；推�
   const before = await levels()
   await pick(page)
   for (const id of ['f1', 'f2', 'dac']) {
-    await moveOver(page, panel.slider(id))
+    await moveOver(page, page.locator(`.view [data-channel=${id}]`).getByRole('slider'))
     await page.mouse.wheel(0, 120)
     await page.mouse.wheel(0, -240)
   }
@@ -373,16 +373,16 @@ test.describe('各種畫面', () => {
     expect(await changes(sent)).toEqual([SET('two')])
   }
 
-  for (const [name, options] of [
-    ['上方的分頁', { outputs: 'top' }],
-    ['只留圖示的清單', { outputs: 'left', listWidth: 64 }],
-    ['右側的清單與橫向推桿', { outputs: 'right', direction: 'horizontal' }],
-  ] as [string, Record<string, string | number>][]) {
-    test(`單一輸出：${name}_都可以放下`, async ({ page }) => {
+  for (const [name, layout, options] of [
+    ['分頁', 'tabs', {}],
+    ['只留圖示的清單', 'list', { listWidth: 64 }],
+    ['右側的清單與橫向推桿', 'list', { side: 'right', direction: 'horizontal' }],
+  ] as [string, string, Record<string, string | number>][]) {
+    test(`${name}_都可以放下`, async ({ page }) => {
       await declare(page)
-      await page.evaluate((to) => window.useLayout('single', to), options)
+      await page.evaluate(([to, all]) => window.useLayout(to, all), [layout, options] as const)
       await painted(page)
-      await moves(page, output(page, 'win'), '[role=tab]')
+      await moves(page, output(page, 'win'), '[data-output]')
     })
   }
 
@@ -400,18 +400,26 @@ test.describe('各種畫面', () => {
     })
   }
 
-  test('收合側欄_側欄與展開的都可以放下', async ({ page }) => {
+  test('清單同時顯示好幾個_清單的列與卡片都可以放下', async ({ page }) => {
     await declare(page)
-    await chooseLayout(page, 'side')
-    await page.evaluate(() => window.panel.setFolded(['win', 'vmic', 'phone'], true))
+    for (const id of ['win', 'vmic', 'phone']) {
+      await output(page, id).hover()
+      await output(page, id).locator('.toggle').click()
+    }
+    await expect(page.locator('.card')).toHaveCount(4)
     await arranged(page)
+    await pick(page)
+    expect(await marks(page)).toEqual(MARKS)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
     await moves(page, card(page, 'win'), '.card')
+    await expect.poll(() => groupOf(page)).toBe('win')
   })
 
   test('備用的排法與備用的推桿樣式_照樣能拖曳，音量改變時不中斷', async ({ page }) => {
     await declare(page)
     await page.evaluate(async () => {
-      for (const id of ['soundfader.layouts', 'soundfader.styles']) await window.fakeCore.request('plugin.disable', { id })
+      for (const id of ['soundfader.layouts', 'soundfader.styles']) window.fakeCore.breakModules(id)
     })
     await arranged(page)
     await pick(page)
@@ -424,28 +432,27 @@ test.describe('各種畫面', () => {
 
   for (const [width, height] of SIZES) {
     for (const language of LANGUAGES) {
-      test(`視窗 ${width}×${height} ${language}_指到選擇列才展開清單，放下後收回`, async ({ page }, info) => {
-        await page.setViewportSize({ width, height })
-        await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
-        await declare(page)
-        await painted(page)
-        const bar = page.locator('[data-opens=outputs]')
-        await pick(page)
-        await expect(bar).toHaveAttribute('data-accepts', 'yes')
-        await expect(page.locator('.picker [data-popup]')).toHaveCount(0)
-        await moveOver(page, bar)
-        await expect.poll(() => marks(page)).toEqual(MARKS)
-        // 展開後不再標示，放在這裡沒有作用
-        await expect(bar).toHaveAttribute('data-accepts', 'here')
-        await moveOver(page, output(page, 'win'))
-        await expect(ghost(page)).toBeInViewport({ ratio: 1 })
-        await page.screenshot({ path: info.outputPath('picker.png') })
-        await page.mouse.up()
-        await expectClean(page)
-        await expect(page.locator('.picker [data-popup]')).toHaveCount(0)
-        await expect.poll(() => groupOf(page)).toBe('win')
-        expect(await page.evaluate(() => window.panel.selectedGroup!.id)).toBe('dac')
-      })
+      for (const [name, layout] of [['清單', 'list'], ['分頁', 'tabs']] as const) {
+        test(`視窗 ${width}×${height} ${language}_${name}不用展開就能放下，名稱仍完整`, async ({ page }, info) => {
+          await page.setViewportSize({ width, height })
+          await page.evaluate(([to, id]) => {
+            window.panel.updateSettings({ language: to })
+            window.useLayout(id)
+          }, [language, layout] as const)
+          await declare(page)
+          await painted(page)
+          await pick(page)
+          expect(await marks(page)).toEqual(MARKS)
+          await moveOver(page, output(page, 'win'))
+          await expect(output(page, 'win')).toHaveAttribute('data-over', '')
+          await expect(ghost(page)).toBeInViewport({ ratio: 1 })
+          await page.screenshot({ path: info.outputPath('outputs.png') })
+          await page.mouse.up()
+          await expectClean(page)
+          await expect.poll(() => groupOf(page)).toBe('win')
+          expect(await page.evaluate(() => window.panel.selectedGroup!.id)).toBe('dac')
+        })
+      }
 
       test(`視窗 ${width}×${height} ${language}_總覽拖到畫面角落時名稱仍完整`, async ({ page }, info) => {
         await page.setViewportSize({ width, height })
@@ -467,21 +474,6 @@ test.describe('各種畫面', () => {
       })
     }
   }
-
-  test('選擇列展開後取消_清單收回，焦點回到名稱', async ({ page }) => {
-    await page.setViewportSize({ width: 620, height: 428 })
-    await declare(page)
-    await painted(page)
-    await pick(page)
-    await moveOver(page, page.locator('[data-opens=outputs]'))
-    await expect(output(page, 'win')).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(output(page, 'win')).toHaveCount(0)
-    await expectClean(page)
-    await expect(title(page)).toBeFocused()
-    await page.mouse.up()
-    await expect(page.getByRole('menu')).toHaveCount(0)
-  })
 })
 
 test('清單與總覽超出畫面_停在邊緣時捲動，離開邊緣就停', async ({ page }) => {

@@ -30,7 +30,7 @@
     Object.values(data.options).filter(({ risky, items }) => items.length > 0 && (mode !== 'hold' || !risky)),
   )
   const switches = $derived(Object.values(data.switches))
-  const commands: Command[] = $derived(mode === 'tap' ? Object.values(data.commands) : [])
+  const commands: Command[] = $derived(mode === 'tap' ? Object.values(data.commands).filter(({ assignable }) => assignable) : [])
 
   const COMMAND = 'command:'
 

@@ -12,6 +12,7 @@ pub const MUSIC_ICON: &str = "music-1";
 pub const MUSIC_OUTPUT: &str = "music.output";
 pub const SAMPLE_RATE: &str = "sampleRate";
 /// 開啟插件視窗的指令，不列在清單裡
+pub const TALKBACK: &str = "talkback";
 pub const WINDOW: &str = "window";
 const PAUSED: &str = "paused";
 const SPEED: &str = "speed";
@@ -476,6 +477,14 @@ impl Software {
                 Command {
                     id: "unlimit".into(),
                     name: Text::new("command.unlimit").into(),
+                    ..Command::default()
+                },
+                // 按住才有作用，並回報目前有沒有在說話
+                Command {
+                    id: TALKBACK.into(),
+                    name: Text::new("command.talkback").into(),
+                    hold: true,
+                    stateful: true,
                     ..Command::default()
                 },
             ],

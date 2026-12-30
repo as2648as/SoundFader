@@ -10,8 +10,8 @@ use sf_host::{
     End, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
 use sf_protocol::{
-    Availability, Configure, Db, KnownRoute, Label, List, Run, Scope, Set, SetItem, SettingValue,
-    State, StateItem, Value, Watch,
+    Availability, Configure, Db, KnownRoute, Label, List, Run, RunEvent, Scope, Set, SetItem,
+    SettingValue, State, StateItem, Value, Watch,
 };
 
 /// 只用來避免測試卡住，正常情況不會等到。
@@ -135,6 +135,7 @@ fn watch(id: &str) -> Watch {
 fn run(command: &str) -> Run {
     Run {
         command: command.to_owned(),
+        ..Run::default()
     }
 }
 
@@ -279,6 +280,21 @@ async fn 限制增益_提醒並降低上限_解除後收回() {
     .await;
     assert_eq!(withdrawn, notice.id);
     assert_eq!(max(&plugin).await, Db(12.0));
+}
+
+#[tokio::test]
+async fn 按住對講_先回報亮著再回覆_放開後變暗() {
+    let mut host = host("talk");
+    let (plugin, mut events, _) = start(&mut host, "talk", "test.demo").await;
+    for (event, is_lit) in [(RunEvent::Start, true), (RunEvent::Release, false)] {
+        let command = "talkback".to_owned();
+        plugin.request(&Run { command, event }).await.unwrap();
+        let lit = wait_for(&mut events, |event| match event {
+            PluginEvent::Message(PluginMessage::State(state)) => Some(state.commands.first()?.lit),
+            _ => None,
+        });
+        assert_eq!(lit.await, is_lit);
+    }
 }
 
 #[tokio::test]

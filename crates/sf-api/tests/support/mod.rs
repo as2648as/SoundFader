@@ -347,6 +347,18 @@ impl Rig {
         added["id"].as_str().unwrap().to_owned()
     }
 
+    /// 記下目前的狀態，做成可以直接執行的功能。
+    pub fn capture(&mut self) -> Json {
+        let pad = json!({
+            "x": 7, "y": 3, "w": 1, "h": 1,
+            "function": { "type": "set", "capture": true },
+        });
+        let pad = self.run("pad.add", pad);
+        let function = self.state()["pads"][pad["id"].as_str().unwrap()]["function"].clone();
+        self.run("pad.remove", pad);
+        function
+    }
+
     pub fn messages(&mut self, kind: &str) -> Vec<Json> {
         let state = self.state();
         let messages = state["messages"].as_object().unwrap();
@@ -365,7 +377,17 @@ pub fn saved_settings(file: Json) -> SettingsFile {
 
 pub fn mute_pad(x: u8, fader: &str) -> Json {
     json!({
-        "x": x, "y": 0, "w": 1, "h": 1, "text": "會議", "mode": "toggle",
-        "actions": [{ "type": "mute", "target": { "faders": [fader] }, "value": "on" }],
+        "x": x, "y": 0, "w": 1, "h": 1, "text": "靜音",
+        "function": { "type": "set", "until": "press", "items": [{ "faders": [fader], "mute": true }] },
     })
+}
+
+/// `function.run` 的參數：執行插件的指令。
+pub fn run_command(command: &str) -> Json {
+    json!({ "function": { "type": "command", "command": command } })
+}
+
+/// `function.run` 的參數：把選項換成某個項目。
+pub fn set_option(option: &str, item: &str) -> Json {
+    json!({ "function": { "type": "set", "items": [{ "option": option, "item": item }] } })
 }

@@ -5,5 +5,5 @@ import type { GroupView } from '../state/view.ts'
 export const outputTitle = ({ name, absent }: GroupView) => (absent ? `${name} · ${t('removed')}` : name)
 
 /** 任一個過載就算輸出過載的項目。 */
-export const channelIds = (...groups: GroupView[]) =>
+export const channelIds = (...groups: readonly GroupView[]) =>
   groups.flatMap(({ channels }) => channels.map((channel) => channel.id))

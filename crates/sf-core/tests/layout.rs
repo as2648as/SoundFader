@@ -7,8 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use sf_core::{
-    Action, Effect, Error, Event, FaderPatch, Id, Key, Lamp, Look, Mode, PluginEvent, SourcePatch,
-    Switching,
+    Effect, Error, Event, FaderPatch, Id, Item, Key, Lamp, Look, PluginEvent, SourcePatch, Until,
 };
 use sf_protocol::{Availability, Db, Fader, Value};
 use support::*;
@@ -46,13 +45,10 @@ fn 外部連線新建的路由_只能在本機視窗解除靜音() {
         desk.core.set_mute(REMOTE, &chat, false),
         Err(Error::LocalOnly)
     );
-    let unmute = sf_core::Action::Mute {
-        target: faders(&[&chat]),
-        value: sf_core::Switching::Off,
-    };
-    let pad = desk.pad(Mode::Tap, vec![unmute]);
+    let unmute = mute_item(faders(&[&chat]), false);
+    let pad = desk.pad(Until::Stay, vec![unmute]);
     assert_eq!(
-        desk.core.press_pad(REMOTE, &pad, desk.now),
+        desk.core.press_pad(REMOTE, &pad, &[], desk.now),
         Err(Error::LocalOnly)
     );
 
@@ -207,7 +203,7 @@ fn 接通的接孔增加再減少_不送出設定_名稱與按鈕都留著() {
         ..FaderPatch::default()
     };
     desk.core.update_fader(ME, &mic, patch).unwrap();
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
 
     let more = ["3", "4", "5", "6", "7", "8"].map(|jack| format!("mic>main.{jack}"));
     for id in &more {
@@ -246,7 +242,7 @@ fn 靜音按鈕開啟時多接通一個接孔_跟著靜音_關閉後恢復() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
     desk.press(&pad);
     link(
         &mut desk,
@@ -296,7 +292,7 @@ fn 改切分使兩支推桿合併再分開_不送出設定_名稱與按鈕都留
         ..FaderPatch::default()
     };
     desk.core.update_fader(ME, &chat, patch).unwrap();
-    let pad = desk.pad(Mode::Toggle, vec![level_action(&chat, -30.0)]);
+    let pad = desk.pad(Until::Press, vec![level_action(&chat, -30.0)]);
 
     let merged = vec![jacks("mic", &["1", "2"])];
     desk.software.get_mut(APPS).unwrap().catalog.faders = merged;
@@ -376,7 +372,7 @@ fn 按鈕調高音量後多接通一個同樣大聲的接孔_關閉後仍是它�
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![level_action(&mic, -2.0)]);
+    let pad = desk.pad(Until::Press, vec![level_action(&mic, -2.0)]);
     desk.press(&pad);
     link(&mut desk, MIXER, &[("mic>main.third", db(-2.0))]);
     desk.relist(MIXER);
@@ -756,7 +752,7 @@ fn 照抄獨奏的靜音後獨奏剛好解除_新的位置仍會解除靜音() {
 fn 按住靜音時出現本來就靜音的推桿_不解除它的靜音() {
     let mut desk = game_on_speakers();
     let game = desk.listed("game@speakers");
-    let pad = desk.pad(Mode::Hold, vec![mute_action(&[&game])]);
+    let pad = desk.pad(Until::Release, vec![mute_action(&[&game])]);
     desk.press(&pad);
     let software = desk.software.get_mut(APPS).unwrap();
     software
@@ -768,18 +764,15 @@ fn 按住靜音時出現本來就靜音的推桿_不解除它的靜音() {
     assert_eq!(game_mutes(&desk), [false, true]);
 }
 
-fn mute_game(desk: &mut Desk, mode: Mode) -> Id {
-    let action = Action::Mute {
-        target: kind(APPS, "game"),
-        value: Switching::On,
-    };
+fn mute_game(desk: &mut Desk, mode: Until) -> Id {
+    let action = mute_item(kind(APPS, "game"), true);
     desk.pad(mode, vec![action])
 }
 
 #[test]
 fn 切換靜音整個程式_換到新裝置仍靜音_關閉後兩邊都恢復() {
     let mut desk = game_on_speakers();
-    let pad = mute_game(&mut desk, Mode::Toggle);
+    let pad = mute_game(&mut desk, Until::Press);
     desk.press(&pad);
     desk.play_on("game", "headset");
     assert_eq!(game_mutes(&desk), [true, true]);
@@ -792,7 +785,7 @@ fn 切換靜音整個程式_換到新裝置仍靜音_關閉後兩邊都恢復() 
 #[test]
 fn 按住靜音整個程式_換到新裝置仍靜音_放開後兩邊都恢復() {
     let mut desk = game_on_speakers();
-    let pad = mute_game(&mut desk, Mode::Hold);
+    let pad = mute_game(&mut desk, Until::Release);
     desk.press(&pad);
     desk.leave("game@speakers");
     desk.play_on("game", "headset");
@@ -806,7 +799,7 @@ fn 按住靜音整個程式_換到新裝置仍靜音_放開後兩邊都恢復() 
 #[test]
 fn 切換靜音整個程式_關閉時程式不在原本的裝置_回來後不留下靜音() {
     let mut desk = game_on_speakers();
-    let pad = mute_game(&mut desk, Mode::Toggle);
+    let pad = mute_game(&mut desk, Until::Press);
     desk.press(&pad);
     desk.play_on("game", "headset");
     desk.leave("game@speakers");
@@ -818,7 +811,7 @@ fn 切換靜音整個程式_關閉時程式不在原本的裝置_回來後不留
 
 #[test]
 fn 按下靜音整個程式時不在的裝置_程式回來就靜音_放開後恢復() {
-    for mode in [Mode::Toggle, Mode::Hold] {
+    for mode in [Until::Press, Until::Release] {
         let mut desk = game_on_speakers();
         desk.play_on("game", "headset");
         desk.leave("game@headset");
@@ -826,7 +819,7 @@ fn 按下靜音整個程式時不在的裝置_程式回來就靜音_放開後恢
         desk.press(&pad);
         desk.play_on("game", "headset");
         assert_eq!(game_mutes(&desk), [true, true], "{mode:?}");
-        if mode == Mode::Hold {
+        if mode == Until::Release {
             desk.release(&pad);
         } else {
             desk.press(&pad);
@@ -841,7 +834,7 @@ fn 按住按鈕壓低總輸出時出現新的路由_放開後是它原本的音�
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let main = desk.master(MIXER, "main");
-    let pad = desk.pad(Mode::Hold, vec![level_action(&main, -40.0)]);
+    let pad = desk.pad(Until::Release, vec![level_action(&main, -40.0)]);
     desk.press(&pad);
     let music = desk.find("music", "main");
     assert_eq!(*desk.value(MIXER, "music>main.left"), db(-46.0));
@@ -855,7 +848,7 @@ fn 按住按鈕壓低總輸出時出現新的路由_放開後是它原本的音�
 fn 切換按鈕只選一支推桿_程式也在別的裝置播放時不受影響() {
     let mut desk = game_on_speakers();
     let game = desk.listed("game@speakers");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&game])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&game])]);
     desk.press(&pad);
     desk.play_on("game", "headset");
     assert_eq!(game_mutes(&desk), [true, false]);
@@ -867,7 +860,7 @@ fn 切換按鈕只選一支推桿_程式也在別的裝置播放時不受影響(
 fn 切換靜音整個程式後在一個裝置手動解除_另一個裝置仍靜音() {
     let mut desk = game_on_speakers();
     desk.play_on("game", "headset");
-    let pad = mute_game(&mut desk, Mode::Toggle);
+    let pad = mute_game(&mut desk, Until::Press);
     desk.press(&pad);
     desk.mute(&desk.listed("game@headset"), false);
     assert_eq!(game_mutes(&desk), [true, false]);
@@ -877,7 +870,7 @@ fn 切換靜音整個程式後在一個裝置手動解除_另一個裝置仍靜�
 #[test]
 fn 切換按鈕開啟時關閉SoundFader並換裝置_重開後兩邊都靜音_關閉後恢復() {
     let mut desk = game_on_speakers();
-    let pad = mute_game(&mut desk, Mode::Toggle);
+    let pad = mute_game(&mut desk, Until::Press);
     desk.press(&pad);
     let mut desk = desk.reopen();
     desk.play_on("game", "headset");
@@ -891,7 +884,7 @@ fn 切換按鈕開啟時關閉SoundFader並換裝置_重開後兩邊都靜音_�
 fn 切換按鈕靜音的程式關閉後重新開啟_維持靜音且按鈕關閉後恢復() {
     let mut desk = game_on_speakers();
     let game = desk.listed("game@speakers");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&game])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&game])]);
     desk.press(&pad);
     desk.leave("game@speakers");
     desk.play_on("game", "speakers");
@@ -969,8 +962,8 @@ fn 訂閱電平改變_只向插件要求訂閱的項目() {
 #[test]
 fn 按鈕重疊或超出範圍_拒絕且對調可以一次完成() {
     let mut desk = Desk::new();
-    let first = desk.pad(Mode::Tap, Vec::new());
-    let second = desk.pad(Mode::Tap, Vec::new());
+    let first = desk.pad(Until::Stay, Vec::new());
+    let second = desk.pad(Until::Stay, Vec::new());
     let place = |id: &str, x: u8| sf_core::PadPlace {
         id: id.to_owned(),
         x,
@@ -1001,12 +994,12 @@ fn 版面存檔後讀回_內容不變() {
     desk.connect(APPS);
     let mic = desk.add("mic", "main");
     desk.add("music", "main");
-    let effect = sf_core::Action::Option {
+    let effect = Item::Option {
         option: Key::new(APPS, "effect"),
         item: "hall".to_owned(),
     };
     let pad = desk.pad(
-        Mode::Toggle,
+        Until::Press,
         vec![
             mute_action(&[&mic]),
             level_action(&mic, f64::NEG_INFINITY),
@@ -1014,7 +1007,7 @@ fn 版面存檔後讀回_內容不變() {
         ],
     );
     desk.press(&pad);
-    desk.core.add_scene("日常".to_owned()).unwrap();
+    desk.capture();
 
     let layout = serde_json::to_string(desk.core.layout()).unwrap();
     let session = serde_json::to_string(&desk.session).unwrap();

@@ -58,7 +58,6 @@
         panel: { width: number; height: number }
       }
     | { kind: 'layout' }
-    | { kind: 'outputs' }
     | { kind: 'messages' }
     /** 放不下、收起來的小工具。 */
     | { kind: 'widgets' }
@@ -128,8 +127,8 @@
   }
 
   function open(next: Popup) {
-    // 教學只能操作圈住的目標；展開輸出清單是其中一種
-    if (panel?.touring && next.kind !== 'outputs') return
+    // 教學只能操作圈住的目標
+    if (panel?.touring) return
     const focused = document.activeElement as HTMLElement | null
     // 從浮動視窗裡開啟另一個時，原本的項目會消失，焦點要還給最初的元素
     if (!focused?.closest('[data-popup]')) opener = focused
@@ -155,10 +154,6 @@
     get menuPad() {
       return padPopup?.id ?? null
     },
-    get outputsOpen() {
-      return popup?.kind === 'outputs'
-    },
-    openOutputs: (show) => (show ? open({ kind: 'outputs' }) : popup?.kind === 'outputs' && close(true)),
     openChannelMenu,
     openPadMenu,
     get panelOwner() {
@@ -319,6 +314,8 @@
     const name = CSS.escape(id)
     const element = root.querySelector<HTMLElement>(type === 'pad' ? `[data-pad=${name}]` : `[data-channel=${name}]`)
     if (!element?.checkVisibility()) return false
+    // 群組還在移到新位置的途中時，量到的是原本的位置
+    for (const animation of element.closest('.card')?.getAnimations() ?? []) animation.finish()
     // 底部面板打開時，主畫面可能比推桿矮，這時先露出名稱
     const isTall = element.offsetHeight > (element.closest('main, [data-region]')?.clientHeight ?? Infinity)
     element.scrollIntoView({ block: position === 'center' && isTall ? 'start' : position, inline: position })
@@ -355,6 +352,8 @@
   {#if panel && settings}<Backdrop {scenery} background={settings.background} hasImage={panel.remembered.image !== null} />{/if}
   <TitleBar
     maximized={controls.maximized}
+    pinned={settings ? settings.alwaysOnTop : null}
+    onpin={(alwaysOnTop) => panel?.updateSettings({ alwaysOnTop })}
     onminimize={controls.minimize}
     ontogglemaximize={controls.toggleMaximize}
     onclose={controls.close}
@@ -380,7 +379,7 @@
         layout={panel.layout}
         options={panel.layoutOptions}
         say={panel.say}
-        pinned={panel.pinnedLayouts}
+        layouts={panel.layouts}
         editing={panel.editor.active}
         open={popup?.kind === 'layout'}
         onoption={panel.setLayoutOption}
@@ -439,13 +438,12 @@
       <LayoutPopover
         layouts={panel.layouts}
         layout={panel.layout}
+        fields={panel.layoutFields}
         options={panel.layoutOptions}
         say={panel.say}
-        pinned={settings.pinnedLayouts}
         source={panel.layoutSource}
         measure={() => measureHeight(root)}
         onlayout={panel.chooseLayout}
-        onpin={panel.togglePinned}
         onoption={panel.setLayoutOption}
         onaction={(action) => panel.actOnLayout?.(action)}
         editing={panel.editor.active}

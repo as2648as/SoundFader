@@ -51,13 +51,16 @@ export async function openLayouts(page: Page) {
   return layoutsPopup(page)
 }
 
-/** 換一種群組並列的排法；數字是靠左貼齊每列幾組。 */
-export const chooseLayout = (page: Page, choice: 'fill' | 'pack' | 'side' | 'grid' | 1 | 2 | 3 | 4) =>
+/** 清單裡一個輸出的名稱，按下只看它；主畫面顯示時 `aria-pressed` 是 true。 */
+export const outputButton = (page: Page, name: string) => page.locator('.list').getByRole('button', { name, exact: true })
+
+/** 換成依序排列或自由擺放；數字是依序排列每列幾個。 */
+export const chooseLayout = (page: Page, choice: 'flow' | 'grid' | 1 | 2 | 3 | 4) =>
   page.evaluate(
     (to) =>
       window.panel.updateSettings({
-        layout: `soundfader.layouts/${typeof to === 'number' ? 'pack' : to}`,
-        layoutOptions: { 'soundfader.layouts/pack': { columns: typeof to === 'number' ? String(to) : 'auto' } },
+        layout: `soundfader.layouts/${typeof to === 'number' ? 'flow' : to}`,
+        layoutOptions: { 'soundfader.layouts/flow': { columns: typeof to === 'number' ? String(to) : 'auto' } },
       }),
     choice,
   )

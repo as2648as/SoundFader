@@ -35,6 +35,7 @@ function checkOption(where: string, option: unknown): asserts option is Option {
   if (option.note !== undefined) checkWords(`${name} 的 note `, option.note)
   if (option.bar !== undefined && option.bar !== true && option.bar !== 'edit') fail(`${name} 的 bar 只能是 true 或 edit`)
   if (option.bar !== undefined && option.type === 'text') fail(`${name} 是文字，不能寫 bar`)
+  if (option.hidden !== undefined && option.hidden !== true) fail(`${name} 的 hidden 只能是 true`)
   if (option.when !== undefined && !(isObject(option.when) && Object.values(option.when).every(isValue))) fail(`${name} 的 when 要寫成 { 選項: 值 }`)
   if (option.type === 'switch') {
     if (typeof option.default !== 'boolean') fail(`${name} 的 default 要是 true 或 false`)

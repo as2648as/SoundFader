@@ -562,7 +562,6 @@ fn merge(state: &mut Json, change: &Json) {
         let wholes = [
             "groupOrder",
             "layoutShared",
-            "scenes",
             "sources",
             "settings",
             "access",

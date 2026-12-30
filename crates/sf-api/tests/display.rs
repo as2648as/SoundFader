@@ -33,7 +33,7 @@ fn share(rig: &mut Rig) {
     software.catalog.commands = vec![sf_protocol::Command {
         id: "open".into(),
         name: "Open".into(),
-        ..Default::default()
+        ..sf_protocol::Command::default()
     }];
     let off = software.values["effect"].clone();
     software.values.insert("other".into(), off);
@@ -64,7 +64,7 @@ fn hide(rig: &mut Rig, option: &str, item: &str, hidden: bool) {
 }
 
 fn choose(rig: &mut Rig, option: &str, item: &str) {
-    rig.run("option.set", json!({ "id": id(option), "item": item }));
+    rig.run("function.run", set_option(&id(option), item));
 }
 
 /// 插件說 `hall` 需要授權，或已經可以用。

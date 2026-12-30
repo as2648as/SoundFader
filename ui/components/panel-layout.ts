@@ -63,11 +63,12 @@ function measureRow(row: HTMLElement) {
   }
 }
 
-/** 一個輸出：決定名稱欄；橫向時每一列平均分到剩下的空間。 */
-export function layOutGroup(view: HTMLElement, roomy: boolean) {
+/** 一個輸出：決定名稱欄；橫向而且沒有固定高度時，每一列平均分到剩下的空間。 */
+export function layOutGroup(view: HTMLElement, roomy: boolean, stretches: boolean) {
   fitTitles(view, roomy)
   const rows = [...view.querySelectorAll<HTMLElement>('[data-row]')]
   for (const row of rows) row.style.removeProperty('--row-height')
+  if (!stretches) return
   const extra = extraRowHeight(view.clientHeight - (view.firstElementChild as HTMLElement).offsetHeight, rows.length)
   // 樣式不同時每一列的高度也不同，先全部量完再改
   const heights = rows.map((row) => row.offsetHeight + extra)
@@ -104,21 +105,6 @@ export function flash(element: HTMLElement) {
 export function fadeEdges(view: HTMLElement) {
   view.toggleAttribute('data-more-above', view.scrollTop > 1)
   view.toggleAttribute('data-more-below', view.scrollTop + view.clientHeight < view.scrollHeight - 1)
-}
-
-/** 左右還有分頁的那一側淡出。 */
-export function fadeSides(tabs: HTMLElement) {
-  tabs.toggleAttribute('data-more-left', tabs.scrollLeft > 1)
-  tabs.toggleAttribute('data-more-right', tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1)
-}
-
-/** 選到的輸出換了、清單剛打開或大小改變時，把它捲進看得見的位置。 */
-export function keepSelectedVisible(list: HTMLElement, selected: string) {
-  const observer = new ResizeObserver(() =>
-    list.querySelector(`[data-output="${CSS.escape(selected)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
-  )
-  observer.observe(list)
-  return () => observer.disconnect()
 }
 
 /** 捲動時讓捲軸變亮，停下後淡回去。 */

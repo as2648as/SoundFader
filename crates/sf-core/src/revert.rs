@@ -6,7 +6,7 @@ use std::mem;
 use sf_protocol::{Db, Value};
 
 use crate::Key;
-use crate::core::Core;
+use crate::core::{Core, Spot};
 use crate::layout::{Id, Level};
 use crate::level::{clamp, same_value};
 use crate::pad::{Prop, PropKind, Shift};
@@ -19,7 +19,7 @@ pub(crate) struct Unproven {
     /// 直接調整前的樣子
     before: Option<Before>,
     /// 疊加在總推桿上的按鈕，拿掉它們的效果就會恢復
-    pads: Vec<Id>,
+    spots: Vec<Spot>,
 }
 
 #[derive(Clone, Debug)]
@@ -46,9 +46,9 @@ impl Core {
     }
 
     /// 按鈕疊加在推桿上時，推桿自己的項目在等就知道還沒送到；由 SoundFader 計算的總推桿沒有項目，要記下來。
-    pub(crate) fn note_stacked(&mut self, prop: &Prop, pad: &str) {
+    pub(crate) fn note_stacked(&mut self, prop: &Prop, spot: &Spot) {
         if self.is_computed(&prop.id, prop.kind) {
-            self.unproven(prop).pads.push(pad.to_owned());
+            self.unproven(prop).spots.push(spot.clone());
         }
     }
 
@@ -65,7 +65,7 @@ impl Core {
             self.unproven.push(Unproven {
                 prop: prop.clone(),
                 before: None,
-                pads: Vec::new(),
+                spots: Vec::new(),
             });
             self.unproven.len() - 1
         });
@@ -148,11 +148,15 @@ impl Core {
     }
 
     fn put_back(&mut self, change: Unproven) {
-        let Unproven { prop, before, pads } = change;
-        for pad in pads {
+        let Unproven {
+            prop,
+            before,
+            spots,
+        } = change;
+        for spot in spots {
             let mut engaged = self.engaged.iter();
-            if engaged.any(|engaged| engaged.pad == pad && self.is_affected(engaged, &prop)) {
-                self.drop_shift(Some(&pad), &prop);
+            if engaged.any(|engaged| engaged.spot == spot && self.is_affected(engaged, &prop)) {
+                self.drop_shift(Some(&spot), &prop);
             }
         }
         match before {

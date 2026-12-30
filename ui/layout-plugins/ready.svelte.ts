@@ -45,6 +45,7 @@ function ready({ component, ...layout }: ViewLayout, use: () => () => void): Rea
         },
         reveal: (id) => instance.exported()?.reveal?.(id) ?? false,
         act: (key, id) => instance.exported()?.act?.(key, id),
+        can: (key, id) => instance.exported()?.can?.(key, id) ?? true,
       }
     },
   }

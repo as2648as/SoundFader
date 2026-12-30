@@ -102,7 +102,6 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
         ),
         ("pad.add", mute_pad(0, &mic)),
         ("pad.remove", json!({ "id": pad })),
-        ("scene.add", json!({ "name": "晚上" })),
         ("fader.remove", json!({ "id": web })),
         ("settings.update", json!({ "layout": GRID })),
         (
@@ -111,7 +110,7 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
         ),
         (
             "settings.update",
-            json!({ "layoutOptions": { "soundfader.layouts/single": { "outputs": "top", "listWidth": 240 } } }),
+            json!({ "layoutOptions": { "soundfader.layouts/list": { "side": "right", "listWidth": 240 } } }),
         ),
     ];
     let mut history = Vec::new();
@@ -170,7 +169,7 @@ fn 沒有實際改變_不留紀錄() {
     act(
         &mut rig,
         "settings.update",
-        json!({ "step": 2, "pinnedLayouts": [] }),
+        json!({ "step": 2, "fineStep": 0.2 }),
     );
     act(&mut rig, "fader.set", json!({ "id": music, "db": -20 }));
     assert_eq!(steps(&mut rig), 0);
@@ -420,7 +419,7 @@ fn AI還沒決定的改動超過20筆_沒有在編輯時刪除的場景仍可復
     let mut rig = Rig::new();
     rig.start(MIXER);
     let music = rig.add("music", "main");
-    let scene = rig.run("scene.add", json!({ "name": "晚上" }))["id"].clone();
+    let pad = rig.run("pad.add", mute_pad(0, &music))["id"].clone();
     let ai = rig.ai();
     for number in 0..21 {
         accept(
@@ -430,9 +429,9 @@ fn AI還沒決定的改動超過20筆_沒有在編輯時刪除的場景仍可復
             json!({ "id": music, "name": format!("AI {number}") }),
         );
     }
-    let undo = rig.run("scene.remove", json!({ "id": scene }));
+    let undo = rig.run("pad.remove", json!({ "id": pad }));
     rig.run("changes.undo", undo);
-    assert_eq!(rig.state()["scenes"][0]["id"], scene);
+    assert!(rig.state()["pads"][pad.as_str().unwrap()].is_object());
 }
 
 #[test]

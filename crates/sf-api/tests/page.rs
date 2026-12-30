@@ -309,7 +309,7 @@ fn 小工具的顯示與選項_各自記住並檢查格式_移除插件後忘記
 }
 
 #[test]
-fn 摘要可以附圖示_提示與按下的動作_動作和自訂按鈕的格式相同() {
+fn 摘要可以附圖示_提示與按下的動作_動作和按鈕的功能格式相同() {
     let mut rig = Rig::new();
     run_plugin(&mut rig);
     let summary = |rig: &mut Rig| rig.state()["plugins"][MIXER]["summary"].clone();
@@ -325,7 +325,7 @@ fn 摘要可以附圖示_提示與按下的動作_動作和自訂按鈕的格式
         ),
         (
             json!({ "type": "option", "id": "rate", "item": "48" }),
-            json!({ "type": "option", "option": format!("{MIXER}/rate"), "item": "48" }),
+            json!({ "type": "set", "until": "stay", "items": [{ "option": format!("{MIXER}/rate"), "item": "48" }] }),
         ),
     ] {
         let info = json!({ "summary": { "name": "a", "value": "b", "icon": "M1 1h2", "note": "c", "action": action } });

@@ -73,8 +73,9 @@ fn allow(app: &mut App, level: &str) {
 
 fn hold_pad(fader: &str) -> Json {
     json!({
-        "x": 0, "y": 0, "w": 1, "h": 1, "mode": "hold",
-        "actions": [{ "type": "mute", "target": { "faders": [fader] }, "value": "on" }],
+        "x": 0, "y": 0, "w": 1, "h": 1, "function": {
+            "type": "set", "until": "release", "items": [{ "faders": [fader], "mute": true }],
+        },
     })
 }
 
@@ -148,18 +149,18 @@ fn 使用者關閉權限_馬上中斷連線() {
 }
 
 #[test]
-fn 按住按鈕的程式突然結束_按鈕自動放開() {
+fn 拖曳推桿的程式突然結束_推桿自動放開() {
     let world = World::new("pipe-hold");
     let mut app = world.open();
     app.until_ready(ROUTES);
     let system = app.fader("VAIO1.IN", DAC);
-    let pad = app.run("pad.add", hold_pad(&system))["id"].clone();
     allow(&mut app, "control");
     let mut ai = Outside::connect(&world).unwrap();
-    ai.call("pad.press", json!({ "id": pad })).unwrap();
-    app.until(|state| state["faders"][&system]["mute"] == true);
+    ai.call("fader.hold", json!({ "id": system, "held": true }))
+        .unwrap();
+    app.until(|state| state["faders"][&system]["heldBy"] == "ai");
     drop(ai);
-    app.until(|state| state["faders"][&system]["mute"] == false);
+    app.until(|state| state["faders"][&system]["heldBy"] == Json::Null);
     app.close();
 }
 

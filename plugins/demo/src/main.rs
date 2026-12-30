@@ -11,12 +11,12 @@ use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
 use sf_protocol::{
-    Catalog, Changed, Configure, Connection, Icon, KnownRoute, Level, Meter, MeterItem, Notice,
-    NoticeAction, NoticeButton, NoticeItem, RpcError, Scope, Set, State, StateItem, Status, Text,
-    Watch, Withdraw,
+    Catalog, Changed, CommandState, Configure, Connection, Icon, KnownRoute, Level, Meter,
+    MeterItem, Notice, NoticeAction, NoticeButton, NoticeItem, RpcError, RunEvent, Scope, Set,
+    State, StateItem, Status, Text, Watch, Withdraw,
 };
 
-use software::{MUSIC_ICON, MUSIC_OUTPUT, SAMPLE_RATE, Software, WINDOW};
+use software::{MUSIC_ICON, MUSIC_OUTPUT, SAMPLE_RATE, Software, TALKBACK, WINDOW};
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 const RESTART_TIME: Duration = Duration::from_millis(500);
@@ -121,6 +121,20 @@ impl Demo {
         });
     }
 
+    /// 對講：先回報狀態再回覆，按鈕才會馬上亮起。
+    fn talk(&self, is_talking: bool) {
+        let command = CommandState {
+            id: TALKBACK.into(),
+            lit: is_talking,
+            text: is_talking.then(|| Text::new("command.talkback.on").into()),
+            ..CommandState::default()
+        };
+        self.notifier.send(&State {
+            commands: vec![command],
+            ..State::default()
+        });
+    }
+
     fn restart(&self) {
         self.notifier.send(&status(Connection::Restarting));
         // 不能在這裡等：返回前插件無法處理其他要求
@@ -179,11 +193,12 @@ impl Plugin for Demo {
         }
     }
 
-    fn run(&mut self, command: &str) -> plugin::Result<()> {
+    fn run(&mut self, command: &str, event: RunEvent) -> plugin::Result<()> {
         match command {
             "limit" => self.limit(true),
             "unlimit" => self.limit(false),
             "restart" => self.restart(),
+            TALKBACK => self.talk(event == RunEvent::Start),
             WINDOW => window::open(),
             _ => {
                 return Err(RpcError::invalid_params(format!(

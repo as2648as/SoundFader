@@ -26,7 +26,7 @@ const blocks: FaderStyle = {
   solo: 'button',
   full: {
     size({ horizontal, place, fixed }) {
-      if (!horizontal) return { min: [64, 190], natural: [88, 130 + (fixed ?? 150)] }
+      if (!horizontal) return { min: [64, 130 + (fixed ?? 110)], natural: [88, 130 + (fixed ?? 150)] }
       const least = place === 'line' ? 34 : 40
       return { min: [place === 'single' ? 240 : 132, least], natural: [320, Math.max(least, fixed ?? 0)] }
     },

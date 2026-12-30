@@ -6,6 +6,7 @@
 mod support;
 
 use std::fs;
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Value as Json, json};
@@ -81,6 +82,54 @@ fn 沒有獨奏時被強制結束_再開啟不寫入任何設定() {
     idle(&mut app, ROUTES);
     app.close();
     world.assert_no_writes();
+}
+
+/// 0.1.0 獨奏中被強制結束後更新：接上軟體後只還原獨奏的靜音，其他都不寫入。
+#[test]
+fn 由0_1_0更新_第一次連線只還原獨奏改過的靜音() {
+    let saved = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/0.1.0");
+    let layout: Json =
+        serde_json::from_slice(&fs::read(saved.join("layout.json")).unwrap()).unwrap();
+    let mut matrix = Matrix::default();
+    let channel = |id: &str| format!("{}]", id.replace('/', "["));
+    let faders = layout["faders"].as_object().unwrap().values();
+    let routes = faders.filter_map(|fader| Some((fader, fader["origin"]["routes"].as_array()?)));
+    for (fader, routes) in routes {
+        let level = &fader["level"];
+        for item in routes
+            .iter()
+            .flat_map(|route| route["fader"]["volumes"].as_array().unwrap())
+        {
+            let item = item.as_str().unwrap();
+            let (from, to) = item[2..].split_once('>').unwrap();
+            let offset = level["offsets"][item].as_f64().unwrap_or(0.0);
+            let is_solo = from.starts_with("VAIO2") && to.starts_with("VAIO1.OUT");
+            matrix.set_point(
+                &channel(from),
+                &channel(to),
+                level["db"].as_f64().unwrap() + offset,
+                level["mute"] == true || is_solo,
+            );
+        }
+    }
+    let world = World::with("upgraded", matrix);
+    let data = world.dir.join("data");
+    fs::create_dir_all(&data).unwrap();
+    for file in ["layout.json", "session.json"] {
+        fs::copy(saved.join(file), data.join(file)).unwrap();
+    }
+    let settings = r#"{"version":1,"settings":{},"plugins":["soundfader.matrix"]}"#;
+    fs::write(data.join("settings.json"), settings).unwrap();
+
+    let mut app = world.open();
+    app.until_searched();
+    app.watch_meters();
+    app.frames(IDLE_FRAMES);
+    app.kill();
+    let restored =
+        [1, 2].map(|jack| format!("Point(VAIO2.IN[{jack}],VAIO1.OUT[{jack}]).Mute = 0;"));
+    assert_eq!(world.matrix_writes(), restored);
+    assert_eq!(world.windows_writes(), [""; 0]);
 }
 
 #[test]
@@ -349,7 +398,8 @@ fn 開啟App很久才失敗_期間照常操作且說明原因() {
     world.windows_event(&["app", "Dolby Access", "6000"]);
     let command = format!("{WINDOWS}/open:Dolby Access");
     app.until(|state| state["commands"][&command].is_object());
-    app.run("command.run", json!({ "id": command }));
+    let function = json!({ "type": "command", "command": command });
+    app.run("function.run", json!({ "function": function }));
     app.run("fader.set", json!({ "id": browser, "db": -20 }));
     app.until(|_| world.windows_writes().len() == 2);
     let explains = |state: &Json| {
@@ -385,10 +435,10 @@ fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音(
     };
     app.run("fader.solo", json!({ "id": browser, "solo": true }));
     app.until(|_| muted("2"));
-    app.run(
-        "option.set",
-        json!({ "id": format!("{WINDOWS}/defaultDevice"), "item": HEADPHONES }),
-    );
+    let device = format!("{WINDOWS}/defaultDevice");
+    let items = json!([{ "option": device, "item": HEADPHONES }]);
+    let function = json!({ "type": "set", "items": items });
+    app.run("function.run", json!({ "function": function }));
     world.windows_event(&["start", HEADPHONES, "10", "browser.exe"]);
     world.windows_event(&["start", HEADPHONES, "20", "chat.exe"]);
     let headphones = app.group("Headphones");
