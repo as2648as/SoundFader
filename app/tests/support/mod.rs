@@ -514,6 +514,17 @@ impl App {
         installs
     }
 
+    /// 正在結束時又要求一次，例如按了關閉後 Windows 接著關機；第二次完成時執行 `check`。
+    pub fn close_twice(self, check: impl FnOnce()) {
+        let second = async {
+            self.hub.shutdown(false).await;
+            check();
+        };
+        self.runtime
+            .block_on(async { tokio::join!(self.hub.shutdown(true), second) });
+        self.runtime.shutdown_timeout(WATCHDOG);
+    }
+
     /// 像被工作管理員強制結束：沒有機會還原與存檔，插件也一起結束。
     pub fn kill(self) {
         self.runtime.shutdown_timeout(WATCHDOG);

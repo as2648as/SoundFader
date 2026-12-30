@@ -1,5 +1,6 @@
 /** 開啟正式版：連到假的 Matrix，留在系統匣，不使用 Windows 音效插件，所以不會動到電腦的聲音與設定。 */
 import { chromium, test, type Browser, type Page, type Request } from '@playwright/test'
+import { once } from 'node:events'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -187,9 +188,27 @@ export class App {
 
   /** 畫面停住時按不到關閉的按鈕，改為直接要求視窗關閉，和從工作列關閉相同。 */
   async closeWindow() {
-    execFileSync('powershell', ['-NoProfile', '-Command', closeScript(this.#child.pid!)], { stdio: 'inherit' })
-    await this.#ended
-    await this.#browser.close().catch(() => {})
+    await (await this.#prepare(CLOSE))()
+  }
+
+  /** 準備好 Windows 關機時送給程式的訊息；呼叫傳回的函式才送出，並等程式結束。只送給這個程式，不會真的關機。 */
+  endSession() {
+    return this.#prepare(END_SESSION)
+  }
+
+  /** 找到視窗要一兩秒，所以先找好，要送出時才不會延遲。 */
+  async #prepare(message: Message) {
+    const script = spawn('powershell', ['-NoProfile', '-Command', postScript(this.#child.pid!, message)], {
+      stdio: ['pipe', 'pipe', 'inherit'],
+    })
+    const ended = new Promise((resolve) => script.on('exit', resolve))
+    const found = await Promise.race([once(script.stdout, 'data'), ended.then(() => null)])
+    if (!found) throw new Error('找不到 SoundFader 的視窗')
+    return async () => {
+      script.stdin.end('\n')
+      await this.#ended
+      await this.#browser.close().catch(() => {})
+    }
   }
 
   /** 像在工作管理員結束。 */
@@ -214,8 +233,21 @@ async function openPage(debug: number): Promise<[Browser, Page]> {
   return [browser, page]
 }
 
-/** 只對這個程序的主視窗送 WM_CLOSE。 */
-const closeScript = (pid: number) => `
+/** 要送的訊息，以及處理它的視窗；沒寫的不限。 */
+interface Message {
+  code: number
+  type?: string
+  title?: string
+}
+/** WM_CLOSE。 */
+const CLOSE: Message = { code: 0x10, title: 'SoundFader' }
+/** WM_ENDSESSION。Windows 會送給程式的每個視窗，由 Tao 另外建立的這一個處理。 */
+const END_SESSION: Message = { code: 0x16, type: 'Tao Thread Event Target' }
+
+const quoted = (text?: string) => (text ? `'${text}'` : '[NullString]::Value')
+
+/** 找到這個程序的視窗，收到一行輸入後只對它送出訊息。 */
+const postScript = (pid: number, { code, type, title }: Message) => `
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class Win {
@@ -226,12 +258,14 @@ public static class Win {
 '@
 $window = [IntPtr]::Zero
 do {
-  $window = [Win]::FindWindowEx([IntPtr]::Zero, $window, [NullString]::Value, 'SoundFader')
+  $window = [Win]::FindWindowEx([IntPtr]::Zero, $window, ${quoted(type)}, ${quoted(title)})
   $owner = 0
   [void][Win]::GetWindowThreadProcessId($window, [ref]$owner)
 } while ($window -ne [IntPtr]::Zero -and $owner -ne ${pid})
 if ($window -eq [IntPtr]::Zero) { throw '找不到 SoundFader 的視窗' }
-[void][Win]::PostMessage($window, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)`
+'ready'
+[void][Console]::In.ReadLine()
+[void][Win]::PostMessage($window, ${code}, [IntPtr]1, [IntPtr]::Zero)`
 
 /** 開啟設定的插件頁。 */
 export async function openPlugin(page: Page, name: string) {

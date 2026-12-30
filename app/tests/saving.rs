@@ -264,3 +264,15 @@ fn 獨奏中結束_還原紀錄很慢才存好_仍會解除靜音() {
     assert!(!is_muted(&world, "VAIO2"));
     released.join().unwrap();
 }
+
+#[test]
+fn 正在結束時Windows接著關機_一樣等到還原與存檔完成() {
+    let world = World::new("saving-quit-twice");
+    let mut app = world.open();
+    let released = solo_then_stall(&world, &mut app);
+    app.close_twice(|| {
+        assert!(!is_muted(&world, "VAIO2"));
+        assert_eq!(saved(&world, "session")["core"]["restore"], json!([]));
+    });
+    released.join().unwrap();
+}

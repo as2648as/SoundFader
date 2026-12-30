@@ -212,6 +212,8 @@ impl Hub {
     }
 
     /// 做完先前送出的操作、解除獨奏與「按住」、存檔並結束所有插件，完成後才返回。
+    /// 已經在結束時會一起等到完成。
+    ///
     /// 回傳接著要不要安裝更新；不能安裝時 `may_install` 是 `false`，例如電腦正在關機。
     pub async fn shutdown(&self, may_install: bool) -> bool {
         let (done, finished) = oneshot::channel();

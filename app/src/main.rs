@@ -27,7 +27,7 @@ use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::{modules, pipe, plugins};
 use tauri::http::{Request, Response, StatusCode, header};
-use tauri::{App, AppHandle, Manager, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{App, AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -109,10 +109,25 @@ fn main() -> ExitCode {
             WindowEvent::Moved(_) | WindowEvent::Resized(_) => desktop::moved_or_resized(window),
             _ => {}
         })
-        .run(tauri::generate_context!());
+        .build(tauri::generate_context!());
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(app) => {
+            app.run(|app, event| {
+                if let RunEvent::Exit = event {
+                    settle(app);
+                }
+            });
+            ExitCode::SUCCESS
+        }
         Err(error) => fail(&error),
+    }
+}
+
+/// Windows 關機或登出時會直接結束程式，不經過 [`desktop::quit`]，所以要在這裡等還原與存檔完成。
+/// 平常到這裡時已經完成，不會再等。
+fn settle(app: &AppHandle) {
+    if let Some(bridge) = app.try_state::<Bridge>() {
+        tauri::async_runtime::block_on(bridge.hub.shutdown(false));
     }
 }
 
