@@ -16,6 +16,7 @@
   const FINE_STEP = 4
 
   const look = $derived(panel.settings.image)
+  const chosen = $derived(panel.remembered.image)
   const update = (image: Partial<Settings['image']>) => panel.updateSettings({ image })
 
   let failed = $state(false)
@@ -24,7 +25,7 @@
   let view = $state({ width: innerWidth, height: innerHeight })
   let shown = $state(0)
   const ratio = $derived(shown / view.width)
-  const image = $derived(look.name === null ? null : scenery.image)
+  const image = $derived(chosen && scenery.image)
 
   async function choose() {
     choosing = true
@@ -82,11 +83,11 @@
 <svelte:window onresize={() => (view = { width: innerWidth, height: innerHeight })} />
 
 <div class="file">
-  <span>{look.name ?? t('imageMissing')}</span>
+  <span>{chosen?.name ?? t('imageMissing')}</span>
   <button type="button" disabled={choosing} onclick={choose}>{t('chooseImage')}</button>
 </div>
 {#if failed}<small class="failed" role="alert">{t('imageFailed')}</small>{/if}
-{#if look.name !== null}
+{#if chosen}
   <!-- 可以拖曳與用方向鍵操作，所以要能取得焦點 -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div

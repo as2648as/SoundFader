@@ -16,6 +16,7 @@ use crate::message::{Messages, MessagesFile};
 use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
+use crate::remembered::{BackgroundImage, Remembered};
 use crate::settings::{AccessLevel, Image, Settings, upgrade};
 use crate::undo::UndoRecord;
 use crate::update::{UpdateAction, UpdateRecord};
@@ -210,6 +211,7 @@ pub struct SettingsFile {
     /// 讀到的檔案是第幾版的格式；存檔時一律是 [`SettingsFile::VERSION`]
     pub version: u32,
     pub settings: Settings,
+    pub remembered: Remembered,
     pub plugins: BTreeSet<String>,
     /// 存檔時有哪些內建插件；之後的版本新增的要自動啟用一次。0.1.0 沒有這個欄位
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -302,6 +304,7 @@ struct Ticket {
 
 pub struct Api {
     state: State,
+    remembered: Remembered,
     plugins: BTreeMap<String, PluginInfo>,
     enabled: BTreeSet<String>,
     /// 啟用中的插件在畫面裡執行的檔案
@@ -391,6 +394,7 @@ impl Api {
                 editing: false,
                 skipped: false,
             },
+            remembered: files.settings.remembered,
             plugins: plugins
                 .into_iter()
                 .map(|plugin| (plugin.id.clone(), plugin))
@@ -436,6 +440,7 @@ impl Api {
         SettingsFile {
             version: SettingsFile::VERSION,
             settings: self.state.settings.clone(),
+            remembered: self.remembered.clone(),
             plugins: self.enabled.clone(),
             known: Some(self.builtin_ids().cloned().collect()),
             approved: self.approved.clone(),
@@ -734,10 +739,8 @@ impl Api {
 
     /// 換成新的背景圖片，調整回到預設值。
     pub fn set_image(&mut self, name: String, time: Time) -> Vec<Output> {
-        self.state.settings.image = Image {
-            name: Some(name),
-            ..Image::default()
-        };
+        self.state.settings.image = Image::default();
+        self.remembered.image = Some(BackgroundImage { name });
         self.settings_changed = true;
         self.flush(time)
     }
@@ -1063,6 +1066,19 @@ impl Api {
                 self.set_busy(connection, busy);
                 json!({})
             }
+            Operation::PageSeen { guide } => {
+                self.settings_changed |= self.remembered.seen.insert(guide);
+                json!({})
+            }
+            Operation::PageFold { section, folded } => {
+                let all = &mut self.remembered.folded;
+                self.settings_changed |= if folded {
+                    all.insert(section)
+                } else {
+                    all.remove(&section)
+                };
+                json!({})
+            }
             Operation::PageModule {
                 plugin,
                 ability,
@@ -1290,6 +1306,7 @@ impl Api {
             searching: &self.searching,
             messages: self.messages.entries(),
             settings: &self.state.settings,
+            remembered: &self.remembered,
             access: &self.access,
             update: self.updates.view(&self.state.settings),
             undo_steps: self.editing.len(),

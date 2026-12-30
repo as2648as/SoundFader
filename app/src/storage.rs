@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sf_api::{Files, MessagesFile, SessionFile, SettingsFile};
+use sf_api::{Files, MessagesFile, Remembered, SessionFile, SettingsFile};
 use sf_core::Layout;
 
 use crate::listing::Progress;
@@ -242,8 +242,7 @@ impl Storage {
             loaded.unsaved.push(sf_api::File::Settings);
         }
         if loaded.is_new && was_used {
-            loaded.files.settings.settings.first_run = false;
-            loaded.files.settings.settings.tour_seen = true;
+            loaded.files.settings.remembered = Remembered::used();
         }
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
         let session: SessionOnDisk = storage.load(SESSION, deadline, &mut damaged);

@@ -302,10 +302,12 @@ pub fn open(app: &AppHandle) {
 /// 按下關閉：依設定縮到系統匣或結束。
 pub fn close_requested(window: &Window) {
     let app = window.app_handle();
-    let settings = app.state::<Bridge>().hub.settings().borrow().clone();
-    if !settings.close_to_tray {
+    let bridge = app.state::<Bridge>();
+    let closes_to_tray = bridge.hub.settings().borrow().close_to_tray;
+    let knows_tray = bridge.hub.remembered().borrow().knows_tray();
+    if !closes_to_tray {
         quit(app);
-    } else if settings.tray_notice_shown {
+    } else if knows_tray {
         to_tray(window);
     } else {
         // 從工作列關閉最小化的視窗時，要看得到說明

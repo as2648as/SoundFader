@@ -35,6 +35,11 @@ pub fn adopt_image(data: &Path, chosen: &Path) -> io::Result<String> {
     Ok(name.to_string_lossy().into_owned())
 }
 
+/// 有沒有複製過來的背景圖片。
+pub fn has_image(data: &Path) -> bool {
+    data.join(IMAGE).is_file()
+}
+
 fn load_image(path: &Path) -> windows::core::Result<Picture> {
     Source::open(path)?.fit_within(MAX_SIDE)
 }

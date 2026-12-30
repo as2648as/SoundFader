@@ -21,6 +21,7 @@ import type {
   Route,
   Say,
   SettingValue,
+  Remembered,
   Settings,
   Source,
 } from '../api.ts'
@@ -751,13 +752,10 @@ export const meetingPad = (locale: Locale) =>
   })
 
 export const DEFAULT_SETTINGS: Settings = {
-  firstRun: false,
-  tourSeen: true,
   language: 'system',
   startWithWindows: false,
   startHidden: false,
   closeToTray: true,
-  trayNoticeShown: false,
   alwaysOnTop: false,
   popup: 'needed',
   aiMark: 'flash',
@@ -766,19 +764,19 @@ export const DEFAULT_SETTINGS: Settings = {
   layout: `${LAYOUTS}/single`,
   layoutOptions: {},
   pinnedLayouts: [`${LAYOUTS}/single`, `${LAYOUTS}/fill`],
-  padsOpen: true,
   widgets: {},
   widgetOptions: {},
   background: 'solid',
   micaBlur: 60,
   acrylicTransparency: 35,
-  image: { name: null, fit: 'fill', zoom: 100, x: 50, y: 50, blur: 0, dim: 60, saturation: 100 },
+  image: { fit: 'fill', zoom: 100, x: 50, y: 50, blur: 0, dim: 60, saturation: 100 },
   accent: '#35e0c2',
   title: null,
   style: `${STYLES}/inside`,
   styleOptions: {},
   soloButton: true,
-  previewOpen: true,
   step: 1,
   fineStep: 0.5,
 }
+
+export const DEFAULT_REMEMBERED: Remembered = { seen: ['setup', 'tour'], folded: [], image: null }

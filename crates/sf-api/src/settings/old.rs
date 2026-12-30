@@ -32,9 +32,9 @@ const BARS: [&str; 3] = [
 
 /// 整份檔案由第 1 版轉成目前的版本。
 pub(crate) fn upgrade(file: &mut Json) {
+    convert_remembered(file);
     convert_updates(file);
     if let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) {
-        convert_seen(settings);
         convert_side(settings);
         convert_view(settings);
         convert_style(settings);
@@ -60,13 +60,37 @@ fn convert_updates(file: &mut Json) {
     }
 }
 
-/// 沒有 `tourSeen` 的存檔更舊，已經用過的人不需要從頭設定。
-/// 舊版也一直把 `firstRun` 存成 `true`，但完成之後才會看到教學。
-fn convert_seen(settings: &mut Fields) {
-    let is_seen = settings.get("tourSeen") != Some(&Json::Bool(false));
-    let is_first = settings.get("firstRun") != Some(&Json::Bool(false));
-    settings.insert("tourSeen".to_owned(), is_seen.into());
-    settings.insert("firstRun".to_owned(), (is_first && !is_seen).into());
+/// 看過的說明、收合與圖片的檔名以前是設定的一部分。
+fn convert_remembered(file: &mut Json) {
+    let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) else {
+        return;
+    };
+    let mut take = |name: &str| settings.remove(name).unwrap_or_default();
+    // 沒有 `tourSeen` 的存檔更舊，已經用過的人不需要從頭設定。
+    // 舊版也一直把 `firstRun` 存成 `true`，但完成之後才會看到教學
+    let has_toured = take("tourSeen") != false;
+    let is_set_up = take("firstRun") == false || has_toured;
+    let seen = [
+        ("setup", is_set_up),
+        ("tour", has_toured),
+        ("tray", take("trayNoticeShown") == true),
+    ];
+    let folded = [
+        ("pads", take("padsOpen") == false),
+        ("preview", take("previewOpen") == false),
+    ];
+    let image = settings.get_mut("image").and_then(Json::as_object_mut);
+    let name = image.and_then(|image| image.remove("name"));
+    let image = name.filter(Json::is_string);
+    let chosen = |all: &[(&str, bool)]| -> Json {
+        let chosen = all.iter().filter(|(_, is_chosen)| *is_chosen);
+        chosen.map(|(name, _)| *name).collect()
+    };
+    file["remembered"] = json!({
+        "seen": chosen(&seen),
+        "folded": chosen(&folded),
+        "image": image.map(|name| json!({ "name": name })),
+    });
 }
 
 /// 兩種側欄的排法合併成一種。正在用舊的那一種時採用它的選項，否則只在另一種沒有選項時沿用。

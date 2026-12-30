@@ -42,7 +42,7 @@ fn exists(rig: &mut Rig, id: &str) -> bool {
 #[test]
 fn 挑選推桿並改名_只留下選的_沒選的插件停用_不送出任何設定() {
     let (mut rig, [mic, music, phones]) = first_run();
-    assert_eq!(rig.state()["settings"]["firstRun"], true);
+    assert_eq!(rig.state()["remembered"]["seen"], json!([]));
     assert_eq!(rig.state()["plugins"][MIXER]["listed"], true);
     let main = rig.group("main");
     let done = finish(
@@ -57,8 +57,7 @@ fn 挑選推桿並改名_只留下選的_沒選的插件停用_不送出任何�
     assert_eq!(done, [disabled, AppAction::DeclineRoutes(Vec::new())]);
     assert!(!exists(&mut rig, &music));
     let state = rig.state();
-    assert_eq!(state["settings"]["firstRun"], false);
-    assert_eq!(state["settings"]["tourSeen"], false);
+    assert_eq!(state["remembered"]["seen"], json!(["setup"]));
     assert_eq!(state["faders"][&mic]["name"], "麥克風");
     assert_eq!(state["faders"][&phones]["name"], "麥克風");
     assert_eq!(state["groups"][&main]["name"], "喇叭");
@@ -66,7 +65,7 @@ fn 挑選推桿並改名_只留下選的_沒選的插件停用_不送出任何�
     assert_eq!(rig.undo_before_set.len(), 0, "送出了設定");
 
     let mut rig = rig.reopen();
-    assert_eq!(rig.state()["settings"]["firstRun"], false);
+    assert_eq!(rig.state()["remembered"]["seen"], json!(["setup"]));
     let window = rig.window;
     let again = rig.call(window, "setup.finish", json!({ "plugins": [MIXER] }));
     assert_eq!(again.unwrap_err().code, ErrorCode::Conflict);
@@ -135,10 +134,40 @@ fn 舊版的設定檔_不出現第一次開啟與教學() {
         ..Files::default()
     });
     for _ in 0..2 {
-        let settings = rig.state()["settings"].clone();
-        assert_eq!(settings["firstRun"], false);
-        assert_eq!(settings["tourSeen"], true);
-        assert_eq!(settings["step"], 2.0);
+        let state = rig.state();
+        assert_eq!(state["remembered"]["seen"], json!(["setup", "tour"]));
+        assert_eq!(state["settings"]["step"], 2.0);
         rig = rig.reopen();
     }
+}
+
+#[test]
+fn 看過的說明與收合_重開後保留_外部連線不能直接或提案修改() {
+    let mut rig = Rig::new();
+    let ai = rig.ai();
+    for (method, params) in [
+        ("page.seen", json!({ "guide": "tray" })),
+        ("page.fold", json!({ "section": "pads", "folded": true })),
+    ] {
+        let refused = rig.call(ai, method, params.clone()).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::LocalOnly, "{method}");
+        let ops = json!({ "ops": [{ "method": method, "params": params }] });
+        assert!(rig.call(ai, "changes.apply", ops).is_err(), "{method}");
+        rig.run(method, params);
+    }
+    for change in [
+        json!({ "seen": [] }),
+        json!({ "firstRun": true }),
+        json!({ "remembered": { "seen": [] } }),
+        json!({ "image": { "name": "不存在.png" } }),
+    ] {
+        let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+        let refused = rig.call(ai, "changes.apply", ops).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidParams, "{change}");
+    }
+    let mut rig = rig.reopen();
+    let remembered = json!({ "seen": ["tray"], "folded": ["pads"], "image": null });
+    assert_eq!(rig.state()["remembered"], remembered);
+    rig.run("page.fold", json!({ "section": "pads", "folded": false }));
+    assert_eq!(rig.state()["remembered"]["folded"], json!([]));
 }

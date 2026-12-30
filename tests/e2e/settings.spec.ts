@@ -10,6 +10,8 @@ async function openSettings(page: Page, name: string) {
 
 const settingsOf = (page: Page) =>
   page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
+const rememberedOf = (page: Page) =>
+  page.evaluate(async () => (await window.fakeCore.request('state.get', {})).remembered)
 
 test('按齒輪進入設定_按 Esc 或返回回到面板', async ({ page, panel }) => {
   const gear = page.locator('footer').getByRole('button', { name: '設定' })
@@ -553,7 +555,7 @@ test.describe('關閉視窗', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
-    expect((await settingsOf(page)).trayNoticeShown).toBe(false)
+    expect((await rememberedOf(page)).seen).not.toContain('tray')
   })
 })
 
@@ -589,7 +591,8 @@ test.describe('背景', () => {
     await page.evaluate(() => (window.fakeCore.chosenImage = new Error('壞檔')))
     await page.getByRole('button', { name: '選擇圖片…' }).click()
     await expect(page.getByRole('alert')).toHaveText('無法開啟這張圖片。')
-    expect((await settingsOf(page)).image).toMatchObject({ name: '海邊.jpg', zoom: 150 })
+    expect((await rememberedOf(page)).image).toEqual({ name: '海邊.jpg' })
+    expect((await settingsOf(page)).image.zoom).toBe(150)
 
     await page.evaluate(() => (window.fakeCore.chosenImage = '山.jpg'))
     await page.getByRole('button', { name: '選擇圖片…' }).click()
@@ -618,7 +621,8 @@ test.describe('背景', () => {
     await position.press('ArrowRight')
     expect((await settingsOf(page)).image.x).toBeLessThan(moved.x)
     await page.getByRole('button', { name: '還原圖片調整' }).click()
-    expect((await settingsOf(page)).image).toMatchObject({ name: '海邊.jpg', zoom: 100, x: 50, y: 50 })
+    expect((await rememberedOf(page)).image).toEqual({ name: '海邊.jpg' })
+    expect((await settingsOf(page)).image).toMatchObject({ zoom: 100, x: 50, y: 50 })
   })
 
   test('使用 Mica_桌布對齊視窗在桌面上的位置', async ({ page }) => {

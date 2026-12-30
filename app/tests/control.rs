@@ -342,7 +342,7 @@ fn 選擇背景圖片_複製一份並還原調整() {
 
     *world.chosen.0.lock().unwrap() = Some(picture.clone());
     app.run("image.choose", json!({}));
-    assert_eq!(app.state["settings"]["image"]["name"], "海邊.bmp");
+    assert_eq!(app.state["remembered"]["image"]["name"], "海邊.bmp");
     assert_eq!(app.state["settings"]["image"]["zoom"], 100);
     // 原檔移走也不受影響
     fs::remove_file(&picture).unwrap();
@@ -355,8 +355,17 @@ fn 選擇背景圖片_複製一份並還原調整() {
     *world.chosen.0.lock().unwrap() = Some(broken);
     let refused = app.call("image.choose", json!({}));
     assert_eq!(refused.unwrap_err().code, ErrorCode::Failed);
-    assert_eq!(app.state["settings"]["image"]["name"], "海邊.bmp");
+    assert_eq!(app.state["remembered"]["image"]["name"], "海邊.bmp");
     assert_eq!(fs::read(&copy).unwrap(), BITMAP);
+    app.close();
+
+    // 檔案還在才算有圖片
+    let app = world.open();
+    assert_eq!(app.state["remembered"]["image"]["name"], "海邊.bmp");
+    app.close();
+    fs::remove_file(&copy).unwrap();
+    let app = world.open();
+    assert_eq!(app.state["remembered"]["image"], Json::Null);
     app.close();
 }
 

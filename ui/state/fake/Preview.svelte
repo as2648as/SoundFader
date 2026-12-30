@@ -61,8 +61,8 @@
     minimize: windowOnly,
     toggleMaximize: windowOnly,
     close: () => {
-      const { closeToTray, trayNoticeShown } = panel.settings
-      if (closeToTray && !trayNoticeShown) controls.closing = true
+      const { closeToTray } = panel.settings
+      if (closeToTray && !panel.hasSeen('tray')) controls.closing = true
       else controls.leave(closeToTray ? 'tray' : 'quit')
     },
     leave: (how: 'tray' | 'quit') => {

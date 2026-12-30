@@ -388,12 +388,9 @@ fn 外部連線_不能檢查安裝或直接更改更新方式() {
         assert_eq!(refused.code, ErrorCode::LocalOnly, "{method} {params}");
     }
     // 也不能放進請使用者同意的提案
-    for ops in
-        [json!([{ "method": "settings.update", "params": { "updates": { "mode": "auto" } } }])]
-    {
-        let params = json!({ "ops": ops });
-        assert!(rig.call(ai, "changes.apply", params).is_err(), "{ops}");
-    }
+    let updates = json!({ "updates": { "version": "1.1.0", "step": "installing" } });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": updates }] });
+    assert!(rig.call(ai, "changes.apply", ops).is_err());
     assert_eq!(rig.updates, []);
     assert_eq!(rig.state()["settings"]["updateMode"], "ask");
     assert_eq!(rig.messages("update.available").len(), 1);

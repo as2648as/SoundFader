@@ -13,6 +13,7 @@ mod meters;
 mod module;
 mod operation;
 mod page;
+mod remembered;
 mod say;
 mod settings;
 mod undo;
@@ -28,6 +29,7 @@ pub use message::{Button, Jump, JumpKind, Message, MessageItem, MessagesFile, Ou
 pub use meters::{Column, MeterFormat, MeterTable};
 pub use module::{ModuleFile, ModuleItem, ModuleProblem};
 pub use operation::Level;
+pub use remembered::{BackgroundImage, Remembered};
 pub use say::{Say, SayArg};
 pub use settings::{AccessLevel, Background, Language, Settings};
 pub use undo::UndoRecord;

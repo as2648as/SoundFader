@@ -183,6 +183,9 @@ operations! {
     }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
+    // 程式記得的事：看過某一項說明，以及收合或展開某個區域
+    "page.seen" Window PageSeen { guide: String }
+    "page.fold" Window PageFold { section: String, folded: bool }
     // 畫面載入插件檔案的結果；`items` 是 null 時不能使用
     "page.module" Window PageModule {
         plugin: String,

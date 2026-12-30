@@ -24,6 +24,7 @@ import {
   type Db,
   type Fader,
   type Group,
+  type Guide,
   type Jump,
   type Message,
   type Method,
@@ -32,7 +33,9 @@ import {
   type Params,
   type Plugin,
   type Pressed,
+  type Remembered,
   type Say,
+  type Section,
   type Settings,
   type SettingsChange,
   type Snapshot,
@@ -267,12 +270,20 @@ export class Panel {
 
   /** 這時訊息照常累積，但不跳出來。 */
   get quiet() {
-    return this.settings.firstRun || this.touring
+    return !this.hasSeen('setup') || this.touring
   }
 
   get settings(): Settings {
     return this.#data.settings
   }
+
+  get remembered(): Remembered {
+    return this.#data.remembered
+  }
+
+  hasSeen = (guide: Guide) => this.remembered.seen.includes(guide)
+
+  isFolded = (section: Section) => this.remembered.folded.includes(section)
 
   /** 依設定頁的順序：內建的固定在前，自行加入的依名稱。 */
   plugins: Plugin[] = $derived.by(() => {
@@ -731,6 +742,24 @@ export class Panel {
     this.#send(this.#request('settings.update', change))
   }
 
+  /** 看過這一項說明，之後不再自動出現。 */
+  see(guide: Guide) {
+    if (this.hasSeen(guide)) return
+    this.#remember({ seen: [...this.remembered.seen, guide] })
+    this.run('page.seen', { guide })
+  }
+
+  fold(section: Section, folded: boolean) {
+    if (this.isFolded(section) === folded) return
+    const others = this.remembered.folded.filter((one) => one !== section)
+    this.#remember({ folded: folded ? [...others, section] : others })
+    this.run('page.fold', { section, folded })
+  }
+
+  #remember(change: Partial<Remembered>) {
+    this.#snapshot = { ...this.#data, remembered: { ...this.remembered, ...change } }
+  }
+
   // ---- 使用教學 ----
 
   startTour() {
@@ -747,7 +776,7 @@ export class Panel {
   endTour() {
     this.touring = false
     this.#group = null
-    if (!this.settings.tourSeen) this.updateSettings({ tourSeen: true })
+    this.see('tour')
   }
 
   /** 教學期間先切到這個輸出，結束後恢復。 */
@@ -1234,7 +1263,7 @@ export class Panel {
   /** 切換到看得見目標的畫面。 */
   reveal({ type, id }: Jump) {
     if (type === 'pad') {
-      if (!this.settings.padsOpen) this.updateSettings({ padsOpen: true })
+      this.fold('pads', false)
       return
     }
     const group = this.#data.groups[type === 'fader' ? this.#data.faders[id].group : id]
@@ -1259,7 +1288,7 @@ export class Panel {
       Object.values(pads).map(({ id, x, y, w, h, text, style, mode, pick, confirm, actions, options }) =>
         [id, x, y, w, h, text, style, mode, pick, confirm, actions, options]),
     )
-    if (isPadChanged && !now.settings.padsOpen) this.updateSettings({ padsOpen: true })
+    if (isPadChanged) this.fold('pads', false)
 
     // 換排法本身也是一步，所以復原到這裡時，選的就是當時的排法
     const isLayoutChanged = differs(({ groups, layoutShared, settings }) => [

@@ -46,7 +46,7 @@ async function reportReady() {
   const { background, micaBlur, image } = panel.settings
   let drawn: Promise<void> | null = null
   if (background === 'mica') drawn = scenery.showWallpaper(micaBlur)
-  if (background === 'image' && image.name !== null) drawn = scenery.showImage(image)
+  if (background === 'image' && panel.remembered.image !== null) drawn = scenery.showImage(image)
   if (drawn) await Promise.race([drawn, new Promise((resolve) => setTimeout(resolve, BACKDROP_LIMIT))])
   // 再等一次更新，畫面才包含剛算好的背景
   setTimeout(() => void invoke('page_ready'), 50)

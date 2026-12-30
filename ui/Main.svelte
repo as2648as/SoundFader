@@ -21,7 +21,8 @@
   /** 選過之後就不再說明。 */
   function answer(how: 'tray' | 'quit') {
     controls.closing = false
-    panel.updateSettings({ trayNoticeShown: true, closeToTray: how === 'tray' })
+    panel.see('tray')
+    panel.updateSettings({ closeToTray: how === 'tray' })
     controls.leave(how)
   }
 

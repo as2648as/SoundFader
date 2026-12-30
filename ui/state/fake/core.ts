@@ -32,6 +32,7 @@ import {
   type Update,
 } from '../api.ts'
 import {
+  DEFAULT_REMEMBERED,
   DEFAULT_SETTINGS,
   SOURCES,
   STYLES,
@@ -82,7 +83,7 @@ const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches
 /** 裝置用自己的曲線回報百分比，和程式的振幅不同；-10 dB 大約是 50%。 */
 const DEVICE_CURVE = 34
 
-const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update', 'undoSteps'] as const
+const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 
@@ -199,6 +200,7 @@ export class FakeCore implements Connection {
       scenes: [],
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
+      remembered: structuredClone(DEFAULT_REMEMBERED),
       access: { ai: 'off' },
       update: {
         ...{ current: '0.1.0', canInstall: true, state: 'idle' },
@@ -834,13 +836,13 @@ export class FakeCore implements Connection {
     if (!this.scenario.windows) this.setWindows(true)
     this.#scene(() => {
       this.#state.pads = {}
-      Object.assign(this.#state.settings, { firstRun: true, tourSeen: false })
+      this.#state.remembered.seen = []
     })
   }
 
   /** 完成第一次開啟之後，還沒看過教學。 */
   startTour() {
-    this.#scene(() => (this.#state.settings.tourSeen = false))
+    this.#scene(() => (this.#state.remembered.seen = ['setup']))
   }
 
   /** 加入一個選項：插件宣告什麼，畫面就有什麼，不看是哪個插件。 */
@@ -1356,7 +1358,10 @@ export class FakeCore implements Connection {
     'image.choose': () => {
       const { chosenImage: name } = this
       if (name instanceof Error) throw new ApiError('failed', name.message)
-      if (name !== null) this.#state.settings.image = { ...structuredClone(DEFAULT_SETTINGS.image), name }
+      if (name !== null) {
+        this.#state.settings.image = structuredClone(DEFAULT_SETTINGS.image)
+        this.#state.remembered.image = { name }
+      }
       return { name }
     },
     'scene.apply': ({ id }) => {
@@ -1436,7 +1441,7 @@ export class FakeCore implements Connection {
       return {}
     },
     'setup.finish': ({ plugins: chosen, faders: kept = {}, names = {} }) => {
-      const { settings, plugins, faders, groups } = this.#state
+      const { remembered, plugins, faders, groups } = this.#state
       if (this.setupFails) throw new ApiError('failed', '')
       for (const fader of Object.values(faders)) {
         if (fader.removable && kept[fader.plugin]?.includes(fader.id) === false) this.#removeFader(fader.id)
@@ -1445,11 +1450,21 @@ export class FakeCore implements Connection {
       for (const { id, provides } of Object.values(plugins)) {
         if (provides.includes('device') && !chosen.includes(id)) this.#methods['plugin.disable']({ id })
       }
-      settings.firstRun = false
+      remembered.seen.push('setup')
       return {}
     },
     'page.activity': ({ busy }) => {
       this.activity.push(busy)
+      return {}
+    },
+    'page.seen': ({ guide }) => {
+      this.#state.remembered.seen.push(guide)
+      return {}
+    },
+    'page.fold': ({ section, folded }) => {
+      const { remembered } = this.#state
+      remembered.folded = remembered.folded.filter((one) => one !== section)
+      if (folded) remembered.folded.push(section)
       return {}
     },
     'page.module': ({ plugin, ability, load, items }) => {

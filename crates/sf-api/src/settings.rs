@@ -61,16 +61,11 @@ type Options = BTreeMap<String, BTreeMap<String, Json>>;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
-    pub first_run: bool,
-    /// 看完或略過使用教學
-    pub tour_seen: bool,
     pub language: Language,
     pub start_with_windows: bool,
     /// 每次開啟都留在系統匣，不顯示視窗；開機啟動與自己開啟都一樣
     pub start_hidden: bool,
     pub close_to_tray: bool,
-    /// 第一次關閉視窗時說明過會留在系統匣
-    pub tray_notice_shown: bool,
     pub always_on_top: bool,
     pub popup: Popup,
     pub ai_mark: AiMark,
@@ -84,7 +79,6 @@ pub struct Settings {
     pub layout_options: Options,
     /// 釘選在工具列、一按就切換的排法
     pub pinned_layouts: Vec<String>,
-    pub pads_open: bool,
     /// 狀態列的小工具要不要顯示；沒有選過的都顯示
     pub widgets: BTreeMap<String, bool>,
     pub widget_options: Options,
@@ -99,7 +93,6 @@ pub struct Settings {
     pub style: String,
     pub style_options: Options,
     pub solo_button: bool,
-    pub preview_open: bool,
 
     pub step: f64,
     pub fine_step: f64,
@@ -108,7 +101,6 @@ pub struct Settings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Image {
-    pub name: Option<String>,
     pub fit: Fit,
     pub zoom: u16,
     pub x: f64,
@@ -121,13 +113,10 @@ pub struct Image {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            first_run: true,
-            tour_seen: false,
             language: Language::System,
             start_with_windows: false,
             start_hidden: false,
             close_to_tray: true,
-            tray_notice_shown: false,
             always_on_top: false,
             popup: Popup::Needed,
             ai_mark: AiMark::Flash,
@@ -136,7 +125,6 @@ impl Default for Settings {
             layout: SINGLE_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
             pinned_layouts: vec![SINGLE_LAYOUT.to_owned(), FILL_LAYOUT.to_owned()],
-            pads_open: true,
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
             background: Background::Mica,
@@ -148,7 +136,6 @@ impl Default for Settings {
             style: INSIDE_STYLE.to_owned(),
             style_options: BTreeMap::new(),
             solo_button: true,
-            preview_open: true,
             step: 1.0,
             fine_step: 0.5,
         }
@@ -158,7 +145,6 @@ impl Default for Settings {
 impl Default for Image {
     fn default() -> Self {
         Self {
-            name: None,
             fit: Fit::Fill,
             zoom: 100,
             x: 50.0,

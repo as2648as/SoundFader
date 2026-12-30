@@ -8,6 +8,7 @@ test.use({ viewport: { width: 900, height: 700 } })
 const card = (page: Page) => page.locator('[data-tour-step]')
 const at = (page: Page, step: string) => page.locator(`[data-tour-step=${step}]`)
 const press = (page: Page, name: string) => card(page).getByRole('button', { name, exact: true }).click()
+const seen = (page: Page) => page.evaluate(async () => (await window.fakeCore.request('state.get', {})).remembered.seen)
 const settings = (page: Page) => page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
 
 async function start(page: Page) {
@@ -159,7 +160,7 @@ test('第一次開啟完成後_自動出現一次，看完後不再出現，焦�
   await expect(at(page, 'fader')).toBeVisible()
   expect(await walk(page)).toEqual(FIVE)
   await expect(page.locator('[data-tour=settings]')).toBeFocused()
-  expect((await settings(page)).tourSeen).toBe(true)
+  expect(await seen(page)).toContain('tour')
   await expect(page.locator('[inert]')).toHaveCount(0)
 })
 
@@ -307,7 +308,7 @@ for (const how of ['略過', 'Escape', '完成']) {
     }
     await expect(card(page)).toHaveCount(0)
     await expect(page.locator('[data-tour=settings]')).toBeFocused()
-    expect((await settings(page)).tourSeen).toBe(true)
+    expect(await seen(page)).toContain('tour')
     await page.locator('[data-tour=settings]').click()
     await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
   })
@@ -380,8 +381,8 @@ test('第一個輸出只有總輸出_先切到有獨奏可以教的輸出，結�
   await expect(card(page).locator('kbd')).toHaveText(['M', 'S'])
   await press(page, '略過')
   await expect.poll(() => shownOutput(page)).toBe('dac')
-  const updates = (await sent.jsonValue()).filter(({ method }) => /^(settings|group|fader)\./.test(method))
-  expect(updates).toEqual([{ method: 'settings.update', params: { tourSeen: true } }])
+  const updates = (await sent.jsonValue()).filter(({ method }) => /^(settings|group|fader)\.|^page\.seen/.test(method))
+  expect(updates).toEqual([{ method: 'page.seen', params: { guide: 'tour' } }])
 })
 
 test('目前的輸出已經有獨奏可以教_不切換', async ({ page }) => {

@@ -1,13 +1,10 @@
 {
   "version": 2,
   "settings": {
-    "firstRun": false,
-    "tourSeen": true,
     "language": "ja",
     "startWithWindows": false,
     "startHidden": false,
     "closeToTray": true,
-    "trayNoticeShown": false,
     "alwaysOnTop": false,
     "popup": "none",
     "aiMark": "none",
@@ -26,7 +23,6 @@
       "soundfader.layouts/single",
       "soundfader.layouts/side"
     ],
-    "padsOpen": true,
     "widgets": {
       "soundfader.matrix/summary": true
     },
@@ -35,7 +31,6 @@
     "micaBlur": 60,
     "acrylicTransparency": 75,
     "image": {
-      "name": null,
       "fit": "fill",
       "zoom": 100,
       "x": 50.0,
@@ -53,7 +48,6 @@
       }
     },
     "soloButton": true,
-    "previewOpen": false,
     "step": 1.0,
     "fineStep": 0.5
   },
@@ -70,5 +64,15 @@
   "updates": {
     "version": "0.2.0",
     "step": "installing"
+  },
+  "remembered": {
+    "seen": [
+      "setup",
+      "tour"
+    ],
+    "folded": [
+      "preview"
+    ],
+    "image": null
   }
 }

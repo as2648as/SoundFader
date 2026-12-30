@@ -1,13 +1,10 @@
 {
   "version": 2,
   "settings": {
-    "firstRun": false,
-    "tourSeen": true,
     "language": "zh-TW",
     "startWithWindows": true,
     "startHidden": false,
     "closeToTray": false,
-    "trayNoticeShown": true,
     "alwaysOnTop": true,
     "popup": "all",
     "aiMark": "tag",
@@ -46,7 +43,6 @@
       "soundfader.layouts/single",
       "soundfader.layouts/pack"
     ],
-    "padsOpen": false,
     "widgets": {
       "com.example.studio/summary": false,
       "soundfader.matrix/summary": true
@@ -56,7 +52,6 @@
     "micaBlur": 45,
     "acrylicTransparency": 50,
     "image": {
-      "name": "海邊.jpg",
       "fit": "contain",
       "zoom": 150,
       "x": 20.5,
@@ -89,7 +84,6 @@
       }
     },
     "soloButton": false,
-    "previewOpen": false,
     "step": 2.0,
     "fineStep": 0.2
   },
@@ -111,5 +105,19 @@
   "updates": {
     "version": "0.1.1",
     "step": "skipped"
+  },
+  "remembered": {
+    "seen": [
+      "setup",
+      "tour",
+      "tray"
+    ],
+    "folded": [
+      "pads",
+      "preview"
+    ],
+    "image": {
+      "name": "海邊.jpg"
+    }
   }
 }

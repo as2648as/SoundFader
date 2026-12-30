@@ -6,14 +6,16 @@
   interface Props {
     scenery: Scenery
     settings: Settings
+    /** 有沒有選好的圖片。 */
+    hasImage: boolean
   }
 
-  let { scenery, settings }: Props = $props()
+  let { scenery, settings, hasImage }: Props = $props()
 
   const ratio = window.devicePixelRatio
   const kind = $derived(settings.background)
   const micaBlur = $derived(settings.micaBlur)
-  const { name, blur, saturation, dim } = $derived(settings.image)
+  const { blur, saturation, dim } = $derived(settings.image)
   let width = $state(0)
   let height = $state(0)
 
@@ -21,10 +23,10 @@
     if (kind === 'mica') void scenery.showWallpaper(micaBlur)
   })
   $effect(() => {
-    if (kind === 'image' && name !== null) void scenery.showImage({ ...settings.image, blur, saturation, dim })
+    if (kind === 'image' && hasImage) void scenery.showImage({ ...settings.image, blur, saturation, dim })
   })
 
-  const image = $derived(kind === 'image' && name !== null ? scenery.image : null)
+  const image = $derived(kind === 'image' && hasImage ? scenery.image : null)
   const place = $derived(image && width > 0 ? placeImage({ width, height }, image.canvas, settings.image) : null)
 
   const hold = (canvas: HTMLCanvasElement) => (box: HTMLElement) => box.replaceChildren(canvas)
