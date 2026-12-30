@@ -17,16 +17,15 @@ const WINDOWS: &str = "soundfader.windows";
 const LAYOUTS: &str = "soundfader.layouts";
 const STYLES: &str = "soundfader.styles";
 
-/// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。輸出第一次出現時，依這裡的順序排列。
+/// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。
+///
+/// 設定的插件清單、排法與樣式，以及第一次開啟時的輸出，都依這裡的順序排列。
 const BUILTIN: [(&str, &str, &str); 4] = [
-    (MATRIX, "matrix", "Matrix"),
     (WINDOWS, "windows", "Windows"),
+    (MATRIX, "matrix", "Matrix"),
     (LAYOUTS, "layouts", "Layouts"),
     (STYLES, "styles", "Styles"),
 ];
-
-/// 在設定的插件清單、總覽排法與推桿樣式裡的順序。
-const LISTED: [&str; 4] = [WINDOWS, MATRIX, LAYOUTS, STYLES];
 
 /// 0.1.0 的內建插件；那時的設定檔沒有記錄有哪些。
 const FIRST: [&str; 2] = [MATRIX, WINDOWS];
@@ -103,7 +102,8 @@ impl Installed {
 pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
     BUILTIN
         .into_iter()
-        .map(|(id, folder, name)| {
+        .enumerate()
+        .map(|(order, (id, folder, name))| {
             let arguments = matrix_port
                 .filter(|_| id == MATRIX)
                 .map(|port| vec!["--port".to_owned(), port.to_string()]);
@@ -113,7 +113,7 @@ pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
                     name: name.into(),
                     version: String::new(),
                     builtin: true,
-                    order: LISTED.iter().position(|other| *other == id).unwrap_or(0),
+                    order,
                     provides: Vec::new(),
                 },
                 dir: dir.join(folder),

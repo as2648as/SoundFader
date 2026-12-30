@@ -18,7 +18,7 @@ use sf_api::{
     ModuleProblem, Output, PluginRequest, Request, SessionFile, Settings, Time, UpdateAction,
     UpdateEvent,
 };
-use sf_core::{Phase, PluginEvent, RouteSpec};
+use sf_core::{Id, Phase, PluginEvent, RouteSpec};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
 use sf_protocol::{Ability, GetIcon, Manifest, OnReturn};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -272,6 +272,8 @@ struct Worker {
     reopens: bool,
     /// 內建插件的順序
     order: Vec<String>,
+    /// 由我們排的輸出順序，只在第一次開啟時有；和目前不同代表使用者調整過，之後不再排
+    arranged: Option<Vec<Id>>,
     ports: HashMap<ConnectionId, Box<dyn Port>>,
     keeper: Keeper,
     arrived: mpsc::Receiver<(String, Arrived)>,
@@ -329,6 +331,8 @@ impl Worker {
             // 上次還沒完成就關閉，要能從頭挑選
             loaded.listing = Progress::default();
         }
+        let is_first_run = loaded.files.settings.settings.is_first_run();
+        let arranged = is_first_run.then(|| loaded.files.layout.group_order.clone());
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
         let mut api = Api::new(loaded.files, infos, time);
         api.set_on_return(LEVELS_ON_RETURN);
@@ -367,6 +371,7 @@ impl Worker {
             page_failed_at: started,
             reopens: false,
             order,
+            arranged,
             ports: HashMap::new(),
             keeper,
             arrived,
@@ -528,8 +533,8 @@ impl Worker {
                     return;
                 }
                 let is_catalog = matches!(*event, PluginEvent::Listed(_));
-                let groups = &self.api.layout().groups;
-                let is_new = !groups.values().any(|group| group.plugin == plugin);
+                let current = &self.api.layout().group_order;
+                self.arranged.take_if(|arranged| arranged != current);
                 let outputs = self.api.plugin(&plugin, *event, time);
                 self.run_outputs(outputs).await;
                 if !is_catalog {
@@ -538,9 +543,11 @@ impl Worker {
                     }
                     return;
                 }
-                if is_new {
-                    let outputs = self.api.order_groups(&self.default_order(), time);
+                if self.arranged.is_some() {
+                    let order = self.default_order();
+                    let outputs = self.api.order_groups(&order, time);
                     self.run_outputs(outputs).await;
+                    self.arranged = Some(order);
                 }
                 let is_searching = self.list_routes(&plugin);
                 self.api.set_searching(&plugin, is_searching, time)
@@ -1177,7 +1184,9 @@ impl Worker {
 
     // ---- 列出既有的路由 ----
 
-    /// 依內建插件的順序排列，先連上的插件才不會每次都不同。同一個插件內維持原本的順序。
+    /// 第一次開啟時依內建插件的順序排列，不受哪個插件先連上影響。同一個插件內維持原本的順序。
+    ///
+    /// 其他時候新的輸出一律接在最後，已經排過的不動。
     fn default_order(&self) -> Vec<String> {
         let layout = self.api.layout();
         let mut order = layout.group_order.clone();

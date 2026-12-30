@@ -434,11 +434,44 @@ fn 沒有開啟Matrix_程式照常開啟且Windows音效可以使用() {
     // 之後才開啟 Matrix，一樣只列出既有的路由
     world.server.matrix().offline = false;
     app.until_ready(ROUTES);
-    // 不論哪個插件先連上，Matrix 的群組都排在前面
+    // 不論哪個插件先連上，順序都和插件清單相同
     let first = app.state["groupOrder"][0].as_str().unwrap();
-    assert_eq!(app.state["groups"][first]["plugin"], MATRIX);
+    assert_eq!(app.state["groups"][first]["plugin"], WINDOWS);
     app.close();
     assert_eq!(world.matrix_writes(), [""; 0]);
+}
+
+#[test]
+fn 調整過輸出順序後啟用另一個插件_原本的順序不變且新的接在最後() {
+    let world = World::new("order");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.run("setup.finish", json!({ "plugins": [MATRIX] }));
+    let order = |app: &App| app.state["groupOrder"].as_array().unwrap().clone();
+    app.until(|state| state["plugins"][WINDOWS]["state"] == "disabled");
+    app.close();
+    // 像從來沒有用過 Windows 插件
+    let path = world.dir.join("data/layout.json");
+    let mut layout: Json = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let is_matrix = |entry: &Json| entry["plugin"] == MATRIX;
+    for kind in ["groups", "faders"] {
+        let entries = layout[kind].as_object_mut().unwrap();
+        entries.retain(|_, entry| is_matrix(entry));
+    }
+    let kept = layout["groups"].clone();
+    let ids = layout["groupOrder"].as_array_mut().unwrap();
+    ids.retain(|id| kept.get(id.as_str().unwrap()).is_some());
+    fs::write(&path, layout.to_string()).unwrap();
+
+    let mut app = world.open();
+    app.until(|state| state["plugins"][MATRIX]["state"] == "connected");
+    let before = order(&app);
+    app.run("plugin.enable", json!({ "id": WINDOWS }));
+    app.until_ready(ROUTES);
+    let after = order(&app);
+    assert_eq!(after[..before.len()], before);
+    assert!(after.len() > before.len());
+    app.close();
 }
 
 #[test]
