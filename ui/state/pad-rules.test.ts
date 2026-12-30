@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import type { Action, Fader, Group, Option, Snapshot } from './api.ts'
+import { MASTERS, type Action, type Fader, type Group, type Option, type Snapshot } from './api.ts'
 import { aimed, blanksOf, blockedMode, changeMode, moveUp, optionTemplate, parseTarget, targetKey, templates } from './pad-rules.ts'
 
-const target = { type: 'faders' as const, ids: ['f1'] }
+const target = { faders: ['f1'] }
 const mute = (value: 'on' | 'off' | 'toggle'): Action => ({ type: 'mute', target, value })
 const adjust: Action = { type: 'adjust', target, by: -6 }
 const command: Action = { type: 'command', command: 'app/restart' }
@@ -74,10 +74,9 @@ test('有風險的選項_不能用按住', () => {
 
 test('動作的對象_轉成選單的值後可以還原', () => {
   const targets = [
-    { type: 'masters' as const },
-    { type: 'source' as const, id: 'app/mic:1' },
-    { type: 'identity' as const, id: 'app/player' },
-    { type: 'faders' as const, ids: ['f1'] },
+    { kind: MASTERS },
+    { kind: 'app/mic:1' },
+    { faders: ['f1'] },
   ]
   expect(targets.map((one) => parseTarget(targetKey(one)))).toEqual(targets)
 })
@@ -102,9 +101,9 @@ test('按鈕範本_不依推桿的順序帶入對象，只有總推桿直接帶�
 })
 
 test('多選項範本_選一次對象就填進每個選項，總推桿不變', () => {
-  const { options } = aimed(named(true).multi, { mute: { type: 'masters' }, volume: { type: 'masters' } })
+  const { options } = aimed(named(true).multi, { mute: { kind: MASTERS }, volume: { kind: MASTERS } })
   const targets = options.map(({ actions }) => actions.map((action) => 'target' in action && targetKey(action.target)))
-  expect(targets).toEqual(Array(3).fill(['fader:out', 'masters']))
+  expect(targets).toEqual(Array(3).fill(['fader:out', `kind:${MASTERS}`]))
 })
 
 test('動作往上移_和前一個對調', () => {

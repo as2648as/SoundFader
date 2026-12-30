@@ -40,7 +40,7 @@
     const target = (type: 'mute' | 'volume' | 'adjust', masterFirst: boolean) => {
       const usable = all.filter((fader) => canControl(fader, type))
       const fader = usable.find((one) => one.master === masterFirst) ?? usable[0]
-      return fader && { type: 'faders' as const, ids: [fader.id] }
+      return fader && { faders: [fader.id] }
     }
     switch (kind) {
       case 'mute': {

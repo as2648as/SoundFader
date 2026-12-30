@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sf_core::{Key, Layout, RouteSpec};
-use sf_protocol::{Availability, Catalog, ChannelPair, Fader, Resolve, Resolved};
+use sf_protocol::{Catalog, ChannelPair, Fader, Resolve, Resolved};
 
 /// 來源的相鄰兩個聲道算一支推桿，通常是左右聲道。
 const STEREO: usize = 2;
@@ -68,7 +68,7 @@ impl Progress {
                 // 沒有聲道就不會有路由；裝置不在時查不到，等它回來再查
                 let is_silent = source.channels.is_empty()
                     || group.channels.is_empty()
-                    || group.availability == Availability::Absent;
+                    || !group.availability.is_present();
                 if is_silent || !is_new(&group.id, &source.id) {
                     continue;
                 }
@@ -143,10 +143,10 @@ impl Progress {
             let has = |layout: &Layout, group: Option<&str>, source: Option<&str>| {
                 layout.faders.values().any(|fader| {
                     let place = layout.groups.get(&fader.group);
-                    let sources = || fader.routes().iter().map(|route| route.source.as_str());
                     fader.plugin == *plugin
+                        && fader.is_routed()
                         && group.is_none_or(|id| place.is_some_and(|place| place.last.id == id))
-                        && sources().any(|other| source.is_none_or(|source| source == other))
+                        && source.is_none_or(|source| source == fader.source)
                 })
             };
             for (group, sources) in groups {
@@ -225,7 +225,7 @@ async fn connected_pairs<R: Resolver>(
     let Resolved { fader, missing } = resolver.resolve(&request).await?;
     let pairs = std::mem::take(&mut request.channels);
     let exists = |item: &String| !missing.contains(item);
-    if fader.availability == Availability::Absent {
+    if !fader.availability.is_present() {
         return Ok(None);
     }
     if !items(&fader).any(exists) {
@@ -267,7 +267,7 @@ mod tests {
     use std::convert::Infallible;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use sf_protocol::{Channel, Group, Source};
+    use sf_protocol::{Availability, Channel, Group, Source};
 
     use super::*;
 

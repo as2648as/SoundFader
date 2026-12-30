@@ -5,12 +5,13 @@ use std::collections::BTreeMap;
 use sf_protocol::{Connection, Db, Form, Info, Label, State, Status, Text, UnusableItem, Value};
 
 use crate::Key;
+use crate::compute::affects;
 use crate::core::{ANSWER_MS, Core, Effect, Event, Failed, Failure, Kept};
 use crate::items::is_shared;
 use crate::layout::Id;
 use crate::level::{add, same, same_value, subtract};
 use crate::operate::By;
-use crate::pad::{Change, Mode, Prop, PropKind, Shift};
+use crate::pad::{Mode, Prop, PropKind, Shift};
 use crate::plugin::{Cause, Item, Kind, News, NewsFrom, Phase, PluginEvent};
 
 /// 插件回報的一個項目。
@@ -22,13 +23,15 @@ struct Reading {
     reason: Option<Text>,
     /// 回答哪一次設定；沒有時是外部的改變
     batch: Option<u64>,
+    /// 照抄了哪一個靜音項目
+    copied_from: Option<String>,
     /// 沒有等到回答，或整批被拒絕：以最後讀到的值為準
     is_lost: bool,
 }
 
 struct Missed {
     cause: Option<Cause>,
-    change: Option<Change>,
+    change: Option<(Prop, Shift)>,
     /// 建立新路由時失敗
     creating: Option<Id>,
     option: Option<Key>,
@@ -87,7 +90,6 @@ impl Core {
             PluginEvent::Running | PluginEvent::Answered { .. } => {}
             PluginEvent::Changed => {
                 if plugin.connected() {
-                    self.note_copied_mutes(name);
                     self.effects.push(Effect::List {
                         plugin: name.to_owned(),
                     });
@@ -183,10 +185,10 @@ impl Core {
         for strip in &strips {
             self.release_strip(strip);
         }
-        self.kept.retain(|kept| !strips.contains(&kept.prop.id));
-        self.drop_temporary(|prop| {
-            prop.kind == PropKind::Value
-                && Key::parse(&prop.id).is_some_and(|key| key.plugin == name)
+        self.kept.retain(|kept| kept.option.plugin != name);
+        self.drop_temporary(|prop| match prop.kind {
+            PropKind::Value => Key::parse(&prop.id).is_some_and(|key| key.plugin == name),
+            _ => strips.contains(&prop.id),
         });
         self.forget_requests(name);
         let Some(plugin) = self.plugins.get_mut(name) else {
@@ -196,7 +198,6 @@ impl Core {
         plugin.in_flight = None;
         plugin.listed = false;
         plugin.watch = None;
-        plugin.copied_mutes.clear();
         plugin.items.retain(|_, item| {
             item.forget();
             item.kind == Kind::Free || item.strip.is_some()
@@ -214,16 +215,14 @@ impl Core {
         let Some(plugin) = self.plugins.remove(name) else {
             return;
         };
-        let waiting = |prop: &Prop| {
-            plugin
-                .items
-                .iter()
-                .any(|(id, item)| item.pending.is_some() && item.belongs(prop, name, id))
-        };
-        for engaged in &mut self.engaged {
-            engaged.changes.retain(|change| !waiting(&change.prop));
+        let mut items = plugin.items.iter();
+        if items.any(|(_, item)| item.pending.is_some()) {
+            let waiting = |prop: &Prop| {
+                let mut items = plugin.items.iter();
+                items.any(|(id, item)| item.pending.is_some() && item.belongs(prop, name, id))
+            };
+            self.detach_where(|_| true, waiting);
         }
-        self.engaged.retain(|engaged| !engaged.changes.is_empty());
         for (id, item) in &plugin.items {
             if item.pending.is_some()
                 && let Some(original) = self.target(name, id, item, false)
@@ -236,25 +235,7 @@ impl Core {
     }
 
     fn state(&mut self, name: &str, state: State) {
-        for item in &state.groups {
-            let found = self
-                .layout
-                .groups
-                .iter_mut()
-                .find(|(_, group)| group.plugin == name && group.last.id == item.id);
-            if let Some((_, group)) = found {
-                group.last.availability = item.availability;
-                self.layout_changed = true;
-            }
-        }
-        let changed: Vec<_> = state
-            .faders
-            .iter()
-            .filter(|item| self.set_availability(name, item))
-            .collect();
-        if !changed.is_empty() {
-            self.rebind(name, false);
-        }
+        self.set_availability(name, &state);
         self.read(
             name,
             state.items.into_iter().map(|item| Reading {
@@ -263,6 +244,7 @@ impl Core {
                 display: item.display,
                 reason: item.reason,
                 batch: item.batch,
+                copied_from: item.copied_from,
                 is_lost: false,
             }),
             &state.unusable,
@@ -420,11 +402,7 @@ impl Core {
                     self.note_refused(name, &id, reading.reason.as_ref());
                     missed.push(Missed {
                         cause,
-                        change: prop.zip(shift).map(|(prop, shift)| Change {
-                            prop,
-                            shift,
-                            detached: false,
-                        }),
+                        change: prop.zip(shift),
                         creating: item.create.then(|| item.strip.clone()).flatten(),
                         option: (item.kind == Kind::Free).then(|| Key::new(name, &id)),
                         reason: reading.reason,
@@ -472,11 +450,22 @@ impl Core {
             if item.kind != Kind::Free && item.strip.is_none() {
                 continue;
             }
-            let news = if first {
+            let copied = reading.copied_from.filter(|_| value == Value::Switch(true));
+            let news = if let Some(own) = copied.and_then(|from| self.own_mute(name, &from)) {
+                // 插件為了安全先靜音的，改成照抄對象自己的靜音，之後再加上目前的效果
+                News {
+                    value: Value::Switch(own),
+                    from: NewsFrom::Copied,
+                }
+            } else if first {
                 let restore = self
                     .restore
                     .remove(&Key::new(name, &id))
                     .filter(|written| written.includes(&value));
+                // 還沒讀過的一定要先記下它自己的值，不能因為剛好符合按鈕的效果就略過
+                let is_unread = item
+                    .prop(name, &id)
+                    .is_some_and(|prop| self.is_unread(&prop));
                 let permanent = self.target(name, &id, item, false);
                 let matches = |value: &Value| {
                     permanent
@@ -486,10 +475,11 @@ impl Core {
                 if let Some(written) = restore {
                     let original = written.original.clone();
                     // 推桿自己本來就是這個值時，照它目前該有的樣子送出，仍開啟的按鈕才不會失效
-                    let known = matches(&original)
-                        || self
-                            .without_pads(|core| core.target(name, &id, item, false))
-                            .is_some_and(|own| same_value(&own, &original));
+                    let known = !is_unread
+                        && (matches(&original)
+                            || self
+                                .without_pads(|core| core.target(name, &id, item, false))
+                                .is_some_and(|own| same_value(&own, &original)));
                     // 確認還原前先留著，中途又結束時才能再試一次
                     self.restore.insert(Key::new(name, &id), written);
                     if known {
@@ -500,7 +490,7 @@ impl Core {
                         value: original,
                         from: NewsFrom::Recovered,
                     }
-                } else if matches(&value) {
+                } else if !is_unread && matches(&value) {
                     item.target = permanent;
                     continue;
                 } else {
@@ -538,23 +528,26 @@ impl Core {
         if !reverted.is_empty() {
             changed = self.changed_props(name);
             // 失敗的是總推桿，重試時也要重試它
-            for change in missed.iter_mut().filter_map(|it| it.change.as_mut()) {
-                let fader = self.layout.faders.get(&change.prop.id);
+            for (own, tried) in missed.iter_mut().filter_map(|it| it.change.as_mut()) {
+                let fader = self.layout.faders.get(&own.id);
                 let master = reverted.iter().find(|(master, _)| {
-                    master.kind == change.prop.kind
-                        && fader.is_some_and(|fader| fader.group == master.id)
+                    master.kind == own.kind && fader.is_some_and(|fader| fader.group == master.id)
                 });
                 if let Some((prop, shift)) = master {
-                    change.prop.clone_from(prop);
-                    change.shift.clone_from(shift);
+                    own.clone_from(prop);
+                    tried.clone_from(shift);
                 }
             }
         }
         for prop in changed {
             self.adopt(name, &prop);
-            // 還沒換到另一組就在別處改過時，以改過的為準
-            let is_moved = self.kept.iter().any(|kept| kept.moved && kept.prop == prop);
-            if !is_moved {
+            // 還沒換到另一組就在別處改過時，以改過的為準；剛換過去第一次讀到的不算
+            let layout = &self.layout;
+            if !self
+                .kept
+                .iter()
+                .any(|it| affects(layout, &it.change, &prop))
+            {
                 self.forget_kept(&prop);
             }
         }
@@ -565,12 +558,17 @@ impl Core {
     /// 推桿換到另一組，而且讀到那裡的值了：補上一起指定的音量與靜音。只補一次，之後以軟體的值為準。
     fn restore_moved(&mut self, seen: &[Prop]) {
         let mut kept = std::mem::take(&mut self.kept);
-        let is_there = |kept: &mut Kept| {
-            kept.moved && seen.contains(&kept.prop) && self.ready_prop(&kept.prop)
-        };
-        let arrived: Vec<Kept> = kept.extract_if(.., is_there).collect();
+        let mut arrived: Vec<(Prop, Shift)> = Vec::new();
+        kept.retain(|Kept { change, .. }| {
+            let is_there = |prop: &&Prop| affects(&self.layout, change, prop);
+            let found = seen.iter().filter(is_there);
+            let mut found = found.filter(|prop| self.ready_prop(prop)).peekable();
+            let is_waiting = found.peek().is_none();
+            arrived.extend(found.map(|prop| (prop.clone(), change.shift.clone())));
+            is_waiting
+        });
         self.kept = kept;
-        for Kept { prop, shift, .. } in arrived {
+        for (prop, shift) in arrived {
             if !self.matches(&prop, &shift) {
                 self.apply(&prop, &shift);
             }
@@ -582,6 +580,13 @@ impl Core {
         let Some(mut plugin) = self.plugins.remove(name) else {
             return;
         };
+        // 第一次讀到的推桿：軟體裡的是它自己的值，還沒有按鈕的效果，所以先不算按鈕，之後才加上
+        let is_new = self.is_unread(prop)
+            || plugin.items.iter().any(|(id, item)| {
+                let news = item.news.as_ref();
+                item.belongs(prop, name, id) && news.is_some_and(|it| it.from == NewsFrom::Copied)
+            });
+        let engaged = is_new.then(|| std::mem::take(&mut self.engaged));
         match prop.kind {
             PropKind::Volume => self.adopt_volume(&prop.id, &plugin.items),
             PropKind::Mute => self.adopt_mute(&prop.id, &plugin.items),
@@ -595,7 +600,9 @@ impl Core {
                 }
             }
         }
-        self.detach(prop);
+        if !is_new {
+            self.detach(prop);
+        }
         for (id, item) in &mut plugin.items {
             if !item.belongs(prop, name, id) {
                 continue;
@@ -603,14 +610,27 @@ impl Core {
             let from = item.news.take().map(|news| news.from);
             item.target = match from {
                 // 還原：和實際值不同，接著會送出
-                Some(NewsFrom::Recovered) => None,
+                Some(NewsFrom::Recovered | NewsFrom::Copied) => None,
                 // 只補上獨奏等暫時效果；總靜音等設定不會在啟動時送出
                 Some(NewsFrom::First) => self.target(name, id, item, false),
                 _ if item.actual.is_none() => None,
                 _ => self.target(name, id, item, true),
             };
         }
+        if let Some(engaged) = engaged {
+            self.engaged = engaged;
+        }
         self.plugins.insert(name.to_owned(), plugin);
+    }
+
+    /// 從來沒讀過這支推桿的音量或靜音。
+    fn is_unread(&self, prop: &Prop) -> bool {
+        let level = self.level(&prop.id);
+        level.is_some_and(|level| match prop.kind {
+            PropKind::Volume => level.db.is_none(),
+            PropKind::Mute => level.mute.is_none(),
+            PropKind::Value => false,
+        })
     }
 
     fn adopt_volume(&mut self, strip: &str, items: &BTreeMap<String, Item>) {
@@ -697,8 +717,9 @@ impl Core {
                 };
                 self.push_once(event);
             } else if let Some(Cause::Pad(pad)) = missed.cause {
-                if let Some(change) = missed.change {
-                    self.pad_failed(pad, Failed::Change(change), missed.reason, missed.hidden);
+                if let Some((prop, shift)) = missed.change {
+                    let failed = Failed::Change(prop, shift);
+                    self.pad_failed(pad, failed, missed.reason, missed.hidden);
                 }
             } else if let Some(option) = missed.option {
                 self.push_once(Event::OptionFailed {
@@ -816,7 +837,7 @@ impl Core {
         let changes: Vec<(Prop, Shift)> = failures
             .iter()
             .filter_map(|failure| match &failure.what {
-                Failed::Change(change) => Some((change.prop.clone(), change.shift.clone())),
+                Failed::Change(prop, shift) => Some((prop.clone(), shift.clone())),
                 Failed::Command(_) => None,
             })
             .filter(|(prop, _)| self.ready_prop(prop) && !self.held_by_other(prop, by))
@@ -864,7 +885,7 @@ impl Core {
                 display: item.display.clone(),
                 reason: item.latest_reason.take(),
                 batch,
-                is_lost: false,
+                ..Reading::default()
             });
         }
         self.read(&name, settled.into_iter(), &[]);

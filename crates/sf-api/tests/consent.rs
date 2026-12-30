@@ -215,16 +215,12 @@ fn 大量提案_超過上限時拒絕() {
 }
 
 #[test]
-fn 提案的內容_列出設定的新值與整組隱藏的程式() {
+fn 提案的內容_列出設定的新值與隱藏的程式() {
     let mut rig = Rig::new();
-    let software = rig.software.get_mut(APPS).unwrap();
-    software.catalog.faders[0].identity = Some("browser".to_owned());
     rig.start(APPS);
     let state = rig.state();
-    let faders = state["faders"].as_object().unwrap();
-    let browser = faders
-        .values()
-        .find(|fader| fader["identity"] != Json::Null);
+    let mut faders = state["faders"].as_object().unwrap().values();
+    let browser = faders.find(|fader| fader["identity"] == format!("{APPS}/browser"));
     let browser = browser.unwrap()["id"].clone();
     let ai = rig.ai();
     let ops = json!({ "ops": [
@@ -273,8 +269,8 @@ fn 推桿換成AI新建的路由_AI復原先前的靜音也不會讓它出聲() 
     let mute =
         json!({ "ops": [{ "method": "fader.mute", "params": { "id": music, "mute": true } }] });
     let undo = rig.call(ai, "changes.apply", mute).unwrap()["undo"].clone();
-    let routes = json!([{ "source": format!("{MIXER}/chat") }]);
-    let change = json!({ "method": "fader.update", "params": { "id": music, "routes": routes } });
+    let source = format!("{MIXER}/chat");
+    let change = json!({ "method": "fader.update", "params": { "id": music, "source": source } });
     let proposal = propose(&mut rig, ai, json!([change]));
     press(&mut rig, &proposal, "accept").unwrap();
     assert_eq!(rig.state()["faders"][&music]["guarded"], true);

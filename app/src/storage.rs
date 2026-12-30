@@ -487,7 +487,7 @@ mod tests {
             ..Layout::default()
         };
         let group = serde_json::from_value(serde_json::json!({
-            "plugin": "test.a", "name": null, "hidden": null, "order": ["g1"],
+            "plugin": "test.a", "name": null, "shown": null, "order": ["g1"], "listed": true,
             "look": {}, "slot": null, "level": { "db": db },
             "last": Group { name: Label::from("喇叭"), master: Some(Master::Host), ..Group::default() },
         }));
@@ -586,9 +586,9 @@ mod tests {
         for id in faders {
             let (source, group) = id.split_once('>').unwrap();
             let fader = serde_json::from_value(serde_json::json!({
-                "plugin": "test.a", "group": format!("g-{group}"), "look": {}, "tint": "",
-                "hidden": null, "slot": null, "guarded": false, "level": {},
-                "origin": { "type": "routes", "routes": [{ "source": source, "name": source, "fader": null }] },
+                "plugin": "test.a", "group": format!("g-{group}"), "source": source,
+                "channels": [{ "from": "1", "to": "1" }], "look": {}, "shown": null, "slot": null,
+                "guarded": false, "level": {}, "last": sf_protocol::Fader::default(), "listed": true,
             }));
             layout.faders.insert((*id).to_owned(), fader.unwrap());
         }

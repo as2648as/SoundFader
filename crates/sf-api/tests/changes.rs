@@ -16,7 +16,7 @@ fn meeting(group: &str, music: &str) -> Json {
     json!({ "ops": [
         {
             "method": "fader.add",
-            "params": { "group": group, "routes": [{ "source": format!("{MIXER}/chat") }] },
+            "params": { "group": group, "source": format!("{MIXER}/chat") },
             "as": "chat",
         },
         { "method": "pad.add", "params": mute_pad(0, "$chat") },
@@ -294,8 +294,8 @@ fn AI新建的路由_使用者同意後AI仍不能解除靜音() {
     rig.start(MIXER);
     let group = rig.group("main");
     let ai = rig.ai();
-    let routes = json!([{ "source": format!("{MIXER}/chat") }]);
-    let add = json!({ "method": "fader.add", "params": { "group": group, "routes": routes } });
+    let source = format!("{MIXER}/chat");
+    let add = json!({ "method": "fader.add", "params": { "group": group, "source": source } });
     let applied = accept(&mut rig, ai, json!({ "ops": [add] }));
     let chat = applied["items"][0]["target"]["id"].clone();
 
@@ -414,7 +414,7 @@ fn 按下不是由它開啟的按鈕_同一則訊息說明哪些維持不變() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let music = rig.add("music", "main");
-    let target = json!({ "type": "faders", "ids": [music] });
+    let target = json!({ "faders": [music] });
     let mut pad = mute_pad(0, &music);
     pad["actions"] = json!([{ "type": "volume", "target": target, "db": -20 }]);
     let pad = rig.run("pad.add", pad)["id"].clone();

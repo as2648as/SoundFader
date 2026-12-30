@@ -3,9 +3,11 @@ import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
 import { arrange, rearrange } from '../../layout/order.ts'
 import { isFree } from '../../layout/pads.ts'
 import { allPairs, overlap } from '../../layout/routes.ts'
+import { kindOf } from '../pad-rules.ts'
 import {
   ApiError,
   EDITS,
+  MASTERS,
   MODULES,
   type Ability,
   type Action,
@@ -473,10 +475,8 @@ export class FakeCore implements Connection {
   #targets(target: Target): string[] {
     return Object.values(this.#state.faders)
       .filter((fader) => {
-        if (target.type === 'faders') return target.ids.includes(fader.id)
-        if (target.type === 'masters') return fader.master
-        if (target.type === 'identity') return fader.identity === target.id
-        return fader.plugin === 'matrix' && fader.routes.some((route) => route.source === target.id)
+        if ('faders' in target) return target.faders.includes(fader.id)
+        return target.kind === MASTERS ? fader.master : kindOf(fader) === target.kind
       })
       .map((fader) => fader.id)
   }
@@ -535,8 +535,8 @@ export class FakeCore implements Connection {
       case 'command':
         return !(action.command in commands)
       default:
-        return action.target.type === 'faders'
-          ? action.target.ids.some((id) => !(id in faders))
+        return 'faders' in action.target
+          ? action.target.faders.some((id) => !(id in faders))
           : this.#targets(action.target).length === 0
     }
   }
@@ -726,9 +726,12 @@ export class FakeCore implements Connection {
   #routed = (group: string, source: string) =>
     !UNROUTED.some(([toGroup, fromSource]) => toGroup === group && fromSource === source)
 
-  #sourceNames = (routes: Route[]) => routes.map(routeName)
-
-  #meterCount = (routes: Route[]) => Math.max(0, ...routes.map(({ channels }) => channels.length || 2))
+  /** 換了接法後跟著改變的欄位。 */
+  #wired = (route: Route) => ({
+    routes: [route],
+    defaultNames: [routeName(route)],
+    channels: route.channels.length || 2,
+  })
 
   #proposalItems(): Message['items'] {
     const name = { key: 'name.fader', args: { fader: 'Chat', group: '虛擬麥克風' } }
@@ -1117,34 +1120,28 @@ export class FakeCore implements Connection {
         usedBy: this.#routeUser(group, { source, channels }),
       })),
     }),
-    'fader.add': ({ group, routes, name }) => {
-      const user = routes.map((route) => this.#routeUser(group, route)).find((id) => id !== null)
+    'fader.add': ({ group, source, channels, name }) => {
+      const route = { source, channels }
+      const user = this.#routeUser(group, route)
       if (user) throw new ApiError('conflict', user)
       const id = `f${100 + this.#nextId++}`
-      const isNew = routes.some(({ source }) => !this.#routed(group, source))
-      this.#state.faders[id] = createFader(id, group, 'matrix', routes[0].source as SourceId, 0, {
+      this.#state.faders[id] = createFader(id, group, 'matrix', source as SourceId, 0, {
         name: name ?? null,
-        defaultNames: this.#sourceNames(routes),
-        routes,
-        channels: this.#meterCount(routes),
-        mute: isNew,
+        mute: !this.#routed(group, source),
+        ...this.#wired(route),
       })
       this.#joinGroup(group, id)
       return { id }
     },
-    'fader.update': ({ id, hidden, locked, routes, name, color, icon, title, style }) => {
+    'fader.update': ({ id, hidden, locked, source, channels = [], name, color, icon, title, style }) => {
       const { faders } = this.#state
       const fader = faders[id]
       if (!fader) throw new ApiError('notFound', id)
-      if (routes) {
-        const user = routes.map((route) => this.#routeUser(fader.group, route, id)).find((other) => other !== null)
+      if (source !== undefined) {
+        const route = { source, channels }
+        const user = this.#routeUser(fader.group, route, id)
         if (user) throw new ApiError('conflict', user)
-        Object.assign(fader, {
-          routes,
-          defaultNames: this.#sourceNames(routes),
-          channels: this.#meterCount(routes),
-          bound: routes.length > 0,
-        })
+        Object.assign(fader, this.#wired(route))
       }
       if (name !== undefined) fader.name = name?.trim() || null
       if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
@@ -1157,13 +1154,7 @@ export class FakeCore implements Connection {
         this.#order.set(fader.group, [...shown])
         fader.slot = locked ? shown.indexOf(id) : null
       }
-      if (hidden !== undefined) {
-        const { identity } = fader
-        for (const twin of Object.values(faders)) {
-          if (twin !== fader && (identity === null || twin.identity !== identity)) continue
-          Object.assign(twin, { hidden, solo: false })
-        }
-      }
+      if (hidden !== undefined) Object.assign(fader, { hidden, solo: false })
       return {}
     },
     'fader.remove': ({ id }) => {
@@ -1532,9 +1523,9 @@ export class FakeCore implements Connection {
     })
   }
 
-  /** 把推桿移到項目代表的群組；自行指定輸出的程式移不動。 */
+  /** 移到項目代表的群組：每個群組是不同的推桿，原本的不再列出。自行指定輸出的程式移不動。 */
   #moveApp(id: string, optionId: string, item: string) {
-    const { faders, groups, options } = this.#state
+    const { faders, options } = this.#state
     const option = options[optionId]
     const app = faders[id]
     option.pending = true
@@ -1554,12 +1545,20 @@ export class FakeCore implements Connection {
       }
       option.value = item
       const target = option.items.find((one) => one.id === item)!.group ?? options['windows/default'].value!
-      const twin = app.identity !== null && groups[target].faders.some((other) => other !== id && faders[other].identity === app.identity)
-      if (target === app.group || twin) return
-      const order = this.#order.get(app.group)!
-      order.splice(order.indexOf(id), 1)
-      this.#joinGroup(target, id)
-      app.group = target
+      if (target === app.group) return
+      const [own] = id.split('@')
+      const isSame = (other: Fader) =>
+        other.id.split('@')[0] === own || (app.identity !== null && other.identity === app.identity)
+      let there = Object.values(faders).find((other) => other.group === target && isSame(other))?.id
+      if (there === undefined) {
+        there = `${own}@${target}`
+        faders[there] = { ...app, id: there, group: target, slot: null }
+        this.#joinGroup(target, there)
+      }
+      // 音量屬於各自的位置；示範時沿用原本的
+      Object.assign(faders[there], { listed: true, db: app.db, mute: app.mute })
+      app.listed = false
+      option.targets = [there]
     })
   }
 }

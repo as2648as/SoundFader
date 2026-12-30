@@ -40,6 +40,8 @@ pub struct FakeWindows {
     /// 更改指定時會失敗的程式
     pub protected: BTreeSet<u32>,
     pub ended: BTreeSet<u32>,
+    /// Windows 還記得名稱的裝置，不在 `devices` 裡
+    pub remembered: BTreeMap<String, String>,
     /// 通訊用途的預設裝置
     pub communications: Option<String>,
     pub ignores_default: bool,
@@ -77,6 +79,7 @@ impl Default for FakeWindows {
             stubborn: BTreeSet::new(),
             protected: BTreeSet::new(),
             ended: BTreeSet::new(),
+            remembered: BTreeMap::new(),
             communications: Some(SPEAKERS.to_owned()),
             ignores_default: false,
             ignores_communications: false,
@@ -213,6 +216,10 @@ impl Audio for FakeAudio {
             .iter()
             .map(|device| device.device.clone())
             .collect()
+    }
+
+    fn device_name(&self, device: &str) -> Option<String> {
+        self.lock().remembered.get(device).cloned()
     }
 
     fn reopen(&mut self, device: &str) {

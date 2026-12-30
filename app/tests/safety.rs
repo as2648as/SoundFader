@@ -381,10 +381,9 @@ fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音(
     app.until_ready(ROUTES);
     let browser = app.fader("browser", "Speakers");
     let chat = app.fader("chat", "Speakers");
-    app.run(
-        "fader.update",
-        json!({ "id": chat, "name": "通話", "color": "#123456" }),
-    );
+    let source = app.state["faders"][&chat]["identity"].clone();
+    let look = json!({ "id": source, "name": "通話", "color": "#123456" });
+    app.run("source.update", look);
     // 假的 Windows 依序替連線編號：喇叭上的瀏覽器是 1、聊天是 2，耳機上的是 3 與 4
     let muted = |session: &str| {
         let prefix = format!("session-mute\t{session}\t");
@@ -401,14 +400,20 @@ fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音(
     world.windows_event(&["start", HEADPHONES, "10", "browser.exe"]);
     world.windows_event(&["start", HEADPHONES, "20", "chat.exe"]);
     let headphones = app.group("Headphones");
+    // 每個裝置各有一支；名稱與顏色屬於程式，所以新的也有
     app.until(|state| {
-        let moved = &state["faders"][&chat];
-        moved["group"] == *headphones && moved["enabled"] == true && moved["mute"] == false
+        entries(state, "faders").iter().any(|it| {
+            it["group"] == *headphones
+                && it["identity"] == source
+                && it["enabled"] == true
+                && it["mute"] == false
+                && it["name"] == "通話"
+                && it["color"] == "#123456"
+        })
     });
-    app.until(|_| !muted("2") && !muted("4"));
-    // 換裝置後仍是同一支，名稱與顏色都在
-    assert_eq!(app.state["faders"][&chat]["name"], "通話");
-    assert_eq!(app.state["faders"][&chat]["color"], "#123456");
+    app.until(|_| !muted("4"));
+    app.run("fader.solo", json!({ "id": browser, "solo": false }));
+    app.until(|_| !muted("2"));
     app.close();
     assert!(!muted("2") && !muted("4"));
 }

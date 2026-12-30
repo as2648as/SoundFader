@@ -100,7 +100,7 @@ pub struct Resolve {
     pub channels: Vec<ChannelPair>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct ChannelPair {
     /// 來源的聲道代號
@@ -240,7 +240,7 @@ impl Icon {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Shutdown {}
 
-/// 實際的值，以及推桿與群組的狀態。只需要列出有變動的部分。
+/// 實際的值，以及推桿、來源與群組的狀態。只需要列出有變動的部分。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
@@ -254,6 +254,9 @@ pub struct State {
     /// 不受 `watch` 限制，改變時就回報
     #[serde(skip_serializing_if = "is_default")]
     pub groups: Vec<AvailabilityItem>,
+    /// 不受 `watch` 限制，改變時就回報
+    #[serde(skip_serializing_if = "is_default")]
+    pub sources: Vec<AvailabilityItem>,
     /// 剛才嘗試後才知道在這裡不能用的項目，例如裝置不支援
     #[serde(skip_serializing_if = "is_default")]
     pub unusable: Vec<UnusableItem>,
@@ -281,6 +284,7 @@ pub struct UnusableItem {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
 pub struct StateItem {
     pub id: String,
     /// 只有回答設定做不到、又讀不到目前的值時可以不寫
@@ -295,6 +299,10 @@ pub struct StateItem {
     /// 回答哪一次 `set`；沒寫代表不是 SoundFader 造成的改變
     #[serde(default, skip_serializing_if = "is_default")]
     pub batch: Option<u64>,
+    /// 插件為了避免突然出聲，自己照抄了哪一個靜音項目。SoundFader 會改成那支推桿自己的靜音，
+    /// 不含獨奏與按鈕暫時的效果
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub copied_from: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

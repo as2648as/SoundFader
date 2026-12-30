@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{By, Core, FaderPatch, Pad, Pressed};
+use sf_core::{By, Core, FaderPatch, Key, Pad, Pressed, SourcePatch};
 use sf_protocol::Db;
 
 use crate::ApiError;
@@ -53,6 +53,11 @@ impl State {
             Operation::FaderUpdate(params) => {
                 let (id, patch): (_, FaderPatch) = split_id(params)?;
                 core.update_fader(by, &id, patch)?;
+            }
+            Operation::SourceUpdate(params) => {
+                let (id, patch): (_, SourcePatch) = split_id(params)?;
+                let key = Key::parse(&id).ok_or_else(|| ApiError::not_found(&id))?;
+                core.update_source(&key, patch)?;
             }
             Operation::FaderRemove { id } => core.remove_fader(&id)?,
             Operation::FaderOrder { group, ids } => core.order_faders(&group, &ids)?,

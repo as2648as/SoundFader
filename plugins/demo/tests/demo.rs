@@ -230,8 +230,12 @@ async fn 改變會移動推桿的選項_推桿換到另一組() {
     })
     .await;
     let catalog = plugin.request(&List {}).await.unwrap();
-    let music = catalog.faders.iter().find(|fader| fader.id == "music");
-    assert_eq!(music.unwrap().group, "stream");
+    let music = catalog.faders.iter().find(|fader| fader.source == "music");
+    let music = music.unwrap();
+    assert_eq!(
+        (music.group.as_str(), music.id.as_str()),
+        ("stream", "music@stream")
+    );
 }
 
 #[tokio::test]

@@ -75,9 +75,7 @@ impl Api {
 /// 使用者挑選後不要的推桿；插件自動列出的不算。
 fn unwanted(core: &Core, plugin: &str, kept: &BTreeSet<Id>) -> Vec<Id> {
     let own = core.layout().faders.iter();
-    own.filter(|(id, fader)| {
-        fader.plugin == plugin && !fader.routes().is_empty() && !kept.contains(*id)
-    })
-    .map(|(id, _)| id.clone())
-    .collect()
+    own.filter(|(id, fader)| fader.plugin == plugin && fader.is_routed() && !kept.contains(*id))
+        .map(|(id, _)| id.clone())
+        .collect()
 }

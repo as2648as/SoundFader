@@ -223,8 +223,8 @@ test.describe('插件', () => {
     const items = page.locator('[role=tabpanel] li')
     await expect(items).toHaveText([/麥克風\s*Topping DAC/])
     await page.getByRole('tab', { name: 'Windows' }).click()
-    // 同一個程式在三個裝置都有，只列一次
-    await expect(items).toHaveText([/耳機\s*輸出/, /Steam\s*喇叭、耳機、VBMatrix In 1/, /OBS\s*喇叭/])
+    // 只隱藏這一支，其他裝置的 Steam 仍顯示
+    await expect(items).toHaveText([/耳機\s*輸出/, /Steam\s*喇叭/, /OBS\s*喇叭/])
     await page.getByRole('button', { name: '重新顯示 Steam' }).click()
     await page.getByRole('button', { name: '重新顯示 耳機' }).click()
     await expect(items).toHaveCount(1)
@@ -239,7 +239,7 @@ test.describe('插件', () => {
       window.fakeCore.setStopped('ws', true)
     })
     await openSettings(page, 'Windows')
-    await expect(page.locator('[role=tabpanel] li')).toHaveText([/OBS\s*目前沒有使用/])
+    await expect(page.locator('[role=tabpanel] li')).toHaveText([/OBS\s*喇叭 · 目前沒有使用/])
     await page.getByRole('button', { name: '重新顯示 OBS' }).click()
     await expect(page.locator('[role=tabpanel] li')).toHaveCount(0)
   })

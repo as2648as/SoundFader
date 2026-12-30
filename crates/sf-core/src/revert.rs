@@ -149,7 +149,7 @@ impl Core {
         let Unproven { prop, before, pads } = change;
         for pad in pads {
             let mut engaged = self.engaged.iter();
-            if engaged.any(|engaged| engaged.pad == pad && engaged.affects(&prop)) {
+            if engaged.any(|engaged| engaged.pad == pad && self.is_affected(engaged, &prop)) {
                 self.drop_shift(Some(&pad), &prop);
             }
         }

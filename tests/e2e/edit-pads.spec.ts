@@ -213,8 +213,8 @@ test.describe('動作', () => {
 
     const id = await newPad(panel, '開會模式', { 靜音: 'Chat → Topping DAC', '設定音量 -20 dB': 'System → Topping DAC' })
     expect((await panel.core()).pads[id].actions).toEqual([
-      { type: 'mute', target: { type: 'faders', ids: ['f3'] }, value: 'on' },
-      { type: 'volume', target: { type: 'faders', ids: ['f2'] }, db: -20 },
+      { type: 'mute', target: { faders: ['f3'] }, value: 'on' },
+      { type: 'volume', target: { faders: ['f2'] }, db: -20 },
     ])
   })
 
@@ -275,7 +275,7 @@ test.describe('動作', () => {
     await add(panel, '靜音')
     await card(panel, '靜音').getByRole('combobox').selectOption({ label: 'Chat：所有輸出' })
     await panel.page.evaluate(() =>
-      window.fakeCore.request('fader.add', { group: 'vmic', routes: [{ source: 'chat', channels: [] }], name: '新的' }),
+      window.fakeCore.request('fader.add', { group: 'vmic', source: 'chat', channels: [], name: '新的' }),
     )
     await finish(panel)
     await panel.pad(id).click()
@@ -343,7 +343,7 @@ test.describe('場景', () => {
     const values = async () => {
       const { faders, options } = await panel.core()
       return [
-        Object.values(faders).map(({ id: fader, db, mute, group }) => [fader, db, mute, group]),
+        Object.values(faders).filter(({ listed }) => listed).map(({ id: fader, db, mute, group }) => [fader, db, mute, group]),
         Object.values(options).map(({ id: option, value }) => [option, value]),
       ]
     }

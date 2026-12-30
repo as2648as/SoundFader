@@ -19,30 +19,25 @@
   )
 
   let chosen = $state<string | null>(null)
-  let routes = $state.raw<Route[]>([])
+  let route = $state.raw<Route | null>(null)
   let name = $state('')
 
   const group = $derived(
     groups.find(({ id }) => id === chosen) ?? groups.find(({ id }) => id === host.shownGroup()) ?? groups[0],
   )
   /** 沒有取名時，加入後會顯示的名稱。 */
-  const names = $derived(
-    host
-      .data()
-      .sources.flatMap(({ id, name, channels }) => {
-        const route = routes.find((route) => route.source === id)
-        if (!route) return []
-        const source = host.say(name)
-        const suffix = channelSuffix(channels.map((channel) => channel.id), route.channels)
-        return suffix ? t('name.channels', { source, channels: suffix }) : source
-      })
-      .join(' + '),
-  )
+  const defaultName = $derived.by(() => {
+    const picked = host.data().sources.find(({ id }) => id === route?.source)
+    if (!route || !picked) return ''
+    const source = host.say(picked.name)
+    const suffix = channelSuffix(picked.channels.map(({ id }) => id), route.channels)
+    return suffix ? t('name.channels', { source, channels: suffix }) : source
+  })
 
   function chooseGroup(id: string) {
     chosen = id
     // 每個群組的聲道與已有的推桿都不同，所以重新選來源
-    routes = []
+    route = null
   }
 </script>
 
@@ -57,17 +52,17 @@
     </div>
   </Section>
   <Section title={t('chooseSource')} note={t('chooseSourceHint')}>
-    <SourcePicker {editor} {group} {routes} onchange={(to) => (routes = to)} />
+    <SourcePicker {editor} {group} {route} onchange={(to) => (route = to)} />
   </Section>
   <Section title={t('chooseName')}>
-    <TextInput label={t('chooseName')} value={name} placeholder={names || t('optional')} oninput={(to) => (name = to)} />
+    <TextInput label={t('chooseName')} value={name} placeholder={defaultName || t('optional')} oninput={(to) => (name = to)} />
   </Section>
   <div class="buttons">
     <button
       type="button"
       class="primary"
-      disabled={routes.length === 0}
-      onclick={() => void editor.addFader(group.id, routes, name)}
+      disabled={!route}
+      onclick={() => void editor.addFader(group.id, route!, name)}
     >
       {t('add')}
     </button>

@@ -6,7 +6,7 @@
   "option.output": "出力先",
   "option.spatial": "立体音響",
   "output.default": "Windows の既定に従う",
-  "output.missing": "取り外されたデバイス",
+  "device.missing": "取り外されたデバイス",
   "spatial.off": "オフ",
   "spatial.other": "その他の形式",
   "spatial.choose": "表示する形式を選択…",

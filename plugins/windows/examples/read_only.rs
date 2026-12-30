@@ -34,6 +34,9 @@ impl Audio for ReadOnly {
     fn devices(&mut self) -> Vec<Device> {
         self.0.devices()
     }
+    fn device_name(&self, device: &str) -> Option<String> {
+        self.0.device_name(device)
+    }
     fn reopen(&mut self, device: &str) {
         self.0.reopen(device);
     }
@@ -113,9 +116,9 @@ fn main() -> Result<(), String> {
         serde_json::to_value(&catalog).expect("清單一定能轉成 JSON")
     );
     for icon in catalog
-        .faders
+        .sources
         .iter()
-        .filter_map(|fader| fader.icon.as_ref())
+        .filter_map(|source| source.icon.as_ref())
     {
         match mixer.icon(icon).map(|icon| icon.decode()) {
             Ok(Ok(png)) => println!("圖示 {icon}：{} bytes", png.len()),

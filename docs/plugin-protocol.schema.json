@@ -28,7 +28,7 @@
       "type": "string"
     },
     "Availability": {
-      "description": "推桿與群組的標準狀態。",
+      "description": "推桿、來源與群組的狀態，由好到差。推桿取自己、來源與群組中最差的，插件不必重複寫。\n\n從清單消失代表沒有這個東西，不會顯示。",
       "oneOf": [
         {
           "description": "使用中",
@@ -45,9 +45,16 @@
           "type": "string"
         },
         {
-          "description": "不存在：依 `whenAbsent` 顯示",
+          "description": "裝置或來源不在，不知道有沒有接通：顯示虛線框，等它回來",
           "enum": [
             "absent"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "裝置都在，但軟體裡沒有這條路由",
+          "enum": [
+            "unlinked"
           ],
           "type": "string"
         }
@@ -78,7 +85,7 @@
           "type": "array"
         },
         "faders": {
-          "description": "自動列出的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得",
+          "description": "軟體裡目前有的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得",
           "items": {
             "$ref": "#/definitions/Fader"
           },
@@ -97,7 +104,7 @@
           "type": "array"
         },
         "sources": {
-          "description": "可以接到群組的來源；不支援路由的軟體不用填",
+          "description": "推桿的來源，例如程式；可以接到群組的要附上聲道",
           "items": {
             "$ref": "#/definitions/Source"
           },
@@ -187,7 +194,7 @@
           "type": "array"
         },
         "moves": {
-          "description": "改變後推桿會換到另一組；屬於推桿的選項，使用者可以把那支推桿拖到項目的 `group`",
+          "description": "改變後推桿會換到另一組；屬於來源的選項，使用者可以把它的推桿拖到項目的 `group`",
           "type": "boolean"
         },
         "name": {
@@ -223,7 +230,7 @@
     "ChoiceItem": {
       "properties": {
         "group": {
-          "description": "這一項代表的群組，只能是自己的。那個群組會直接顯示這一項；屬於推桿又有 `moves` 的選項不顯示，改為推桿可以拖過去",
+          "description": "這一項代表的群組，只能是自己的。那個群組會直接顯示這一項；屬於來源又有 `moves` 的選項不顯示，改為推桿可以拖過去",
           "type": [
             "string",
             "null"
@@ -375,10 +382,17 @@
       "type": "object"
     },
     "Fader": {
-      "description": "一支推桿。代號不要包含群組名稱，推桿才能換到別的群組。",
+      "description": "一支推桿：一個來源的一組聲道在一個群組的音量，四者相同就是同一支。名稱與圖示屬於來源。",
       "properties": {
         "availability": {
           "$ref": "#/definitions/Availability"
+        },
+        "channels": {
+          "description": "用到哪些聲道；沒寫是整個來源",
+          "items": {
+            "$ref": "#/definitions/ChannelPair"
+          },
+          "type": "array"
         },
         "group": {
           "type": "string"
@@ -387,21 +401,9 @@
           "description": "預設隱藏；使用者選過顯示或隱藏後，以使用者的為準",
           "type": "boolean"
         },
-        "icon": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "id": {
+          "description": "只在這次連線使用，用來回報狀態與指定選項屬於誰",
           "type": "string"
-        },
-        "identity": {
-          "description": "這個值相同的推桿視為同一項，一起隱藏與重新顯示",
-          "type": [
-            "string",
-            "null"
-          ]
         },
         "meters": {
           "description": "電平項目，每個聲道一個",
@@ -417,11 +419,11 @@
           },
           "type": "array"
         },
-        "name": {
-          "$ref": "#/definitions/Label"
-        },
         "range": {
           "$ref": "#/definitions/Range"
+        },
+        "source": {
+          "type": "string"
         },
         "volumes": {
           "description": "音量項目，可以有多個；推桿一起移動它們，並保留原本的差距",
@@ -429,16 +431,13 @@
             "type": "string"
           },
           "type": "array"
-        },
-        "whenAbsent": {
-          "$ref": "#/definitions/WhenAbsent"
         }
       },
       "required": [
         "group",
         "id",
-        "name",
-        "range"
+        "range",
+        "source"
       ],
       "type": "object"
     },
@@ -745,9 +744,6 @@
         },
         "name": {
           "$ref": "#/definitions/Label"
-        },
-        "whenAbsent": {
-          "$ref": "#/definitions/WhenAbsent"
         }
       },
       "required": [
@@ -1564,6 +1560,25 @@
           "type": "object"
         },
         {
+          "description": "這個來源在每個群組的推桿",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "enum": [
+                "source"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "整個插件。不認得的也當成這一種，協定拿掉某一種時，舊的插件仍能使用",
           "properties": {
             "type": {
@@ -1642,13 +1657,24 @@
       "type": "object"
     },
     "Source": {
-      "description": "可以接到群組的聲音來源。",
+      "description": "聲音的來源，例如程式或輸入裝置。每個群組裡的推桿共用它的名稱與圖示。",
       "properties": {
+        "availability": {
+          "$ref": "#/definitions/Availability"
+        },
         "channels": {
+          "description": "可以接到群組的聲道；不支援路由時不用填",
           "items": {
             "$ref": "#/definitions/Channel"
           },
           "type": "array"
+        },
+        "icon": {
+          "description": "圖示代號，內容由 `icon` 取得；圖示更新時換一個代號",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -1671,7 +1697,7 @@
       "type": "object"
     },
     "State": {
-      "description": "實際的值，以及推桿與群組的狀態。只需要列出有變動的部分。",
+      "description": "實際的值，以及推桿、來源與群組的狀態。只需要列出有變動的部分。",
       "properties": {
         "faders": {
           "description": "不受 `watch` 限制，改變時就回報",
@@ -1701,6 +1727,13 @@
           },
           "type": "array"
         },
+        "sources": {
+          "description": "不受 `watch` 限制，改變時就回報",
+          "items": {
+            "$ref": "#/definitions/AvailabilityItem"
+          },
+          "type": "array"
+        },
         "unusable": {
           "description": "剛才嘗試後才知道在這裡不能用的項目，例如裝置不支援",
           "items": {
@@ -1719,6 +1752,13 @@
           "minimum": 0.0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "copiedFrom": {
+          "description": "插件為了避免突然出聲，自己照抄了哪一個靜音項目。SoundFader 會改成那支推桿自己的靜音， 不含獨奏與按鈕暫時的效果",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -1921,25 +1961,6 @@
         }
       },
       "type": "object"
-    },
-    "WhenAbsent": {
-      "description": "不存在時怎麼顯示。推桿從 `list` 消失也算不存在。",
-      "oneOf": [
-        {
-          "description": "顯示虛線框，等它回來",
-          "enum": [
-            "placeholder"
-          ],
-          "type": "string"
-        },
-        {
-          "description": "不列出，編輯版面時也一樣",
-          "enum": [
-            "unlisted"
-          ],
-          "type": "string"
-        }
-      ]
     },
     "Withdraw": {
       "description": "狀況解除，收回提醒。",

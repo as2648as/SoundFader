@@ -31,7 +31,7 @@
 ← {"jsonrpc":"2.0","id":1,"result":{}}
 ← {"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}
 → {"jsonrpc":"2.0","id":2,"method":"list","params":{}}
-← {"jsonrpc":"2.0","id":2,"result":{"groups":[{"id":"main","name":"My software"}],"faders":[{"id":"master","group":"main","name":"Volume","range":{"max":0.0},"volumes":["volume"]}]}}
+← {"jsonrpc":"2.0","id":2,"result":{"groups":[{"id":"main","name":"My software"}],"sources":[{"id":"sound","name":"Volume"}],"faders":[{"id":"master","group":"main","source":"sound","range":{"max":0.0},"volumes":["volume"]}]}}
 → {"jsonrpc":"2.0","id":3,"method":"watch","params":{"items":["volume"],"meters":[]}}
 ← {"jsonrpc":"2.0","method":"state","params":{"items":[{"id":"volume","value":-10.0}]}}
 ← {"jsonrpc":"2.0","id":3,"result":{}}
@@ -92,7 +92,8 @@
 - 音量可以附上 `display`：軟體自己怎麼顯示這個音量，例如 `{"key":"volume.percent","args":{"percent":52}}`。
   - 滑鼠移到推桿的音量時顯示，主要數字仍是 dB。每次回報這個項目都要附上，沒附就不顯示。
   - 寫法和名稱相同，見 [plugin-catalog.md](plugin-catalog.md)「文字」。推桿有多個音量項目時，顯示第一個有附的。
-- `state` 的 `faders` 與 `groups` 回報使用中、閒置或不存在，不受 `watch` 限制。
+- `state` 的 `groups`、`sources` 與 `faders` 回報使用中、閒置或不在，不受 `watch` 限制。
+- 插件為了避免突然出聲，自己先靜音時，在那個項目附上 `copiedFrom`，內容是照抄的靜音項目代號。SoundFader 會改成那支推桿自己的靜音，不含獨奏與按鈕的效果；沒附上時一律當成使用者設定的。
 - 嘗試後確定選項的某一項在這裡不能用時 (例如裝置不支援)，在 `state` 附上 `"unusable":[{"option":"…","item":"…"}]`。
   - SoundFader 會把它從清單隱藏並記住，使用者可以重新顯示。使用中的項目一律顯示。
   - 暫時的失敗 (例如忙碌、逾時) 不要列入，只附 `reason`。

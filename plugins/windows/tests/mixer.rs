@@ -17,11 +17,14 @@ use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::worker::Signals;
 use sf_protocol::plugin::Notifier;
 use sf_protocol::{
-    Catalog, Choice, Db, Fader, Scope, Set, SetItem, SettingValue, SettingValues, Value, Watch,
+    Availability, Catalog, Choice, Db, Fader, Scope, Set, SetItem, SettingValue, SettingValues,
+    Value, Watch,
 };
 
 use fake::{FakeAudio, FakeSession, FakeWindows, HEADPHONES, SONIC, SPEAKERS};
 
+const BROWSER: &str = "app:browser.exe@{0.0.0.00000000}.{speakers}";
+const CHAT: &str = "app:chat.exe@{0.0.0.00000000}.{speakers}";
 const BROWSER_VOLUME: &str = "app:browser.exe@{0.0.0.00000000}.{speakers}:volume";
 const BROWSER_MUTE: &str = "app:browser.exe@{0.0.0.00000000}.{speakers}:mute";
 const BROWSER_OUTPUT: &str = "app:browser.exe:output";
@@ -281,6 +284,11 @@ impl World {
     }
 }
 
+/// 程式在某個裝置上的推桿代號。
+fn on(program: &str, device: &str) -> String {
+    format!("app:{program}@{device}")
+}
+
 fn place(id: &str, device: &str) -> (String, String) {
     (id.to_owned(), device.to_owned())
 }
@@ -305,17 +313,18 @@ fn 列出裝置與程式_沒在播放的程式閒置() {
     assert_eq!(
         catalog["faders"][0],
         json!({
-            "id": "app:browser.exe",
+            "id": BROWSER,
             "group": format!("device:{SPEAKERS}"),
-            "name": "browser",
-            "icon": "icon:browser.exe:7",
+            "source": "browser.exe",
             "range": {"max": 0.0},
             "volumes": [BROWSER_VOLUME],
             "mutes": [BROWSER_MUTE],
-            "meters": ["app:browser.exe:1", "app:browser.exe:2"],
-            "whenAbsent": "unlisted",
-            "identity": "browser.exe",
+            "meters": [format!("{BROWSER}:1"), format!("{BROWSER}:2")],
         })
+    );
+    assert_eq!(
+        catalog["sources"][0],
+        json!({ "id": "browser.exe", "name": "browser", "icon": "icon:browser.exe:7" })
     );
     assert_eq!(catalog["faders"][1]["availability"], "idle");
 }
@@ -327,7 +336,7 @@ fn 程式開始與結束音訊連線_推桿自動增減() {
     world.start_program(HEADPHONES, 30, "game.exe", true);
     assert_eq!(world.notifications("changed").len(), 1);
     assert_eq!(
-        world.fader("app:game.exe").unwrap().group,
+        world.fader(&on("game.exe", HEADPHONES)).unwrap().group,
         format!("device:{HEADPHONES}")
     );
 
@@ -338,7 +347,7 @@ fn 程式開始與結束音訊連線_推桿自動增減() {
     assert_eq!(world.notifications("changed").len(), 0);
     world.run(300);
     assert_eq!(world.notifications("changed").len(), 1);
-    assert_eq!(world.fader("app:game.exe"), None);
+    assert_eq!(world.fader(&on("game.exe", HEADPHONES)), None);
 }
 
 #[test]
@@ -350,7 +359,7 @@ fn 程式停止播放_只回報閒置不更新清單() {
         world.messages(),
         [(
             "state".to_owned(),
-            json!({"faders":[{"id":"app:browser.exe","availability":"idle"}]})
+            json!({"faders":[{"id":BROWSER,"availability":"idle"}]})
         )]
     );
 }
@@ -376,21 +385,27 @@ fn 裝置新增與移除_群組和預設輸出的項目跟著增減() {
 }
 
 #[test]
-fn 同一程式在多個裝置_各有一支推桿且視為同一項() {
+fn 同一程式在多個裝置_各有一支推桿且來源相同() {
     let mut world = World::new(FakeWindows::default());
     world.start_program(HEADPHONES, 10, "browser.exe", false);
-    let secondary = format!("app:browser.exe@{HEADPHONES}");
+    let headphones = on("browser.exe", HEADPHONES);
     assert_eq!(
         world.places(),
         [
-            place("app:browser.exe", SPEAKERS),
-            place(&secondary, HEADPHONES),
-            place("app:chat.exe", SPEAKERS),
+            place(BROWSER, SPEAKERS),
+            place(&headphones, HEADPHONES),
+            place(CHAT, SPEAKERS),
         ]
     );
+    assert_eq!(world.fader(&headphones).unwrap().source, "browser.exe");
+    let sources = world.list().sources.into_iter().map(|source| source.id);
+    assert_eq!(sources.collect::<Vec<_>>(), ["browser.exe", "chat.exe"]);
+    let output = world.option(BROWSER_OUTPUT).unwrap();
     assert_eq!(
-        world.fader(&secondary).unwrap().identity.as_deref(),
-        Some("browser.exe")
+        output.scope,
+        Scope::Source {
+            id: "browser.exe".into()
+        }
     );
 }
 
@@ -409,8 +424,13 @@ fn 系統音效_使用翻譯的名稱且不能移動() {
         icon: None,
     };
     let world = World::new(windows);
-    let fader = serde_json::to_value(world.fader("app:system-sounds").unwrap()).unwrap();
-    assert_eq!(fader["name"], json!({"key":"program.systemSounds"}));
+    let catalog = serde_json::to_value(world.list()).unwrap();
+    let mut sources = catalog["sources"].as_array().unwrap().iter();
+    let source = sources.find(|source| source["id"] == "system-sounds");
+    assert_eq!(
+        source.unwrap()["name"],
+        json!({"key":"program.systemSounds"})
+    );
     assert_eq!(world.option("app:system-sounds:output"), None);
 }
 
@@ -540,6 +560,9 @@ fn 靜音中的程式新增聲音_只把新的聲音靜音() {
     assert_eq!(world.windows().writes, ["session-mute\t3\ttrue"]);
     // 推桿一直顯示靜音，沒有變成沒靜音再變回來
     assert_eq!(world.reported(), Vec::<Json>::new());
+    // 同一支推桿，不算照抄別人的
+    world.watch(&[BROWSER_MUTE], &[]);
+    assert_eq!(world.reported(), [json!({"id":BROWSER_MUTE,"value":true})]);
 
     // 解除後，之後新增的就不再靜音
     world.set(BROWSER_MUTE, Value::Switch(false));
@@ -598,22 +621,23 @@ fn 靜音中的程式全部關閉後重新開啟_以Windows的值為準() {
         }
         world.start_program(SPEAKERS, 11, "browser.exe", true);
         assert_eq!(world.windows().writes, [""; 0]);
-        assert!(world.fader("app:browser.exe").is_some());
+        assert!(world.fader(BROWSER).is_some());
     }
 }
 
-/// 移動後的聲音是新建立的，仍是同一支推桿。
+/// 移動後的聲音是新建立的。SoundFader 要知道是照抄哪裡的，才能分辨是不是獨奏造成的。
 #[test]
-fn 移動靜音中的程式_在新裝置維持靜音() {
+fn 移動靜音中的程式_在新裝置維持靜音並說明照抄的對象一次() {
     let mut world = World::new(FakeWindows::default());
-    let moved = format!("app:browser.exe@{HEADPHONES}:mute");
+    let moved = format!("{}:mute", on("browser.exe", HEADPHONES));
     world.watch(&[BROWSER_MUTE], &[]);
     world.set(BROWSER_MUTE, Value::Switch(true));
     world.messages();
     world.choose(BROWSER_OUTPUT, HEADPHONES);
     world.run(50);
-    assert_eq!(world.places()[0], place("app:browser.exe", HEADPHONES));
-    assert_eq!(world.fader("app:browser.exe").unwrap().mutes, [&*moved]);
+    let headphones = on("browser.exe", HEADPHONES);
+    assert_eq!(world.places()[0], place(&headphones, HEADPHONES));
+    assert_eq!(world.fader(&headphones).unwrap().mutes, [&*moved]);
     assert!(world.windows().session(10, HEADPHONES).status.muted);
     let values = world.reported();
     assert!(
@@ -621,7 +645,27 @@ fn 移動靜音中的程式_在新裝置維持靜音() {
         "{values:?}"
     );
     world.watch(&[&moved], &[]);
+    assert_eq!(
+        world.reported(),
+        [json!({"id":moved,"value":true,"copiedFrom":BROWSER_MUTE})]
+    );
+    world.watch(&[&moved], &[]);
     assert_eq!(world.reported(), [json!({"id":moved,"value":true})]);
+}
+
+#[test]
+fn 新裝置上的聲音本來就靜音_不說是照抄的() {
+    let mut world = World::new(FakeWindows::default());
+    world.set(BROWSER_MUTE, Value::Switch(true));
+    let session = world
+        .windows()
+        .add_session(HEADPHONES, 11, "browser.exe", true);
+    world.windows().session(11, HEADPHONES).status.muted = true;
+    world.signal(Event::SessionAdded(session));
+    world.messages();
+    let mute = format!("{}:mute", on("browser.exe", HEADPHONES));
+    world.watch(&[&mute], &[]);
+    assert_eq!(world.reported(), [json!({"id":mute,"value":true})]);
 }
 
 #[test]
@@ -672,13 +716,16 @@ fn 音量表_多條連線取最大值並套用各自的音量() {
     let mut world = World::new(windows);
     world.messages();
     let right = format!("device:{SPEAKERS}:2");
-    world.watch(&[], &["app:browser.exe:1", "app:chat.exe:1", &right]);
+    world.watch(
+        &[],
+        &[&format!("{BROWSER}:1"), &format!("{CHAT}:1"), &right],
+    );
     world.mixer.tick_meters();
     assert_eq!(
         world.notifications("meter"),
         [json!({"items":[
-            {"id":"app:browser.exe:1","value":-20.0},
-            {"id":"app:chat.exe:1","value":"-inf"},
+            {"id":format!("{BROWSER}:1"),"value":-20.0},
+            {"id":format!("{CHAT}:1"),"value":"-inf"},
             {"id":right,"value":-12.04},
         ]})]
     );
@@ -694,7 +741,14 @@ fn 八聲道的裝置_每個聲道都有音量表() {
     let mut world = World::new(windows);
     let meters = world.list().groups[1].meters.clone();
     assert_eq!(meters.len(), 8);
-    assert_eq!(world.fader("app:game.exe").unwrap().meters.len(), 6);
+    assert_eq!(
+        world
+            .fader(&on("game.exe", HEADPHONES))
+            .unwrap()
+            .meters
+            .len(),
+        6
+    );
 
     world.messages();
     world.watch(&[], &[&meters[0], &meters[5]]);
@@ -714,10 +768,10 @@ fn 程式停止播放後讀不到聲道數_沿用原本的不更新清單() {
     let mut world = World::new(windows);
     world.messages();
     let count = |world: &World, id: &str| world.fader(id).unwrap().meters.len();
-    assert_eq!(count(&world, "app:chat.exe"), 2);
+    assert_eq!(count(&world, CHAT), 2);
     world.windows().session(10, SPEAKERS).status.channels = 0;
     world.play(10, SPEAKERS, false);
-    assert_eq!(count(&world, "app:browser.exe"), 6);
+    assert_eq!(count(&world, BROWSER), 6);
     assert_eq!(world.notifications("changed").len(), 0);
 }
 
@@ -753,7 +807,7 @@ fn 音量_附上Windows顯示的百分比() {
 // ---- 移動程式 ----
 
 #[test]
-fn 移動播放中的程式_確認後推桿換組且沿用代號() {
+fn 移動播放中的程式_確認後推桿換到新裝置() {
     let mut windows = FakeWindows::default();
     windows.add_session(SPEAKERS, 11, "browser.exe", false);
     let mut world = World::new(windows);
@@ -776,7 +830,7 @@ fn 移動播放中的程式_確認後推桿換組且沿用代號() {
         Vec::<String>::new()
     );
     // 還沒確認之前，推桿留在原處
-    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.places()[0], place(BROWSER, SPEAKERS));
     assert_eq!(world.reported(), Vec::<Json>::new());
 
     world.run(50);
@@ -784,8 +838,8 @@ fn 移動播放中的程式_確認後推桿換組且沿用代號() {
     assert_eq!(
         world.places(),
         [
-            place("app:browser.exe", HEADPHONES),
-            place("app:chat.exe", SPEAKERS),
+            place(&on("browser.exe", HEADPHONES), HEADPHONES),
+            place(CHAT, SPEAKERS),
         ]
     );
     assert_eq!(
@@ -814,7 +868,7 @@ fn 程式沒有移動_逾時後還原指定並說明原因() {
         [json!({"batch":1,"id":BROWSER_OUTPUT,"value":"default","reason":{"key":"error.move"}})]
     );
     assert_eq!(world.windows().assigned[&10], Assigned::Default);
-    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.places()[0], place(BROWSER, SPEAKERS));
 }
 
 #[test]
@@ -824,10 +878,13 @@ fn 移動期間兩個裝置都有連線_只顯示原本的推桿() {
     let mut world = World::new(windows);
     world.choose(BROWSER_OUTPUT, HEADPHONES);
     world.start_program(HEADPHONES, 10, "browser.exe", true);
-    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.places()[0], place(BROWSER, SPEAKERS));
     assert_eq!(world.places().len(), 2);
     world.play(10, SPEAKERS, false);
-    assert_eq!(world.places()[0], place("app:browser.exe", HEADPHONES));
+    assert_eq!(
+        world.places()[0],
+        place(&on("browser.exe", HEADPHONES), HEADPHONES)
+    );
 }
 
 #[test]
@@ -842,7 +899,7 @@ fn 移動沒在播放的程式_之後在原處播放才說明失敗() {
         [json!({"batch":1,"id":CHAT_OUTPUT,"value":HEADPHONES})]
     );
     world.run(5000);
-    assert_eq!(world.places()[1], place("app:chat.exe", SPEAKERS));
+    assert_eq!(world.places()[1], place(CHAT, SPEAKERS));
 
     world.play(20, SPEAKERS, true);
     world.run(300);
@@ -861,7 +918,7 @@ fn 改回跟隨Windows預設_推桿回到預設裝置() {
     world.messages();
     world.choose(BROWSER_OUTPUT, "default");
     world.run(50);
-    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.places()[0], place(BROWSER, SPEAKERS));
     assert_eq!(
         world.reported(),
         [json!({"batch":2,"id":BROWSER_OUTPUT,"value":"default"})]
@@ -874,8 +931,7 @@ fn 舊裝置上的殘影又開始播放_重新顯示() {
     world.choose(BROWSER_OUTPUT, HEADPHONES);
     world.run(1000);
     world.play(10, SPEAKERS, true);
-    let secondary = format!("app:browser.exe@{SPEAKERS}");
-    assert!(world.places().contains(&place(&secondary, SPEAKERS)));
+    assert!(world.places().contains(&place(BROWSER, SPEAKERS)));
 }
 
 #[test]
@@ -887,7 +943,7 @@ fn Windows拒絕移動其中一個程序_全部還原並列為失敗() {
     assert_eq!(world.choose(BROWSER_OUTPUT, HEADPHONES), ["error.failed"]);
     world.run(3000);
     assert_eq!(world.windows().assigned[&10], Assigned::Default);
-    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.places()[0], place(BROWSER, SPEAKERS));
 }
 
 #[test]
@@ -913,11 +969,17 @@ fn 指定的裝置被移除_提醒並能改回預設() {
         notice["buttons"][0]["action"],
         json!({"type":"option","id":BROWSER_OUTPUT,"item":"default"})
     );
+    // 裝置與推桿都留著，看得出程式在哪裡，也能拖到別的裝置
+    let headphones = on("browser.exe", HEADPHONES);
+    assert!(world.places().contains(&place(&headphones, HEADPHONES)));
+    assert_eq!(missing(&world), [json!("Headphones")]);
     let option = world.option(BROWSER_OUTPUT).unwrap();
-    assert_eq!(option.scope, Scope::Plugin);
-    assert!(option.items.iter().any(|item| item.id == HEADPHONES));
-    // 沒有推桿可以拖，裝置的選單也不能多出這個程式的選項；預設輸出仍要標示在裝置上
-    assert!(option.items.iter().all(|item| item.group.is_none()));
+    let item = option.items.iter().find(|item| item.id == HEADPHONES);
+    let group = format!("device:{HEADPHONES}");
+    assert_eq!(item.unwrap().group.as_ref(), Some(&group));
+    let volume = format!("{headphones}:volume");
+    assert_eq!(world.set(&volume, Value::Level(Db(-9.0))).len(), 1);
+    world.messages();
     let default = world.option("defaultDevice").unwrap();
     assert!(default.moves);
     assert_eq!(default.items[0].group, Some(format!("device:{SPEAKERS}")));
@@ -928,8 +990,42 @@ fn 指定的裝置被移除_提醒並能改回預設() {
     assert!(messages.contains(&("withdraw".to_owned(), json!({"id":BROWSER_OUTPUT}))));
     assert!(messages.contains(&(
         "state".to_owned(),
-        json!({"items":[{"batch":2,"id":BROWSER_OUTPUT,"value":"default"}]})
+        json!({"items":[{"batch":3,"id":BROWSER_OUTPUT,"value":"default"}]})
     )));
+    assert_eq!(missing(&world), [Json::Null; 0]);
+}
+
+/// 不在但仍列出的裝置名稱。
+fn missing(world: &World) -> Vec<Json> {
+    let groups = world.list().groups.into_iter();
+    let missing = groups.filter(|group| group.availability == Availability::Absent);
+    missing
+        .map(|group| serde_json::to_value(group.name).unwrap())
+        .collect()
+}
+
+#[test]
+fn 開啟前裝置就已經移除_向Windows查名稱_查不到才用通稱_接回後恢復() {
+    for (remembered, name) in [
+        (Some("USB"), json!("USB")),
+        (None, json!({"key":"device.missing"})),
+    ] {
+        let mut windows = FakeWindows::default();
+        windows.assigned.insert(10, Assigned::Device("usb".into()));
+        if let Some(name) = remembered {
+            windows.remembered.insert("usb".into(), name.into());
+        }
+        let mut world = World::new(windows);
+        assert_eq!(missing(&world), std::slice::from_ref(&name));
+        // 改到預設裝置播放的聲音照常列出
+        assert!(world.fader(BROWSER).is_some());
+        world.messages();
+        world.windows().add_device("usb", "USB");
+        world.signal(Event::DevicesChanged);
+        assert_eq!(world.notifications("changed").len(), 1);
+        assert_eq!(missing(&world), [Json::Null; 0]);
+        assert_eq!(world.list().groups.len(), 3);
+    }
 }
 
 #[test]
@@ -1211,11 +1307,11 @@ fn 裝置重建後_音量靜音音量表與虛擬音效都能用() {
     assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
     assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
     world.messages();
-    world.watch(&[], &[&left, "app:browser.exe:1"]);
+    world.watch(&[], &[&left, &format!("{BROWSER}:1")]);
     world.mixer.tick_meters();
     assert_eq!(
         world.notifications("meter"),
-        [json!({"items":[{"id":left,"value":-6.02},{"id":"app:browser.exe:1","value":-26.02}]})]
+        [json!({"items":[{"id":left,"value":-6.02},{"id":format!("{BROWSER}:1"),"value":-26.02}]})]
     );
     world.choose(&spatial(SPEAKERS), SONIC);
     world.run(50);
@@ -1236,7 +1332,7 @@ fn 重新取得太早仍然失效_再試幾次後恢復() {
     assert_eq!(world.list().groups.len(), 2);
     assert!(world.option(&spatial(SPEAKERS)).is_some());
     world.run(5000);
-    assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
+    assert_eq!(world.places()[0], place(BROWSER, SPEAKERS));
     assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
     assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
 }
@@ -1252,7 +1348,7 @@ fn 啟動時裝置正在重建_重建完成後自己出現且不寫入() {
     world.messages();
     world.run(5000);
     assert_eq!(world.list().groups.len(), 2);
-    assert_eq!(world.places(), [place("app:browser.exe", SPEAKERS)]);
+    assert_eq!(world.places(), [place(BROWSER, SPEAKERS)]);
     assert_eq!(world.notifications("changed").len(), 1);
     assert_eq!(world.windows().writes, [""; 0]);
     assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
@@ -1313,7 +1409,7 @@ fn 程式很久才重新連線_期限後先移除且連線時補上() {
     world.reconnect(SPEAKERS, 10, "browser.exe", false);
     world.run(20_000);
     // 聊天程式一直沒有回來；之後不再定時讀取，只等通知
-    assert_eq!(world.places(), [place("app:browser.exe", SPEAKERS)]);
+    assert_eq!(world.places(), [place(BROWSER, SPEAKERS)]);
     assert_eq!(world.mixer.next_deadline(), None);
     let reopened = world.windows().reopened;
     assert!(reopened <= 5, "{reopened}");
@@ -1329,7 +1425,7 @@ fn 重新連線期間程式結束_推桿移除() {
     world.windows().ended.insert(20);
     world.rebuild(SPEAKERS, 1, Some(Event::DeviceReset(SPEAKERS.into())));
     world.run(200);
-    assert_eq!(world.places(), [place("app:browser.exe", SPEAKERS)]);
+    assert_eq!(world.places(), [place(BROWSER, SPEAKERS)]);
 }
 
 #[test]

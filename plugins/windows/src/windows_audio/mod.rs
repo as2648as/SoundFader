@@ -90,6 +90,16 @@ struct SessionHandle {
     events: IAudioSessionEvents,
 }
 
+fn friendly_name(device: &IMMDevice) -> Result<String> {
+    // SAFETY: 只使用 COM 介面，內容由 PROPVARIANT 自己釋放
+    let name = unsafe {
+        device
+            .OpenPropertyStore(STGM_READ)?
+            .GetValue(&PKEY_Device_FriendlyName)?
+    };
+    Ok(name.to_string())
+}
+
 impl WindowsAudio {
     /// 要在使用它的執行緒呼叫。
     pub fn open(signals: Signals<Signal>) -> std::result::Result<Self, String> {
@@ -145,10 +155,7 @@ impl WindowsAudio {
         // SAFETY: GetId 傳回的字串由 take_string 釋放，其他都是 COM 介面
         unsafe {
             let id = take_string(device.GetId()?);
-            let name = device
-                .OpenPropertyStore(STGM_READ)?
-                .GetValue(&PKEY_Device_FriendlyName)?
-                .to_string();
+            let name = friendly_name(device)?;
             if !self.devices.contains_key(&id) {
                 // 正在重建時打不開，仍要列出，之後才會再試
                 match DeviceHandle::open(device, &id, &self.signals) {
@@ -383,6 +390,16 @@ impl Audio for WindowsAudio {
             eprintln!("無法列出播放裝置：{error}");
             Vec::new()
         })
+    }
+
+    fn device_name(&self, id: &str) -> Option<String> {
+        let path = wide(id);
+        // SAFETY: path 以零結尾，並在呼叫期間有效
+        let device = unsafe { self.enumerator.GetDevice(pcwstr(&path)) };
+        let name = device.and_then(|device| friendly_name(&device));
+        name.inspect_err(|error| eprintln!("查不到已移除的裝置名稱：{error}"))
+            .ok()
+            .filter(|name| !name.is_empty())
     }
 
     fn reopen(&mut self, id: &str) {

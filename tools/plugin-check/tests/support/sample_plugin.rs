@@ -5,9 +5,10 @@ use std::io::Write;
 
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
-    Catalog, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup, FieldKind, Form, Group,
-    Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope,
-    Set, SetItem, SettingValues, Source, State, StateItem, Status, Text, Value, Watch,
+    Availability, Catalog, Channel, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup,
+    FieldKind, Form, Group, Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton,
+    Range, RpcError, Scope, Set, SetItem, SettingValues, Source, State, StateItem, Status, Text,
+    Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -75,15 +76,36 @@ impl Recorder {
 impl Plugin for Recorder {
     fn list(&mut self) -> Catalog {
         Catalog {
-            groups: vec![group("group")],
-            faders: vec![Fader {
-                id: "fader".into(),
-                group: "group".into(),
-                name: "推桿".into(),
-                volumes: vec!["volume".into()],
-                mutes: vec!["mute".into()],
-                ..Fader::default()
+            // 不在的裝置沒有值可以回報，不算沒有回報
+            groups: vec![
+                group("group"),
+                Group {
+                    availability: Availability::Absent,
+                    ..group("gone")
+                },
+            ],
+            sources: vec![Source {
+                id: "source".into(),
+                name: "來源".into(),
+                ..Source::default()
             }],
+            faders: vec![
+                Fader {
+                    id: "fader".into(),
+                    group: "group".into(),
+                    source: "source".into(),
+                    volumes: vec!["volume".into()],
+                    mutes: vec!["mute".into()],
+                    ..Fader::default()
+                },
+                Fader {
+                    id: "lost".into(),
+                    group: "gone".into(),
+                    source: "source".into(),
+                    volumes: vec!["lost.volume".into()],
+                    ..Fader::default()
+                },
+            ],
             ..Catalog::default()
         }
     }
@@ -207,6 +229,7 @@ impl Plugin for Faulty {
                 Fader {
                     id: "lost".into(),
                     group: "nowhere".into(),
+                    source: "gone".into(),
                     range: Range {
                         min: Db(0.0),
                         max: Db(0.0),
@@ -217,15 +240,23 @@ impl Plugin for Faulty {
                 Fader {
                     id: "empty".into(),
                     group: "same".into(),
+                    source: "source".into(),
                     meters: vec!["wrong-type".into()],
                     ..Fader::default()
                 },
             ],
-            sources: vec![Source {
-                id: "source".into(),
-                meters: vec!["source".into()],
-                ..Source::default()
-            }],
+            sources: vec![
+                Source {
+                    id: "source".into(),
+                    meters: vec!["source".into()],
+                    ..Source::default()
+                },
+                Source {
+                    id: "input".into(),
+                    channels: vec![Channel::default()],
+                    ..Source::default()
+                },
+            ],
             options: vec![
                 Choice {
                     id: "option".into(),

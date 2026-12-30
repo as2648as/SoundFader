@@ -18,25 +18,25 @@
   interface Props {
     editor: Editor
     group: Group
-    routes: Route[]
+    route: Route | null
     /** 正在變更來源的推桿；它自己用到的聲道不算已有推桿。 */
     own?: string
-    onchange: (routes: Route[]) => void
+    onchange: (route: Route | null) => void
   }
 
-  let { editor, group, routes, own, onchange }: Props = $props()
+  let { editor, group, route, own, onchange }: Props = $props()
 
   const { host } = $derived(editor)
   const sources = $derived(host.data().sources.filter((source) => source.plugin === group.plugin))
   const targets = $derived(group.channels.map(({ id }) => id))
-  const picked = $derived(sources.filter(({ id }) => routes.some((route) => route.source === id)))
+  const picked = $derived(sources.find(({ id }) => id === route?.source))
+  const chosen = $derived(route?.channels ?? [])
 
   let advanced = $state(false)
-  /** 每條路由在軟體裡有沒有；不知道時是 null，例如裝置不在。 */
-  let exists = $state.raw<(boolean | null)[]>([])
+  /** 選的路由在軟體裡有沒有；不能確定時是 null，例如裝置不在；還沒問到是 undefined。 */
+  let exists = $state.raw<boolean | null | undefined>()
 
   const channelsOf = (source: Source) => source.channels.map(({ id }) => id)
-  const routeOf = (source: Source) => routes.find((route) => route.source === source.id)
 
   /** 其他推桿已經用掉的聲道；同一條路由有兩支推桿會互相覆蓋。 */
   function usedPairs(source: Source): Pair[] {
@@ -49,57 +49,43 @@
   /** 還可以用的聲道；全部都有推桿時是 null。 */
   const freePairs = (source: Source) => defaultPairs(channelsOf(source), targets, usedPairs(source))
 
-  const isBlocked = (source: Source) => !routeOf(source) && freePairs(source) === null
+  const isPicked = (source: Source) => source.id === route?.source
+  const isBlocked = (source: Source) => !isPicked(source) && freePairs(source) === null
 
   function toggle(source: Source) {
-    if (routeOf(source)) return onchange(routes.filter((route) => route.source !== source.id))
-    const channels = freePairs(source)
-    if (channels) onchange([...routes, { source: source.id, channels }])
+    const channels = isPicked(source) ? null : freePairs(source)
+    onchange(channels && { source: source.id, channels })
   }
 
-  function connect(source: Source, channels: Pair[]) {
-    onchange(
-      routes
-        .map((route) => (route.source === source.id ? { ...route, channels } : route))
-        // 一個聲道都沒選，等於不選這個來源
-        .filter(({ channels }) => channels.length > 0),
-    )
-  }
+  /** 一個聲道都沒選，等於不選這個來源。 */
+  const connect = (source: Source, channels: Pair[]) =>
+    onchange(channels.length > 0 ? { source: source.id, channels } : null)
 
   const toggleChannel = (source: Source, pair: Pair) =>
-    connect(source, togglePair(routeOf(source)!.channels, pair, allPairs(channelsOf(source), targets)))
+    connect(source, togglePair(chosen, pair, allPairs(channelsOf(source), targets)))
 
-  /** 可以用一支推桿調整全部聲道的來源。 */
-  const surround = $derived(
-    picked.flatMap((source) => {
-      const pairs = directPairs(channelsOf(source), targets)
-      if (!pairs) return []
-      return [
-        {
-          source,
-          pairs,
-          checked: samePairs(routeOf(source)!.channels, pairs),
-          isUsed: overlap(usedPairs(source), pairs),
-          label: t('allChannels', {
-            source: host.say(source.name),
-            channels: channelSuffix(channelsOf(source), pairs)!,
-          }),
-        },
-      ]
-    }),
-  )
+  /** 用一支推桿調整這個來源的全部聲道；聲道不多時沒有這個選擇。 */
+  const surround = $derived.by(() => {
+    if (!picked) return null
+    const pairs = directPairs(channelsOf(picked), targets)
+    if (!pairs) return null
+    return {
+      pairs,
+      checked: samePairs(chosen, pairs),
+      isUsed: overlap(usedPairs(picked), pairs),
+      label: t('allChannels', { source: host.say(picked.name), channels: channelSuffix(channelsOf(picked), pairs)! }),
+    }
+  })
 
-  /** 詢問軟體有沒有這些路由；選得很快時只採用最後一次的結果。 */
+  /** 詢問軟體有沒有這條路由；選得很快時只採用最後一次的結果。 */
   $effect(() => {
     let current = true
-    const asked = routes
-    if (asked.length === 0) return void (exists = [])
-    const work = host.request('route.probe', {
-      routes: asked.map(({ source, channels }) => ({ group: group.id, source, channels })),
-    })
-    work.then(
+    exists = undefined
+    if (!route) return
+    const { source, channels } = route
+    host.request('route.probe', { routes: [{ group: group.id, source, channels }] }).then(
       ({ results }) => {
-        if (current) exists = results.map((result) => result.exists)
+        if (current) exists = results[0].exists
       },
       (error) => console.warn('無法查詢路由', error),
     )
@@ -122,7 +108,7 @@
 
 <div class="tiles">
   {#each sources as source (source.id)}
-    <button type="button" aria-pressed={!!routeOf(source)} disabled={isBlocked(source)} onclick={() => toggle(source)}>
+    <button type="button" aria-pressed={isPicked(source)} disabled={isBlocked(source)} onclick={() => toggle(source)}>
       {host.say(source.name)}
       <span class="meter">
         {#if source.meters > 0}<Meter id={source.id} />{/if}
@@ -132,26 +118,23 @@
   {/each}
 </div>
 
-{#if picked.length > 0}
+{#if picked}
   <div class="summary">
-    {t('routeSummary', {
-      source: picked.map(({ name }) => host.say(name)).join(' + '),
-      group: host.groupName(group),
-    })}
-    {#if exists.includes(false)}<small class="new">{t('newRouteHint')}</small>{/if}
-    {#if exists.includes(null)}<small class="new">{t('unknownRouteHint')}</small>{/if}
+    {t('routeSummary', { source: host.say(picked.name), group: host.groupName(group) })}
+    {#if exists === false}<small class="new">{t('newRouteHint')}</small>{/if}
+    {#if exists === null}<small class="new">{t('unknownRouteHint')}</small>{/if}
   </div>
-  {#each surround as { source, pairs, checked, isUsed, label } (source.id)}
+  {#if surround}
     <label class="all">
       <input
         type="checkbox"
-        {checked}
-        disabled={isUsed}
-        onchange={() => connect(source, checked ? freePairs(source)! : pairs)}
+        checked={surround.checked}
+        disabled={surround.isUsed}
+        onchange={() => connect(picked, surround.checked ? freePairs(picked)! : surround.pairs)}
       />
-      <span>{label}{#if isUsed}<small>{t('hasFader')}</small>{/if}</span>
+      <span>{surround.label}{#if surround.isUsed}<small>{t('hasFader')}</small>{/if}</span>
     </label>
-  {/each}
+  {/if}
   <button type="button" class="more" aria-expanded={advanced} onclick={() => (advanced = !advanced)}>
     {t('advancedChannels')}
   </button>
@@ -164,23 +147,21 @@
         </tr>
       </thead>
       <tbody>
-        {#each picked as source (source.id)}
-          {#each source.channels as channel (channel.id)}
-            <tr>
-              <th scope="row">{host.say(source.name)} {host.say(channel.name)}</th>
-              {#each group.channels as target (target.id)}
-                <td>
-                  <input
-                    type="checkbox"
-                    aria-label="{host.say(source.name)} {host.say(channel.name)} → {host.say(target.name)}"
-                    checked={overlap(routeOf(source)!.channels, [{ from: channel.id, to: target.id }])}
-                    disabled={overlap(usedPairs(source), [{ from: channel.id, to: target.id }])}
-                    onchange={() => toggleChannel(source, { from: channel.id, to: target.id })}
-                  />
-                </td>
-              {/each}
-            </tr>
-          {/each}
+        {#each picked.channels as channel (channel.id)}
+          <tr>
+            <th scope="row">{host.say(picked.name)} {host.say(channel.name)}</th>
+            {#each group.channels as target (target.id)}
+              <td>
+                <input
+                  type="checkbox"
+                  aria-label="{host.say(picked.name)} {host.say(channel.name)} → {host.say(target.name)}"
+                  checked={overlap(chosen, [{ from: channel.id, to: target.id }])}
+                  disabled={overlap(usedPairs(picked), [{ from: channel.id, to: target.id }])}
+                  onchange={() => toggleChannel(picked, { from: channel.id, to: target.id })}
+                />
+              </td>
+            {/each}
+          </tr>
         {/each}
       </tbody>
     </table>

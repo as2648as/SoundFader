@@ -4,9 +4,7 @@
 mod support;
 
 use sf_core::{Error, Event, FaderPatch, Key};
-use sf_protocol::{
-    Availability, AvailabilityItem, Db, Fader, Master, State, Text, Value, WhenAbsent,
-};
+use sf_protocol::{Availability, AvailabilityItem, Db, Fader, Master, State, Text, Value};
 use support::*;
 
 #[test]
@@ -633,21 +631,58 @@ fn 程式閒置_仍可調整() {
 }
 
 #[test]
-fn 不存在的推桿_依插件指定決定是否列出() {
+fn 推桿不在清單裡_不顯示_列為不存在的仍顯示() {
     let mut desk = Desk::new();
-    let software = desk.software.get_mut(APPS).unwrap();
-    software.catalog.faders[1].when_absent = WhenAbsent::Unlisted;
     desk.connect(APPS);
     let browser = desk.listed("browser");
     let game = desk.listed("game");
     let group = desk.group(APPS, "speakers");
 
-    desk.software.get_mut(APPS).unwrap().catalog.faders.clear();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.faders[0].availability = Availability::Absent;
+    software.catalog.faders.remove(1);
     desk.relist(APPS);
 
     let shown = desk.core.strip_order(&group);
     assert!(shown.contains(&browser));
     assert!(!shown.contains(&game));
+    assert_eq!(desk.core.strip(&browser).availability, Availability::Absent);
+}
+
+/// 只回報來源或群組不在，底下的推桿就不能調整。
+#[test]
+fn 來源或群組不在_推桿不能調整並解除獨奏_恢復後採用軟體的值() {
+    let gone = |id: &str| {
+        vec![AvailabilityItem {
+            id: id.to_owned(),
+            availability: Availability::Absent,
+        }]
+    };
+    let source = State {
+        sources: gone("browser"),
+        ..State::default()
+    };
+    let group = State {
+        groups: gone("speakers"),
+        ..State::default()
+    };
+    for state in [source, group] {
+        let mut desk = Desk::new();
+        desk.connect(APPS);
+        let browser = desk.listed("browser");
+        desk.solo(&browser, true);
+        desk.event(APPS, sf_core::PluginEvent::State(state));
+        assert_eq!(desk.core.strip(&browser).availability, Availability::Absent);
+        assert!(desk.core.set_volume(ME, &browser, Db(-9.0)).is_err());
+
+        let software = desk.software.get_mut(APPS).unwrap();
+        software
+            .values
+            .insert("browser.volume".to_owned(), db(-20.0));
+        desk.relist(APPS);
+        assert_eq!(desk.shown(&browser), Some(-20.0));
+        assert!(!desk.core.strip(&browser).solo);
+    }
 }
 
 // ---- 直接調整失敗時的說明 ----

@@ -307,8 +307,8 @@ impl Rig {
 
     pub fn add(&mut self, source: &str, group: &str) -> String {
         let group = self.group(group);
-        let routes = json!([{ "source": format!("{MIXER}/{source}") }]);
-        let added = self.run("fader.add", json!({ "group": group, "routes": routes }));
+        let source = format!("{MIXER}/{source}");
+        let added = self.run("fader.add", json!({ "group": group, "source": source }));
         added["id"].as_str().unwrap().to_owned()
     }
 
@@ -332,6 +332,6 @@ impl Rig {
 pub fn mute_pad(x: u8, fader: &str) -> Json {
     json!({
         "x": x, "y": 0, "w": 1, "h": 1, "text": "會議", "mode": "toggle",
-        "actions": [{ "type": "mute", "target": { "type": "faders", "ids": [fader] }, "value": "on" }],
+        "actions": [{ "type": "mute", "target": { "faders": [fader] }, "value": "on" }],
     })
 }

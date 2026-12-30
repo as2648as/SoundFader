@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use sf_protocol::{
-    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Fader, Field, FieldChoice,
-    FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master, Range, Scope,
-    SetItem, SettingValue, SettingValues, Source, Summary, Switch, Text, Value, WhenAbsent,
+    Availability, Catalog, Channel, ChannelPair, Choice, ChoiceItem, Command, Db, Fader, Field,
+    FieldChoice, FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master,
+    Range, Scope, SetItem, SettingValue, SettingValues, Source, Summary, Switch, Text, Value,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
@@ -227,7 +227,7 @@ impl Software {
                 InfoSection {
                     title: Some(Text::new("info.inputs").into()),
                     rows: vec![
-                        row("fader.microphone", Text::new("info.connected").into()),
+                        row("source.microphone", Text::new("info.connected").into()),
                         row("source.guitar", Text::new("info.connected").into()),
                     ],
                     ..InfoSection::default()
@@ -354,35 +354,26 @@ impl Software {
             ],
             faders: vec![
                 Fader {
-                    id: "music".into(),
+                    id: format!("music@{music_group}"),
                     group: music_group,
-                    name: Text::new("fader.music").into(),
-                    icon: Some(MUSIC_ICON.into()),
+                    source: "music".into(),
                     range: boosted,
                     volumes: MUSIC_VOLUMES.map(String::from).to_vec(),
                     mutes: vec!["music.mute.left".into(), "music.mute.right".into()],
                     meters: vec!["music.meter.left".into(), "music.meter.right".into()],
                     ..Fader::default()
                 },
-                // 同一個程式出現在兩組：identity 相同，隱藏時一起隱藏
-                Fader {
-                    identity: Some("browser".into()),
-                    availability: Availability::Idle,
-                    ..program("browser", "speakers", "Browser")
-                },
-                Fader {
-                    identity: Some("browser".into()),
-                    availability: Availability::Idle,
-                    ..program("browser-stream", "stream", "Browser")
-                },
+                // 同一個程式出現在兩組：來源相同，名稱與圖示共用
+                program("browser", "browser", "speakers"),
+                program("browser-stream", "browser", "stream"),
                 Fader {
                     hidden: true,
-                    ..program("updater", "speakers", "Updater")
+                    ..program("updater", "updater", "speakers")
                 },
                 Fader {
-                    id: "microphone".into(),
+                    id: "microphone@inputs".into(),
                     group: "inputs".into(),
-                    name: Text::new("fader.microphone").into(),
+                    source: "microphone".into(),
                     range: boosted,
                     volumes: vec!["microphone.volume".into()],
                     mutes: vec!["microphone.mute".into()],
@@ -390,12 +381,24 @@ impl Software {
                     ..Fader::default()
                 },
             ],
-            sources: vec![Source {
-                id: "guitar".into(),
-                name: Text::new("source.guitar").into(),
-                channels: vec![channel("mono")],
-                meters: vec![GUITAR_METER.into()],
-            }],
+            sources: vec![
+                Source {
+                    icon: Some(MUSIC_ICON.into()),
+                    ..source("music", Text::new("source.music").into())
+                },
+                Source {
+                    availability: Availability::Idle,
+                    ..source("browser", "Browser".into())
+                },
+                source("updater", "Updater".into()),
+                source("microphone", Text::new("source.microphone").into()),
+                // 有聲道的來源可以接到有聲道的群組
+                Source {
+                    channels: vec![channel("mono")],
+                    meters: vec![GUITAR_METER.into()],
+                    ..source("guitar", Text::new("source.guitar").into())
+                },
+            ],
             switches: vec![Switch {
                 id: "night".into(),
                 name: Text::new("switch.night").into(),
@@ -420,7 +423,7 @@ impl Software {
                 Choice {
                     id: MUSIC_OUTPUT.into(),
                     name: Text::new("option.output").into(),
-                    scope: Scope::Fader { id: "music".into() },
+                    scope: Scope::Source { id: "music".into() },
                     items: ["speakers", "stream"]
                         .map(|id| ChoiceItem {
                             id: id.into(),
@@ -468,11 +471,12 @@ impl Software {
     }
 
     /// 吉他接到直播混音的推桿，以及還沒建立的項目。
-    pub fn guitar_route(&self) -> (Fader, Vec<String>) {
+    pub fn guitar_route(&self, channels: Vec<ChannelPair>) -> (Fader, Vec<String>) {
         let fader = Fader {
-            id: "guitar-stream".into(),
+            id: "guitar@stream".into(),
             group: "stream".into(),
-            name: Text::new("source.guitar").into(),
+            source: "guitar".into(),
+            channels,
             range: Range {
                 max: self.max_volume(),
                 ..Range::default()
@@ -498,15 +502,22 @@ fn channel(id: &str) -> Channel {
     }
 }
 
-/// 一個程式的推桿：不能放大，關閉後不列出。
-fn program(id: &str, group: &str, name: &str) -> Fader {
-    Fader {
+fn source(id: &str, name: Label) -> Source {
+    Source {
         id: id.into(),
+        name,
+        ..Source::default()
+    }
+}
+
+/// 一個程式的推桿：不能放大。`items` 是音量與靜音項目的開頭。
+fn program(items: &str, source: &str, group: &str) -> Fader {
+    Fader {
+        id: format!("{source}@{group}"),
         group: group.into(),
-        name: name.into(),
-        volumes: vec![format!("{id}.volume")],
-        mutes: vec![format!("{id}.mute")],
-        when_absent: WhenAbsent::Unlisted,
+        source: source.into(),
+        volumes: vec![format!("{items}.volume")],
+        mutes: vec![format!("{items}.mute")],
         ..Fader::default()
     }
 }

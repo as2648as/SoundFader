@@ -77,7 +77,7 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
         ("fader.update", json!({ "id": mic, "locked": true })),
         (
             "fader.update",
-            json!({ "id": mic, "routes": [{ "source": format!("{MIXER}/chat") }] }),
+            json!({ "id": mic, "source": format!("{MIXER}/chat") }),
         ),
         (
             "fader.order",
@@ -103,7 +103,7 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
         ("scene.add", json!({ "name": "晚上" })),
         (
             "fader.add",
-            json!({ "group": group, "routes": [{ "source": format!("{MIXER}/mic") }] }),
+            json!({ "group": group, "source": format!("{MIXER}/mic") }),
         ),
         ("fader.remove", json!({ "id": music })),
         ("settings.update", json!({ "layout": GRID })),
@@ -330,12 +330,12 @@ fn 路由已經有別的推桿_不能放回刪除的推桿() {
     act(&mut rig, "fader.remove", json!({ "id": music }));
     let group = rig.group("main");
     let ai = rig.ai();
-    let routes = json!([{ "source": format!("{MIXER}/music") }]);
+    let source = format!("{MIXER}/music");
     accept(
         &mut rig,
         ai,
         "fader.add",
-        json!({ "group": group, "routes": routes }),
+        json!({ "group": group, "source": source }),
     );
     let window = rig.window;
     // 只剩這一步時，每次都說明原因
@@ -521,4 +521,71 @@ fn 外部連線_不能復原編輯版面的步驟() {
     let ai = rig.ai();
     let error = rig.call(ai, "edit.undo", json!({})).unwrap_err();
     assert_eq!(error.code, ErrorCode::LocalOnly);
+}
+
+#[test]
+fn 修改來源的外觀_沒有自己設定的推桿一起改變_可以復原() {
+    let mut rig = ready();
+    let speakers = rig.add("music", "main");
+    let phones = rig.add("music", "phones");
+    let mic = rig.add("mic", "main");
+    rig.run("fader.update", json!({ "id": phones, "name": "耳機音樂" }));
+    let before = shown(&mut rig);
+    rig.run("edit.begin", json!({}));
+    let source = format!("{MIXER}/music");
+    let look = json!({
+        "id": source, "name": "音樂", "color": "#112233", "icon": "star", "title": "icon",
+    });
+    act(&mut rig, "source.update", look);
+
+    let faders = rig.state()["faders"].clone();
+    assert_eq!(faders[&speakers]["name"], "音樂");
+    assert_eq!(faders[&phones]["name"], "耳機音樂");
+    assert_eq!(faders[&mic]["name"], Json::Null);
+    for id in [&speakers, &phones] {
+        assert_eq!(faders[id]["color"], "#112233");
+        assert_eq!(faders[id]["icon"], json!({ "builtin": "star" }));
+        assert_eq!(faders[id]["title"], "icon");
+    }
+
+    assert_eq!(undo(&mut rig), "done");
+    assert_eq!(shown(&mut rig), before);
+}
+
+#[test]
+fn AI修改來源_說明列出來源與新的名稱_沒有的來源與錯的欄位拒絕() {
+    let mut rig = ready();
+    let music = rig.add("music", "main");
+    let ai = rig.ai();
+    let ops = json!({ "ops": [{
+        "method": "source.update",
+        "params": { "id": format!("{MIXER}/music"), "name": "音樂" },
+    }]});
+    let items = rig.call(ai, "changes.preview", ops).unwrap()["items"].clone();
+    assert_eq!(
+        items,
+        json!([{
+            "title": { "key": "change.source.update", "args": { "source": "音樂" } },
+            "body": [{ "key": "field.name", "args": { "value": "音樂" } }],
+            "target": { "type": "fader", "id": music },
+        }])
+    );
+    let window = rig.window;
+    for (params, code) in [
+        (
+            json!({ "id": format!("{MIXER}/nothing"), "name": "x" }),
+            ErrorCode::NotFound,
+        ),
+        (
+            json!({ "id": format!("{MIXER}/music"), "hidden": true }),
+            ErrorCode::InvalidParams,
+        ),
+        (
+            json!({ "id": format!("{MIXER}/music"), "color": "red" }),
+            ErrorCode::InvalidParams,
+        ),
+    ] {
+        let error = rig.call(window, "source.update", params.clone());
+        assert_eq!(error.unwrap_err().code, code, "{params}");
+    }
 }

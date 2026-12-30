@@ -149,7 +149,7 @@ fn revert(
             Some(Json::Object(result))
         }
         (Some(before), Some(after), Some(current)) => {
-            if current == *after || same_routes(&current, after) {
+            if current == *after {
                 Some(before.clone())
             } else {
                 Some(reorder(before, after, current))
@@ -184,20 +184,7 @@ fn revert_opaque(before: Option<&Json>, after: Option<&Json>, current: Option<Js
     Json::Object(result)
 }
 
-const IGNORED: [&str; 4] = ["level", "last", "guarded", "tint"];
-
-/// 路由重新取得後描述會改變，只比來源與聲道。
-fn same_routes(a: &Json, b: &Json) -> bool {
-    let (Some(a), Some(b)) = (a.as_array(), b.as_array()) else {
-        return false;
-    };
-    a.len() == b.len()
-        && a.iter().zip(b).all(|(a, b)| {
-            a.get("source").is_some()
-                && a.get("source") == b.get("source")
-                && a.get("channels") == b.get("channels")
-        })
-}
+const IGNORED: [&str; 5] = ["level", "last", "listed", "guarded", "tint"];
 
 /// 順序清單：放回當時刪除的，拿掉當時新增的，其餘保持目前的順序。
 fn reorder(before: &Json, after: &Json, current: Json) -> Json {

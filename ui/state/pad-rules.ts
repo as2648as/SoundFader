@@ -64,19 +64,20 @@ export function moveUp<T>(list: readonly T[], index: number): T[] {
 export const canControl = (fader: Fader, type: 'mute' | 'volume' | 'adjust') =>
   type === 'mute' ? fader.mute !== null : fader.range !== null
 
+/** 推桿的來源，也就是它屬於哪一類；總推桿沒有。 */
+export const kindOf = ({ identity, routes }: Fader): string | null => identity ?? routes[0]?.source ?? null
+
 /** 選單的值；還沒有選擇時是空的。 */
 export function targetKey(target: Target): string {
-  if (target.type === 'masters') return 'masters'
-  if (target.type !== 'faders') return `${target.type}:${target.id}`
-  const { ids } = target
+  if ('kind' in target) return `kind:${target.kind}`
+  const ids = target.faders
   return ids.length === 0 ? '' : ids.length === 1 ? `fader:${ids[0]}` : 'several'
 }
 
 export function parseTarget(key: string): Target | null {
-  if (key === 'masters') return { type: 'masters' }
-  const [, type, id] = /^(fader|source|identity):(.+)$/.exec(key) ?? []
-  if (type === 'fader') return { type: 'faders', ids: [id] }
-  return type === 'source' || type === 'identity' ? { type, id } : null
+  const [, type, id] = /^(fader|kind):(.+)$/.exec(key) ?? []
+  if (type === 'fader') return { faders: [id] }
+  return type === 'kind' ? { kind: id } : null
 }
 
 // ---- 範本 ----
@@ -84,12 +85,12 @@ export function parseTarget(key: string): Target | null {
 export type Template = Pick<PadSetup, 'mode' | 'actions' | 'options'>
 
 /** 不知道哪一支推桿是什麼用途，所以由使用者選擇。 */
-const BLANK: Target = { type: 'faders', ids: [] }
+const BLANK: Target = { faders: [] }
 
 export type Aimed = Extract<Action, { target: Target }>
 
 const isBlank = (action: Action): action is Aimed =>
-  'target' in action && action.target.type === 'faders' && action.target.ids.length === 0
+  'target' in action && 'faders' in action.target && action.target.faders.length === 0
 
 /** 還沒有選擇對象的動作；同一種動作的對象相同，只列一次。 */
 export function blanksOf(template: Template): Aimed[] {
@@ -120,7 +121,7 @@ export function templates(
   optionNames: readonly [string, string, string],
 ): Record<TemplateName, Template> {
   const master = group?.faders.find((id) => data.faders[id].master && data.faders[id].range)
-  const overall = (db: number): Action => ({ type: 'volume', target: master ? { type: 'faders', ids: [master] } : BLANK, db })
+  const overall = (db: number): Action => ({ type: 'volume', target: master ? { faders: [master] } : BLANK, db })
   const choice = (index: 0 | 1 | 2, db: number, value: 'on' | 'off') => ({
     name: optionNames[index],
     actions: [overall(db), mute(value)],

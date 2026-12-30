@@ -267,15 +267,15 @@ async fn check_icons(session: &Session, catalog: &Catalog) -> Outcome {
         .groups
         .iter()
         .filter_map(|group| group.icon.as_ref());
-    let faders = catalog
-        .faders
+    let sources = catalog
+        .sources
         .iter()
-        .filter_map(|fader| fader.icon.as_ref());
+        .filter_map(|source| source.icon.as_ref());
     let options = catalog
         .options
         .iter()
         .filter_map(|option| option.icon.as_ref());
-    let icons: BTreeSet<&String> = groups.chain(faders).chain(options).collect();
+    let icons: BTreeSet<&String> = groups.chain(sources).chain(options).collect();
     if icons.is_empty() {
         return Outcome::Skipped("插件沒有圖示".to_owned());
     }
@@ -291,7 +291,8 @@ async fn check_icons(session: &Session, catalog: &Catalog) -> Outcome {
 }
 
 async fn check_route(session: &Session, catalog: &Catalog) -> Result<Option<Resolved>, String> {
-    let Some(source) = catalog.sources.first() else {
+    let mut routable = catalog.sources.iter();
+    let Some(source) = routable.find(|source| !source.channels.is_empty()) else {
         return Ok(None);
     };
     let group = catalog
@@ -315,6 +316,9 @@ async fn check_route(session: &Session, catalog: &Catalog) -> Result<Option<Reso
     if resolved.fader.group != group.id {
         return Err(format!("resolve 回傳的推桿不屬於「{}」", group.id));
     }
+    if resolved.fader.source != source.id {
+        return Err(format!("resolve 回傳的推桿來源不是「{}」", source.id));
+    }
     if resolve().await?.fader.id != resolved.fader.id {
         return Err("同樣的路由，兩次 resolve 的推桿代號不同".to_owned());
     }
@@ -323,9 +327,10 @@ async fn check_route(session: &Session, catalog: &Catalog) -> Result<Option<Reso
 
 async fn check_watch(session: &mut Session, catalog: &Catalog, missing: &[String]) -> Vec<String> {
     let kinds = rules::kinds(catalog);
+    let absent = rules::absent(catalog);
     let items: Vec<String> = kinds
         .keys()
-        .filter(|id| !missing.contains(id))
+        .filter(|id| !missing.contains(id) && !absent.contains(id.as_str()))
         .cloned()
         .collect();
     let meters: Vec<String> = rules::meters(catalog)

@@ -283,10 +283,6 @@ test.describe('推桿與總推桿', () => {
     const before = (await panel.core()).faders
     await inspector.getByRole('button', { name: '變更來源' }).click()
     await expect(warning).toHaveCount(0)
-    // 只新增來源，原本的還在
-    await inspector.getByRole('button', { name: 'Browser' }).click()
-    await expect(inspector).toContainText('System + Browser')
-    await expect(warning).toHaveCount(0)
     // 少了原本的一個聲道
     await inspector.getByRole('button', { name: '進階：聲道' }).click()
     const left = inspector.getByRole('checkbox', { name: 'System L → L' })
@@ -294,7 +290,10 @@ test.describe('推桿與總推桿', () => {
     await expect(warning).toBeVisible()
     await left.check()
     await expect(warning).toHaveCount(0)
-    await inspector.getByRole('button', { name: 'System' }).click()
+    // 一支推桿只有一個來源，選別的就換掉
+    await inspector.getByRole('button', { name: 'Browser' }).click()
+    await expect(inspector.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(inspector).toContainText('調整「Browser」送到')
     await expect(warning).toBeVisible()
     // 只是提醒，沒有改變任何推桿
     expect((await panel.core()).faders).toEqual(before)
@@ -329,7 +328,7 @@ test.describe('推桿與總推桿', () => {
     await page.evaluate(() => {
       const { request } = window.fakeCore
       // 在同一瞬間加入，畫面還沒更新
-      void request.call(window.fakeCore, 'fader.add', { group: 'phone', routes: [{ source: 'mic', channels: [] }] })
+      void request.call(window.fakeCore, 'fader.add', { group: 'phone', source: 'mic', channels: [] })
       ;[...document.querySelectorAll('aside button')].find((b) => b.textContent!.trim() === '加入')!.dispatchEvent(
         new MouseEvent('click', { bubbles: true }),
       )

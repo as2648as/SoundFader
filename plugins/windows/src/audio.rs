@@ -148,6 +148,8 @@ pub trait Audio {
 
     /// 啟用中的裝置；同時開始接收新裝置的通知。正在重建、暫時讀不到的也要列出。
     fn devices(&mut self) -> Vec<Device>;
+    /// 沒有啟用的裝置的名稱，例如已經拔掉的；Windows 不記得時是 `None`。
+    fn device_name(&self, device: &str) -> Option<String>;
     /// 重新取得這個裝置的所有介面，不改變任何設定。失敗時沿用原本的。
     fn reopen(&mut self, device: &str);
     /// 介面失效或還沒取得時回傳 `None`。

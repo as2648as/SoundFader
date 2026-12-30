@@ -272,11 +272,11 @@ test('按鈕被移除_畫面不再顯示', async () => {
   expect(ids()).not.toContain('meeting')
 })
 
-test('隱藏同一個程式_所有群組都不顯示', async () => {
+test('隱藏一支推桿_同一個程式在其他輸出的仍顯示', async () => {
   connection.core.setWindows(true)
   await panel.chooseMenuItem('w3', 'hide')
   await settle()
-  expect(['w3', 'w7', 'w8'].map(fader)).toEqual([undefined, undefined, undefined])
+  expect(['w3', 'w7', 'w8'].map((id) => fader(id) !== undefined)).toEqual([false, true, true])
 })
 
 test('預設輸出與通訊裝置_標題分別標示，同一個裝置時都顯示，選單可以改選', async () => {

@@ -3,7 +3,7 @@
 - 目的：查 `list` 與 `resolve` 能描述的內容，以及文字、圖示與提醒的寫法。
 - 內容索引：
   - 「清單」：`list` 有哪些陣列，代號怎麼取。
-  - 「群組」「推桿」「路由」：主要內容。
+  - 「群組」「來源」「推桿」「路由」：主要內容。
   - 「選項、開關與指令」：額外功能，包含勾選要顯示的項目與狀態標示。
   - 「文字」「圖示」「提醒」：顯示給使用者的內容。
 
@@ -13,8 +13,9 @@
 
 | 陣列 | 內容 |
 |---|---|
-| `groups`、`faders` | 群組，以及自動列出的推桿 |
-| `sources` | 可以接到群組的來源，不支援路由時不用寫 |
+| `groups` | 群組，通常是輸出裝置 |
+| `sources` | 聲音的來源，例如程式或輸入裝置 |
+| `faders` | 自動列出的推桿：一個來源在一個群組的音量 |
 | `switches`、`options`、`commands` | 和推桿無關的開關、從幾個項目選一個、執行一次的動作 |
 
 - 用不到的陣列可以不寫；陣列的順序就是預設的顯示順序。
@@ -39,36 +40,46 @@
   - 合併的音量表顯示最大聲的聲道；分開時只畫底下的推桿用到的；沒有 `channels` 時，依電平最多的推桿決定畫幾個。
 - `channels`：可以接收來源的聲道，見「路由」。
 - `icon`：切換輸出的清單與總推桿共用；使用者另選圖示時以使用者的為準，都沒有時顯示喇叭。
-- `availability`、`whenAbsent`、`hidden`：和推桿相同。
+- `availability`、`hidden`：和推桿相同。裝置移除後仍有程式指定到它時，可以繼續列出並寫 `absent`。
+
+## 來源
+
+```json
+{ "id": "chrome.exe", "name": "Chrome", "icon": "chrome-1" }
+```
+
+- 名稱與圖示屬於來源，它在每個群組的推桿共用。使用者可以改整個來源的外觀，也可以只改一支推桿。
+- `availability`：和推桿相同。來源不在時，它的推桿都不能操作，不必逐一回報。
+- `channels`、`meters`：可以接到群組的聲道，見「路由」。不支援路由時不用寫。
 
 ## 推桿
 
 ```json
 {
-  "id": "chrome",
+  "id": "chrome@speakers",
   "group": "speakers",
-  "name": "Chrome",
-  "icon": "chrome-1",
+  "source": "chrome.exe",
   "range": { "min": "-inf", "max": 0 },
-  "volumes": ["chrome.volume"],
-  "mutes": ["chrome.mute"],
-  "meters": ["chrome.left", "chrome.right"],
-  "availability": "idle",
-  "whenAbsent": "unlisted",
-  "identity": "chrome.exe"
+  "volumes": ["chrome@speakers.volume"],
+  "mutes": ["chrome@speakers.mute"],
+  "meters": ["chrome@speakers.left", "chrome@speakers.right"],
+  "availability": "idle"
 }
 ```
 
-- `id`：不要包含群組名稱，推桿換群組時才能保留使用者的設定。
+- 同一支推桿的判斷是群組、來源與 `channels` 都相同。程式換到別的群組就是另一支，名稱與圖示不受影響。
+- `id`：只用來回報狀態與指定選項屬於誰，可以包含群組。
 - `range`：`min` 沒寫時是 `"-inf"`。
 - `volumes`、`mutes`：可以有多個，例如左右聲道；推桿會一起移動並保留差距。
   - 沒有 `mutes` 時不顯示靜音按鈕。其他推桿獨奏，或由 SoundFader 計算的總靜音開啟時，改成把音量設為 `range` 的下限。
-  - 每個代號固定代表軟體裡的同一個位置。推桿換到別的位置時要換用另一個代號，獨奏與按鈕才還原得到原本的位置。
-- `availability`：`active` 使用中 (預設)、`idle` 閒置、`absent` 不存在。改變時用 `state` 回報，不必送 `changed`。
-- `whenAbsent`：不存在或從清單消失時，`placeholder` 顯示虛線框 (預設)，`unlisted` 不列出。
+  - 每個代號固定代表軟體裡的同一個位置，獨奏與按鈕才還原得到原本的位置。
+- `availability`：由好到差，推桿取自己、來源與群組中最差的。改變時用 `state` 回報，不必送 `changed`。
+  - `active`：使用中 (預設)。
+  - `idle`：閒置，仍可調整。
+  - `absent`：裝置或來源不在，不知道有沒有接通。顯示虛線框，等它回來。
+  - `unlinked`：裝置都在，但軟體裡沒有這條路由。
+- 從清單消失代表沒有這支推桿，不會顯示；使用者的設定留著，再次出現時恢復。
 - `hidden`：預設隱藏；使用者選過之後以使用者的為準。
-- `identity`：值相同的推桿視為同一項，一起隱藏與重新顯示。
-  - 同一項全部被獨奏或按鈕靜音時，新出現的靜音視為照抄，SoundFader 會改回使用者自己的設定。
 
 ## 路由
 
@@ -98,17 +109,18 @@
 }
 ```
 
-- `scope`：屬於誰，`plugin` (預設)、`group` 或 `fader`；後兩者要加上 `id`，只能是自己的群組或推桿。
+- `scope`：屬於誰，`plugin` (預設)、`group`、`source` 或 `fader`；後三者要加上 `id`，只能是自己清單裡的。
+  - `source` 是這個來源在每個群組的推桿，例如程式的輸出裝置。
   - 屬於群組或推桿的，在它的右鍵選單是一列：左邊是選項名稱，右邊是目前的項目。選了才換成全部項目的清單。
   - 目前的項目不在時 (例如裝置已移除)，仍要列出並說明，使用者才看得出原因。
 - `moves`：改變後推桿會換到另一組；確定移動後送出 `changed`。
-  - 屬於推桿的選項，使用者可以從選單選，也可以拖著推桿的名稱放到別的輸出，兩者都送出同樣的 `set`。要能拖曳，三項都要宣告：
-    - 選項的 `scope` 是那支推桿。
+  - 屬於來源的選項，使用者可以從選單選，也可以拖著推桿的名稱放到別的輸出，兩者都送出同樣的 `set`。要能拖曳，三項都要宣告：
+    - 選項的 `scope` 是推桿的來源。
     - 選項的 `moves` 是 `true`。
     - 代表某個群組的項目寫上 `group`。拖曳時這些群組會標示出來，放在上面就等於選那一項。
   - 不代表特定群組的項目 (例如「跟隨預設」) 不寫 `group`，只能從選單選。
   - 等 `state` 回報這個選項的期間，推桿顯示等待中，最多 3 秒。沒有換成時回報原本的值，並附上 `reason` 說明，推桿留在原位。
-  - 按鈕或場景同時指定推桿的音量時，SoundFader 在推桿換到另一組後補送一次。推桿的 `id` 要維持不變，音量項目換用新位置的代號。
+  - 按鈕或場景同時指定推桿的音量時，SoundFader 在推桿換到另一組後補送一次。音量項目用新位置的代號。
 - `inTitle`：直接顯示在群組標題，按下就開啟這個選項的清單。
   - 項目的 `shortName`：標題空間小，名稱很長時提供短的；選單與提示仍用 `name`。
   - 項目的 `off`：代表關閉，最多一項；選到它時標題顯示選項的名稱。
@@ -166,14 +178,14 @@
 
 - 清單只寫代號。SoundFader 需要時才用 `icon` 取得內容，並依代號保存；圖示更新時換一個代號。
 - 接受 PNG 與 SVG，最大 256 KB；一律當成圖片顯示，SVG 裡的程式碼不會執行。
-- 群組、推桿與選項都用同一種方式。
+- 群組、來源與選項都用同一種方式。
 
 ## 提醒
 
 ```json
 {
   "id": "limited", "level": "warning", "title": { "key": "notice.title" },
-  "items": [{ "title": { "key": "fader.music" }, "body": { "key": "notice.limited", "args": { "max": 0 } }, "target": { "type": "fader", "id": "music" } }],
+  "items": [{ "title": { "key": "source.music" }, "body": { "key": "notice.limited", "args": { "max": 0 } }, "target": { "type": "source", "id": "music" } }],
   "buttons": [{ "label": { "key": "command.unlimit" }, "action": { "type": "command", "id": "unlimit" }, "primary": true }]
 }
 ```

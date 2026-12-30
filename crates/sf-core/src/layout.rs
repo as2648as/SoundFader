@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use sf_protocol::{ChannelPair, Db, Fader, Group, Label, Master, Source};
+use sf_protocol::{ChannelPair, Db, Fader, Group, Master, Source};
 
 use crate::Key;
 use crate::pad::Pad;
@@ -19,11 +19,11 @@ pub struct Layout {
     pub groups: BTreeMap<Id, GroupLayout>,
     pub group_order: Vec<Id>,
     pub faders: BTreeMap<Id, FaderLayout>,
+    /// 使用者對來源的設定，每個群組裡的推桿共用
+    pub sources: BTreeMap<Key, SourceLayout>,
     pub pads: BTreeMap<Id, Pad>,
     pub scenes: BTreeMap<Id, Scene>,
     pub scene_order: Vec<Id>,
-    /// 視為同一項的推桿，使用者選過的顯示或隱藏；之後才出現的也適用
-    pub hidden: BTreeMap<Key, bool>,
     /// 每個選項隱藏的項目；插件回報不能用，或使用者選的。
     /// 有 `displaySet` 的選項不使用：0.1.0 存在這裡的紀錄會在讀到清單時清掉
     pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
@@ -62,7 +62,7 @@ pub struct ItemDisplay {
     pub hidden: BTreeSet<String>,
 }
 
-/// 使用者自訂的外觀；沒有設定時用插件提供的或預設值。
+/// 使用者自訂的外觀，每一項依序看推桿、來源與插件提供的。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
@@ -73,6 +73,19 @@ pub struct Look {
     /// 單獨指定的推桿樣式；沒有時跟著全部推桿。不認得的可能來自別的版本，原樣保留
     #[serde(skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+}
+
+impl Look {
+    /// 推桿沒有自己設定的部分，用來源的。
+    pub fn or(&self, source: &Self) -> Self {
+        Self {
+            name: self.name.clone().or_else(|| source.name.clone()),
+            color: self.color.clone().or_else(|| source.color.clone()),
+            icon: self.icon.clone().or_else(|| source.icon.clone()),
+            title: self.title.or(source.title),
+            style: self.style.clone().or_else(|| source.style.clone()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,7 +101,8 @@ pub enum Title {
 pub struct GroupLayout {
     pub plugin: String,
     pub name: Option<String>,
-    pub hidden: Option<bool>,
+    /// 使用者選的顯示或隱藏；沒選過時用插件的預設
+    pub shown: Option<bool>,
     /// 總覽只顯示名稱與總推桿；舊的存檔沒有
     #[serde(default)]
     pub folded: bool,
@@ -103,6 +117,8 @@ pub struct GroupLayout {
     pub level: Level,
     /// 插件最後一次的描述
     pub last: Group,
+    /// 插件最後一次有沒有列出；沒有就不顯示，設定留著
+    pub listed: bool,
 }
 
 impl GroupLayout {
@@ -111,97 +127,72 @@ impl GroupLayout {
     }
 }
 
+/// 一個來源的一組聲道在一個群組的音量。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FaderLayout {
     pub plugin: String,
     pub group: Id,
-    pub origin: Origin,
+    /// 插件自己的來源代號
+    pub source: String,
+    /// 空的代表整個來源；使用者接的一定有
+    pub channels: Vec<ChannelPair>,
     pub look: Look,
-    /// 沒有自訂顏色時使用；同一個來源在每個群組都相同
-    pub tint: String,
-    pub hidden: Option<bool>,
+    /// 使用者選的顯示或隱藏；沒選過時用插件的預設
+    pub shown: Option<bool>,
     /// 鎖定在第幾格
     pub slot: Option<usize>,
     /// 外部連線新建立的路由，只能在本機視窗解除靜音
     pub guarded: bool,
     pub level: Level,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum Origin {
-    /// 插件自動列出，只能隱藏
-    Listed { fader: Box<Fader> },
-    /// 使用者選「來源 → 群組」新增，可以刪除
-    Routes { routes: Vec<Route> },
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Route {
-    pub source: String,
-    #[serde(default)]
-    pub channels: Vec<ChannelPair>,
-    /// 來源的名稱
-    pub name: Label,
-    /// 用到來源的第幾個聲道，從 1 開始；沒有指定聲道時是空的。來源不在清單時仍要能顯示名稱，所以存下來
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub numbers: Vec<usize>,
     /// 插件最後一次的描述；還沒取得時是空的
-    pub fader: Option<Fader>,
+    pub last: Fader,
+    /// 插件最後一次有沒有列出；沒有就不顯示，設定留著。使用者接的一直都有
+    pub listed: bool,
 }
 
-impl Route {
-    pub(crate) fn number_channels(&mut self, source: &Source) {
-        let ids = source.channels.iter().map(|channel| &channel.id);
-        self.numbers = (1..)
-            .zip(ids)
-            .filter(|(_, id)| self.channels.iter().any(|pair| pair.from == **id))
-            .map(|(number, _)| number)
-            .collect();
-    }
-}
-
-impl Origin {
-    /// 目前綁定的插件推桿。
-    pub fn parts(&self) -> impl Iterator<Item = &Fader> {
-        let (listed, routes) = match self {
-            Self::Listed { fader } => (Some(&**fader), [].as_slice()),
-            Self::Routes { routes } => (None, routes.as_slice()),
-        };
-        listed
-            .into_iter()
-            .chain(routes.iter().filter_map(|route| route.fader.as_ref()))
-    }
-
-    pub(crate) fn parts_mut(&mut self) -> impl Iterator<Item = &mut Fader> {
-        let (listed, routes) = match self {
-            Self::Listed { fader } => (Some(&mut **fader), [].as_mut_slice()),
-            Self::Routes { routes } => (None, routes.as_mut_slice()),
-        };
-        listed
-            .into_iter()
-            .chain(routes.iter_mut().filter_map(|route| route.fader.as_mut()))
-    }
+/// 使用者對一個來源的設定。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SourceLayout {
+    pub look: Look,
+    /// 沒有自訂顏色時使用；有推桿之後才會選
+    pub tint: String,
+    /// 插件最後一次的描述，離線時仍要能顯示名稱
+    pub last: Source,
 }
 
 impl FaderLayout {
-    pub fn identity(&self) -> Option<Key> {
-        match &self.origin {
-            Origin::Listed { fader } => fader
-                .identity
-                .as_ref()
-                .map(|identity| Key::new(&self.plugin, identity)),
-            Origin::Routes { .. } => None,
-        }
+    pub fn source_key(&self) -> Key {
+        Key::new(&self.plugin, &self.source)
     }
 
-    pub fn routes(&self) -> &[Route] {
-        match &self.origin {
-            Origin::Listed { .. } => &[],
-            Origin::Routes { routes } => routes,
-        }
+    /// 使用者選「來源 → 群組」接的，可以刪除與變更來源。
+    pub fn is_routed(&self) -> bool {
+        !self.channels.is_empty()
     }
+
+    /// 是不是同一支推桿；聲道不看順序。
+    pub(crate) fn is(
+        &self,
+        plugin: &str,
+        group: &str,
+        source: &str,
+        channels: &[ChannelPair],
+    ) -> bool {
+        self.plugin == plugin
+            && self.group == group
+            && self.source == source
+            && same_channels(&self.channels, channels)
+    }
+
+    /// 是不是控制同樣的東西。
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.is(&other.plugin, &other.group, &other.source, &other.channels)
+    }
+}
+
+fn same_channels(a: &[ChannelPair], b: &[ChannelPair]) -> bool {
+    a.len() == b.len() && a.iter().all(|pair| b.contains(pair))
 }
 
 /// 使用者設定的基本值，不含總推桿、獨奏與按鈕的效果。

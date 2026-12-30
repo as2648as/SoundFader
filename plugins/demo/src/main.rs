@@ -100,10 +100,10 @@ impl Demo {
         }
 
         let max = state.software.max_volume().0;
-        let item = |fader: &str| NoticeItem {
-            title: Text::new(format!("fader.{fader}")),
+        let item = |source: &str| NoticeItem {
+            title: Text::new(format!("source.{source}")),
             body: Some(Text::new("notice.limited.item").arg("max", max)),
-            target: Some(Scope::Fader { id: fader.into() }),
+            target: Some(Scope::Source { id: source.into() }),
         };
         self.notifier.send(&Notice {
             id: LIMITED.into(),
@@ -208,7 +208,7 @@ impl Plugin for Demo {
         if (route.source.as_str(), route.group.as_str()) != ("guitar", "stream") {
             return Err(RpcError::invalid_params("unknown source or group"));
         }
-        let (fader, missing) = self.shared.lock().software.guitar_route();
+        let (fader, missing) = self.shared.lock().software.guitar_route(route.channels);
         Ok(Resolved { fader, missing })
     }
 

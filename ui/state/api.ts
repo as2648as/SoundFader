@@ -224,11 +224,11 @@ export interface Command {
   enabled: boolean
 }
 
-export type Target =
-  | { type: 'faders'; ids: string[] }
-  | { type: 'source'; id: string }
-  | { type: 'identity'; id: string }
-  | { type: 'masters' }
+/** 指定的推桿，或同一類的所有推桿：同一個來源 (`<插件>/<來源>`) 或 MASTERS。 */
+export type Target = { faders: string[] } | { kind: string }
+
+/** 所有總推桿。 */
+export const MASTERS = 'soundfader/master'
 
 export type Action =
   | { type: 'mute'; target: Target; value: 'on' | 'off' | 'toggle' }
@@ -462,7 +462,9 @@ export interface FaderChange {
   style?: string | null
   hidden?: boolean
   locked?: boolean
-  routes?: Route[]
+  /** 只有使用者接的推桿可以換。 */
+  source?: string
+  channels?: Route['channels']
 }
 
 /** 目前畫面用到的操作與結果。 */
@@ -484,7 +486,7 @@ export interface Methods {
     params: { routes: { group: string; source: string; channels?: Route['channels'] }[] },
     result: { results: { exists: boolean | null; usedBy: string | null }[] },
   ]
-  'fader.add': [params: { group: string; routes: Route[]; name?: string }, result: ById]
+  'fader.add': [params: { group: string; name?: string } & Route, result: ById]
   'fader.update': [params: ById & FaderChange, result: Nothing]
   'fader.remove': [params: ById, result: { undo: string }]
   /** 只要列出畫面上的推桿，沒列出的留在原位。 */

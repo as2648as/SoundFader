@@ -114,7 +114,7 @@ test('從選單選的按鈕_按下不送出，指定選項才執行', async () =
 })
 
 test('執行動作_格式和按鈕相同，送到核心；編輯版面時與格式不正確時不送出', async () => {
-  const action: Action = { type: 'mute', target: { type: 'faders', ids: ['f1'] }, value: 'toggle' }
+  const action: Action = { type: 'mute', target: { faders: ['f1'] }, value: 'toggle' }
   host.run(action)
   const circle: Record<string, unknown> = {}
   circle.self = circle

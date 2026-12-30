@@ -29,10 +29,15 @@ const declare = (page: Page, change: object = {}) =>
     })
   }, change)
 
-const title = (page: Page, id = 'f1') => page.locator(`[data-channel=${id}] [data-title]`)
+const title = (page: Page, id = 'f1') => page.locator(`[data-channel="${id}"] [data-title]`)
 const output = (page: Page, id: string) => page.locator(`[role=tab][data-output=${id}]`)
 const ghost = (page: Page) => page.locator('[data-moved]')
-const groupOf = (page: Page, id = 'f1') => page.evaluate((fader) => window.panel.snapshot.faders[fader]?.group, id)
+/** 每個輸出是不同的推桿，換過去後代號是 `<原本的>@<輸出>`。 */
+const groupOf = (page: Page, id = 'f1') =>
+  page.evaluate((fader) => {
+    const all = Object.values(window.panel.snapshot.faders)
+    return all.find((one) => one.listed && one.id.split('@')[0] === fader)?.group
+  }, id)
 
 const middle = async (target: Locator) => {
   const { x, y, width, height } = (await target.boundingBox())!
@@ -86,10 +91,10 @@ test('拖到別的輸出放下_和從選單選擇送出相同的要求，等待�
   expect(await groupOf(page)).toBe('dac')
   await expect.poll(() => groupOf(page)).toBe('win')
   await output(page, 'win').click()
-  await expect(panel.channel('f1')).toBeVisible()
+  await expect(panel.channel('f1@win')).toBeVisible()
 
   // 從選單換回去
-  await title(page).click()
+  await title(page, 'f1@win').click()
   await page.getByRole('menuitem', { name: 'Goes through' }).click()
   await page.getByRole('menuitemradio', { name: 'One' }).click()
   expect(await changes(sent)).toEqual([SET('two'), SET('one')])

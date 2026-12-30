@@ -74,7 +74,7 @@ fn allow(app: &mut App, level: &str) {
 fn hold_pad(fader: &str) -> Json {
     json!({
         "x": 0, "y": 0, "w": 1, "h": 1, "mode": "hold",
-        "actions": [{ "type": "mute", "target": { "type": "faders", "ids": [fader] }, "value": "on" }],
+        "actions": [{ "type": "mute", "target": { "faders": [fader] }, "value": "on" }],
     })
 }
 

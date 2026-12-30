@@ -245,9 +245,9 @@ export class Editor {
     return id in this.host.data().groups ? this.updateGroup(id, { hidden }) : this.updateFader(id, { hidden })
   }
 
-  async addFader(group: string, routes: Route[], name: string) {
+  async addFader(group: string, route: Route, name: string) {
     const added = await this.run(
-      this.host.request('fader.add', { group, routes, ...(name.trim() && { name: name.trim() }) }),
+      this.host.request('fader.add', { group, ...route, ...(name.trim() && { name: name.trim() }) }),
     )
     if (added) this.openChannel(added.id)
   }

@@ -36,8 +36,8 @@ struct Subscription {
     sources: Vec<Key>,
     format: MeterFormat,
     table: MeterTable,
-    /// 每一欄用到的電平；一支推桿有多個來源時取最大值
-    slots: Vec<Vec<usize>>,
+    /// 每一欄用到的電平
+    slots: Vec<usize>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -101,32 +101,28 @@ impl Meters {
         for (connection, subscription) in &mut self.subscriptions {
             let mut columns = Vec::new();
             let mut slots = Vec::new();
-            let mut add = |id: &str, plugin: &str, channels: Vec<Vec<&str>>| {
-                for (channel, meters) in channels.into_iter().enumerate() {
+            let mut add = |id: &str, plugin: &str, meters: &[String]| {
+                for (channel, meter) in meters.iter().enumerate() {
                     columns.push(Column {
                         id: id.to_owned(),
                         channel,
                     });
-                    let mut column = Vec::with_capacity(meters.len());
-                    for meter in meters {
-                        watched.insert(Key::new(plugin, meter));
-                        let known = self.slots.get(plugin).and_then(|slots| slots.get(meter));
-                        let slot = known.copied().unwrap_or_else(|| {
-                            let level = old_slots
-                                .get(plugin)
-                                .and_then(|slots| slots.get(meter))
-                                .map_or(f32::NEG_INFINITY, |slot| old_levels[*slot]);
-                            self.levels.push(level);
-                            let slot = self.levels.len() - 1;
-                            self.slots
-                                .entry(plugin.to_owned())
-                                .or_default()
-                                .insert(meter.to_owned(), slot);
-                            slot
-                        });
-                        column.push(slot);
-                    }
-                    slots.push(column);
+                    watched.insert(Key::new(plugin, meter));
+                    let known = self.slots.get(plugin).and_then(|slots| slots.get(meter));
+                    let slot = known.copied().unwrap_or_else(|| {
+                        let level = old_slots
+                            .get(plugin)
+                            .and_then(|slots| slots.get(meter))
+                            .map_or(f32::NEG_INFINITY, |slot| old_levels[*slot]);
+                        self.levels.push(level);
+                        let slot = self.levels.len() - 1;
+                        self.slots
+                            .entry(plugin.to_owned())
+                            .or_default()
+                            .insert(meter.clone(), slot);
+                        slot
+                    });
+                    slots.push(slot);
                 }
             };
             let layout = core.layout();
@@ -145,12 +141,7 @@ impl Meters {
                     .catalog(&key.plugin)
                     .and_then(|catalog| catalog.sources.iter().find(|source| source.id == key.id));
                 if let Some(source) = source {
-                    let channels = source
-                        .meters
-                        .iter()
-                        .map(|meter| vec![meter.as_str()])
-                        .collect();
-                    add(&key.to_string(), &key.plugin, channels);
+                    add(&key.to_string(), &key.plugin, &source.meters);
                 }
             }
             subscription.slots = slots;
@@ -189,12 +180,7 @@ impl Meters {
     }
 
     fn columns(&self, subscription: &Subscription) -> impl Iterator<Item = f32> {
-        subscription.slots.iter().map(|slots| {
-            slots
-                .iter()
-                .map(|slot| self.levels[*slot])
-                .fold(f32::NEG_INFINITY, f32::max)
-        })
+        subscription.slots.iter().map(|slot| self.levels[*slot])
     }
 
     /// 4 bytes 版本，後面每個聲道一個 f32，全部 little-endian。`frame` 會先清空，可以重複使用。

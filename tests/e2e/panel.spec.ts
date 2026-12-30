@@ -336,7 +336,8 @@ test.describe('右鍵選單', () => {
     await page.getByRole('menuitem', { name: '輸出到' }).click()
     await page.getByRole('menuitemradio', { name: '耳機' }).click()
     await page.getByRole('tab', { name: '耳機' }).click()
-    await expect(panel.channel('w1')).toBeVisible()
+    // 每個輸出是不同的推桿
+    await expect(panel.channel('w1@ws2')).toBeVisible()
   })
 })
 

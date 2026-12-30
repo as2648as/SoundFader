@@ -38,12 +38,12 @@
 
 ## 最小範例
 
-一個群組、一支推桿：
+一個群組、一個來源，以及來源在群組裡的推桿：
 
 ```rust,no_run
 use sf_protocol::plugin::{Notifier, Plugin, serve};
 use sf_protocol::{
-    Catalog, Connection, Db, Fader, Group, Set, State, StateItem, Status, Text, Value, Watch,
+    Catalog, Connection, Db, Fader, Group, Set, Source, State, StateItem, Status, Text, Value, Watch,
 };
 
 struct MyPlugin {
@@ -81,9 +81,14 @@ impl Plugin for MyPlugin {
             faders: vec![Fader {
                 id: "master".into(),
                 group: "main".into(),
-                name: "Volume".into(),
+                source: "sound".into(),
                 volumes: vec!["volume".into()],
                 ..Fader::default()
+            }],
+            sources: vec![Source {
+                id: "sound".into(),
+                name: "Volume".into(),
+                ..Source::default()
             }],
             ..Catalog::default()
         }

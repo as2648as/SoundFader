@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{Core, FaderLayout, Id, Key, Lamp, Origin, Pad, Phase, Title};
+use sf_core::{Core, FaderLayout, Id, Key, Lamp, Layout, Pad, Phase, SourceLayout, Title};
 use sf_protocol::{
     Ability, Availability, Catalog, ChannelPair, Db, ItemMark, Label, Range, SettingValues, Text,
     Value,
@@ -533,7 +533,9 @@ impl Snapshot {
                         .scope_strips(plugin, &option.scope)
                         .into_iter()
                         .filter(|id| {
-                            snapshot.faders.contains_key(id) || snapshot.groups.contains_key(id)
+                            let is_shown = snapshot.faders.contains_key(id)
+                                || snapshot.groups.contains_key(id);
+                            is_shown && core.listed(id)
                         })
                         .collect(),
                     in_title: option.in_title,
@@ -582,7 +584,7 @@ impl Snapshot {
             }
             snapshot
                 .sources
-                .extend(catalog.sources.iter().map(|source| SourceView {
+                .extend(routable(catalog).map(|source| SourceView {
                     id: Key::new(plugin, &source.id).to_string(),
                     plugin: plugin.to_owned(),
                     name: Say::label(plugin, &source.name),
@@ -676,6 +678,12 @@ fn mark_view(plugin: &str, catalog: &Catalog, mark: &ItemMark) -> ItemMarkView {
     }
 }
 
+/// 使用者可以接到群組的來源；其他的由插件決定出現在哪裡。
+fn routable(catalog: &Catalog) -> impl Iterator<Item = &sf_protocol::Source> {
+    let sources = catalog.sources.iter();
+    sources.filter(|source| !source.channels.is_empty())
+}
+
 fn channels(plugin: &str, channels: &[sf_protocol::Channel]) -> Vec<ChannelView> {
     channels
         .iter()
@@ -699,21 +707,25 @@ fn plugin_icon(plugin: &str, icon: Option<&String>) -> Option<IconView> {
     })
 }
 
-/// 沒有自訂名稱時使用，每個來源一個。
-pub(crate) fn default_names(fader: &FaderLayout) -> Vec<Say> {
-    let say = |label: &Label| Say::label(&fader.plugin, label);
-    match &fader.origin {
-        Origin::Listed { fader } => vec![say(&fader.name)],
-        Origin::Routes { routes } => routes
-            .iter()
-            .map(|route| match channel_suffix(&route.numbers) {
-                Some(channels) => Say::key("name.channels")
-                    .with("source", say(&route.name))
-                    .with("channels", channels),
-                None => say(&route.name),
-            })
-            .collect(),
+/// 沒有自訂名稱時使用。
+pub(crate) fn default_name(layout: &Layout, fader: &FaderLayout) -> Say {
+    let Some(source) = layout.sources.get(&fader.source_key()) else {
+        return fader.source.clone().into();
+    };
+    let name = Say::label(&fader.plugin, &source.last.name);
+    match channel_suffix(&channel_numbers(source, fader)) {
+        Some(channels) => Say::key("name.channels")
+            .with("source", name)
+            .with("channels", channels),
+        None => name,
     }
+}
+
+/// 用到來源的第幾個聲道，由 1 開始。
+fn channel_numbers(source: &SourceLayout, fader: &FaderLayout) -> Vec<usize> {
+    let channels = source.last.channels.iter().enumerate();
+    let used = channels.filter(|(_, it)| fader.channels.iter().any(|pair| pair.from == it.id));
+    used.map(|(at, _)| at + 1).collect()
 }
 
 /// 只用第 1、2 聲道時不必標示。例如 `3+4`，連續三個以上寫成 `1–8`。
@@ -751,7 +763,8 @@ fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
         solo: state.solo,
         silent: state.silent,
         enabled: state.ready,
-        availability: state.availability,
+        // 畫面還分不出沒有接通與裝置不在，兩者都顯示虛線框
+        availability: state.availability.min(Availability::Absent),
         hidden: state.hidden,
         listed: state.listed,
         slot: None,
@@ -768,29 +781,30 @@ fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
 }
 
 fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
-    let offered = match &fader.origin {
-        Origin::Listed { fader } => fader.icon.as_ref(),
-        Origin::Routes { .. } => None,
-    };
+    let layout = from.core.layout();
+    let source_key = fader.source_key();
+    let source = layout.sources.get(&source_key);
+    let look = source.map_or_else(|| fader.look.clone(), |source| fader.look.or(&source.look));
+    let offered = source.and_then(|source| source.last.icon.as_ref());
+    let tint = source.map(|source| source.tint.clone());
     FaderView {
-        name: fader.look.name.clone(),
-        default_names: default_names(fader),
-        color: fader.look.color.as_ref().unwrap_or(&fader.tint).clone(),
-        icon: builtin_icon(fader.look.icon.as_ref())
-            .or_else(|| plugin_icon(&fader.plugin, offered)),
-        title: fader.look.title,
-        style: fader.look.style.clone(),
+        name: look.name,
+        default_names: vec![default_name(layout, fader)],
+        color: look.color.or(tint).unwrap_or_default(),
+        icon: builtin_icon(look.icon.as_ref()).or_else(|| plugin_icon(&fader.plugin, offered)),
+        title: look.title,
+        style: look.style,
         slot: fader.slot,
-        identity: fader.identity().map(|key| key.to_string()),
-        removable: matches!(fader.origin, Origin::Routes { .. }),
-        routes: fader
-            .routes()
-            .iter()
-            .map(|route| RouteView {
-                source: Key::new(&fader.plugin, &route.source).to_string(),
-                channels: route.channels.clone(),
-            })
-            .collect(),
+        identity: (!fader.is_routed()).then(|| source_key.to_string()),
+        removable: fader.is_routed(),
+        routes: if fader.is_routed() {
+            vec![RouteView {
+                source: source_key.to_string(),
+                channels: fader.channels.clone(),
+            }]
+        } else {
+            Vec::new()
+        },
         guarded: fader.guarded,
         ..strip_view(from, id, &fader.group, &fader.plugin)
     }

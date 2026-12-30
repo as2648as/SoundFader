@@ -1,8 +1,8 @@
 <script lang="ts">
   import { t } from '../../i18n/index.svelte.ts'
-  import type { Fader, Group, Target } from '../../state/api.ts'
+  import { MASTERS, type Fader, type Group, type Target } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
-  import { canControl, parseTarget, targetKey } from '../../state/pad-rules.ts'
+  import { canControl, kindOf, parseTarget, targetKey } from '../../state/pad-rules.ts'
 
   interface Props {
     editor: Editor
@@ -21,8 +21,8 @@
   /** 選了「多支推桿」但還只勾一支。 */
   let choosing = $state(false)
 
-  const ids = $derived(target.type === 'faders' ? target.ids : [])
-  const several = $derived(ids.length > 1 || (choosing && target.type === 'faders'))
+  const ids = $derived('faders' in target ? target.faders : [])
+  const several = $derived(ids.length > 1 || (choosing && 'faders' in target))
   const key = $derived(several ? SEVERAL : targetKey(target))
 
   const isShown = (fader: Fader | undefined): fader is Fader =>
@@ -43,19 +43,20 @@
       .filter(({ faders }) => faders.length > 0)
   })
 
-  /** 來源與同一個程式，一次控制所有輸出上的推桿。 */
-  const shared = $derived.by(() => {
-    const faders = Object.values(host.data().faders).filter((fader) => canControl(fader, type))
-    const sources = host
-      .data()
-      .sources.filter(({ id }) => faders.some(({ routes }) => routes.some((route) => route.source === id)))
-      .map(({ id, name }) => ({ key: `source:${id}`, name: host.say(name) }))
-    const identities = new Map<string, string>()
-    for (const fader of faders) {
-      if (fader.identity !== null) identities.set(fader.identity, host.channelName({ ...fader, name: null }))
+  /** 每一種來源，一次控制它在所有輸出上的推桿。 */
+  const kinds = $derived.by(() => {
+    const { faders, sources } = host.data()
+    const found = new Map<string, string>()
+    // 可以接到輸出的來源，名稱不帶聲道
+    const names = new Map(sources.map(({ id, name }) => [id, host.say(name)]))
+    for (const fader of Object.values(faders)) {
+      const kind = canControl(fader, type) ? kindOf(fader) : null
+      if (kind !== null) found.set(kind, names.get(kind) ?? host.channelName({ ...fader, name: null }))
     }
-    return [...sources, ...[...identities].map(([id, name]) => ({ key: `identity:${id}`, name }))]
+    return [...found].map(([id, name]) => ({ key: `kind:${id}`, name }))
   })
+  /** 目前選的在清單裡；來源可能暫時沒有任何推桿。 */
+  const isListed = $derived(several || key === `kind:${MASTERS}` || ids.length === 1 || kinds.some((kind) => kind.key === key))
 
   const nameOf = (fader: Fader, group: Group) =>
     t('name.fader', { fader: host.channelName(fader), group: host.groupName(group) })
@@ -63,7 +64,7 @@
   function choose(next: string) {
     choosing = next === SEVERAL
     if (choosing) {
-      if (target.type !== 'faders') onchange({ type: 'faders', ids: [groups[0].faders[0].id] })
+      if (!('faders' in target)) onchange({ faders: [groups[0].faders[0].id] })
       return
     }
     const parsed = parseTarget(next)
@@ -72,16 +73,16 @@
 
   function toggle(id: string) {
     const next = ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]
-    if (next.length > 0) onchange({ type: 'faders', ids: next })
+    if (next.length > 0) onchange({ faders: next })
   }
 </script>
 
 <select class={{ broken }} aria-label={label} value={key} onchange={(event) => choose(event.currentTarget.value)}>
   {#if key === ''}<option value="" disabled>{t('pickTarget')}</option>
-  {:else if broken && !several}<option value={key}>{t('target.missing')}</option>{/if}
+  {:else if (broken || !isListed) && !several}<option value={key}>{t('target.missing')}</option>{/if}
   <optgroup label={t('targetGroups')}>
-    {#each shared as { key: id, name } (id)}<option value={id}>{t('target.source', { source: name })}</option>{/each}
-    <option value="masters">{t('target.masters')}</option>
+    {#each kinds as { key: id, name } (id)}<option value={id}>{t('target.source', { source: name })}</option>{/each}
+    <option value="kind:{MASTERS}">{t('target.masters')}</option>
     <option value={SEVERAL}>{t('targetSeveral')}</option>
   </optgroup>
   {#each groups as { group, faders } (group.id)}

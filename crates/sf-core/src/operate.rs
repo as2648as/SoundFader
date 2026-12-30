@@ -1,10 +1,13 @@
 //! 控制操作：推桿、靜音、獨奏、按鈕、場景、選項與指令。
 
-use sf_protocol::{Availability, Choice, Db, Scope, Value};
+use std::collections::BTreeSet;
 
-use crate::core::{Arm, Core, Effect, Engaged, Event, Kept};
-use crate::level::{add, from_user};
-use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, check_step};
+use sf_protocol::{Choice, Db, Scope, Value};
+
+use crate::compute::{affects, aims, props_of};
+use crate::core::{Arm, Core, Effect, Engaged, Event, Kept, is_live};
+use crate::level::{FULL, add, from_user};
+use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, Subject, Target, check_step};
 use crate::plugin::Cause;
 use crate::receipt::Obstacle;
 use crate::{Change, Error, Key};
@@ -186,11 +189,11 @@ impl Core {
         if !self.layout.scenes.contains_key(id) {
             return Err(Error::NotFound(id.to_owned()));
         }
-        let hits = self.hits(&[Action::Scene {
+        let actions = [Action::Scene {
             scene: id.to_owned(),
-        }]);
-        self.guard(by, &hits)?;
-        self.apply_all(by, hits);
+        }];
+        self.guard(by, &self.hits(&actions))?;
+        self.apply_all(by, &actions);
         Ok(())
     }
 
@@ -311,18 +314,21 @@ impl Core {
         let mut solo = std::mem::take(&mut self.solo);
         solo.retain(|id| !ours(self.plugin_of(id)));
         self.solo = solo;
-        let mut engaged = std::mem::take(&mut self.engaged);
-        for entry in engaged.iter_mut().filter(|entry| entry.temporary) {
-            entry.changes.retain(|change| {
-                let key = Key::parse(&change.prop.id);
-                !ours(match change.prop.kind {
+        let owned: BTreeSet<String> = self
+            .engaged
+            .iter()
+            .flat_map(|engaged| &engaged.changes)
+            .flat_map(|change| props_of(&self.layout, change))
+            .filter(|prop| {
+                let key = Key::parse(&prop.id);
+                ours(match prop.kind {
                     PropKind::Value => key.as_ref().map(|key| key.plugin.as_str()),
-                    _ => self.plugin_of(&change.prop.id),
+                    _ => self.plugin_of(&prop.id),
                 })
-            });
-        }
-        engaged.retain(|entry| !entry.changes.is_empty());
-        self.engaged = engaged;
+            })
+            .map(|prop| prop.id)
+            .collect();
+        self.drop_temporary(|prop| owned.contains(&prop.id));
     }
 
     fn find_strip(&self, id: &str) -> Result<(), Error> {
@@ -511,7 +517,8 @@ impl Core {
     }
 
     /// 套用所有能操作的項目，其他人正在拖曳的除外。
-    fn apply_all(&mut self, by: By, mut hits: Vec<Hit>) {
+    fn apply_all(&mut self, by: By, actions: &[Action]) {
+        let mut hits = self.hits(actions);
         hits.retain(|hit| {
             let is_free = !self.held_by_other(&hit.prop, by);
             if !is_free {
@@ -519,7 +526,7 @@ impl Core {
             }
             is_free
         });
-        let kept = self.levels_to_keep(&hits);
+        let kept = self.levels_to_keep(actions, &hits);
         for hit in hits {
             if self.ready_prop(&hit.prop) {
                 self.apply(&hit.prop, &hit.shift);
@@ -533,46 +540,68 @@ impl Core {
     /// 程式或裝置本來就不在。軟體離線時不算，因為還不知道在不在。
     fn is_gone(&self, prop: &Prop) -> bool {
         let plugin = self.plugin_of(&prop.id).and_then(|id| self.plugins.get(id));
-        plugin.is_some_and(|plugin| plugin.listed)
-            && self.availability(&prop.id) == Availability::Absent
+        plugin.is_some_and(|plugin| plugin.listed) && !self.availability(&prop.id).is_present()
     }
 
-    /// 選項會移動推桿時，記住一起指定的音量與靜音。
-    fn levels_to_keep(&self, hits: &[Hit]) -> Vec<Kept> {
-        let changing: Vec<(Key, &Choice)> = hits
+    /// 選項會移動推桿時，記住一起指定、但還沒有推桿可以設定的音量與靜音。
+    fn levels_to_keep(&self, actions: &[Action], hits: &[Hit]) -> Vec<Kept> {
+        let moving = hits
             .iter()
-            .filter(|hit| !self.matches(&hit.prop, &hit.shift))
+            .filter(|hit| hit.prop.kind == PropKind::Value && !self.matches(&hit.prop, &hit.shift));
+        let moving: Vec<(Key, &Choice)> = moving
             .filter_map(|hit| self.moving_option(&hit.prop))
             .collect();
-        hits.iter()
-            .filter(|hit| matches!(hit.shift, Shift::Level(_) | Shift::Mute(_)))
-            .filter(|hit| self.ready_prop(&hit.prop))
-            .filter_map(|hit| {
-                let fader = self.layout.faders.get(&hit.prop.id)?;
-                let reaches = |(key, option): &&(Key, &Choice)| {
-                    key.plugin == fader.plugin
-                        && match &option.scope {
-                            Scope::Plugin => true,
-                            Scope::Group { id } => {
-                                self.group_id(&key.plugin, id).as_ref() == Some(&fader.group)
-                            }
-                            Scope::Fader { .. } => self
-                                .scope_strips(&key.plugin, &option.scope)
-                                .contains(&hit.prop.id),
-                        }
-                };
-                // 推桿自己的選項優先，例如指定了輸出裝置的程式不跟著預設裝置移動
-                let is_own =
-                    |(_, option): &&(Key, &Choice)| matches!(option.scope, Scope::Fader { .. });
-                let (option, _) = changing.iter().filter(reaches).max_by_key(is_own)?;
-                Some(Kept {
-                    prop: hit.prop.clone(),
-                    shift: hit.shift.clone(),
+        if moving.is_empty() {
+            return Vec::new();
+        }
+        let mut kept = Vec::new();
+        for mut change in self.stack(actions) {
+            if !matches!(change.shift, Shift::Level(_) | Shift::Mute(_)) {
+                continue;
+            }
+            // 來源自己的選項優先，例如指定了輸出裝置的程式不跟著預設裝置移動
+            let is_own = |(_, option): &&(Key, &Choice)| option.scope != Scope::Plugin;
+            let reaching = moving
+                .iter()
+                .filter(|(key, option)| self.reaches(key, option, &change.target));
+            let Some((option, _)) = reaching.max_by_key(is_own) else {
+                continue;
+            };
+            // 已經有的推桿現在就設定了，只等之後才出現的
+            let ready = props_of(&self.layout, &change).into_iter();
+            let ready = ready.filter(|prop| self.ready_prop(prop));
+            change.detached = ready.map(|prop| prop.id).collect();
+            let is_done =
+                matches!(&change.target, Subject::Fader(id) if change.detached.contains(id));
+            if !is_done {
+                kept.push(Kept {
+                    change,
                     option: option.clone(),
-                    moved: false,
-                })
-            })
-            .collect()
+                });
+            }
+        }
+        kept
+    }
+
+    /// 這個選項會不會移動對象。
+    fn reaches(&self, key: &Key, option: &Choice, target: &Subject) -> bool {
+        let source = match target {
+            Subject::Fader(id) => match self.layout.faders.get(id) {
+                Some(fader) => fader.source_key(),
+                None => return false,
+            },
+            Subject::Kind(kind) => kind.clone(),
+            Subject::Value(_) => return false,
+        };
+        source.plugin == key.plugin
+            && match &option.scope {
+                Scope::Plugin => true,
+                Scope::Source { id } => source.id == *id,
+                Scope::Fader { .. } | Scope::Group { .. } => {
+                    let strips = self.scope_strips(&key.plugin, &option.scope);
+                    matches!(target, Subject::Fader(id) if strips.contains(id))
+                }
+            }
     }
 
     /// 改變後推桿會換到另一組的選項。
@@ -588,15 +617,15 @@ impl Core {
         if self.kept.is_empty() {
             return;
         }
+        let kept = std::mem::take(&mut self.kept);
         let moving = self.moving_option(prop);
-        let moving =
-            moving.map(|(key, option)| (self.scope_strips(&key.plugin, &option.scope), key));
-        self.kept.retain(|kept| {
-            kept.prop != *prop
-                && moving.as_ref().is_none_or(|(strips, key)| {
-                    kept.option != *key && !strips.contains(&kept.prop.id)
+        let stays = |kept: &Kept| {
+            !aims(&self.layout, &kept.change, prop)
+                && moving.as_ref().is_none_or(|(key, option)| {
+                    kept.option != *key && !self.reaches(key, option, &kept.change.target)
                 })
-        });
+        };
+        self.kept = kept.into_iter().filter(stays).collect();
     }
 
     /// 使用者直接設定的值：成為新的基本值，並脫離所有按鈕。
@@ -656,7 +685,7 @@ impl Core {
         self.cause = Some(Cause::Pad(id.to_owned()));
         let is_command = |action: &Action| matches!(action, Action::Command { .. });
         for part in actions.split_inclusive(is_command) {
-            self.apply_all(by, self.hits(part));
+            self.apply_all(by, part);
             match part.last() {
                 Some(Action::Command { command }) => self.push_command(command, Some(id)),
                 _ => self.refresh(),
@@ -687,11 +716,7 @@ impl Core {
         let engaged = self.engaged.iter().any(|engaged| engaged.pad == id);
         let hits = self.hits(&pad.actions);
         // 因為其他按鈕才符合時照常疊加，兩顆都關閉才會恢復
-        let by_others = self
-            .engaged
-            .iter()
-            .flat_map(|engaged| &engaged.changes)
-            .any(|change| !change.detached && hits.iter().any(|hit| hit.prop == change.prop));
+        let by_others = hits.iter().any(|hit| self.is_stacked(&hit.prop));
         if engaged && lamp != Lamp::Off {
             self.disengage(id);
         } else if !engaged && lamp == Lamp::On && !by_others {
@@ -731,6 +756,65 @@ impl Core {
         Ok(())
     }
 
+    /// 每個對象的效果，後面的動作取代前面對同一個對象的。指令另外處理，「切換」只有 [`Mode::Tap`] 才有。
+    fn stack(&self, actions: &[Action]) -> Vec<Change> {
+        let mut changes: Vec<Change> = Vec::new();
+        let mut put = |target: Subject, shift: Shift| {
+            let same = changes
+                .iter_mut()
+                .find(|it| it.target == target && it.shift.kind() == shift.kind());
+            match same {
+                Some(change) => change.shift = shift.after(&change.shift),
+                None => changes.push(Change {
+                    target,
+                    shift,
+                    detached: BTreeSet::new(),
+                }),
+            }
+        };
+        let subjects = |target: &Target| -> Vec<Subject> {
+            match target {
+                Target::Faders(ids) => ids.iter().cloned().map(Subject::Fader).collect(),
+                Target::Kind(kind) => vec![Subject::Kind(kind.clone())],
+            }
+        };
+        let is_on = |target: &Target| {
+            let strips = self.target_strips(target);
+            strips.iter().find_map(|id| self.mute(id, true)) == Some(true)
+        };
+        for action in actions {
+            match action {
+                Action::Mute { target, value } => {
+                    let on = value.resolve(is_on(target));
+                    for subject in subjects(target) {
+                        put(subject, Shift::Mute(on));
+                    }
+                }
+                Action::Volume { target, db } => {
+                    for subject in subjects(target) {
+                        put(subject, Shift::Level(from_user(*db, FULL)));
+                    }
+                }
+                Action::Adjust { target, by } => {
+                    for subject in subjects(target) {
+                        put(subject, Shift::Adjust(*by));
+                    }
+                }
+                Action::Scene { .. } | Action::Option { .. } | Action::Switch { .. } => {
+                    for Hit { prop, shift } in self.hits(std::slice::from_ref(action)) {
+                        let target = match Key::parse(&prop.id) {
+                            Some(key) if prop.kind == PropKind::Value => Subject::Value(key),
+                            _ => Subject::Fader(prop.id),
+                        };
+                        put(target, shift);
+                    }
+                }
+                Action::Command { .. } => {}
+            }
+        }
+        changes
+    }
+
     fn engage(&mut self, by: By, id: &str, pad: &Pad, temporary: bool) -> Result<(), Error> {
         let mut hits = self.hits(&pad.actions);
         self.guard(by, &hits)?;
@@ -739,6 +823,20 @@ impl Core {
         if hits.is_empty() {
             return Ok(());
         }
+        let mut changes = self.stack(&pad.actions);
+        for change in &mut changes {
+            // 軟體離線或別人正在拖曳的不算在內，恢復後才不會突然生效。
+            // 程式只是還沒有在那個裝置播放的要算，它一出現就要有效果
+            let is_later = matches!(change.target, Subject::Kind(_));
+            let props = props_of(&self.layout, change).into_iter();
+            let left_out = props.filter(|prop| {
+                let is_ready = self.ready_prop(prop) && !self.held_by_other(prop, by);
+                !is_ready && !(is_later && self.is_gone(prop))
+            });
+            change.detached = left_out.map(|prop| prop.id).collect();
+        }
+        changes.retain(|change| is_live(&self.layout, change));
+        self.forget_absent(&changes);
         self.touched.extend(hits.iter().map(|hit| hit.prop.clone()));
         for hit in &hits {
             self.note_stacked(&hit.prop, id);
@@ -752,17 +850,35 @@ impl Core {
             } else {
                 Vec::new()
             },
-            changes: hits
-                .into_iter()
-                .map(|hit| Change {
-                    prop: hit.prop,
-                    shift: hit.shift,
-                    detached: false,
-                })
-                .collect(),
+            changes,
         });
         self.refresh_stack(id);
         Ok(())
+    }
+
+    /// 現在不在的推桿忘記以前的值：回來時以軟體的為準，再加上這顆按鈕的效果。
+    fn forget_absent(&mut self, changes: &[Change]) {
+        let affected = changes.iter().flat_map(|change| {
+            let mut props = props_of(&self.layout, change);
+            props.retain(|prop| !change.detached.contains(&prop.id) && self.is_gone(prop));
+            props
+        });
+        for prop in affected.collect::<Vec<_>>() {
+            let Some(level) = self.level_mut(&prop.id) else {
+                continue;
+            };
+            match prop.kind {
+                PropKind::Volume => {
+                    level.db = None;
+                    level.offsets.clear();
+                }
+                PropKind::Mute => {
+                    level.mute = None;
+                    level.muted.clear();
+                }
+                PropKind::Value => {}
+            }
+        }
     }
 
     fn refresh_stack(&mut self, pad: &str) {
@@ -781,24 +897,33 @@ impl Core {
         for (prop, _) in &changes {
             self.note_stacked(prop, id);
         }
-        let changes = changes.into_iter().map(|(prop, shift)| Change {
-            prop,
-            shift,
-            detached: false,
-        });
-        match self.engaged.iter_mut().find(|engaged| engaged.pad == id) {
-            Some(engaged) => {
-                for change in changes {
-                    engaged.changes.retain(|old| old.prop != change.prop);
-                    engaged.changes.push(change);
-                }
-            }
-            None => self.engaged.push(Engaged {
+        let at = self.engaged.iter().position(|engaged| engaged.pad == id);
+        let at = at.unwrap_or_else(|| {
+            self.engaged.push(Engaged {
                 pad: id.to_owned(),
                 temporary: false,
                 holders: Vec::new(),
-                changes: changes.collect(),
-            }),
+                changes: Vec::new(),
+            });
+            self.engaged.len() - 1
+        });
+        let layout = &self.layout;
+        let own = &mut self.engaged[at].changes;
+        for (prop, shift) in changes {
+            // 原本就有的效果重新套用，沒有的才加上
+            if let Some(change) = own.iter_mut().find(|change| aims(layout, change, &prop)) {
+                change.detached.remove(&prop.id);
+                continue;
+            }
+            let target = match Key::parse(&prop.id) {
+                Some(key) if prop.kind == PropKind::Value => Subject::Value(key),
+                _ => Subject::Fader(prop.id),
+            };
+            own.push(Change {
+                target,
+                shift,
+                detached: BTreeSet::new(),
+            });
         }
         self.refresh_stack(id);
     }
@@ -809,16 +934,28 @@ impl Core {
             return;
         };
         let mut engaged = self.engaged.remove(at);
-        let restored = engaged.changes.iter().filter(|change| !change.detached);
-        let restored = restored.filter(|change| change.prop.kind == PropKind::Value);
-        let restored: Vec<Prop> = restored.map(|change| change.prop.clone()).collect();
+        let mut restored = Vec::new();
+        for change in &mut engaged.changes {
+            for prop in props_of(&self.layout, change) {
+                if !affects(&self.layout, change, &prop) {
+                    continue;
+                }
+                // 不在清單裡的有還原紀錄，回來時會恢復
+                if engaged.temporary || self.ready_prop(&prop) || self.is_gone(&prop) {
+                    change.detached.insert(prop.id.clone());
+                }
+                if prop.kind == PropKind::Value {
+                    restored.push(prop);
+                }
+            }
+        }
         for prop in &restored {
             self.forget_kept(prop);
         }
         self.touched.extend(restored);
-        engaged.changes.retain(|change| {
-            !change.detached && !engaged.temporary && !self.ready_prop(&change.prop)
-        });
+        engaged
+            .changes
+            .retain(|change| is_live(&self.layout, change));
         if !engaged.changes.is_empty() {
             self.engaged.insert(at, engaged);
         }

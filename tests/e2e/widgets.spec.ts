@@ -89,7 +89,7 @@ test.describe('自己走的時鐘', () => {
 })
 
 test.describe('現成零件', () => {
-  const MUTE = `{ type: 'mute', target: { type: 'faders', ids: ['f1'] }, value: 'toggle' }`
+  const MUTE = `{ type: 'mute', target: { faders: ['f1'] }, value: 'toggle' }`
 
   test('有動作時是按鈕_和自訂按鈕走同一條路；編輯版面時沒有作用', async ({ panel, page }) => {
     await openWithWidgets(page, chipWidget({ id: 'mute', chip: `{ text: 'Mic', tip: 'Mute the mic', state: 'warning', action: ${MUTE} }` }))
@@ -318,7 +318,7 @@ test('摘要有動作時_是按鈕，按下執行，說明用插件寫的', asyn
     window.fakeCore.setWindows(true)
     window.fakeCore.addWindowsSummary('Boost', {
       note: 'Mute everything',
-      action: { type: 'mute', target: { type: 'faders', ids: ['f1'] }, value: 'on' },
+      action: { type: 'mute', target: { faders: ['f1'] }, value: 'on' },
     })
   })
   await page.getByRole('button', { name: 'Boost：Mute everything' }).click()

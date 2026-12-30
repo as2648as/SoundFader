@@ -8,8 +8,7 @@ use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
     DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master, Meter,
     MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem,
-    SettingValues, State, StateItem, Status, Text, UnusableItem, Value, Watch, WhenAbsent,
-    Withdraw,
+    SettingValues, Source, State, StateItem, Status, Text, UnusableItem, Value, Watch, Withdraw,
 };
 
 use crate::audio::{
@@ -85,6 +84,10 @@ pub struct Mixer<A> {
     /// 連線已經結束，但仍被指定到某個裝置的程式
     stranded: BTreeMap<String, Stranded>,
     next_stranded_check: Duration,
+    /// 已經移除的裝置；仍有程式指定到它時要列出
+    removed: BTreeMap<String, RemovedDevice>,
+    /// 為了安全照抄的靜音，內容是照抄了哪一個項目；回報一次就清掉
+    copied_mutes: BTreeMap<Place, String>,
     /// 已經送出的提醒
     noticed: BTreeSet<String>,
     /// 最後一次處理工作的時間
@@ -144,6 +147,12 @@ struct Answer {
     reason: Option<Text>,
     /// 回答哪一次設定
     batch: Option<u64>,
+}
+
+/// 最後一次的樣子；從沒看過的裝置只能問到名稱，或什麼都不知道。
+struct RemovedDevice {
+    name: Option<String>,
+    status: Option<DeviceStatus>,
 }
 
 struct Stranded {
@@ -209,6 +218,8 @@ impl<A: Audio> Mixer<A> {
             rebuilding: BTreeMap::new(),
             stranded: BTreeMap::new(),
             next_stranded_check: Duration::ZERO,
+            removed: BTreeMap::new(),
+            copied_mutes: BTreeMap::new(),
             noticed: BTreeSet::new(),
             now: Duration::ZERO,
             info: None,
@@ -219,6 +230,7 @@ impl<A: Audio> Mixer<A> {
         };
         mixer.providers = mixer.audio.providers();
         mixer.refresh_devices();
+        mixer.identify_removed();
         mixer.view = mixer.build_view();
         mixer.notifier.send(&Status {
             connection: Connection::Connected,
@@ -285,11 +297,9 @@ impl<A: Audio> Mixer<A> {
         if let Some((_, svg)) = OPTION_ICONS.iter().find(|(name, _)| *name == id) {
             return Ok(Icon::svg(svg));
         }
-        let program = self
-            .programs()
-            .into_values()
-            .find(|program| icon_id(program).as_deref() == Some(id));
-        program
+        let mut programs = self.programs().into_values().chain(self.stranded());
+        programs
+            .find(|program| icon_id(program).as_deref() == Some(id))
             .and_then(|program| program.icon.as_ref())
             .and_then(|(path, _)| self.audio.icon(path))
             .map(|png| Icon::png(&png))
@@ -640,10 +650,40 @@ impl<A: Audio> Mixer<A> {
         self.strand_all(old);
     }
 
-    /// 裝置不再列出時，記下仍被指定到它的程式。
+    /// 裝置不再列出時，記下它的樣子與仍被指定到它的程式。
     fn strand_all(&mut self, removed: Vec<DeviceState>) {
-        for state in removed.into_iter().flat_map(|device| device.sessions) {
-            self.strand(state.session);
+        for state in removed {
+            let device = RemovedDevice {
+                name: Some(state.device.name),
+                status: Some(state.status),
+            };
+            self.removed.insert(state.device.id, device);
+            for state in state.sessions {
+                self.strand(state.session);
+            }
+        }
+    }
+
+    /// 有程式指定、但不在的裝置。
+    fn missing_devices(&self) -> BTreeSet<&String> {
+        let programs = self.programs().into_values().chain(self.stranded());
+        let assigned = programs.filter_map(|program| match self.assigned.get(&program.id)? {
+            Assigned::Device(id) => Some(id),
+            Assigned::Default => None,
+        });
+        assigned.filter(|id| self.device(id).is_none()).collect()
+    }
+
+    /// 開啟前就移除的裝置沒有看過，向 Windows 查名稱。
+    fn identify_removed(&mut self) {
+        let missing = self.missing_devices().into_iter();
+        let unknown = missing.filter(|id| !self.removed.contains_key(*id));
+        for id in unknown.cloned().collect::<Vec<_>>() {
+            let device = RemovedDevice {
+                name: self.audio.device_name(&id),
+                status: None,
+            };
+            self.removed.insert(id, device);
         }
     }
 
@@ -834,29 +874,28 @@ impl<A: Audio> Mixer<A> {
         for id in others {
             self.refresh_session(id);
         }
-        let is_muted = |device: Option<&str>| {
-            let mut others = self
-                .sessions()
-                .filter(|state| {
-                    state.session.program.id == *program
-                        && state.ghost.is_none()
-                        && device.is_none_or(|device| state.session.device == device)
-                })
-                .map(|state| state.status.muted)
-                .peekable();
-            others.peek()?;
-            Some(others.all(|muted| muted))
-        };
+        let mut others: Vec<&SessionState> = self
+            .sessions()
+            .filter(|state| state.session.program.id == *program && state.ghost.is_none())
+            .collect();
         // 每個裝置的推桿各自靜音；第一次用到這個裝置時，例如移動輸出，看其他裝置上的
-        let is_muted = is_muted(Some(&new.device)).or_else(|| is_muted(None));
-        if is_muted != Some(true) {
+        let is_here = |state: &&SessionState| state.session.device == new.device;
+        let is_new_place = !others.iter().any(is_here);
+        others.retain(|state| is_new_place || is_here(state));
+        let Some(first) = others.first() else { return };
+        if !others.iter().all(|state| state.status.muted) {
             return;
         }
+        let copied = is_new_place.then(|| mute_id(&Place::of(&first.session)));
         let is_audible = |status: SessionStatus| !status.muted;
-        if self.audio.session_status(new.id).is_some_and(is_audible)
-            && let Err(error) = self.audio.set_session_mute(new.id, true)
-        {
+        if !self.audio.session_status(new.id).is_some_and(is_audible) {
+            return;
+        }
+        if let Err(error) = self.audio.set_session_mute(new.id, true) {
             eprintln!("無法讓 {program} 新增的聲音保持靜音：{error}");
+        } else if let Some(copied) = copied {
+            // 對方可能只是被獨奏或按鈕暫時靜音，由 SoundFader 判斷要不要維持
+            self.copied_mutes.insert(Place::of(new), copied);
         }
     }
 
@@ -1162,6 +1201,10 @@ impl<A: Audio> Mixer<A> {
 
     /// 清單、狀態或值有改變時通知 SoundFader。`forced` 的項目不論有沒有改變都要回報。
     fn publish(&mut self, forced: impl IntoIterator<Item = Answer>) {
+        self.identify_removed();
+        let mut copied = std::mem::take(&mut self.copied_mutes);
+        copied.retain(|place, _| self.sessions().any(|state| place.contains(&state.session)));
+        self.copied_mutes = copied;
         let view = self.build_view();
         let old = std::mem::replace(&mut self.view, view);
         let new = &self.view;
@@ -1207,6 +1250,9 @@ impl<A: Audio> Mixer<A> {
         let mut items = Vec::new();
         let mut done = BTreeSet::new();
         for (target, Answer { id, reason, batch }) in forced {
+            if let Some(Target::ProgramMute(place)) = &target {
+                self.copied_mutes.remove(place);
+            }
             let value = target.as_ref().and_then(|target| self.value(target));
             if let Some(value) = &value {
                 done.insert(id.clone());
@@ -1216,10 +1262,11 @@ impl<A: Audio> Mixer<A> {
             let reason = reason.or_else(|| value.is_none().then(|| Text::new("error.unknown")));
             items.push(StateItem {
                 id,
-                display: target.and_then(|target| self.display(&target)),
+                display: target.as_ref().and_then(|target| self.display(target)),
                 value,
                 reason,
                 batch,
+                copied_from: None,
             });
         }
         for id in self.watched.difference(&done) {
@@ -1232,6 +1279,10 @@ impl<A: Audio> Mixer<A> {
                     id: id.clone(),
                     value: Some(value),
                     display: self.display(target),
+                    copied_from: match target {
+                        Target::ProgramMute(place) => self.copied_mutes.remove(place),
+                        _ => None,
+                    },
                     ..StateItem::default()
                 });
             }
@@ -1305,7 +1356,8 @@ impl<A: Audio> Mixer<A> {
             Target::DeviceMute(id) => Value::Switch(self.device(id)?.status.muted),
             Target::ProgramVolume(place) => Value::Level(decibels(self.program_volume(place)?)),
             Target::ProgramMute(place) => {
-                Value::Switch(self.visible(place).all(|state| state.status.muted))
+                let mutes = self.visible(place).map(|state| state.status.muted);
+                Value::Switch(mutes.reduce(|a, b| a && b)?)
             }
             Target::Output(program) => Value::Choice(match self.assigned.get(program)? {
                 Assigned::Default => FOLLOW_DEFAULT.to_owned(),
@@ -1431,11 +1483,26 @@ impl<A: Audio> Mixer<A> {
                 ..Command::default()
             })
             .collect();
-        for program in self.programs().into_values() {
-            self.add_program(&mut view, program);
+        for id in self.missing_devices() {
+            self.add_missing_group(&mut view, id);
         }
+        for program in self.programs().into_values() {
+            let places = self.devices.iter().map(|state| Place {
+                program: program.id.clone(),
+                device: state.device.id.clone(),
+            });
+            let places = places.filter(|place| self.visible(place).next().is_some());
+            self.add_program(&mut view, program, places.collect());
+        }
+        // 沒有聲音的程式留在它被指定的裝置，使用者才知道原因，也能拖到別的裝置
         for program in self.stranded() {
-            self.add_output(&mut view, program, Scope::Plugin);
+            if let Some(Assigned::Device(device)) = self.assigned.get(&program.id) {
+                let place = Place {
+                    program: program.id.clone(),
+                    device: device.clone(),
+                };
+                self.add_program(&mut view, program, vec![place]);
+            }
         }
         if self.audio.can_set_default() {
             if self.default_device.is_some() {
@@ -1481,30 +1548,11 @@ impl<A: Audio> Mixer<A> {
 
     fn add_group(&self, view: &mut View, state: &DeviceState) {
         let id = &state.device.id;
-        let group = group_id(id);
-        let volume = format!("{group}:volume");
-        let mute = format!("{group}:mute");
-        view.items
-            .insert(volume.clone(), Target::DeviceVolume(id.clone()));
-        view.items
-            .insert(mute.clone(), Target::DeviceMute(id.clone()));
-        let source = MeterSource::Device(id.clone());
-        let meters = add_meters(view, &group, &source, state.status.channels);
-        view.catalog.groups.push(Group {
+        let group = Group {
             name: state.device.name.clone().into(),
-            master: Some(Master::Plugin {
-                volume,
-                mute: Some(mute),
-                range: Range {
-                    min: round(state.status.min),
-                    max: round(state.status.max),
-                },
-            }),
-            meters,
-            when_absent: WhenAbsent::Unlisted,
-            id: group,
-            ..Group::default()
-        });
+            ..device_group(view, id, Some(&state.status))
+        };
+        view.catalog.groups.push(group);
         if let Some(spatial) = &state.spatial {
             let option = spatial_id(id);
             view.items
@@ -1551,6 +1599,23 @@ impl<A: Audio> Mixer<A> {
         }
     }
 
+    /// 有程式指定到已經移除的裝置：仍列出，接回後才會是同一組。
+    fn add_missing_group(&self, view: &mut View, id: &str) {
+        let removed = self.removed.get(id);
+        let status = removed.and_then(|device| device.status.as_ref());
+        let group = Group {
+            name: self.missing_name(id),
+            availability: Availability::Absent,
+            ..device_group(view, id, status)
+        };
+        view.catalog.groups.push(group);
+    }
+
+    fn missing_name(&self, id: &str) -> Label {
+        let name = self.removed.get(id).and_then(|it| it.name.clone());
+        name.map_or_else(|| Text::new("device.missing").into(), Into::into)
+    }
+
     fn provider(&self, format: &str) -> Option<&Provider> {
         self.providers.iter().flatten().find(|provider| {
             let mut formats = provider.formats.iter();
@@ -1594,76 +1659,50 @@ impl<A: Audio> Mixer<A> {
     }
 
     /// 程式在每個裝置各有一支推桿，因為音量是分開的。
-    ///
-    /// 主要的那支只用程式當代號，移到別的裝置後仍是同一支，SoundFader 才能保留它的設定。
-    /// 音量與靜音的代號一律帶裝置，固定代表同一個位置，否則還原時會改到別的裝置。
-    fn add_program(&self, view: &mut View, program: &Program) {
-        let places: Vec<Place> = self
-            .devices
-            .iter()
-            .map(|state| Place {
-                program: program.id.clone(),
-                device: state.device.id.clone(),
-            })
-            .filter(|place| self.visible(place).next().is_some())
-            .collect();
-        let home = self
-            .assigned
-            .get(&program.id)
-            .and_then(|assigned| self.expected_device(assigned))
-            .or_else(|| self.default_device.clone());
-        let Some(primary) = places
-            .iter()
-            .find(|place| Some(&place.device) == home.as_ref())
-            .or(places.first())
-        else {
+    fn add_program(&self, view: &mut View, program: &Program, places: Vec<Place>) {
+        if places.is_empty() {
             return;
-        };
-        for place in &places {
-            let own = format!("{}@{}", program_id(&program.id), place.device);
-            let volume = format!("{own}:volume");
-            let mute = format!("{own}:mute");
-            let id = if place == primary {
-                program_id(&program.id)
-            } else {
-                own
-            };
+        }
+        view.catalog.sources.push(Source {
+            id: program.id.clone(),
+            name: match &program.name {
+                Some(name) => name.clone().into(),
+                None => Text::new("program.systemSounds").into(),
+            },
+            icon: icon_id(program),
+            ..Source::default()
+        });
+        for place in places {
+            let id = fader_id(&place);
+            let (volume, mute) = (format!("{id}:volume"), mute_id(&place));
             view.items
                 .insert(volume.clone(), Target::ProgramVolume(place.clone()));
             view.items
                 .insert(mute.clone(), Target::ProgramMute(place.clone()));
-            let playing = self.visible(place).any(|state| state.status.playing);
-            let channels = self.visible(place).map(|state| state.status.channels).max();
-            let source = MeterSource::Program(place.clone());
-            let meters = add_meters(view, &id, &source, channels.unwrap_or_default());
+            let is_playing = self.visible(&place).any(|state| state.status.playing);
+            let channels = self.visible(&place).map(|state| state.status.channels);
+            let channels = channels.max().unwrap_or_default();
+            let group = group_id(&place.device);
+            let meters = add_meters(view, &id, &MeterSource::Program(place), channels);
             view.catalog.faders.push(Fader {
-                group: group_id(&place.device),
-                name: match &program.name {
-                    Some(name) => name.clone().into(),
-                    None => Text::new("program.systemSounds").into(),
-                },
-                icon: icon_id(program),
+                id,
+                group,
+                source: program.id.clone(),
                 volumes: vec![volume],
                 mutes: vec![mute],
                 meters,
-                availability: if playing {
+                availability: if is_playing {
                     Availability::Active
                 } else {
                     Availability::Idle
                 },
-                when_absent: WhenAbsent::Unlisted,
-                identity: Some(program.id.clone()),
-                id,
                 ..Fader::default()
             });
         }
-        let scope = Scope::Fader {
-            id: program_id(&program.id),
-        };
-        self.add_output(view, program, scope);
+        self.add_output(view, program);
     }
 
-    fn add_output(&self, view: &mut View, program: &Program, scope: Scope) {
+    fn add_output(&self, view: &mut View, program: &Program) {
         let Some(assigned) = self.assigned.get(&program.id) else {
             return;
         };
@@ -1675,17 +1714,12 @@ impl<A: Audio> Mixer<A> {
             name: Text::new("output.default").into(),
             ..ChoiceItem::default()
         };
-        // 沒有推桿時不代表任何群組，否則裝置的選單會多出這個程式的選項
-        let has_fader = matches!(scope, Scope::Fader { .. });
-        let devices = self.device_items().map(|item| ChoiceItem {
-            group: item.group.filter(|_| has_fader),
-            ..item
-        });
         // 指定的裝置已經移除時仍要列出，使用者才知道為什麼沒有聲音
         let missing = match assigned {
             Assigned::Device(id) if self.device(id).is_none() => Some(ChoiceItem {
                 id: id.clone(),
-                name: Text::new("output.missing").into(),
+                name: self.missing_name(id),
+                group: Some(group_id(id)),
                 ..ChoiceItem::default()
             }),
             _ => None,
@@ -1693,9 +1727,11 @@ impl<A: Audio> Mixer<A> {
         view.catalog.options.push(Choice {
             id,
             name: Text::new("option.output").into(),
-            scope,
+            scope: Scope::Source {
+                id: program.id.clone(),
+            },
             items: std::iter::once(follow)
-                .chain(devices)
+                .chain(self.device_items())
                 .chain(missing)
                 .collect(),
             moves: true,
@@ -1718,6 +1754,13 @@ enum Applied {
 }
 
 impl Place {
+    fn of(session: &Session) -> Self {
+        Self {
+            program: session.program.id.clone(),
+            device: session.device.clone(),
+        }
+    }
+
     fn contains(&self, session: &Session) -> bool {
         session.device == self.device && session.program.id == self.program
     }
@@ -1744,8 +1787,12 @@ fn open_id(provider: &Provider) -> String {
     format!("open:{}", provider.id)
 }
 
-fn program_id(program: &str) -> String {
-    format!("app:{program}")
+fn fader_id(place: &Place) -> String {
+    format!("app:{}@{}", place.program, place.device)
+}
+
+fn mute_id(place: &Place) -> String {
+    format!("{}:mute", fader_id(place))
 }
 
 fn output_id(program: &str) -> String {
@@ -1756,6 +1803,32 @@ fn output_id(program: &str) -> String {
 fn icon_id(program: &Program) -> Option<String> {
     let (_, modified) = program.icon.as_ref()?;
     Some(format!("icon:{}:{modified}", program.id))
+}
+
+/// 裝置的群組與總音量；名稱由呼叫端填。
+fn device_group(view: &mut View, device: &str, status: Option<&DeviceStatus>) -> Group {
+    let id = group_id(device);
+    let volume = format!("{id}:volume");
+    let mute = format!("{id}:mute");
+    view.items
+        .insert(volume.clone(), Target::DeviceVolume(device.to_owned()));
+    view.items
+        .insert(mute.clone(), Target::DeviceMute(device.to_owned()));
+    let source = MeterSource::Device(device.to_owned());
+    let channels = status.map_or(0, |status| status.channels);
+    Group {
+        master: Some(Master::Plugin {
+            volume,
+            mute: Some(mute),
+            range: status.map_or_else(Range::default, |status| Range {
+                min: round(status.min),
+                max: round(status.max),
+            }),
+        }),
+        meters: add_meters(view, &id, &source, channels),
+        id,
+        ..Group::default()
+    }
 }
 
 fn add_meters(view: &mut View, id: &str, source: &MeterSource, channels: usize) -> Vec<String> {

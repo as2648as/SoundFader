@@ -181,7 +181,7 @@ impl Api {
     pub(super) fn jump(&self, plugin: &str, scope: &Scope) -> Option<Jump> {
         let kind = match scope {
             Scope::Plugin => return Some(Jump::new(JumpKind::Plugin, plugin)),
-            Scope::Fader { .. } => JumpKind::Fader,
+            Scope::Fader { .. } | Scope::Source { .. } => JumpKind::Fader,
             Scope::Group { .. } => JumpKind::Group,
         };
         let strips = self.state.core.scope_strips(plugin, scope);
@@ -232,7 +232,7 @@ impl Api {
                 let retry = settings.mode != Mode::Hold
                     && failures
                         .iter()
-                        .any(|failure| matches!(failure.what, Failed::Change(_)));
+                        .any(|failure| matches!(failure.what, Failed::Change(..)));
                 let hidden: Vec<_> = failures.iter().filter_map(hidden_item).collect();
                 if !hidden.is_empty() {
                     message = message.button("show", false);
@@ -358,10 +358,10 @@ fn say_hidden(core: &Core, option: &Key, item: &str) -> Say {
 }
 
 fn hidden_item(failure: &Failure) -> Option<(Key, String)> {
-    let Failed::Change(change) = &failure.what else {
+    let Failed::Change(prop, _) = &failure.what else {
         return None;
     };
-    Some((Key::parse(&change.prop.id)?, failure.hidden.clone()?))
+    Some((Key::parse(&prop.id)?, failure.hidden.clone()?))
 }
 
 fn kept_item(core: &Core, prop: &Prop) -> MessageItem {
@@ -387,8 +387,8 @@ fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
             body: vec![explain(Some(&key.plugin), reason, "reason.noReply")],
             target: None,
         },
-        Failed::Change(change) => {
-            if let Some(key) = Key::parse(&change.prop.id) {
+        Failed::Change(Prop { id, .. }, _) => {
+            if let Some(key) = Key::parse(id) {
                 let reason = explain(Some(&key.plugin), reason, "reason.notApplied");
                 let hidden = failure.hidden.as_ref();
                 let hidden = hidden.map(|item| say_hidden(core, &key, item));
@@ -399,7 +399,6 @@ fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
                 };
             }
             let layout = core.layout();
-            let id = &change.prop.id;
             let plugin = layout
                 .faders
                 .get(id)

@@ -8,7 +8,7 @@ export class PanelPage {
     this.page = page
   }
 
-  channel = (id: string): Locator => this.page.locator(`[data-channel=${id}]`)
+  channel = (id: string): Locator => this.page.locator(`[data-channel="${id}"]`)
   /** 樣式畫的外框。 */
   frame = (id: string) => this.channel(id).locator('.body > *')
   slider = (id: string) => this.channel(id).getByRole('slider')

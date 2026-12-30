@@ -63,11 +63,8 @@ export function channelSuffix(from: readonly string[], pairs: readonly Pair[]): 
 }
 
 /** 原本的接法有沒有任何一條不在新的裡面。 */
-export const dropsRoutes = (before: readonly Route[], after: readonly Route[]) =>
-  before.some(({ source, channels }) => {
-    const kept = after.filter((route) => route.source === source).flatMap((route) => route.channels)
-    return channels.some((pair) => !overlap([pair], kept))
-  })
+export const dropsRoute = (before: Route, after: Route) =>
+  before.source !== after.source || before.channels.some((pair) => !overlap([pair], after.channels))
 
 /** 勾選或取消一種接法，順序和 `all` 相同。 */
 export function togglePair(pairs: readonly Pair[], pair: Pair, all: readonly Pair[]): Pair[] {

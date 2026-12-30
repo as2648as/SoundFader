@@ -8,9 +8,10 @@ use sf_protocol::{Resolve, Run, Scope, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
 use crate::catalog::{Lacking, Resolving};
-use crate::layout::{FaderLayout, Id, Layout, Level, Origin};
+use crate::compute::{affects, props_of};
+use crate::layout::{Id, Layout, Level};
 use crate::level::same_value;
-use crate::pad::{Change, Prop, PropKind, Shift};
+use crate::pad::{Change, Prop, PropKind, Shift, Subject};
 use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin, Queued};
 use crate::receipt::{Receipt, Unapplied};
 use crate::revert::Unproven;
@@ -106,7 +107,7 @@ pub struct Failure {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Failed {
     /// 可以用 [`Core::retry_pad`] 重試
-    Change(Change),
+    Change(Prop, Shift),
     Command(Key),
 }
 
@@ -183,24 +184,15 @@ pub(crate) struct Engaged {
     pub changes: Vec<Change>,
 }
 
-impl Engaged {
-    pub(crate) fn affects(&self, prop: &Prop) -> bool {
-        let mut changes = self.changes.iter();
-        changes.any(|change| !change.detached && change.prop == *prop)
-    }
-}
-
 /// 和會移動推桿的選項一起指定的音量或靜音。
 ///
-/// 推桿換到另一組後，音量是它在那裡的值，所以換過去時補一次；沒有換過去就不動。
+/// 每個群組的音量是分開的，移動前還沒有那一支推桿可以設定，所以新的那支出現時補一次；沒有換過去就不動。
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
-    pub prop: Prop,
-    pub shift: Shift,
+    /// `detached` 是指定時就已經有的推桿
+    pub change: Change,
     /// 哪個選項會移動它
     pub option: Key,
-    /// 已經換到另一組，等讀到那裡的值
-    pub moved: bool,
 }
 
 /// 等待再按一次確認。
@@ -216,8 +208,6 @@ pub struct Core {
     pub(crate) layout: Layout,
     pub(crate) layout_changed: bool,
     pub(crate) plugins: BTreeMap<String, Plugin>,
-    /// 目前不在軟體裡的推桿與群組
-    pub(crate) missing: BTreeSet<Id>,
     /// 剛新增、還沒取得路由的推桿；值代表是否由外部連線新增
     pub(crate) fresh: BTreeMap<Id, bool>,
     pub(crate) lacking: BTreeMap<Id, Lacking>,
@@ -267,13 +257,6 @@ impl Core {
             layout,
             ..Self::default()
         };
-        core.missing = core
-            .layout
-            .faders
-            .keys()
-            .chain(core.layout.groups.keys())
-            .cloned()
-            .collect();
         for (id, level) in session.levels {
             if let Some(own) = core.level_mut(&id) {
                 if level.db.is_some() {
@@ -526,30 +509,28 @@ impl Core {
         written.add(Some(value));
     }
 
-    /// 推桿可能換用別的項目，例如程式移到另一個裝置。「切換」按鈕的效果屬於推桿，不能留在原本的項目。
+    /// 「切換」按鈕開啟期間，推桿可能不見，例如程式離開這個裝置，之後才關閉按鈕。
     ///
-    /// 合併清單前先記下原本的值；仍在推桿上的，之後重算時會清掉。獨奏與「按住」平常就有紀錄。
+    /// 更新清單或狀態前先記下原本的值，回來時才能恢復；仍然在的，之後重算時會清掉。獨奏與「按住」平常就有紀錄。
     pub(crate) fn remember_toggled(&mut self, name: &str) {
         let mut toggled = Vec::new();
         let pads = self.engaged.iter().filter(|engaged| !engaged.temporary);
         for change in pads.flat_map(|engaged| &engaged.changes) {
-            let Prop { kind, id: strip } = &change.prop;
-            let fader = self.layout.faders.get(strip);
-            let Some(Origin::Listed { fader }) = fader
-                .filter(|fader| fader.plugin == name && !change.detached)
-                .map(|fader| &fader.origin)
-            else {
-                continue;
-            };
-            let (kind, ids) = match kind {
-                PropKind::Volume => (Kind::Volume, &fader.volumes),
-                PropKind::Mute => (Kind::Mute, &fader.mutes),
-                PropKind::Value => continue,
-            };
-            for id in ids {
-                let item = Item::new(kind, Some(strip.clone()));
-                if let Some(value) = self.target(name, id, &item, false) {
-                    toggled.push((id.clone(), item, value));
+            for prop in props_of(&self.layout, change) {
+                let is_ours = self.plugin_of(&prop.id) == Some(name);
+                if !is_ours || !affects(&self.layout, change, &prop) {
+                    continue;
+                }
+                let (kind, ids) = match prop.kind {
+                    PropKind::Volume => (Kind::Volume, self.volumes(&prop.id)),
+                    PropKind::Mute => (Kind::Mute, self.mutes(&prop.id)),
+                    PropKind::Value => continue,
+                };
+                for id in ids {
+                    let item = Item::new(kind, Some(prop.id.clone()));
+                    if let Some(value) = self.target(name, id, &item, false) {
+                        toggled.push((id.to_owned(), item, value));
+                    }
                 }
             }
         }
@@ -566,59 +547,13 @@ impl Core {
         }
     }
 
-    /// 插件會讓新增的聲音照抄同一個程式的靜音，但不知道哪些是按鈕或獨奏暫時造成的。
-    ///
-    /// 收到「清單變了」時就要記下：等清單送到時可能已經解除，看不出來了。
-    pub(crate) fn note_copied_mutes(&mut self, name: &str) {
-        let Some(mut plugin) = self.plugins.remove(name) else {
-            return;
-        };
-        // 每個程式的靜音：是不是全部靜音，以及是不是全部由使用者靜音
-        let mut mutes: BTreeMap<Key, (bool, bool)> = BTreeMap::new();
-        self.without_pads(|core| {
-            for (id, item) in &plugin.items {
-                let (Kind::Mute, Some(Value::Switch(on))) = (item.kind, &item.actual) else {
-                    continue;
-                };
-                let fader = item
-                    .strip
-                    .as_ref()
-                    .and_then(|it| core.layout.faders.get(it));
-                if let Some(identity) = fader.and_then(FaderLayout::identity) {
-                    let own = core.target(name, id, item, false) == Some(Value::Switch(true));
-                    let (all_on, all_own) = mutes.entry(identity).or_insert((true, true));
-                    *all_on &= on;
-                    *all_own &= own;
-                }
-            }
-        });
-        let copied = mutes.into_iter().filter(|(_, (on, own))| *on && !own);
-        plugin.copied_mutes.extend(copied.map(|(id, _)| id));
-        self.plugins.insert(name.to_owned(), plugin);
-    }
-
-    /// 新出現的項目若是照抄來的靜音，第一次讀到時還原。推桿自己就設定成靜音的不算。
-    pub(crate) fn undo_copied_mutes<'a>(
-        &mut self,
-        name: &str,
-        copied: &BTreeSet<Key>,
-        added: impl Iterator<Item = (&'a String, &'a Item)>,
-    ) {
-        for (id, item) in added.filter(|(_, item)| item.kind == Kind::Mute) {
-            let fader = item.strip.as_ref();
-            let Some(fader) = fader.and_then(|it| self.layout.faders.get(it)) else {
-                continue;
-            };
-            let is_copied = fader.identity().is_some_and(|it| copied.contains(&it));
-            if is_copied && fader.level.mute != Some(true) {
-                self.restore
-                    .entry(Key::new(name, id))
-                    .or_insert_with(|| Written {
-                        wrote: vec![Value::Switch(true)],
-                        original: Value::Switch(false),
-                    });
-            }
-        }
+    /// 靜音項目所屬的推桿自己的靜音，不含獨奏與按鈕的效果。推桿已經離開清單也查得到。
+    pub(crate) fn own_mute(&mut self, name: &str, id: &str) -> Option<bool> {
+        let mut faders = self.layout.faders.iter();
+        let (strip, _) =
+            faders.find(|(_, it)| it.plugin == name && it.last.mutes.iter().any(|it| it == id))?;
+        let strip = strip.clone();
+        self.without_pads(|core| core.item_mute(&strip, id, false))
     }
 
     /// 當作沒有任何按鈕開啟。
@@ -641,12 +576,14 @@ impl Core {
             .collect();
         let mut levels: BTreeMap<Id, Level> = BTreeMap::new();
         let mut values = BTreeMap::new();
-        for change in engaged.iter().flat_map(|engaged| &engaged.changes) {
-            if change.detached {
-                continue;
-            }
-            let id = &change.prop.id;
-            match (change.prop.kind, self.level(id)) {
+        let changes = engaged.iter().flat_map(|engaged| &engaged.changes);
+        let props = changes.flat_map(|change| {
+            let mut props = props_of(&self.layout, change);
+            props.retain(|prop| !change.detached.contains(&prop.id));
+            props
+        });
+        for Prop { kind, id } in props {
+            match (kind, self.level(&id)) {
                 // 只記受影響的部分；否則按鈕開啟期間，每次拖曳其他部分都要先存檔
                 (PropKind::Volume, Some(level)) => {
                     let saved = levels.entry(id.clone()).or_default();
@@ -659,7 +596,7 @@ impl Core {
                     saved.muted.clone_from(&level.muted);
                 }
                 (PropKind::Value, _) => {
-                    if let Some(key) = Key::parse(id) {
+                    if let Some(key) = Key::parse(&id) {
                         let base = self
                             .item(&key)
                             .and_then(|item| item.base.as_ref())
@@ -818,52 +755,63 @@ impl Core {
 
     /// 使用者自己動過之後，這一項不再受任何按鈕影響。
     pub(crate) fn detach(&mut self, prop: &Prop) {
-        for engaged in &mut self.engaged {
-            for change in &mut engaged.changes {
-                change.detached |= change.prop == *prop;
-            }
-        }
-        self.engaged
-            .retain(|engaged| engaged.changes.iter().any(|change| !change.detached));
+        self.detach_where(|_| true, |other| other == prop);
     }
 
     /// 目前的值是不是按鈕疊加出來的，不是使用者設定的。
     pub(crate) fn is_stacked(&self, prop: &Prop) -> bool {
-        self.engaged.iter().any(|engaged| engaged.affects(prop))
+        let mut engaged = self.engaged.iter();
+        engaged.any(|engaged| self.is_affected(engaged, prop))
     }
 
     /// 按鈕的效果做不到就當作沒按，其他按鈕的效果照舊。不知道是哪一顆時，拿掉最後疊加的。
     pub(crate) fn drop_shift(&mut self, pad: Option<&str>, prop: &Prop) {
-        let affects = |engaged: &Engaged| engaged.affects(prop);
+        let affects = |engaged: &Engaged| self.is_affected(engaged, prop);
         let is_cause = |engaged: &Engaged| Some(engaged.pad.as_str()) == pad && affects(engaged);
         let at = self.engaged.iter().position(is_cause);
-        let Some(at) = at.or_else(|| self.engaged.iter().rposition(affects)) else {
-            return;
-        };
-        let engaged = &mut self.engaged[at];
-        for change in &mut engaged.changes {
-            change.detached |= change.prop == *prop;
-        }
-        if engaged.changes.iter().all(|change| change.detached) {
-            self.engaged.remove(at);
+        let at = at.or_else(|| self.engaged.iter().rposition(affects));
+        if let Some(pad) = at.map(|at| self.engaged[at].pad.clone()) {
+            self.detach_where(|engaged| engaged.pad == pad, |other| other == prop);
         }
     }
 
-    /// 推桿不再可用：解除它的獨奏、「按住」與拖曳。還原紀錄留著，回來時才能恢復。
+    /// 讓這些按鈕不再影響符合的東西；沒有東西可以影響的按鈕就算關閉。
+    pub(crate) fn detach_where(
+        &mut self,
+        pads: impl Fn(&Engaged) -> bool,
+        belongs: impl Fn(&Prop) -> bool,
+    ) {
+        let layout = &self.layout;
+        for engaged in self.engaged.iter_mut().filter(|engaged| pads(engaged)) {
+            for change in &mut engaged.changes {
+                let props = props_of(layout, change).into_iter();
+                let ids = props.filter(|prop| belongs(prop)).map(|prop| prop.id);
+                change.detached.extend(ids);
+            }
+        }
+        self.engaged.retain(|engaged| {
+            let mut changes = engaged.changes.iter();
+            changes.any(|change| is_live(layout, change))
+        });
+    }
+
+    /// 推桿不再可用：解除它的獨奏、拖曳與指定它的「按住」。還原紀錄留著，回來時才能恢復。
+    ///
+    /// 指到同一類的「按住」仍然有效，程式換到別的裝置時才不會突然出聲。
     pub(crate) fn release_strip(&mut self, strip: &str) {
         self.solo.remove(strip);
         self.held.remove(strip);
         self.held_failures.remove(strip);
-        self.drop_temporary(|prop| prop.kind != PropKind::Value && prop.id == strip);
+        let is_fader =
+            |change: &Change| matches!(&change.target, Subject::Fader(id) if id == strip);
+        for engaged in self.engaged.iter_mut().filter(|engaged| engaged.temporary) {
+            engaged.changes.retain(|change| !is_fader(change));
+        }
+        self.engaged.retain(|engaged| !engaged.changes.is_empty());
     }
 
     pub(crate) fn drop_temporary(&mut self, belongs: impl Fn(&Prop) -> bool) {
-        for engaged in &mut self.engaged {
-            if engaged.temporary {
-                engaged.changes.retain(|change| !belongs(&change.prop));
-            }
-        }
-        self.engaged.retain(|engaged| !engaged.changes.is_empty());
+        self.detach_where(|engaged| engaged.temporary, belongs);
     }
 
     /// 目前的值，用在失敗後重試。
@@ -875,6 +823,12 @@ impl Core {
             _ => None,
         }
     }
+}
+
+/// 還有東西受影響。
+pub(crate) fn is_live(layout: &Layout, change: &Change) -> bool {
+    let mut props = props_of(layout, change).into_iter();
+    props.any(|prop| !change.detached.contains(&prop.id))
 }
 
 impl Item {

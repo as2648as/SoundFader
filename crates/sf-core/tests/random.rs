@@ -7,7 +7,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use sf_core::{Action, Id, Lamp, Mode, PluginEvent, Switching};
+use sf_core::{Action, Id, Lamp, Mode, PluginEvent, Switching, Target};
 use sf_protocol::{Connection, Db, Value};
 use support::*;
 
@@ -50,6 +50,8 @@ fn scene(random: &mut Random) -> Scene {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     desk.connect(APPS);
+    desk.leave("game");
+    desk.play_on("game", "speakers");
     let mut faders: Vec<Id> = [
         ("mic", "main"),
         ("music", "main"),
@@ -59,7 +61,7 @@ fn scene(random: &mut Random) -> Scene {
     .iter()
     .map(|(source, group)| desk.add(source, group))
     .collect();
-    faders.extend(["browser", "game"].map(|id| desk.listed(id)));
+    faders.extend(["browser", "game@speakers"].map(|id| desk.listed(id)));
     let mut strips = faders.clone();
     strips.extend([
         desk.group(MIXER, "main"),
@@ -99,8 +101,13 @@ fn scene(random: &mut Random) -> Scene {
                 })
                 .collect();
             let pad = desk.pad(mode, actions);
-            // 一開始就符合的按鈕，按下是反轉靜音而不是疊加，不屬於恢復原狀的範圍
-            if desk.core.pad(&pad).unwrap().lamp != Lamp::On {
+            // 沒有開啟就符合的按鈕，按下是反轉靜音而不是疊加，不屬於恢復原狀的範圍。
+            // 遊戲不在時只看其他對象，也可能符合
+            let mut is_on = desk.core.pad(&pad).unwrap().lamp == Lamp::On;
+            desk.leave("game@speakers");
+            is_on |= desk.core.pad(&pad).unwrap().lamp == Lamp::On;
+            desk.play_on("game", "speakers");
+            if !is_on {
                 break pad;
             }
             desk.core.remove_pad(&pad).unwrap();
@@ -115,7 +122,13 @@ fn scene(random: &mut Random) -> Scene {
     }
 }
 
-fn faders_of(random: &mut Random, strips: &[Id]) -> sf_core::Target {
+fn faders_of(random: &mut Random, strips: &[Id]) -> Target {
+    match random.below(8) {
+        0 => return kind(APPS, "game"),
+        1 => return kind(MIXER, "mic"),
+        2 => return Target::masters(),
+        _ => {}
+    }
     let first = random.pick(strips);
     let second = random.pick(strips);
     if first == second {
@@ -123,6 +136,54 @@ fn faders_of(random: &mut Random, strips: &[Id]) -> sf_core::Target {
     } else {
         faders(&[first, second])
     }
+}
+
+/// 遊戲在喇叭或耳機開始或停止播放。
+fn move_game(desk: &mut Desk, random: &mut Random) {
+    let device = *random.pick(&["speakers", "headset"]);
+    let id = format!("game@{device}");
+    let faders = &desk.software[APPS].catalog.faders;
+    if faders.iter().any(|fader| fader.id == id) {
+        desk.leave(&id);
+    } else {
+        desk.play_on("game", device);
+    }
+}
+
+/// 遊戲在兩個裝置都播放，才能比對兩邊的值。
+fn play_everywhere(desk: &mut Desk) {
+    for device in ["speakers", "headset"] {
+        let id = format!("game@{device}");
+        let faders = &desk.software[APPS].catalog.faders;
+        if !faders.iter().any(|fader| fader.id == id) {
+            desk.play_on("game", device);
+        }
+    }
+}
+
+/// 使用者在 Matrix 之類的軟體裡接了新的路由，之後列出來。
+fn connect_route(scene: &mut Scene) {
+    let software = scene.desk.software.get_mut(MIXER).unwrap();
+    if software.values.contains_key("chat>main.mute") {
+        return;
+    }
+    for (kind, value) in [("left", db(-7.0)), ("right", db(-7.0)), ("mute", on(false))] {
+        software.values.insert(format!("chat>main.{kind}"), value);
+    }
+    let chat = scene.desk.adopt("chat", "main");
+    scene.strips.push(chat.clone());
+    scene.faders.push(chat);
+}
+
+/// 之後才出現的項目原本的值。
+fn with_later(mut original: BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    for kind in ["left", "right"] {
+        original.insert(format!("{MIXER}/chat>main.{kind}"), db(-7.0));
+    }
+    original.insert(format!("{MIXER}/chat>main.mute"), on(false));
+    original.insert(format!("{APPS}/game@headset.volume"), db(-5.0));
+    original.insert(format!("{APPS}/game@headset.mute"), on(false));
+    original
 }
 
 fn values(desk: &Desk) -> BTreeMap<String, Value> {
@@ -161,6 +222,12 @@ fn assert_limit(desk: &Desk, seed: u64) {
     }
 }
 
+fn solo(desk: &mut Desk, fader: &str, value: bool) {
+    // 程式不在那個裝置時會拒絕，屬於正常情況
+    let _ = desk.core.set_solo(fader, value);
+    desk.run();
+}
+
 fn press(desk: &mut Desk, pad: &str) {
     // 對象全部離線時會拒絕，屬於正常情況
     let _ = desk.core.press_pad(ME, pad, desk.now);
@@ -173,7 +240,7 @@ fn release_all(scene: &mut Scene) {
         desk, faders, pads, ..
     } = scene;
     for fader in faders.iter() {
-        desk.solo(fader, false);
+        solo(desk, fader, false);
     }
     desk.core.release_actor(ME.actor, desk.now);
     desk.run();
@@ -202,16 +269,19 @@ fn 獨奏與按鈕任意交錯_全部解除後恢復原狀() {
     for seed in 1..=SEEDS {
         let mut random = Random(seed);
         let mut scene = scene(&mut random);
-        let original = values(&scene.desk);
+        let original = with_later(values(&scene.desk));
         scene.desk.forget_sent();
         for _ in 0..40 {
             let desk = &mut scene.desk;
-            match random.below(4) {
+            match random.below(6) {
                 0 | 1 => press(desk, random.pick(&scene.pads)),
                 2 => desk.release(random.pick(&scene.pads)),
-                _ => desk.solo(random.pick(&scene.faders), random.chance()),
+                3 => solo(desk, random.pick(&scene.faders), random.chance()),
+                4 => move_game(desk, &mut random),
+                _ => connect_route(&mut scene),
             }
         }
+        play_everywhere(&mut scene.desk);
         assert_limit(&scene.desk, seed);
         release_all(&mut scene);
         assert_same(&scene.desk, &original, seed);
@@ -224,23 +294,25 @@ fn 獨奏與按鈕交錯時異常結束_重新開啟並關閉按鈕後恢復原�
     for seed in 1..=SEEDS {
         let mut random = Random(seed);
         let mut scene = scene(&mut random);
-        let original = values(&scene.desk);
+        let original = with_later(values(&scene.desk));
         for step in 0..30 {
             let desk = &mut scene.desk;
             // 最後幾步的指令還沒送到軟體就結束
             if step == 27 {
                 desk.pause(MIXER);
             }
-            match random.below(4) {
+            match random.below(5) {
                 0 | 1 => press(desk, random.pick(&scene.pads)),
                 2 => desk.release(random.pick(&scene.pads)),
-                _ => desk.solo(random.pick(&scene.faders), random.chance()),
+                3 => solo(desk, random.pick(&scene.faders), random.chance()),
+                _ => move_game(desk, &mut random),
             }
         }
         scene.desk = scene.desk.reopen();
         scene.desk.software.get_mut(MIXER).unwrap().paused = false;
         scene.desk.connect(MIXER);
         scene.desk.connect(APPS);
+        play_everywhere(&mut scene.desk);
         release_all(&mut scene);
         assert_same(&scene.desk, &original, seed);
     }
@@ -284,7 +356,7 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
         for _ in 0..60 {
             let desk = &mut scene.desk;
             let strip = random.pick(&scene.strips).clone();
-            match random.below(12) {
+            match random.below(14) {
                 0..=2 => press(desk, random.pick(&scene.pads)),
                 3 => desk.release(random.pick(&scene.pads)),
                 4 => {
@@ -313,26 +385,23 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
                     desk.status(plugin, Connection::Offline);
                     desk.status(plugin, Connection::Connected);
                 }
+                11 => move_game(desk, &mut random),
+                12 => connect_route(&mut scene),
                 _ => desk.wait(random.below(1_000) as u64),
             }
             scene.desk.run();
         }
+        play_everywhere(&mut scene.desk);
         let desk = &mut scene.desk;
         assert_limit(desk, seed);
         desk.wait(10_000);
         desk.run();
         for fader in &scene.faders {
             let state = desk.core.strip(fader);
-            let muted = desk.core.layout().faders[fader]
-                .origin
-                .parts()
-                .flat_map(|part| &part.mutes)
-                .all(|id| {
-                    let plugin = &desk.core.layout().faders[fader].plugin;
-                    desk.software[plugin].values[id] == on(true)
-                });
-            let master = desk.core.layout().faders[fader].plugin == APPS
-                && *desk.value(APPS, "speakers.mute") == on(true);
+            let layout = &desk.core.layout().faders[fader];
+            let values = &desk.software[&layout.plugin].values;
+            let muted = layout.last.mutes.iter().all(|id| values[id] == on(true));
+            let master = layout.plugin == APPS && *desk.value(APPS, "speakers.mute") == on(true);
             assert_eq!(state.silent, muted || master, "種子 {seed}：{fader}");
         }
         assert_eq!(desk.core.next_deadline(), None, "種子 {seed}");

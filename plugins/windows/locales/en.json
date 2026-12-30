@@ -6,7 +6,7 @@
   "option.output": "Play on",
   "option.spatial": "Spatial sound",
   "output.default": "Follow Windows default",
-  "output.missing": "Disconnected device",
+  "device.missing": "Disconnected device",
   "spatial.off": "Off",
   "spatial.other": "Other format",
   "spatial.choose": "Choose which formats to show…",

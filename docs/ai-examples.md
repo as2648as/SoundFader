@@ -16,7 +16,7 @@
 [
   {
     "method": "fader.add",
-    "params": { "group": "<虛擬麥克風>", "routes": [{ "source": "<麥克風的來源>" }] },
+    "params": { "group": "<虛擬麥克風>", "source": "<麥克風的來源>" },
     "as": "mic"
   },
   {
@@ -25,9 +25,9 @@
       "text": "開會模式",
       "mode": "toggle",
       "actions": [
-        { "type": "mute", "target": { "type": "faders", "ids": ["<瀏覽器的推桿>", "<遊戲的推桿>"] }, "value": "on" },
-        { "type": "volume", "target": { "type": "faders", "ids": ["$mic"] }, "db": 0 },
-        { "type": "mute", "target": { "type": "faders", "ids": ["$mic"] }, "value": "off" }
+        { "type": "mute", "target": { "faders": ["<瀏覽器的推桿>", "<遊戲的推桿>"] }, "value": "on" },
+        { "type": "volume", "target": { "faders": ["$mic"] }, "db": 0 },
+        { "type": "mute", "target": { "faders": ["$mic"] }, "value": "off" }
       ]
     }
   }
@@ -50,7 +50,7 @@
       "text": "按住說話",
       "mode": "hold",
       "actions": [
-        { "type": "mute", "target": { "type": "faders", "ids": ["<麥克風的推桿>"] }, "value": "off" }
+        { "type": "mute", "target": { "faders": ["<麥克風的推桿>"] }, "value": "off" }
       ]
     }
   }
@@ -69,7 +69,7 @@
       "text": "壓低音樂",
       "mode": "hold",
       "actions": [
-        { "type": "adjust", "target": { "type": "faders", "ids": ["<音樂的推桿>"] }, "by": -12 }
+        { "type": "adjust", "target": { "faders": ["<音樂的推桿>"] }, "by": -12 }
       ]
     }
   }

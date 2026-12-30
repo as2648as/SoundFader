@@ -1,9 +1,12 @@
 //! 按鈕的設定資料。只描述要做什麼，不含程式碼。
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use sf_protocol::{Db, Value};
 
 use crate::layout::Id;
+use crate::level::{FULL, add, from_user};
 use crate::{Error, Key};
 
 pub const COLUMNS: u8 = 8;
@@ -121,22 +124,24 @@ impl Switching {
     }
 }
 
+/// 動作的對象。同一類是執行與計算時才找出推桿，所以之後才出現的也算。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 pub enum Target {
-    Faders {
-        ids: Vec<Id>,
-    },
-    /// 同一來源的所有推桿
-    Source {
-        id: Key,
-    },
-    /// 視為同一項的所有推桿
-    Identity {
-        id: Key,
-    },
-    /// 所有總推桿
-    Masters,
+    /// 指定的推桿
+    Faders(Vec<Id>),
+    /// 同一個來源的所有推桿，或 [`Target::MASTER`]
+    Kind(Key),
+}
+
+impl Target {
+    /// 所有總推桿的類別。插件識別碼一定有句點，所以不會撞名。
+    pub const MASTER: (&str, &str) = ("soundfader", "master");
+
+    pub fn masters() -> Self {
+        let (plugin, id) = Self::MASTER;
+        Self::Kind(Key::new(plugin, id))
+    }
 }
 
 impl Pad {
@@ -311,11 +316,43 @@ pub enum Shift {
     Value(Value),
 }
 
+impl Shift {
+    /// 改變的是哪一種東西。
+    pub(crate) fn kind(&self) -> PropKind {
+        match self {
+            Self::Level(_) | Self::Adjust(_) => PropKind::Volume,
+            Self::Mute(_) => PropKind::Mute,
+            Self::Value(_) => PropKind::Value,
+        }
+    }
+
+    /// 對同一個東西接在 `before` 後面的結果。
+    pub(crate) fn after(&self, before: &Self) -> Self {
+        match (before, self) {
+            (Self::Level(db), Self::Adjust(by)) => Self::Level(from_user(add(*db, Db(*by)), FULL)),
+            (Self::Adjust(before), Self::Adjust(by)) => Self::Adjust(before + by),
+            _ => self.clone(),
+        }
+    }
+}
+
+/// 按鈕開啟期間的一個效果。存的是對象，計算時才找推桿：程式換到別的裝置後，新的推桿一出現就有效果。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Change {
-    pub prop: Prop,
+    pub target: Subject,
     pub shift: Shift,
-    /// 按鈕開啟期間，使用者自己動過這一項，所以不再受按鈕影響
-    #[serde(default)]
-    pub detached: bool,
+    /// 不再受影響的 [`Prop::id`]，例如按鈕開啟期間使用者自己動過的
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub detached: BTreeSet<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Subject {
+    /// 一支推桿或總推桿
+    Fader(Id),
+    /// 同一類的所有推桿
+    Kind(Key),
+    /// 選項或開關
+    Value(Key),
 }

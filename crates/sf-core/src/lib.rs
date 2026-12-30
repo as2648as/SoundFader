@@ -25,18 +25,18 @@ pub use crate::core::{Core, Effect, Event, Failed, Failure, ProbeResult, Restore
 pub use arrange::is_item_id;
 pub use catalog::RouteRequest;
 pub use compute::{Lamp, PadState, StripState, Tuning};
-pub use edit::{FaderPatch, NewFader, PadPlace, RouteSpec};
+pub use edit::{FaderPatch, NewFader, PadPlace, RouteSpec, SourcePatch};
 pub use items::display_key;
 pub use key::Key;
 pub use layout::{
-    FaderLayout, GroupLayout, Id, ItemDisplay, Layout, Level, Look, Origin, Route, Scene,
-    SceneValue, Title,
+    FaderLayout, GroupLayout, Id, ItemDisplay, Layout, Level, Look, Scene, SceneValue,
+    SourceLayout, Title,
 };
 pub use level::MAX_DB;
 pub use operate::{By, Pressed};
 pub use pad::{
-    Action, Align, Change, Mode, Pad, PadChoice, PadStyle, Pick, Prop, PropKind, Shift, Switching,
-    Target,
+    Action, Align, Change, Mode, Pad, PadChoice, PadStyle, Pick, Prop, PropKind, Shift, Subject,
+    Switching, Target,
 };
 pub use plugin::{Phase, PluginEvent};
 pub use receipt::{Obstacle, Receipt, Unapplied};

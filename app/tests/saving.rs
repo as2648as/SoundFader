@@ -99,7 +99,7 @@ fn 還原紀錄存不進去時按住說話_恢復後補存_強制結束仍會恢
     app.run("fader.mute", json!({ "id": system, "mute": true }));
     app.until(|_| is_muted());
     let action = json!({
-        "type": "mute", "target": { "type": "faders", "ids": [system] }, "value": "off",
+        "type": "mute", "target": { "faders": [system] }, "value": "off",
     });
     let pad = json!({ "x": 0, "y": 0, "w": 1, "h": 1, "mode": "hold", "actions": [action] });
     let pad = app.run("pad.add", pad)["id"].clone();

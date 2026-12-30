@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as Json;
 use sf_core::{
-    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Layout, Mode, Origin, Pad, Receipt,
-    SceneValue, Switching, Target, display_key,
+    Action, By, Core, FaderLayout, GroupLayout, Id, Key, Mode, Pad, Receipt, SceneValue, Switching,
+    Target, display_key,
 };
 use sf_protocol::{Db, Value};
 
@@ -13,7 +13,7 @@ use crate::api::Time;
 use crate::execute::State;
 use crate::message::{Jump, JumpKind, MessageItem};
 use crate::operation::{Op, Operation};
-use crate::view::default_names;
+use crate::view::default_name;
 use crate::{ApiError, Say};
 
 const MAX_OPS: usize = 200;
@@ -114,7 +114,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
 
     for (id, fader) in &new.faders {
         let previous = old.faders.get(id);
-        let body = fader_changes(core, old, previous, fader);
+        let body = fader_changes(core, previous, fader);
         let key = match previous {
             None => "change.fader.add",
             Some(_) if !body.is_empty() => "change.fader.update",
@@ -129,6 +129,22 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
     for id in old.faders.keys().filter(|id| !new.faders.contains_key(*id)) {
         let name = strip_name(&before.core, id);
         items.push(removed("change.fader.remove", "fader", name));
+    }
+
+    for (key, source) in &new.sources {
+        let Some(previous) = old.sources.get(key) else {
+            continue;
+        };
+        let body = look_changes(&previous.look, &source.look, None, None);
+        if !body.is_empty() {
+            let mut faders = new.faders.iter();
+            let first = faders.find(|(_, fader)| fader.source_key() == *key);
+            items.push(MessageItem {
+                title: Say::key("change.source.update").with("source", source_name(core, key)),
+                body,
+                target: first.map(|(id, _)| Jump::new(JumpKind::Fader, id)),
+            });
+        }
     }
 
     for (id, group) in &new.groups {
@@ -297,14 +313,13 @@ fn group_name(group: &GroupLayout) -> Say {
 pub(crate) fn strip_name(core: &Core, id: &str) -> Say {
     let layout = core.layout();
     if let Some(fader) = layout.faders.get(id) {
-        let name = fader.look.name.clone().map(Say::from).or_else(|| {
-            default_names(fader)
-                .into_iter()
-                .reduce(|a, b| Say::key("name.joined").with("a", a).with("b", b))
-        });
+        let source = layout.sources.get(&fader.source_key());
+        let own = fader.look.name.as_ref();
+        let name = own.or_else(|| source?.look.name.as_ref()).cloned();
+        let name = name.map_or_else(|| default_name(layout, fader), Say::from);
         let group = layout.groups.get(&fader.group).map(group_name);
         Say::key("name.fader")
-            .with("fader", name.unwrap_or_else(|| Say::key("name.untitled")))
+            .with("fader", name)
             .with("group", group.unwrap_or_else(|| Say::key("name.untitled")))
     } else if let Some(group) = layout.groups.get(id) {
         Say::key("name.master").with("group", group_name(group))
@@ -349,12 +364,11 @@ pub(crate) fn command_name(core: &Core, key: &Key) -> Say {
 }
 
 fn source_name(core: &Core, key: &Key) -> Say {
-    core.catalog(&key.plugin)
-        .and_then(|catalog| catalog.sources.iter().find(|source| source.id == key.id))
-        .map_or_else(
-            || Say::key("target.missing"),
-            |source| Say::label(&key.plugin, &source.name),
-        )
+    let Some(source) = core.layout().sources.get(key) else {
+        return Say::key("target.missing");
+    };
+    let own = source.look.name.clone().map(Say::from);
+    own.unwrap_or_else(|| Say::label(&key.plugin, &source.last.name))
 }
 
 /// 負無限大不是 JSON 數字，改用另一句。
@@ -420,23 +434,11 @@ fn pad_changes(core: &Core, old: Option<&Pad>, pad: &Pad) -> Vec<Say> {
 fn say_action(core: &Core, action: &Action) -> Vec<Say> {
     let targets = |target: &Target| -> Vec<Say> {
         match target {
-            Target::Faders { ids } => ids.iter().map(|id| strip_name(core, id)).collect(),
-            Target::Source { id } => {
+            Target::Faders(ids) => ids.iter().map(|id| strip_name(core, id)).collect(),
+            kind if *kind == Target::masters() => vec![Say::key("target.masters")],
+            Target::Kind(id) => {
                 vec![Say::key("target.source").with("source", source_name(core, id))]
             }
-            Target::Identity { id } => {
-                let layout = core.layout();
-                let twin = layout
-                    .faders
-                    .values()
-                    .find(|fader| fader.identity().as_ref() == Some(id));
-                let name = twin.and_then(|fader| default_names(fader).into_iter().next());
-                vec![name.map_or_else(
-                    || Say::key("target.missing"),
-                    |name| Say::key("target.source").with("source", name),
-                )]
-            }
-            Target::Masters => vec![Say::key("target.masters")],
         }
     };
     let suffix = |value: Switching| match value {
@@ -485,52 +487,27 @@ fn say_action(core: &Core, action: &Action) -> Vec<Say> {
     }
 }
 
-fn fader_changes(
-    core: &Core,
-    before: &Layout,
-    old: Option<&FaderLayout>,
-    fader: &FaderLayout,
-) -> Vec<Say> {
-    let sources = |fader: &FaderLayout| -> Vec<Key> {
-        fader
-            .routes()
-            .iter()
-            .map(|route| Key::new(&fader.plugin, &route.source))
-            .collect()
-    };
+fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) -> Vec<Say> {
     let Some(old) = old else {
-        return sources(fader)
-            .iter()
-            .map(|source| Say::key("field.newRoute").with("source", source_name(core, source)))
-            .collect();
+        let source = source_name(core, &fader.source_key());
+        return vec![Say::key("field.newRoute").with("source", source)];
     };
     let mut body = look_changes(&old.look, &fader.look, old.slot, fader.slot);
-    // 同一個程式在每個群組的推桿一起隱藏，記在別的地方
-    let hidden = |layout: &Layout, fader: &FaderLayout| match fader.identity() {
-        Some(identity) => layout.hidden.get(&identity).copied(),
-        None => fader.hidden,
-    };
-    let now_hidden = hidden(core.layout(), fader);
-    if hidden(before, old) != now_hidden {
-        body.push(Say::key(if now_hidden == Some(true) {
-            "field.hidden"
-        } else {
-            "field.shown"
-        }));
-    }
-    let routes_changed = matches!(
-        (&old.origin, &fader.origin),
-        (Origin::Routes { .. }, Origin::Routes { .. })
-    ) && (sources(old) != sources(fader)
-        || old
-            .routes()
-            .iter()
-            .zip(fader.routes())
-            .any(|(a, b)| a.channels != b.channels));
-    if routes_changed {
+    body.extend(shown_change(old.shown, fader.shown));
+    if !old.is_same(fader) {
         body.push(Say::key("field.routes"));
     }
     body
+}
+
+fn shown_change(old: Option<bool>, new: Option<bool>) -> Option<Say> {
+    (old != new).then(|| {
+        Say::key(if new == Some(false) {
+            "field.hidden"
+        } else {
+            "field.shown"
+        })
+    })
 }
 
 fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
@@ -538,13 +515,7 @@ fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
     if old.name != group.name {
         body.push(Say::key("field.name").with("value", group_name(group)));
     }
-    if old.hidden != group.hidden {
-        body.push(Say::key(if group.hidden == Some(true) {
-            "field.hidden"
-        } else {
-            "field.shown"
-        }));
-    }
+    body.extend(shown_change(old.shown, group.shown));
     if old.folded != group.folded {
         body.push(Say::key(if group.folded {
             "field.folded"

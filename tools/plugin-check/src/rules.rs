@@ -62,6 +62,34 @@ pub fn settable(catalog: &Catalog) -> Vec<(&str, Kind)> {
     items
 }
 
+/// 裝置或來源不在，所以沒有值可以回報的項目。
+pub fn absent(catalog: &Catalog) -> BTreeSet<&str> {
+    let mut items = BTreeSet::new();
+    let mut gone = BTreeSet::new();
+    for group in catalog
+        .groups
+        .iter()
+        .filter(|it| !it.availability.is_present())
+    {
+        gone.insert(&group.id);
+        if let Some(Master::Plugin { volume, mute, .. }) = &group.master {
+            items.extend([volume].into_iter().chain(mute).map(String::as_str));
+        }
+    }
+    let sources = catalog.sources.iter();
+    let sources = sources.filter(|source| !source.availability.is_present());
+    let sources: BTreeSet<&String> = sources.map(|source| &source.id).collect();
+    for fader in &catalog.faders {
+        let is_gone = !fader.availability.is_present()
+            || gone.contains(&fader.group)
+            || sources.contains(&fader.source);
+        if is_gone {
+            items.extend(fader.volumes.iter().chain(&fader.mutes).map(String::as_str));
+        }
+    }
+    items
+}
+
 /// 所有電平；同一個電平可以給多個地方使用。
 pub fn meters(catalog: &Catalog) -> BTreeSet<&str> {
     let groups = catalog.groups.iter().flat_map(|group| &group.meters);
@@ -105,6 +133,9 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         let id = &fader.id;
         if !groups.contains(fader.group.as_str()) {
             problems.push(format!("推桿「{id}」指向不存在的群組「{}」", fader.group));
+        }
+        if !catalog.sources.iter().any(|it| it.id == fader.source) {
+            problems.push(format!("推桿「{id}」的來源「{}」不在清單裡", fader.source));
         }
         if fader.volumes.is_empty() && fader.mutes.is_empty() {
             problems.push(format!("推桿「{id}」沒有音量也沒有靜音"));
@@ -170,7 +201,7 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
             }
         }
         if !scope_exists(catalog, &option.scope) {
-            problems.push(format!("選項「{id}」屬於不存在的群組或推桿"));
+            problems.push(format!("選項「{id}」屬於不存在的群組、來源或推桿"));
         }
     }
     problems
@@ -185,6 +216,7 @@ fn scope_exists(catalog: &Catalog, scope: &Scope) -> bool {
         Scope::Plugin => true,
         Scope::Group { id } => catalog.groups.iter().any(|group| group.id == *id),
         Scope::Fader { id } => catalog.faders.iter().any(|fader| fader.id == *id),
+        Scope::Source { id } => catalog.sources.iter().any(|source| source.id == *id),
     }
 }
 
@@ -219,7 +251,7 @@ pub fn notice_problems(notice: &Notice, catalog: &Catalog) -> Vec<String> {
     let targets = notice.items.iter().filter_map(|item| item.target.as_ref());
     for scope in targets.chain([&notice.scope]) {
         if !scope_exists(catalog, scope) {
-            problems.push(format!("提醒「{id}」指向不存在的群組或推桿"));
+            problems.push(format!("提醒「{id}」指向不存在的群組、來源或推桿"));
         }
     }
     problems
@@ -248,7 +280,6 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
             }
         }
     }
-    labels.extend(catalog.faders.iter().map(|fader| &fader.name));
     labels.extend(catalog.switches.iter().map(|switch| &switch.name));
     labels.extend(catalog.commands.iter().map(|command| &command.name));
     texts(labels)

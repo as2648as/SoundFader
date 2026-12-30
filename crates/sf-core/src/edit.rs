@@ -3,17 +3,15 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use sf_protocol::{Availability, ChannelPair, Value};
+use sf_protocol::{Availability, ChannelPair, Fader, Value};
 
 use crate::arrange::is_item_id;
 use crate::catalog::{RouteRequest, route_taken};
 use crate::core::Core;
-use crate::layout::{
-    FaderLayout, Id, Layout, Level, Look, Origin, Route, Scene, SceneValue, Title,
-};
+use crate::layout::{Id, Layout, Level, Look, Scene, SceneValue, Title};
 use crate::level::{same, same_value};
 use crate::operate::By;
-use crate::pad::{Action, Mode, Pad, Prop, PropKind, Shift, check_color, check_name};
+use crate::pad::{Action, Mode, Pad, Prop, Shift, Subject, check_color, check_name};
 use crate::plugin::Pending;
 use crate::receipt::Obstacle;
 use crate::{Error, Key};
@@ -22,7 +20,10 @@ use crate::{Error, Key};
 #[serde(deny_unknown_fields)]
 pub struct NewFader {
     pub group: Id,
-    pub routes: Vec<RouteSpec>,
+    pub source: Key,
+    /// 沒寫時用第一對聲道
+    #[serde(default)]
+    pub channels: Vec<ChannelPair>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
@@ -31,7 +32,7 @@ pub struct NewFader {
     pub icon: Option<String>,
 }
 
-/// 要控制的來源。沒寫聲道時由插件決定怎麼對應。
+/// 要控制的來源與聲道。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RouteSpec {
@@ -56,7 +57,48 @@ pub struct FaderPatch {
     pub style: Option<Option<String>>,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
-    pub routes: Option<Vec<RouteSpec>>,
+    pub source: Option<Key>,
+    pub channels: Option<Vec<ChannelPair>>,
+}
+
+/// 來源的外觀，沒有自己設定的每一支推桿都跟著變。沒寫的欄位不變，寫 `null` 恢復預設。
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SourcePatch {
+    #[serde(deserialize_with = "written")]
+    pub name: Option<Option<String>>,
+    #[serde(deserialize_with = "written")]
+    pub color: Option<Option<String>>,
+    #[serde(deserialize_with = "written")]
+    pub icon: Option<Option<String>>,
+    #[serde(deserialize_with = "written")]
+    pub title: Option<Option<Title>>,
+    #[serde(deserialize_with = "written")]
+    pub style: Option<Option<String>>,
+}
+
+impl SourcePatch {
+    fn apply(self, look: &mut Look) -> Result<(), Error> {
+        if let Some(name) = self.name {
+            look.name = tidy(name)?;
+        }
+        if let Some(color) = self.color {
+            look.color = color;
+        }
+        if let Some(icon) = self.icon {
+            look.icon = icon;
+        }
+        if let Some(title) = self.title {
+            look.title = title;
+        }
+        if let Some(style) = self.style {
+            if style.as_ref().is_some_and(|style| !is_item_id(style)) {
+                return Err(Error::Invalid("樣式要寫成 插件識別碼/代號"));
+            }
+            look.style = style;
+        }
+        check_look(look)
+    }
 }
 
 /// 分辨「沒寫」和「寫了 null」。
@@ -80,15 +122,6 @@ pub struct PadPlace {
 
 impl Core {
     pub fn add_fader(&mut self, by: By, new: NewFader) -> Result<Id, Error> {
-        let group = self
-            .layout
-            .groups
-            .get(&new.group)
-            .ok_or_else(|| Error::NotFound(new.group.clone()))?;
-        let plugin = group.plugin.clone();
-        if new.routes.is_empty() {
-            return Err(Error::Invalid("至少要選一個來源"));
-        }
         let look = Look {
             name: tidy(new.name)?,
             color: new.color,
@@ -97,163 +130,147 @@ impl Core {
             style: None,
         };
         check_look(&look)?;
-        let routes = self.check_routes(&new.group, &new.routes, None)?;
-        let id = self.layout.new_id('f');
-        let mut fader = self.new_fader(&plugin, &new.group, Origin::Routes { routes });
-        fader.look = look;
-        self.layout.faders.insert(id.clone(), fader);
-        self.join_group(&new.group, &id);
+        let route = RouteSpec {
+            source: new.source,
+            channels: new.channels,
+        };
+        let id = self.place_route(&new.group, route)?;
+        if let Some(fader) = self.layout.faders.get_mut(&id) {
+            fader.look = look;
+        }
         self.start_route(&id, by);
         Ok(id)
     }
 
     /// 列出軟體裡已經接通的路由，不會建立新的；加入前就已經中斷時，顯示成不存在。
     pub fn adopt_routes(&mut self, group: &str, route: RouteSpec) -> Result<Id, Error> {
-        let routes = self.check_routes(group, &[route], None)?;
-        let plugin = self.plugin_of(group).map(str::to_owned).unwrap_or_default();
-        let id = self.layout.new_id('f');
-        let fader = self.new_fader(&plugin, group, Origin::Routes { routes });
-        self.layout.faders.insert(id.clone(), fader);
-        self.join_group(group, &id);
-        self.layout_changed = true;
-        self.missing.insert(id.clone());
+        let id = self.place_route(group, route)?;
+        if let Some(fader) = self.layout.faders.get_mut(&id) {
+            fader.last.availability = Availability::Unlinked;
+        }
         self.resolve_fader(&id);
         Ok(id)
     }
 
-    fn start_route(&mut self, id: &str, by: By) {
+    fn place_route(&mut self, group: &str, route: RouteSpec) -> Result<Id, Error> {
+        let RouteSpec { source, channels } = self.check_route(group, route, None)?;
+        let id = self.layout.new_id('f');
+        let fader = self.new_fader(&source.plugin, group, &source.id, channels);
+        self.layout.faders.insert(id.clone(), fader);
+        self.join_group(group, &id);
         self.layout_changed = true;
-        self.missing.remove(id);
+        Ok(id)
+    }
+
+    fn start_route(&mut self, id: &str, by: By) {
         self.fresh.insert(id.to_owned(), !by.local);
         self.resolve_fader(id);
     }
 
-    fn check_routes(
+    /// 確認可以接，並補上沒寫的聲道。
+    fn check_route(
         &self,
-        group: &str,
-        specs: &[RouteSpec],
+        group_id: &str,
+        route: RouteSpec,
         own: Option<&str>,
-    ) -> Result<Vec<Route>, Error> {
-        let group_id = group;
-        let group = self
-            .layout
-            .groups
-            .get(group)
-            .ok_or_else(|| Error::NotFound(group.to_owned()))?;
+    ) -> Result<RouteSpec, Error> {
+        let groups = &self.layout.groups;
+        let group = groups
+            .get(group_id)
+            .ok_or_else(|| Error::NotFound(group_id.to_owned()))?;
         let plugin = self
             .plugins
             .get(&group.plugin)
-            .filter(|plugin| {
-                plugin.connected() && self.availability(group_id) != Availability::Absent
-            })
+            .filter(|plugin| plugin.connected() && self.availability(group_id).is_present())
             .ok_or_else(|| Error::Offline(group_id.to_owned()))?;
         if group.last.channels.is_empty() {
             return Err(Error::Unsupported("這個群組不能新增推桿"));
         }
-        let mut routes: Vec<Route> = Vec::with_capacity(specs.len());
-        for spec in specs {
-            let source = plugin
-                .catalog
-                .sources
-                .iter()
-                .find(|source| spec.source.is(&group.plugin, &source.id))
-                .ok_or_else(|| Error::NotFound(spec.source.to_string()))?;
-            for pair in &spec.channels {
-                if !source
-                    .channels
-                    .iter()
-                    .any(|channel| channel.id == pair.from)
-                    || !group
-                        .last
-                        .channels
-                        .iter()
-                        .any(|channel| channel.id == pair.to)
-                {
-                    return Err(Error::Invalid("沒有這個聲道"));
-                }
-            }
-            if routes.iter().any(|route| route.source == source.id) {
-                return Err(Error::Invalid("同一個來源只能選一次"));
-            }
-            let wanted = RouteRequest {
-                group: group_id.to_owned(),
-                source: spec.source.clone(),
-                channels: spec.channels.clone(),
-            };
-            if let Some(user) = self
-                .route_user(&wanted, true)
-                .filter(|user| Some(user.as_str()) != own)
-            {
-                return Err(Error::Conflict(user));
-            }
-            let mut route = Route {
-                source: source.id.clone(),
-                channels: spec.channels.clone(),
-                name: source.name.clone(),
-                numbers: Vec::new(),
-                fader: None,
-            };
-            route.number_channels(source);
-            routes.push(route);
+        let mut sources = plugin.catalog.sources.iter();
+        let source = sources
+            .find(|source| route.source.is(&group.plugin, &source.id))
+            .ok_or_else(|| Error::NotFound(route.source.to_string()))?;
+        let mut wanted = RouteRequest {
+            group: group_id.to_owned(),
+            source: route.source,
+            channels: route.channels,
+        };
+        wanted.channels = self.channels_of(&wanted);
+        if wanted.channels.is_empty() {
+            return Err(Error::Unsupported("這個來源不能接到群組"));
         }
-        Ok(routes)
+        for pair in &wanted.channels {
+            let has_from = source.channels.iter().any(|it| it.id == pair.from);
+            let has_to = group.last.channels.iter().any(|it| it.id == pair.to);
+            if !has_from || !has_to {
+                return Err(Error::Invalid("沒有這個聲道"));
+            }
+        }
+        match self.route_user(&wanted, own) {
+            Some(user) => Err(Error::Conflict(user)),
+            None => Ok(RouteSpec {
+                source: wanted.source,
+                channels: wanted.channels,
+            }),
+        }
     }
 
-    /// `id` 是群組時修改總推桿。
+    /// 修改來源的外觀。
+    pub fn update_source(&mut self, key: &Key, patch: SourcePatch) -> Result<(), Error> {
+        let source = self.layout.sources.get(key);
+        let mut look = source
+            .ok_or_else(|| Error::NotFound(key.to_string()))?
+            .look
+            .clone();
+        patch.apply(&mut look)?;
+        if let Some(source) = self.layout.sources.get_mut(key) {
+            source.look = look;
+        }
+        self.layout_changed = true;
+        Ok(())
+    }
+
+    /// 外觀只改這一支。`id` 是群組時修改總推桿。
     pub fn update_fader(&mut self, by: By, id: &str, patch: FaderPatch) -> Result<(), Error> {
-        let name = patch.name.map(tidy).transpose()?;
         let mut look = match (self.layout.faders.get(id), self.layout.groups.get(id)) {
             (Some(fader), _) => &fader.look,
             (None, Some(group)) if group.last.master.is_some() => &group.look,
             _ => return Err(Error::NotFound(id.to_owned())),
         }
         .clone();
-        if let Some(name) = name {
-            look.name = name;
-        }
-        if let Some(color) = patch.color {
-            look.color = color;
-        }
-        if let Some(icon) = patch.icon {
-            look.icon = icon;
-        }
-        if let Some(title) = patch.title {
-            look.title = title;
-        }
-        if let Some(style) = patch.style {
-            if style.as_ref().is_some_and(|style| !is_item_id(style)) {
-                return Err(Error::Invalid("樣式要寫成 插件識別碼/代號"));
-            }
-            look.style = style;
-        }
-        check_look(&look)?;
+        let looks = SourcePatch {
+            name: patch.name,
+            color: patch.color,
+            icon: patch.icon,
+            title: patch.title,
+            style: patch.style,
+        };
+        looks.apply(&mut look)?;
 
+        let is_rerouted = patch.source.is_some() || patch.channels.is_some();
         if let Some(fader) = self.layout.faders.get(id) {
-            let routes = match &patch.routes {
-                Some(_) if matches!(fader.origin, Origin::Listed { .. }) => {
-                    return Err(Error::Unsupported("插件自動列出的推桿不能變更來源"));
-                }
-                Some(specs) => Some(self.check_routes(&fader.group, specs, Some(id))?),
-                None => None,
+            if is_rerouted && !fader.is_routed() {
+                return Err(Error::Unsupported("插件自動列出的推桿不能變更來源"));
+            }
+            let route = if is_rerouted {
+                let channels = match (&patch.source, patch.channels) {
+                    (_, Some(channels)) => channels,
+                    (Some(_), None) => Vec::new(),
+                    (None, None) => fader.channels.clone(),
+                };
+                let source = patch.source.unwrap_or_else(|| fader.source_key());
+                let route = RouteSpec { source, channels };
+                Some(self.check_route(&fader.group, route, Some(id))?)
+            } else {
+                None
             };
             if let Some(hidden) = patch.hidden {
                 self.hide_fader(id, hidden);
             }
-            if let Some(routes) = routes {
-                self.unbind(id);
-                if let Some(fader) = self.layout.faders.get_mut(id) {
-                    fader.origin = Origin::Routes { routes };
-                    fader.level = Level::default();
-                    fader.guarded = false;
-                    let plugin = fader.plugin.clone();
-                    if fader.routes().is_empty() {
-                        self.rebind(&plugin, false);
-                    } else {
-                        self.start_route(id, by);
-                    }
-                }
+            if let Some(route) = route {
+                self.reroute(id, route, by);
             }
-        } else if patch.hidden.is_some() || patch.routes.is_some() {
+        } else if patch.hidden.is_some() || is_rerouted {
             return Err(Error::Unsupported("總推桿不能隱藏，也沒有來源"));
         }
 
@@ -269,22 +286,32 @@ impl Core {
         Ok(())
     }
 
+    fn reroute(&mut self, id: &str, route: RouteSpec, by: By) {
+        self.unbind(id);
+        let RouteSpec { source, channels } = route;
+        // 讓新的來源有顏色
+        let Some(old) = self.layout.faders.get(id) else {
+            return;
+        };
+        let group = old.group.clone();
+        let new = self.new_fader(&source.plugin, &group, &source.id, channels);
+        if let Some(fader) = self.layout.faders.get_mut(id) {
+            fader.source = new.source;
+            fader.channels = new.channels;
+            fader.level = Level::default();
+            fader.last = Fader::default();
+            fader.guarded = false;
+        }
+        self.start_route(id, by);
+    }
+
     /// 隱藏只影響畫面；先解除獨奏，避免找不到聲音消失的原因。
     fn hide_fader(&mut self, id: &str, hidden: bool) {
-        let identity = self.layout.faders.get(id).and_then(FaderLayout::identity);
-        if let Some(key) = identity {
-            if hidden {
-                let twins = &self.layout.faders;
-                self.solo.retain(|id| {
-                    twins.get(id).and_then(FaderLayout::identity).as_ref() != Some(&key)
-                });
-            }
-            self.layout.hidden.insert(key, hidden);
-        } else if let Some(fader) = self.layout.faders.get_mut(id) {
-            fader.hidden = Some(hidden);
-            if hidden {
-                self.solo.remove(id);
-            }
+        if let Some(fader) = self.layout.faders.get_mut(id) {
+            fader.shown = Some(!hidden);
+        }
+        if hidden {
+            self.solo.remove(id);
         }
     }
 
@@ -313,10 +340,12 @@ impl Core {
     }
 
     pub fn remove_fader(&mut self, id: &str) -> Result<(), Error> {
-        match self.layout.faders.get(id).map(|fader| &fader.origin) {
+        match self.layout.faders.get(id) {
             None => Err(Error::NotFound(id.to_owned())),
-            Some(Origin::Listed { .. }) => Err(Error::Unsupported("插件自動列出的推桿只能隱藏")),
-            Some(Origin::Routes { .. }) => {
+            Some(fader) if !fader.is_routed() => {
+                Err(Error::Unsupported("插件自動列出的推桿只能隱藏"))
+            }
+            Some(_) => {
                 self.discard_fader(id);
                 Ok(())
             }
@@ -329,7 +358,6 @@ impl Core {
             for group in self.layout.groups.values_mut() {
                 group.order.retain(|other| other != id);
             }
-            self.missing.remove(id);
             self.rebind(&fader.plugin, false);
         }
         self.layout_changed = true;
@@ -340,12 +368,11 @@ impl Core {
         self.fresh.remove(id);
         self.lacking.remove(id);
         self.release_strip(id);
+        let is_own = |target: &Subject| matches!(target, Subject::Fader(fader) if fader == id);
         for engaged in &mut self.engaged {
-            engaged
-                .changes
-                .retain(|change| change.prop.kind == PropKind::Value || change.prop.id != id);
+            engaged.changes.retain(|change| !is_own(&change.target));
         }
-        self.engaged.retain(|engaged| !engaged.changes.is_empty());
+        self.detach_where(|_| true, |prop| prop.id == id);
 
         let Some(name) = self.plugin_of(id).map(str::to_owned) else {
             return;
@@ -418,7 +445,7 @@ impl Core {
             group.name = name;
         }
         if let Some(hidden) = hidden {
-            group.hidden = Some(hidden);
+            group.shown = Some(!hidden);
             if hidden {
                 let faders = &self.layout.faders;
                 self.solo
@@ -604,16 +631,9 @@ impl Core {
             pad.check()?;
         }
         check_overlaps(layout.pads.iter())?;
-        let same_routes = |a: &FaderLayout, b: &FaderLayout| {
-            a.routes().len() == b.routes().len()
-                && a.routes()
-                    .iter()
-                    .zip(b.routes())
-                    .all(|(a, b)| a.source == b.source && a.channels == b.channels)
-        };
         for (id, fader) in &layout.faders {
             let current = self.layout.faders.get(id);
-            if !current.is_some_and(|current| same_routes(current, fader))
+            if !current.is_some_and(|current| current.is_same(fader))
                 && let Some(user) = route_taken(&layout, id)
             {
                 return Err(Error::Conflict(user.clone()));
@@ -640,12 +660,7 @@ impl Core {
             .layout
             .faders
             .iter()
-            .filter(|(id, old)| {
-                layout
-                    .faders
-                    .get(*id)
-                    .is_none_or(|new| !same_routes(old, new))
-            })
+            .filter(|(id, old)| layout.faders.get(*id).is_none_or(|new| !old.is_same(new)))
             .map(|(id, _)| id.clone())
             .collect();
         for id in &changed {
@@ -655,14 +670,15 @@ impl Core {
         let mut routed = Vec::new();
         for (id, fader) in &mut layout.faders {
             match self.layout.faders.get(id) {
-                Some(current) if same_routes(current, fader) => {
+                Some(current) if current.is_same(fader) => {
                     fader.level.clone_from(&current.level);
                     fader.guarded = current.guarded;
-                    fader.origin.clone_from(&current.origin);
+                    fader.last.clone_from(&current.last);
+                    fader.listed = current.listed;
                 }
                 _ => {
                     plugins.insert(fader.plugin.clone());
-                    self.missing.insert(id.clone());
+                    fader.last.availability = Availability::Unlinked;
                     routed.push(id.clone());
                 }
             }
@@ -671,6 +687,12 @@ impl Core {
             if let Some(current) = self.layout.groups.get(id) {
                 group.level.clone_from(&current.level);
                 group.last.clone_from(&current.last);
+                group.listed = current.listed;
+            }
+        }
+        for (key, source) in &mut layout.sources {
+            if let Some(current) = self.layout.sources.get(key) {
+                source.last.clone_from(&current.last);
             }
         }
         for id in changed {

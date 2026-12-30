@@ -226,7 +226,7 @@ fn 停止的輸出_顯示離線且操作不會送出() {
         let refused = app.call(method, params);
         assert!(refused.is_err(), "{method} {refused:?}");
     }
-    let route = json!({ "group": screen, "routes": [{ "source": format!("{MATRIX}/VBAN1.IN") }] });
+    let route = json!({ "group": screen, "source": format!("{MATRIX}/VBAN1.IN") });
     let refused = app.call("fader.add", route);
     assert!(refused.is_err(), "{refused:?}");
     idle(&mut app);

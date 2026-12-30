@@ -4,6 +4,11 @@ use sf_protocol::{Db, Range, Value};
 
 /// 任何音量都不能超過這個值；插件也會再檢查一次。
 pub const MAX_DB: f64 = 12.0;
+/// 還不知道是哪一支推桿時使用；計算時再套用它自己的範圍。
+pub const FULL: Range = Range {
+    min: Db::SILENCE,
+    max: Db(MAX_DB),
+};
 /// 推桿最底部的刻度；使用者設到這裡就是完全沒有聲音。
 const FLOOR_DB: f64 = -60.0;
 /// 使用者設定的最小單位是 0.1 dB，差不到一半就視為相同。

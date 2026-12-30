@@ -8,13 +8,14 @@ use crate::link::Problem;
 use crate::summary::{Texts, say};
 
 /// 可以放進 `ops` 的操作，都寫在 `docs/ai-operations.md`。
-pub const METHODS: [&str; 19] = [
+pub const METHODS: [&str; 20] = [
     "fader.set",
     "fader.mute",
     "fader.add",
     "fader.update",
     "fader.remove",
     "fader.order",
+    "source.update",
     "group.update",
     "group.order",
     "group.arrange",

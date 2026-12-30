@@ -156,7 +156,6 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
             set(&mut entry, "style", &fader["style"], &Json::Null);
             set(&mut entry, "hidden", &fader["hidden"], &json!(false));
             set(&mut entry, "removable", &fader["removable"], &json!(false));
-            set(&mut entry, "identity", &fader["identity"], &Json::Null);
             // 只有使用者能解除靜音
             set(
                 &mut entry,
@@ -164,10 +163,14 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
                 &fader["guarded"],
                 &json!(false),
             );
-            let routes = list(&fader["routes"]);
-            if !routes.is_empty() {
-                entry["sources"] = routes.iter().map(|route| route["source"].clone()).collect();
-            }
+            // 自動列出的程式沒有接法，來源寫在 `identity`
+            let source = &fader["routes"][0]["source"];
+            let source = if source.is_null() {
+                &fader["identity"]
+            } else {
+                source
+            };
+            entry["source"] = source.clone();
             faders.push(entry);
         }
         output["faders"] = faders.into();

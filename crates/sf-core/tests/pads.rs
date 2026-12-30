@@ -5,10 +5,10 @@ mod support;
 
 use sf_core::{
     Action, Error, Event, Failed, Key, Lamp, Layout, Mode, Pad, PadChoice, Pick, PluginEvent,
-    Pressed, Prop, PropKind, Switching, Target,
+    Pressed, Prop, PropKind, Switching,
 };
 use sf_protocol::{
-    Choice, ChoiceItem, Connection, Scope, State, StateItem, Text, UnusableItem, Value,
+    Choice, ChoiceItem, Connection, Db, Scope, State, StateItem, Text, UnusableItem, Value,
 };
 use support::*;
 
@@ -491,9 +491,7 @@ fn 對象是同一來源的所有推桿_每個輸出都靜音() {
     desk.add("mic", "phones");
     desk.add("music", "main");
     let action = Action::Mute {
-        target: Target::Source {
-            id: Key::new(MIXER, "mic"),
-        },
+        target: kind(MIXER, "mic"),
         value: Switching::On,
     };
     let pad = desk.pad(Mode::Toggle, vec![action]);
@@ -535,10 +533,10 @@ fn 動作失敗_其他動作照常執行並回報失敗項目() {
     assert_eq!(*failed, pad);
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].reason, Some(Text::new("error.refused")));
-    let Failed::Change(change) = &failures[0].what else {
+    let Failed::Change(prop, _) = &failures[0].what else {
         panic!("{failures:?}");
     };
-    assert_eq!(change.prop.id, mic);
+    assert_eq!(prop.id, mic);
 }
 
 #[test]
@@ -824,13 +822,13 @@ fn 套用場景_選項回到存檔時的項目() {
     assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
 }
 
-/// 瀏覽器可以移到耳機的軟體，以及「在耳機、-3 dB」的場景；目前在喇叭。
+/// 瀏覽器可以移到耳機的軟體，以及「在耳機、-3 dB」的場景；目前在喇叭，-5 dB。
 fn movable_browser() -> (Desk, String) {
     let mut desk = Desk::new();
     let software = desk.software.get_mut(APPS).unwrap();
     software.catalog.options.push(Choice {
         id: "browser.output".to_owned(),
-        scope: Scope::Fader {
+        scope: Scope::Source {
             id: "browser".to_owned(),
         },
         items: ["speakers", "headset"]
@@ -845,9 +843,16 @@ fn movable_browser() -> (Desk, String) {
     software
         .values
         .insert("browser.output".to_owned(), choice("headset"));
+    software.catalog.faders[0] = app_on("browser", "headset");
+    software.values.insert(ON_HEADSET.to_owned(), db(-3.0));
+    software
+        .values
+        .insert("browser@headset.mute".to_owned(), on(false));
     desk.connect(APPS);
     let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
     desk.option("browser.output", "speakers");
+    desk.leave("browser@headset");
+    desk.play_on("browser", "speakers");
     (desk, scene)
 }
 
@@ -856,23 +861,19 @@ const ON_HEADSET: &str = "browser@headset.volume";
 /// 程式真的換到耳機了；音量是它在耳機上的值。
 fn arrive_at_headset(desk: &mut Desk, volume: f64) {
     let software = desk.software.get_mut(APPS).unwrap();
-    let mut faders = software.catalog.faders.iter_mut();
-    let browser = faders.find(|fader| fader.id == "browser").unwrap();
-    browser.group = "headset".to_owned();
-    browser.volumes = vec![ON_HEADSET.to_owned()];
     software.values.insert(ON_HEADSET.to_owned(), db(volume));
-    desk.relist(APPS);
+    desk.leave("browser@speakers");
+    desk.play_on("browser", "headset");
 }
 
 #[test]
 fn 場景把程式移到別的裝置_很久才移動完成也補上場景的音量一次() {
     let (mut desk, scene) = movable_browser();
-    let browser = desk.listed("browser");
-    desk.volume(&browser, -12.0);
     desk.apply_scene(&scene);
     desk.wait(60_000);
 
     arrive_at_headset(&mut desk, -20.0);
+    let browser = desk.listed("browser@headset");
     assert_eq!(*desk.value(APPS, ON_HEADSET), db(-3.0));
     assert_eq!(desk.shown(&browser), Some(-3.0));
 
@@ -882,17 +883,15 @@ fn 場景把程式移到別的裝置_很久才移動完成也補上場景的音�
 }
 
 #[test]
-fn 套用場景後在軟體裡改音量_還沒移動也不改回場景的音量() {
+fn 套用場景後在軟體裡改原本裝置的音量_不影響場景在新裝置的音量() {
     let (mut desk, scene) = movable_browser();
-    let browser = desk.listed("browser");
     desk.apply_scene(&scene);
 
-    desk.change(APPS, "browser.volume", db(-20.0));
-    assert_eq!(*desk.value(APPS, "browser.volume"), db(-20.0));
-    assert_eq!(desk.shown(&browser), Some(-20.0));
+    desk.change(APPS, "browser@speakers.volume", db(-20.0));
+    assert_eq!(*desk.value(APPS, "browser@speakers.volume"), db(-20.0));
 
     arrive_at_headset(&mut desk, -25.0);
-    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-25.0));
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-3.0));
 }
 
 #[test]
@@ -902,6 +901,39 @@ fn 套用場景後自己又換過輸出_之後移動時採用那個裝置的音�
     desk.option("browser.output", "speakers");
 
     desk.option("browser.output", "headset");
+    arrive_at_headset(&mut desk, -20.0);
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-20.0));
+}
+
+/// 一個動作換輸出，一個動作設定整個程式的音量。
+#[test]
+fn 按鈕把程式移到別的裝置並設定音量_新的裝置也套用() {
+    let (mut desk, _) = movable_browser();
+    let actions = vec![
+        Action::Volume {
+            target: kind(APPS, "browser"),
+            db: Db(-12.0),
+        },
+        Action::Option {
+            option: Key::new(APPS, "browser.output"),
+            item: "headset".to_owned(),
+        },
+    ];
+    let pad = desk.pad(Mode::Tap, actions);
+    desk.press(&pad);
+    assert_eq!(*desk.value(APPS, "browser@speakers.volume"), db(-12.0));
+    arrive_at_headset(&mut desk, -20.0);
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-12.0));
+    desk.change(APPS, ON_HEADSET, db(-30.0));
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-30.0));
+}
+
+#[test]
+fn 選項沒有成功_程式之後自己換裝置時不套用指定的音量() {
+    let (mut desk, scene) = movable_browser();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.refused.insert("browser.output".to_owned());
+    desk.apply_scene(&scene);
     arrive_at_headset(&mut desk, -20.0);
     assert_eq!(*desk.value(APPS, ON_HEADSET), db(-20.0));
 }

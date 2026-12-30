@@ -45,6 +45,8 @@ macro_rules! operations {
             // 這幾個的參數就是整個物件
             #[serde(rename = "fader.update")]
             FaderUpdate(Json),
+            #[serde(rename = "source.update")]
+            SourceUpdate(Json),
             #[serde(rename = "pad.update")]
             PadUpdate(Json),
             #[serde(rename = "settings.update")]
@@ -60,9 +62,8 @@ macro_rules! operations {
             pub fn of(method: &str) -> Option<Self> {
                 Some(match method {
                     $($method => Self::$level,)*
-                    "fader.update" | "fader.add" | "pad.update" | "pad.add" | "settings.update" => {
-                        Self::Edit
-                    }
+                    "fader.update" | "fader.add" | "source.update" | "pad.update" | "pad.add"
+                    | "settings.update" => Self::Edit,
                     _ => return None,
                 })
             }

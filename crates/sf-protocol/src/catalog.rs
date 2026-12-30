@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Db, Label, is_default};
+use crate::{ChannelPair, Db, Label, is_default};
 
 /// `list` 的結果。陣列的順序就是預設的顯示順序。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -11,10 +11,10 @@ use crate::{Db, Label, is_default};
 pub struct Catalog {
     #[serde(skip_serializing_if = "is_default")]
     pub groups: Vec<Group>,
-    /// 自動列出的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得
+    /// 軟體裡目前有的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得
     #[serde(skip_serializing_if = "is_default")]
     pub faders: Vec<Fader>,
-    /// 可以接到群組的來源；不支援路由的軟體不用填
+    /// 推桿的來源，例如程式；可以接到群組的要附上聲道
     #[serde(skip_serializing_if = "is_default")]
     pub sources: Vec<Source>,
     #[serde(skip_serializing_if = "is_default")]
@@ -46,8 +46,6 @@ pub struct Group {
     pub channels: Vec<Channel>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub availability: Availability,
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub when_absent: WhenAbsent,
     /// 預設隱藏；使用者選過顯示或隱藏後，以使用者的為準
     #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
@@ -69,16 +67,18 @@ pub enum Master {
     },
 }
 
-/// 一支推桿。代號不要包含群組名稱，推桿才能換到別的群組。
+/// 一支推桿：一個來源的一組聲道在一個群組的音量，四者相同就是同一支。名稱與圖示屬於來源。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Fader {
+    /// 只在這次連線使用，用來回報狀態與指定選項屬於誰
     pub id: String,
     pub group: String,
-    pub name: Label,
+    pub source: String,
+    /// 用到哪些聲道；沒寫是整個來源
     #[serde(default, skip_serializing_if = "is_default")]
-    pub icon: Option<String>,
+    pub channels: Vec<ChannelPair>,
     pub range: Range,
     /// 音量項目，可以有多個；推桿一起移動它們，並保留原本的差距
     #[serde(default, skip_serializing_if = "is_default")]
@@ -91,14 +91,9 @@ pub struct Fader {
     pub meters: Vec<String>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub availability: Availability,
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub when_absent: WhenAbsent,
     /// 預設隱藏；使用者選過顯示或隱藏後，以使用者的為準
     #[serde(default, skip_serializing_if = "is_default")]
     pub hidden: bool,
-    /// 這個值相同的推桿視為同一項，一起隱藏與重新顯示
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub identity: Option<String>,
 }
 
 /// 推桿可用的範圍。插件收到超出範圍的值時，套用上下限。
@@ -127,8 +122,10 @@ fn is_silence(value: &Db) -> bool {
     *value == Db::SILENCE
 }
 
-/// 推桿與群組的標準狀態。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// 推桿、來源與群組的狀態，由好到差。推桿取自己、來源與群組中最差的，插件不必重複寫。
+///
+/// 從清單消失代表沒有這個東西，不會顯示。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Availability {
@@ -137,33 +134,36 @@ pub enum Availability {
     Active,
     /// 閒置：變淡，仍可調整
     Idle,
-    /// 不存在：依 `whenAbsent` 顯示
+    /// 裝置或來源不在，不知道有沒有接通：顯示虛線框，等它回來
     Absent,
+    /// 裝置都在，但軟體裡沒有這條路由
+    Unlinked,
 }
 
-/// 不存在時怎麼顯示。推桿從 `list` 消失也算不存在。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum WhenAbsent {
-    /// 顯示虛線框，等它回來
-    #[default]
-    Placeholder,
-    /// 不列出，編輯版面時也一樣
-    Unlisted,
+impl Availability {
+    /// 可以調整。
+    pub fn is_present(self) -> bool {
+        self < Self::Absent
+    }
 }
 
-/// 可以接到群組的聲音來源。
+/// 聲音的來源，例如程式或輸入裝置。每個群組裡的推桿共用它的名稱與圖示。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Source {
     pub id: String,
     pub name: Label,
+    /// 圖示代號，內容由 `icon` 取得；圖示更新時換一個代號
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub icon: Option<String>,
+    /// 可以接到群組的聲道；不支援路由時不用填
     #[serde(default, skip_serializing_if = "is_default")]
     pub channels: Vec<Channel>,
     /// 接到群組之前的電平，每個聲道一個，順序和 `channels` 相同；讀不到時不用填
     #[serde(default, skip_serializing_if = "is_default")]
     pub meters: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub availability: Availability,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -192,7 +192,7 @@ pub struct Choice {
     #[serde(default, skip_serializing_if = "is_default")]
     pub scope: Scope,
     pub items: Vec<ChoiceItem>,
-    /// 改變後推桿會換到另一組；屬於推桿的選項，使用者可以把那支推桿拖到項目的 `group`
+    /// 改變後推桿會換到另一組；屬於來源的選項，使用者可以把它的推桿拖到項目的 `group`
     #[serde(default, skip_serializing_if = "is_default")]
     pub moves: bool,
     /// 直接顯示在群組標題
@@ -230,7 +230,7 @@ pub struct DisplaySet {
 pub struct ChoiceItem {
     pub id: String,
     pub name: Label,
-    /// 這一項代表的群組，只能是自己的。那個群組會直接顯示這一項；屬於推桿又有 `moves` 的選項不顯示，改為推桿可以拖過去
+    /// 這一項代表的群組，只能是自己的。那個群組會直接顯示這一項；屬於來源又有 `moves` 的選項不顯示，改為推桿可以拖過去
     #[serde(default, skip_serializing_if = "is_default")]
     pub group: Option<String>,
     /// 直接顯示在群組標題時使用；沒寫時用 `name`
@@ -284,6 +284,10 @@ pub enum Scope {
         id: String,
     },
     Fader {
+        id: String,
+    },
+    /// 這個來源在每個群組的推桿
+    Source {
         id: String,
     },
     /// 整個插件。不認得的也當成這一種，協定拿掉某一種時，舊的插件仍能使用

@@ -5,24 +5,25 @@ import spatialIcon from '../../../plugins/windows/icons/spatial.svg?raw'
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
 import { channelSuffix } from '../../layout/routes.ts'
-import type {
-  Action,
-  ApiIcon,
-  Fader,
-  Field,
-  FieldGroup,
-  Group,
-  InfoSection,
-  Module,
-  Option,
-  OptionItem,
-  Pad,
-  Plugin,
-  Route,
-  Say,
-  SettingValue,
-  Settings,
-  Source,
+import {
+  MASTERS,
+  type Action,
+  type ApiIcon,
+  type Fader,
+  type Field,
+  type FieldGroup,
+  type Group,
+  type InfoSection,
+  type Module,
+  type Option,
+  type OptionItem,
+  type Pad,
+  type Plugin,
+  type Route,
+  type Say,
+  type SettingValue,
+  type Settings,
+  type Source,
 } from '../api.ts'
 
 /** 內建的排法與樣式插件；識別碼和正式的相同，才能用同樣的預設值。 */
@@ -719,8 +720,8 @@ export const pad = (id: string, x: number, y: number, locale: Locale, change: Pa
 })
 
 export const defaultPads = (locale: Locale): Pad[] => [
-  pad('micall', 0, 0, locale, { mode: 'toggle', actions: [mute('on', { type: 'source', id: 'mic' })] }),
-  pad('outall', 2, 0, locale, { mode: 'toggle', actions: [mute('on', { type: 'masters' })] }),
+  pad('micall', 0, 0, locale, { mode: 'toggle', actions: [mute('on', { kind: 'mic' })] }),
+  pad('outall', 2, 0, locale, { mode: 'toggle', actions: [mute('on', { kind: MASTERS })] }),
   pad('restart', 4, 0, locale, {
     confirm: true,
     risky: true,
@@ -731,22 +732,22 @@ export const defaultPads = (locale: Locale): Pad[] => [
     options: MODES.map(([name, db, muted]) => ({
       name: name[ORDER.indexOf(locale)],
       actions: [
-        { type: 'volume', target: { type: 'faders', ids: ['dac'] }, db },
-        mute(muted ? 'on' : 'off', { type: 'faders', ids: ['f4'] }),
+        { type: 'volume', target: { faders: ['dac'] }, db },
+        mute(muted ? 'on' : 'off', { faders: ['f4'] }),
       ],
     })),
   }),
 ]
 
 export const talkPad = (locale: Locale) =>
-  pad('talk', 0, 1, locale, { mode: 'hold', actions: [mute('off', { type: 'faders', ids: ['f9'] })] })
+  pad('talk', 0, 1, locale, { mode: 'hold', actions: [mute('off', { faders: ['f9'] })] })
 
 export const meetingPad = (locale: Locale) =>
   pad('meeting', 2, 1, locale, {
     mode: 'toggle',
     actions: [
-      mute('on', { type: 'faders', ids: ['f4'] }),
-      { type: 'volume', target: { type: 'faders', ids: ['f2'] }, db: -20 },
+      mute('on', { faders: ['f4'] }),
+      { type: 'volume', target: { faders: ['f2'] }, db: -20 },
     ],
   })
 

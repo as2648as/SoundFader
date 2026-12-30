@@ -1,5 +1,4 @@
 import { t } from '../i18n/index.svelte.ts'
-import type { Fader } from './api.ts'
 import type { Panel } from './panel.svelte.ts'
 import type { Icon } from './view.ts'
 
@@ -27,25 +26,18 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
       show: () => panel.run('group.update', { id: group.id, hidden: false }),
     }))
 
-  // 同一個程式在各裝置的推桿一起隱藏，只列一次
-  const programs = new Map<string, Fader[]>()
-  for (const fader of Object.values(faders)) {
-    if (fader.plugin !== plugin || !fader.hidden || fader.master) continue
-    const id = fader.identity ?? fader.id
-    programs.set(id, [...(programs.get(id) ?? []), fader])
-  }
-  const hiddenFaders = [...programs.values()].map((same) => {
-    const [first] = same
-    const present = same.filter((fader) => fader.availability !== 'absent')
-    const places = present.map((fader) => groups[fader.group]).filter((group) => group !== undefined)
-    return {
-      key: `fader ${first.id}`,
-      icon: panel.iconOf(first.icon),
-      name: first.name ?? first.defaultNames.map(panel.say).join(' + '),
-      note: places.length > 0 ? places.map(panel.nameOfGroup).join(t('listSeparator')) : t('notInUse'),
-      show: () => panel.run('fader.update', { id: first.id, hidden: false }),
-    }
-  })
+  const hiddenFaders = Object.values(faders)
+    .filter((fader) => fader.plugin === plugin && fader.hidden && !fader.master)
+    .map((fader) => {
+      const group = groups[fader.group]
+      return {
+        key: `fader ${fader.id}`,
+        icon: panel.iconOf(fader.icon),
+        name: fader.name ?? fader.defaultNames.map(panel.say).join(),
+        note: [group && panel.nameOfGroup(group), fader.availability === 'absent' && t('notInUse')].filter(Boolean).join(' · '),
+        show: () => panel.run('fader.update', { id: fader.id, hidden: false }),
+      }
+    })
 
   const own = Object.values(options).filter((option) => option.plugin === plugin)
 

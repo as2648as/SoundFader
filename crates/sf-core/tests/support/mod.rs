@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sf_core::{
-    Action, By, Core, Effect, Event, Id, Key, Layout, Mode, NewFader, Origin, Pad, PadStyle, Phase,
-    Pick, PluginEvent, RouteSpec, Session, Switching, Target,
+    Action, By, Core, Effect, Event, Id, Key, Layout, Mode, NewFader, Pad, PadStyle, Phase, Pick,
+    PluginEvent, RouteSpec, Session, Switching, Target,
 };
 use sf_protocol::{
     Availability, Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group,
@@ -58,6 +58,8 @@ pub struct Software {
     pub limits: BTreeMap<String, Db>,
     /// 最後一次設定的編號
     pub batch: u64,
+    /// 插件自己先靜音的項目，以及它照抄的對象；回報過就清掉
+    pub copied: BTreeMap<String, String>,
     /// 選了會說不能用的項目
     pub unusable: BTreeSet<String>,
     /// 收到的設定，依順序
@@ -327,7 +329,7 @@ impl Desk {
         let faders = &self.core.layout().faders;
         faders
             .iter()
-            .find(|(_, fader)| matches!(&fader.origin, Origin::Listed { fader } if fader.id == id))
+            .find(|(_, fader)| !fader.is_routed() && fader.last.id == id)
             .map(|(id, _)| id.clone())
             .unwrap()
     }
@@ -336,10 +338,8 @@ impl Desk {
         let group = self.group(MIXER, group);
         let new = NewFader {
             group,
-            routes: vec![RouteSpec {
-                source: Key::new(MIXER, source),
-                channels: Vec::new(),
-            }],
+            source: Key::new(MIXER, source),
+            channels: Vec::new(),
             name: None,
             color: None,
             icon: None,
@@ -351,6 +351,37 @@ impl Desk {
 
     pub fn add(&mut self, source: &str, group: &str) -> Id {
         self.try_add(ME, source, group).unwrap()
+    }
+
+    /// 某一支推桿上的程式，`mutes` 是 `<代號>.mute`。
+    pub fn is_app_muted(&self, id: &str) -> bool {
+        *self.value(APPS, &format!("{id}.mute")) == on(true)
+    }
+
+    /// 程式開始在裝置播放，推桿的代號是 `<程式>@<裝置>`。第一次播放時，插件照抄它在別處的靜音。
+    pub fn play_on(&mut self, program: &str, device: &str) {
+        let software = self.software.get_mut(APPS).unwrap();
+        let fader = app_on(program, device);
+        let (volume, mute) = (fader.volumes[0].clone(), fader.mutes[0].clone());
+        if !software.values.contains_key(&mute) {
+            let others = software.catalog.faders.iter();
+            let mut others = others.filter(|it| it.source == program);
+            let muted = others.find(|it| software.values[&it.mutes[0]] == on(true));
+            if let Some(muted) = muted {
+                software.copied.insert(mute.clone(), muted.mutes[0].clone());
+            }
+            software.values.insert(mute, on(muted.is_some()));
+            software.values.insert(volume, db(-5.0));
+        }
+        software.catalog.faders.push(fader);
+        self.relist(APPS);
+    }
+
+    /// 推桿從清單消失，例如程式不再使用那個裝置。
+    pub fn leave(&mut self, id: &str) {
+        let software = self.software.get_mut(APPS).unwrap();
+        software.catalog.faders.retain(|fader| fader.id != id);
+        self.relist(APPS);
     }
 
     /// 列出已經接通的路由，不建立新的。
@@ -452,6 +483,7 @@ impl Software {
             steps: BTreeMap::new(),
             limits: BTreeMap::new(),
             batch: 0,
+            copied: BTreeMap::new(),
             unusable: BTreeSet::new(),
             sent: Vec::new(),
             log: Vec::new(),
@@ -461,12 +493,14 @@ impl Software {
         }
     }
 
-    fn state(&self, ids: impl Iterator<Item = String>) -> PluginEvent {
+    fn state(&mut self, ids: impl Iterator<Item = String>) -> PluginEvent {
+        let copied = &mut self.copied;
         PluginEvent::State(State {
             items: ids
                 .filter_map(|id| {
                     let value = self.values.get(&id).cloned()?;
                     Some(StateItem {
+                        copied_from: copied.remove(&id),
                         id,
                         value: Some(value),
                         ..StateItem::default()
@@ -580,6 +614,8 @@ impl Software {
                     Availability::Active
                 },
                 group: request.group.clone(),
+                source: request.source.clone(),
+                channels: request.channels.clone(),
                 range: Range {
                     max: Db(12.0),
                     ..Range::default()
@@ -655,10 +691,27 @@ pub fn app(id: &str, group: &str) -> Fader {
     Fader {
         id: id.to_owned(),
         group: group.to_owned(),
-        name: id.into(),
+        source: id.to_owned(),
         volumes: vec![format!("{id}.volume")],
         mutes: vec![format!("{id}.mute")],
         ..Fader::default()
+    }
+}
+
+/// 程式在某個裝置上的推桿；音量與靜音的項目固定屬於那個裝置。
+pub fn app_on(program: &str, device: &str) -> Fader {
+    Fader {
+        source: program.to_owned(),
+        ..app(&format!("{program}@{device}"), device)
+    }
+}
+
+/// 沒有聲道的來源。
+pub fn program(id: &str) -> Source {
+    Source {
+        id: id.to_owned(),
+        name: id.into(),
+        ..Source::default()
     }
 }
 
@@ -681,6 +734,7 @@ pub fn apps() -> Software {
                 ..Group::default()
             },
         ],
+        sources: ["browser", "game"].map(program).to_vec(),
         faders: vec![app("browser", "speakers"), app("game", "speakers")],
         switches: vec![Switch {
             id: "night".to_owned(),
@@ -716,9 +770,12 @@ pub fn apps() -> Software {
 }
 
 pub fn faders(ids: &[&Id]) -> Target {
-    Target::Faders {
-        ids: ids.iter().map(|id| (*id).clone()).collect(),
-    }
+    Target::Faders(ids.iter().map(|id| (*id).clone()).collect())
+}
+
+/// 同一個來源的所有推桿。
+pub fn kind(plugin: &str, source: &str) -> Target {
+    Target::Kind(Key::new(plugin, source))
 }
 
 pub fn mute_action(ids: &[&Id]) -> Action {

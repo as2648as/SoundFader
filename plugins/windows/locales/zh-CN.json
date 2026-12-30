@@ -6,7 +6,7 @@
   "option.output": "输出到",
   "option.spatial": "虚拟音效",
   "output.default": "跟随 Windows 默认",
-  "output.missing": "已移除的设备",
+  "device.missing": "已移除的设备",
   "spatial.off": "关闭",
   "spatial.other": "其他格式",
   "spatial.choose": "选择要显示的格式…",

@@ -192,7 +192,7 @@ fn 只能在視窗操作的項目_外部連線一律拒絕() {
         ("command.run", json!({ "id": format!("{MIXER}/restart") })),
         (
             "action.run",
-            json!({ "action": { "type": "mute", "target": { "type": "masters" }, "value": "on" } }),
+            json!({ "action": { "type": "mute", "target": { "kind": "soundfader/master" }, "value": "on" } }),
         ),
     ] {
         let error = rig.call(ai, method, params).unwrap_err();
@@ -219,7 +219,7 @@ fn 執行一個動作_格式和按鈕相同_結果也和按鈕相同() {
     let mic = rig.add("mic", "main");
     let night = format!("{APPS}/night");
     let effect = format!("{APPS}/effect");
-    let target = json!({ "type": "faders", "ids": [mic] });
+    let target = json!({ "faders": [mic] });
     let scene = rig.run("scene.add", json!({ "name": "原本" }))["id"].clone();
     for action in [
         json!({ "type": "volume", "target": target, "db": -20 }),
@@ -274,7 +274,7 @@ fn 執行做不到的動作_回報原因_什麼都不改變() {
     rig.start(MIXER);
     let mic = rig.add("mic", "main");
     let before = rig.state();
-    let faders = |ids: Json| json!({ "type": "faders", "ids": ids });
+    let faders = |ids: Json| json!({ "faders": ids });
     for (action, code) in [
         (
             json!({ "type": "scene", "scene": "s9" }),
@@ -313,7 +313,7 @@ fn 執行做不到的動作_回報原因_什麼都不改變() {
     let error = rig.call(
         rig.window,
         "action.run",
-        json!({ "action": { "type": "mute", "target": { "type": "masters" }, "value": "on" } }),
+        json!({ "action": { "type": "mute", "target": { "kind": "soundfader/master" }, "value": "on" } }),
     );
     assert_eq!(error.unwrap_err().code, ErrorCode::Offline);
 }
@@ -995,8 +995,9 @@ fn add_channels(rig: &mut Rig, source: &str, group: &str, pairs: &[(&str, &str)]
         .iter()
         .map(|(from, to)| json!({ "from": from, "to": to }))
         .collect();
-    let routes = json!([{ "source": format!("{MIXER}/{source}"), "channels": pairs }]);
-    let added = rig.run("fader.add", json!({ "group": group, "routes": routes }));
+    let source = format!("{MIXER}/{source}");
+    let new = json!({ "group": group, "source": source, "channels": pairs });
+    let added = rig.run("fader.add", new);
     added["id"].as_str().unwrap().to_owned()
 }
 

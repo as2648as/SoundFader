@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { allPairs, channelSuffix, defaultPairs, directPairs, dropsRoutes, togglePair } from './routes.ts'
+import { allPairs, channelSuffix, defaultPairs, directPairs, dropsRoute, togglePair } from './routes.ts'
 
 const LEFT_RIGHT = ['L', 'R']
 const pairs = (...list: string[]) => list.map((pair) => ({ from: pair.split('>')[0], to: pair.split('>')[1] }))
@@ -41,8 +41,8 @@ test('勾選聲道_依來源與輸出的順序排列', () => {
 test('變更來源_換掉來源或少了聲道才算移除原本的接法', () => {
   const mic = { source: 'mic', channels: pairs('L>L', 'R>R') }
   const chat = { source: 'chat', channels: pairs('L>L', 'R>R') }
-  expect(dropsRoutes([mic], [chat])).toBe(true)
-  expect(dropsRoutes([mic], [{ ...mic, channels: pairs('L>L') }, chat])).toBe(true)
-  expect(dropsRoutes([mic], [chat, mic])).toBe(false)
-  expect(dropsRoutes([mic], [{ ...mic, channels: pairs('L>L', 'L>R', 'R>R') }])).toBe(false)
+  expect(dropsRoute(mic, chat)).toBe(true)
+  expect(dropsRoute(mic, { ...mic, channels: pairs('L>L') })).toBe(true)
+  expect(dropsRoute(mic, mic)).toBe(false)
+  expect(dropsRoute(mic, { ...mic, channels: pairs('L>L', 'L>R', 'R>R') })).toBe(false)
 })

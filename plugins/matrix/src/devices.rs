@@ -171,7 +171,7 @@ impl Devices {
                     ..Group::default()
                 })
                 .collect(),
-            // 來源沒有可用狀態的欄位，停止時不列出
+            // 停止時不列出
             sources: sides(true)
                 .filter(|active| active.running)
                 .map(|active| Source {
@@ -179,6 +179,7 @@ impl Devices {
                     name: self.side_name(active),
                     channels: self.catalog_channels(active),
                     meters: meters("i", active, features),
+                    ..Source::default()
                 })
                 .collect(),
             commands,
@@ -186,19 +187,11 @@ impl Devices {
         }
     }
 
-    /// 群組的名稱，也用在設定頁。
+    /// 群組與來源的名稱，也用在設定頁。依序採用 Matrix 內的名稱、裝置名稱，都沒有時用插槽代號。
     pub fn side_name(&self, active: &ActiveSide) -> Label {
-        self.name(active, 1, || active.side.to_string())
-    }
-
-    /// 依序採用 Matrix 內的名稱、裝置名稱，都沒有時用插槽代號。
-    fn name(&self, active: &ActiveSide, channel: u16, fallback: impl FnOnce() -> String) -> Label {
-        self.names
-            .get(&active.side.channel(channel))
-            .or(active.device.as_ref())
-            .cloned()
-            .unwrap_or_else(fallback)
-            .into()
+        let name = self.names.get(&active.side.channel(1));
+        let name = name.or(active.device.as_ref()).cloned();
+        name.unwrap_or_else(|| active.side.to_string()).into()
     }
 
     fn catalog_channels(&self, active: &ActiveSide) -> Vec<CatalogChannel> {
@@ -263,21 +256,12 @@ impl Devices {
                 .map(|point| format!("{prefix}:{point}"))
                 .collect()
         };
-        let mut numbers: Vec<u16> = points.iter().map(|point| point.input.number).collect();
-        numbers.dedup();
-        let fallback = || {
-            let numbers: Vec<String> = numbers.iter().map(u16::to_string).collect();
-            format!("{input} {}", numbers.join("+"))
-        };
-        let name = match self.find(&input) {
-            Some(active) => self.name(active, numbers[0], fallback),
-            None => fallback().into(),
-        };
         let routes: Vec<String> = points.iter().map(Point::to_string).collect();
         let fader = Fader {
             id: format!("r:{}", routes.join("+")),
             group: output.to_string(),
-            name,
+            source: input.to_string(),
+            channels: channels.to_vec(),
             range: features.range(),
             volumes: ids("g"),
             mutes: ids("m"),

@@ -278,7 +278,7 @@ fn 重新載入畫面_獨奏與切換按鈕不變_按住的放開且恢復音量
     let game = app.fader("VAIO2.IN", DAC);
     let master = app.group(DAC);
     let mut pad = |x: u8, mode: &str, fader: &str| {
-        let action = json!({ "type": "mute", "target": { "type": "faders", "ids": [fader] }, "value": "on" });
+        let action = json!({ "type": "mute", "target": { "faders": [fader] }, "value": "on" });
         let added = app.run(
             "pad.add",
             json!({ "x": x, "y": 0, "w": 1, "h": 1, "text": mode, "mode": mode, "actions": [action] }),

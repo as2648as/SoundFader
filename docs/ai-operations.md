@@ -39,12 +39,16 @@
 - `fader.set`：`{"id", "db"}`
   - 設定音量。總推桿用輸出的識別碼。
 - `fader.mute`：`{"id", "mute": true}`
-- `fader.add`：`{"group": 輸出, "routes": [{"source": 來源}], "name"?, "color"?: "#rrggbb"}`
+- `fader.add`：`{"group": 輸出, "source": 來源, "channels"?, "name"?, "color"?: "#rrggbb"}`
   - 新增推桿。路由還不存在時會建立，並先保持靜音。
-- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "routes"?}`
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "source"?, "channels"?}`
+  - 名稱、顏色、圖示與隱藏都只改這一支。同一個來源的每一支要一起改時用 `source.update`。
+  - `source` 換成控制別的來源，只限 `removable` 的推桿。
   - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用全部推桿的樣式。可以用的樣式見 `settings.update`。
 - `fader.remove`：`{"id"}`
   - 只限 `removable` 的推桿，其他的改用 `hidden`。
+- `source.update`：`{"id": 來源, "name"?, "color"?, "icon"?, "title"?, "style"?}`
+  - 改這個來源在每個輸出的推桿，推桿自己設定過的不變。來源在推桿的 `source`。`null` 恢復預設。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`
 - `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
   - `folded` 收合這個輸出，多個輸出並列的排法只顯示它的名稱與總輸出。沒有其他推桿的輸出一直是這樣，改它的 `folded` 會略過，不算錯誤。
@@ -130,7 +134,6 @@
 
 ## 對象
 
-- `{"type": "faders", "ids": ["f1", "g1"]}`：指定的推桿，可以包含總推桿。
-- `{"type": "source", "id": 來源}`：這個來源在所有輸出的推桿。
-- `{"type": "identity", "id": 推桿的 identity}`：同一個程式在所有輸出的推桿。
-- `{"type": "masters"}`：所有總推桿。
+- `{"faders": ["f1", "g1"]}`：指定的推桿，可以包含總推桿。
+- `{"kind": 來源}`：這個來源或程式在所有輸出的推桿，之後才出現的也算。來源寫在推桿的 `source`。
+- `{"kind": "soundfader/master"}`：所有總推桿。
