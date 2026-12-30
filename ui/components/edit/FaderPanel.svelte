@@ -14,6 +14,14 @@
   let { editor, fader }: { editor: Editor; fader: Fader } = $props()
 </script>
 
+{#if !fader.master && editor.canSeparate(fader)}
+  <SwitchRow
+    label={t('onlyThisFader')}
+    note={t('onlyThisFaderHint', { source: editor.host.channelName({ ...fader, name: null }) })}
+    checked={editor.isSeparate(fader)}
+    onchange={(separate) => editor.setSeparate(fader, separate)}
+  />
+{/if}
 <NameField {editor} {fader} title={t('nameAndColor')} />
 <TitleFields {editor} {fader} />
 <StyleField {editor} {fader} />

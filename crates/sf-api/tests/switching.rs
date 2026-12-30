@@ -244,28 +244,33 @@ fn AI還原預設值_說明列出改變的選項() {
 }
 
 #[test]
-fn 一支推桿單獨指定樣式_從它目前的樣式沿用_編輯版面時一次退回() {
-    let mut rig = rig();
-    rig.start(MIXER);
-    let music = rig.add("music", "main");
-    set(
-        &mut rig,
-        "styleOptions",
-        "test.base/tall",
-        json!({ "height": 150 }),
-    );
-    let before = rig.state()["settings"].clone();
-    rig.run("edit.begin", json!({}));
-    rig.run(
-        "fader.update",
-        json!({ "id": music, "style": "test.base/wide" }),
-    );
-    let taken = json!({ "direction": "vertical", "height": 150 });
-    assert_eq!(saved(&mut rig, "styleOptions", "test.base/wide"), taken);
-    assert_eq!(rig.state()["settings"]["style"], "test.base/tall");
-    rig.run("edit.undo", json!({}));
-    assert_eq!(rig.state()["faders"][&music]["style"], Json::Null);
-    assert_eq!(rig.state()["settings"], before);
+fn 推桿或來源單獨指定樣式_從目前的樣式沿用_編輯版面時一次退回() {
+    for method in ["fader.update", "source.update"] {
+        let mut rig = rig();
+        rig.start(MIXER);
+        let music = rig.add("music", "main");
+        set(
+            &mut rig,
+            "styleOptions",
+            "test.base/tall",
+            json!({ "height": 150 }),
+        );
+        let before = rig.state()["settings"].clone();
+        rig.run("edit.begin", json!({}));
+        let source = rig.state()["faders"][&music]["source"].clone();
+        let id = if method == "source.update" {
+            source
+        } else {
+            json!(music)
+        };
+        rig.run(method, json!({ "id": id, "style": "test.base/wide" }));
+        let taken = json!({ "direction": "vertical", "height": 150 });
+        assert_eq!(saved(&mut rig, "styleOptions", "test.base/wide"), taken);
+        assert_eq!(rig.state()["settings"]["style"], "test.base/tall");
+        rig.run("edit.undo", json!({}));
+        assert_eq!(rig.state()["faders"][&music]["style"], Json::Null);
+        assert_eq!(rig.state()["settings"], before);
+    }
 }
 
 #[test]

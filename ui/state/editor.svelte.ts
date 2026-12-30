@@ -8,6 +8,7 @@ import {
   type Fader,
   type FaderChange,
   type Group,
+  type LookChange,
   type Pad,
   type PadChange,
   type Params,
@@ -83,6 +84,8 @@ export class Editor {
   #sending: Arrangement | null = null
   /** 已經送出、核心還沒確認的修改有幾個。 */
   #unconfirmed = $state(0)
+  /** 打開了「只改這一支」的推桿。 */
+  #separate = $state<string | null>(null)
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -244,6 +247,28 @@ export class Editor {
 
   updateFader(id: string, change: FaderChange) {
     return this.run(this.host.request('fader.update', { id, ...change }))
+  }
+
+  /** 同一個來源的外觀一起改，除非這一支有自己的。 */
+  updateLook(fader: Fader, change: LookChange) {
+    return fader.source === null || this.isSeparate(fader)
+      ? this.updateFader(fader.id, change)
+      : this.run(this.host.request('source.update', { id: fader.source, ...change }))
+  }
+
+  /** 正在只改這一支的外觀。剛打開時還沒有存下任何不同，所以另外記著。 */
+  isSeparate = (fader: Fader) => fader.ownLook || this.#separate === fader.id
+
+  /** 來源在別的輸出也有推桿，或這一支已經有自己的外觀，才需要選。 */
+  canSeparate(fader: Fader) {
+    const others = Object.values(this.host.data().faders)
+    return fader.ownLook || (fader.source !== null && others.some(({ id, source, listed }) => listed && id !== fader.id && source === fader.source))
+  }
+
+  /** 關掉時清除它自己的外觀，回到跟著來源。 */
+  setSeparate(fader: Fader, separate: boolean) {
+    this.#separate = separate ? fader.id : null
+    if (!separate && fader.ownLook) void this.updateFader(fader.id, { name: null, color: null, icon: null, title: null, style: null })
   }
 
   updateGroup(id: string, change: { name?: string | null; hidden?: boolean }) {
