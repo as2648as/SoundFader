@@ -1,4 +1,4 @@
-//! 完成第一次開啟：啟用選好的插件，隱藏沒選的推桿，並套用名稱。
+//! 完成第一次開啟：啟用選好的插件，隱藏沒選的來源推桿，並套用名稱。
 //!
 //! 只改版面與設定，不改變音量與靜音，也不建立路由。
 
@@ -75,10 +75,11 @@ impl Api {
     }
 }
 
-/// 使用者挑選後不要的推桿。
+/// 使用者挑選後不要的推桿。總推桿沒有給使用者挑，所以維持原樣。
 fn unwanted(core: &Core, plugin: &str, kept: &BTreeSet<Id>) -> Vec<Id> {
     let own = core.layout().faders.iter();
-    own.filter(|(id, fader)| fader.plugin == plugin && !kept.contains(*id))
+    own.filter(|(_, fader)| fader.plugin == plugin && !fader.is_master())
+        .filter(|(id, _)| !kept.contains(*id))
         .map(|(id, _)| id.clone())
         .collect()
 }

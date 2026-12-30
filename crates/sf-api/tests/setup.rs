@@ -37,8 +37,16 @@ fn is_hidden(rig: &mut Rig, id: &str) -> bool {
     rig.state()["faders"][id]["hidden"] == true
 }
 
+/// 每個輸出的總推桿是不是顯示。
+fn shown_masters(rig: &mut Rig, plugin: &str) -> Vec<bool> {
+    let state = rig.state();
+    let faders = state["faders"].as_object().unwrap().values();
+    let own = faders.filter(|it| it["plugin"] == plugin && it["master"] == true);
+    own.map(|fader| fader["hidden"] == false).collect()
+}
+
 #[test]
-fn 挑選推桿並改名_隱藏沒選的_沒選的插件停用_不送出任何設定() {
+fn 挑選推桿並改名_隱藏沒選的但留著總推桿_沒選的插件停用_不送出任何設定() {
     let (mut rig, [mic, music, phones]) = first_run();
     assert_eq!(rig.state()["remembered"]["seen"], json!([]));
     assert_eq!(rig.state()["plugins"][MIXER]["listed"], true);
@@ -55,6 +63,7 @@ fn 挑選推桿並改名_隱藏沒選的_沒選的插件停用_不送出任何�
     assert_eq!(done, [disabled]);
     let hidden = [&mic, &music, &phones].map(|id| is_hidden(&mut rig, id));
     assert_eq!(hidden, [false, true, false]);
+    assert_eq!(shown_masters(&mut rig, MIXER), [true, true]);
     let state = rig.state();
     assert_eq!(state["remembered"]["seen"], json!(["setup"]));
     assert_eq!(state["faders"][&mic]["name"], "麥克風");
@@ -71,12 +80,13 @@ fn 挑選推桿並改名_隱藏沒選的_沒選的插件停用_不送出任何�
 }
 
 #[test]
-fn 先不建立_隱藏找到的推桿_其他插件的不受影響() {
+fn 先不建立_隱藏找到的推桿但留著總推桿_其他插件的不受影響() {
     let (mut rig, chosen) = first_run();
     let params = json!({ "plugins": [MIXER, APPS], "faders": { (MIXER): [] } });
     let done = finish(&mut rig, params);
     assert_eq!(done, []);
     assert!(chosen.iter().all(|id| is_hidden(&mut rig, id)));
+    assert_eq!(shown_masters(&mut rig, MIXER), [true, true]);
     let state = rig.state();
     let faders = state["faders"].as_object().unwrap();
     let apps = faders.values().filter(|fader| fader["plugin"] == APPS);

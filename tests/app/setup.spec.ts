@@ -13,6 +13,24 @@ async function showOutput(page: Page) {
   await page.locator('.list [data-name][aria-label*="Studio DAC ASIO"]').click()
   await expect(page.locator('[data-channel]', { hasText: '系統' })).toBeVisible()
 }
+/** 總輸出沒有給使用者挑，完成後都要看得到：清單每一列能靜音與調音量，主畫面也有它。 */
+async function expectMasters(page: Page) {
+  const rows = page.locator('.list .row')
+  await expect(rows.first()).toBeVisible()
+  const count = await rows.count()
+  expect(count).toBeGreaterThan(1)
+  await expect(rows.locator('.volume [role=slider]')).toHaveCount(count)
+  await expect(rows.locator('button.mute')).toHaveCount(count)
+  await page.locator('.list [data-name][aria-label*="Studio DAC ASIO"]').click()
+  await expect(page.locator('[data-channel]', { hasText: '總輸出' })).toBeVisible()
+  await world.saved('layout.json', '"groupOrder"')
+  const { faders } = JSON.parse(readFileSync(path.join(world.data, 'layout.json'), 'utf8')) as {
+    faders: Record<string, { source: string | null; shown: boolean | null }>
+  }
+  const masters = Object.values(faders).filter(({ source }) => source === null)
+  expect(masters.length).toBeGreaterThanOrEqual(count)
+  expect(masters.filter(({ shown }) => shown === false)).toEqual([])
+}
 const seen = () => JSON.parse(readFileSync(path.join(world.data, 'settings.json'), 'utf8')).remembered.seen
 
 test('第一次開啟與教學_中途關閉後再出現，完成後不再出現；視窗都留在系統匣', async () => {
@@ -46,9 +64,21 @@ test('第一次開啟與教學_中途關閉後再出現，完成後不再出現�
   await third.page.keyboard.press('Escape')
   await showOutput(third.page)
   await expect.poll(seen).toEqual(['setup', 'tour'])
+  await expectMasters(third.page)
   await third.kill()
 
   const last = await world.open()
   await showOutput(last.page)
   await expect(tour(last.page)).toHaveCount(0)
+})
+
+test('先不建立_來源推桿都隱藏，總輸出仍可調整', async () => {
+  world = new World('setup-later', true)
+  const app = await world.open()
+  await setup(app.page, 'plugins').locator('.primary').click()
+  await setup(app.page, 'faders').getByRole('button', { name: '先不建立' }).click()
+  await expect.poll(seen).toContain('setup')
+  await app.page.keyboard.press('Escape')
+  await expectMasters(app.page)
+  await expect(app.page.locator('[data-channel]')).toHaveCount(1)
 })
