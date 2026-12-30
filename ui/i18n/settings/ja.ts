@@ -6,6 +6,8 @@ export const settingsJa = {
   language: '言語',
   followSystem: 'システムに合わせる',
   startWithWindows: '起動時に自動実行',
+  startHidden: '開くときトレイに格納',
+  startHiddenNote: '開いてもウィンドウは表示されません。トレイのアイコンをクリックするか、もう一度開くと表示されます。',
   closeToTray: '閉じるときトレイに格納',
   alwaysOnTop: '常に手前に表示',
   popup: '自動で表示',

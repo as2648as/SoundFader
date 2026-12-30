@@ -30,6 +30,12 @@
   onchange={(startWithWindows) => panel.updateSettings({ startWithWindows })}
 />
 <SwitchRow
+  label={t('startHidden')}
+  note={t('startHiddenNote')}
+  checked={settings.startHidden}
+  onchange={(startHidden) => panel.updateSettings({ startHidden })}
+/>
+<SwitchRow
   label={t('closeToTray')}
   checked={settings.closeToTray}
   onchange={(closeToTray) => panel.updateSettings({ closeToTray })}

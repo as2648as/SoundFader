@@ -6,6 +6,8 @@ export const settingsZhCN = {
   language: '语言',
   followSystem: '跟随系统',
   startWithWindows: '开机时自动启动',
+  startHidden: '打开时隐藏到系统托盘',
+  startHiddenNote: '打开后不显示窗口，点击系统托盘图标或再打开一次即可看到。',
   closeToTray: '关闭时缩到系统托盘',
   alwaysOnTop: '窗口保持在最前',
   popup: '主动弹出',

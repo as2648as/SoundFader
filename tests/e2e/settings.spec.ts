@@ -60,6 +60,16 @@ test('更改語言_立即換成該語言並存到核心', async ({ page }) => {
   expect((await settingsOf(page)).language).toBe('en')
 })
 
+test('開啟時隱藏到系統匣_預設關閉，在開機時自動啟動下面打開後存到核心', async ({ page }) => {
+  await openSettings(page, '一般')
+  const labels = await page.getByRole('tabpanel').getByRole('checkbox').evaluateAll((all) => all.map((one) => one.closest('.field')!.querySelector('span')!.firstChild!.textContent))
+  expect(labels.slice(0, 2)).toEqual(['開機時自動啟動', '開啟時隱藏到系統匣'])
+  const startHidden = page.getByLabel('開啟時隱藏到系統匣')
+  await expect(startHidden).not.toBeChecked()
+  await startHidden.check()
+  expect((await settingsOf(page)).startHidden).toBe(true)
+})
+
 for (const [typed, stored] of [
   ['2.5', 2.5],
   ['99', 6],

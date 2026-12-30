@@ -124,6 +124,25 @@ test('安裝新版_只刪除新版沒有的檔案與空資料夾', () => {
   assert.equal(read('mine.txt'), '使用者')
 })
 
+test('開機啟動_換掉 0.1.0 為這個程式寫入的，補回移除舊版時刪掉的，其他的不更改', () => {
+  const program = `"${path.join(folder, PROGRAM)}"`
+  const cases: [now: string, kept: string, next: string][] = [
+    [`${program} --tray`, `${program} --tray`, program],
+    // 自動更新時不顯示畫面，沒有記下原本的內容
+    [`${program} --tray`, '', program],
+    ['', `${program} --tray`, program],
+    ['', '', ''],
+    [program, program, ''],
+    ['"D:\\other\\SoundFader.exe" --tray', '"D:\\other\\SoundFader.exe" --tray', ''],
+  ]
+  for (const [index, [now, kept, next]] of cases.entries()) {
+    put(path.join(work, 'startup-now.txt'), now)
+    put(path.join(work, 'startup-kept.txt'), kept)
+    install(`v${index}`, ['LICENSE'])
+    assert.equal(readFileSync(path.join(work, 'startup-next.txt'), 'utf8'), next, `${now} / ${kept}`)
+  }
+})
+
 test('連續中途失敗後完整安裝_每一版留下的檔案都會清掉', () => {
   install('v1', ['LICENSE', 'plugins\\v1\\v1.js'])
   interrupt('v2', ['LICENSE', 'plugins\\v2\\v2.js'], [PROGRAM, LIST, 'plugins\\v2\\v2.js'])

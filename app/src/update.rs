@@ -4,7 +4,7 @@ use std::pin::Pin;
 
 use sf_api::{Release, UpdateProblem, UpdateSetup};
 
-use crate::options::TRAY;
+use crate::options::{SHOW, TRAY};
 
 pub type Work<T> = Pin<Box<dyn Future<Output = Result<T, UpdateProblem>> + Send>>;
 
@@ -19,13 +19,16 @@ pub trait Updater: Send + Sync {
     fn open_page(&self);
 }
 
-/// 更新後重新開啟時的參數：和這次相同，只有系統匣依目前的狀態決定。
+/// 重新開啟自己時的參數：和這次相同，只有要不要顯示視窗依目前的狀態決定，不受設定影響。
 pub fn restart_arguments(
     current: impl IntoIterator<Item = String>,
     is_hidden: bool,
 ) -> Vec<String> {
-    let kept = current.into_iter().filter(|argument| argument != TRAY);
-    kept.chain(is_hidden.then(|| TRAY.to_owned())).collect()
+    let kept = current
+        .into_iter()
+        .filter(|argument| argument != TRAY && argument != SHOW);
+    let start = if is_hidden { TRAY } else { SHOW };
+    kept.chain([start.to_owned()]).collect()
 }
 
 /// 交給安裝檔的參數。`restart` 是安裝後重新開啟的參數，沒有時不開啟。
@@ -66,7 +69,7 @@ mod tests {
         let current = owned(&["--tray", "--matrix-port", "50123"]);
         assert_eq!(
             restart_arguments(current.clone(), false),
-            ["--matrix-port", "50123"]
+            ["--matrix-port", "50123", "--show"]
         );
         assert_eq!(
             restart_arguments(current, true),

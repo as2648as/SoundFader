@@ -302,6 +302,8 @@ export interface Settings {
   tourSeen: boolean
   language: 'system' | 'zh-TW' | 'zh-CN' | 'ja' | 'en'
   startWithWindows: boolean
+  /** 每次開啟都留在系統匣，不顯示視窗。 */
+  startHidden: boolean
   closeToTray: boolean
   /** 第一次關閉視窗時已經說明過會留在系統匣。 */
   trayNoticeShown: boolean
