@@ -1,5 +1,5 @@
 /** 開啟正式版：連到假的 Matrix，留在系統匣，不使用 Windows 音效插件，所以不會動到電腦的聲音與設定。 */
-import { chromium, type Browser, type Page } from '@playwright/test'
+import { chromium, test, type Browser, type Page, type Request } from '@playwright/test'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -105,6 +105,12 @@ export class World {
   }
 
   async close() {
+    const result = test.info()
+    if (this.#open && result.status !== result.expectedStatus) {
+      const file = result.outputPath('plugin-files.txt')
+      writeFileSync(file, this.#open.files.join('\n'))
+      await result.attach('插件的檔案', { path: file })
+    }
     await this.#open?.kill()
     this.#matrix?.kill()
   }
@@ -114,6 +120,9 @@ export class App {
   page: Page
   /** 載入畫面以後的錯誤，包含被內容安全政策擋下的檔案。 */
   readonly errors: string[] = []
+  /** 連上畫面以後，插件的檔案什麼時候要求、完成與回報結果；測試失敗時附在結果裡。 */
+  readonly files: string[] = []
+  readonly #start = Date.now()
   readonly #child: ChildProcess
   readonly #debug: number
   readonly #ended: Promise<unknown>
@@ -135,6 +144,17 @@ export class App {
   #watch() {
     this.page.on('pageerror', (error) => this.errors.push(error.message))
     this.page.on('console', (message) => message.type() === 'error' && this.errors.push(message.text()))
+    const note = (what: string) => this.files.push(`${Date.now() - this.#start} ms ${what}`)
+    const isFile = (request: Request) => new URL(request.url()).hostname === 'plugin.localhost'
+    this.page.on('request', (request) => {
+      if (isFile(request)) note(`要求 ${request.url()}`)
+      if (!request.url().endsWith('/send')) return
+      for (const { method, params } of request.postDataJSON().requests) {
+        if (method === 'plugin.enable' || method === 'page.module') note(`送出 ${method} ${JSON.stringify(params).slice(0, 200)}`)
+      }
+    })
+    this.page.on('requestfinished', (request) => isFile(request) && note(`完成 ${request.url()}`))
+    this.page.on('requestfailed', (request) => isFile(request) && note(`失敗 ${request.url()} ${request.failure()?.errorText}`))
   }
 
   /** 讓畫面程序當掉，等主程式重新載入。 */
