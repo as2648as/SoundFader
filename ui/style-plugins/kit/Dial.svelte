@@ -1,6 +1,6 @@
-<!-- 旋鈕本體。CSS 變數 --dial 是直徑；太窄時旋鈕縮小，佔用的高度不變 -->
+<!-- 旋鈕本體。CSS 變數 --dial 是直徑，--dial-line 與 --dial-mark 是外圈與刻線的粗細和長度，小的旋鈕要粗一點；太窄時旋鈕縮小，佔用的高度不變 -->
 <script lang="ts">
-  import type { FaderStyleProps } from '../../../ui/style-plugins/api.ts'
+  import type { FaderStyleProps } from '../api.ts'
 
   let { channel, controls, meter }: FaderStyleProps = $props()
 
@@ -66,7 +66,7 @@
 
   circle {
     fill: none;
-    stroke-width: 6;
+    stroke-width: var(--dial-line, 6);
   }
 
   .groove {
@@ -98,7 +98,7 @@
       top: 7%;
       left: calc(50% - max(2.9%, 1px));
       width: max(5.8%, 2px);
-      height: 24%;
+      height: var(--dial-mark, 24%);
       border-radius: 2px;
       background: var(--channel);
     }

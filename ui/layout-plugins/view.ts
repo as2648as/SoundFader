@@ -287,7 +287,7 @@ export interface Host extends HostState {
 export type Part<Props> = (element: HTMLElement, props: Props) => { update(props: Props): void; destroy(): void }
 
 export interface Parts {
-  /** 完整的一支推桿，使用使用者選的樣式，填滿元素。 */
+  /** 一支推桿，使用使用者選的樣式。完整的填滿元素，精簡的照樣式的大小。 */
   fader: Part<FaderPart>
   /** 只有操作與無障礙資訊，外觀自己畫。 */
   controls: Part<ControlsPart>
@@ -327,12 +327,18 @@ export interface Parts {
 /** 推桿放在哪裡，樣式會依它調整大小：`single` 空間最大，`group` 是好幾個群組放在一起。 */
 export type PartPlace = 'single' | 'group'
 
+/**
+ * `compact` 是樣式的精簡形式，只有音量，給清單這類小空間。它照樣式需要的大小顯示，不填滿元素，
+ * 一定放得進 64 x 28。名稱、靜音、選單與獨奏的標示由排法自己放；右鍵會往上傳到排法的元素。
+ */
+export type FaderPlace = PartPlace | 'compact'
+
 export interface FaderPart {
   id: string
-  /** 預設是直向。 */
+  /** 預設是直向；精簡形式沒有作用。 */
   direction?: Direction
   /** 預設是 `group`。 */
-  place?: PartPlace
+  place?: FaderPlace
 }
 
 export interface ControlsPart {

@@ -26,6 +26,7 @@ const NAMES: Record<ControlName, string> = {
 
 /** 這種情況下一定要看得到的。 */
 function required({ horizontal, place, hasMute, hasSolo, width }: Placed): ControlName[] {
+  if (place === 'compact') return ['fader']
   const isNarrow = horizontal && width <= NARROW_ROW
   const isTitled = !horizontal || place === 'single' || place === 'group'
   const names: [ControlName, boolean][] = [
