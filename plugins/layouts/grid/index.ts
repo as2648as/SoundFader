@@ -9,6 +9,9 @@ const ROW = 38
 /** 比這個窄時，並排的群組多半放不下，改成依序往下排。 */
 const NARROW = 560
 
+/** 清掉目前方向的排列，全部重新放。 */
+const RESET = 'reset'
+
 const LOCKED: Text = {
   en: 'The window is too narrow, so outputs are stacked for now',
   'zh-TW': '視窗太窄，暫時依序往下排',
@@ -73,7 +76,8 @@ export const grid: LayoutPlugin = {
   name: { en: 'Free grid', 'zh-TW': '自由網格', 'zh-CN': '自由网格', ja: '自由グリッド' },
   icon: 'M1 1h12v8H1zM16 1h17v8H16zM1 12h20v9H1zM24 12h9v9h-9z',
   options: [direction('horizontal'), faderAlign()],
-  edit: { move: 'free', resize: true, direction: true, reset: true },
+  edit: { move: 'free', resize: true, direction: true },
+  actions: [{ key: RESET, label: { en: 'Start over', 'zh-TW': '重新開始排列', 'zh-CN': '重新开始排列', ja: '配置をやり直す' }, scope: 'overview', edit: true }],
   look,
 
   arrange(input) {
@@ -92,7 +96,7 @@ export const grid: LayoutPlugin = {
     const direction = directionOf(options)
     const { turn, reset } = readShared(input)
     const now = Math.max(turn, ...groups.map((group) => readGroup(group, direction).turn)) + 1
-    if (action.kind === 'reset') {
+    if (action.kind === 'action' && action.key === RESET) {
       const data = Object.fromEntries(groups.map((group) => [group.id, writeGroup(group, direction, null)]))
       return { data, shared: writeShared({ turn: now, reset: { ...reset, [direction]: now } }) }
     }

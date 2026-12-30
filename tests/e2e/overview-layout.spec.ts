@@ -75,6 +75,26 @@ test('獨奏按鈕_直向剛好放得下內容時完整顯示，橫向太窄或�
   expect(await without()).toContain('f1')
 })
 
+test('推桿對齊改成靠右後換成橫向_群組標題置中，換回直向仍靠右', async ({ page }) => {
+  await overview(page, 'vertical')
+  await page.evaluate(() => window.panel.setLayoutOption('faderAlign', 'right'))
+  /** 名稱左右的空位相差多少；置中時幾乎相同。 */
+  const offset = () =>
+    card(page, 'vmic').locator('.group-title').evaluate((title) => {
+      const [box, name] = [title, title.querySelector('h3')!].map((one) => one.getBoundingClientRect())
+      return Math.round(name.left - box.left - (box.right - name.right))
+    })
+  await arranged(page)
+  const aligned = await offset()
+  expect(aligned).toBeGreaterThan(40)
+  await overview(page, 'horizontal')
+  await arranged(page)
+  expect(Math.abs(await offset())).toBeLessThan(4)
+  await overview(page, 'vertical')
+  await arranged(page)
+  expect(await offset()).toBe(aligned)
+})
+
 test.describe('排法面板', () => {
   test.beforeEach(({ page }) => overview(page, 'vertical'))
 

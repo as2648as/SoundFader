@@ -88,7 +88,8 @@ const board = {
   id: 'board',
   name: { en: 'Free board', 'zh-TW': '自由擺放' },
   icon: 'M1 1h18v9H1zM22 1h11v13H22zM1 13h11v8H1z',
-  edit: { move: 'free', resize: true, direction: true, reset: true },
+  edit: { move: 'free', resize: true, direction: true },
+  actions: [{ key: 'reset', label: { en: 'Start over', 'zh-TW': '重新開始排列' }, scope: 'overview', edit: true }],
 
   arrange(input) {
     const { boxes } = place(input)
@@ -97,7 +98,7 @@ const board = {
   },
 
   change(input, action) {
-    if (action.kind === 'reset') {
+    if (action.kind === 'action') {
       return { data: Object.fromEntries(input.groups.map(({ id }) => [id, null])), shared: null }
     }
     const { cells, boxes, pitch } = place(input)

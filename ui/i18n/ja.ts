@@ -73,7 +73,6 @@ export const ja: Messages = {
   groupDirection: '向き',
   vertical: '縦',
   horizontal: '横',
-  resetLayout: '配置をやり直す',
   layoutFailed: '「{name}」では表示できないため、基本の配置で表示しています。設定はそのまま残ります。',
   styleFailed: '「{name}」を正しく表示できないため、既定のスタイルに切り替えました。設定はそのまま残ります。',
   noLayouts: '使える配置がないため、基本の配置で表示しています。「設定」のプラグインで有効にできます。',

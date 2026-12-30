@@ -9,6 +9,7 @@ function checkAction(where: string, action: unknown): asserts action is ActionIt
   checkText(`${name} 的 label `, action.label)
   if (action.scope !== 'group' && action.scope !== 'overview') fail(`${name} 的 scope 要是 group 或 overview`)
   if (action.bar !== undefined && (action.bar !== true || action.scope !== 'overview')) fail(`${name} 的 bar 只能是 true，而且 scope 要是 overview`)
+  if (action.edit !== undefined && action.edit !== true) fail(`${name} 的 edit 只能是 true`)
 }
 
 /** 兩種排法共同的欄位。 */
@@ -55,9 +56,9 @@ function readArranged(where: string, value: Record<string, unknown>): Arranged {
   if (look !== undefined && typeof look !== 'function') fail(`${where}的 look 要是函式`)
   if (select !== undefined && typeof select !== 'function') fail(`${where}的 select 要是函式`)
   if (!isObject(edit)) fail(`${where}的 edit 要是物件`)
-  const { move, resize, direction, reset, toggle } = edit as Edit
+  const { move, resize, direction, toggle } = edit as Edit
   if (move !== undefined && move !== 'order' && move !== 'free') fail(`${where}的 edit.move 要是 order 或 free`)
-  if ((move === 'free' || resize || direction || reset || toggle) && typeof change !== 'function') fail(`${where}的 edit 需要 change`)
+  if ((move === 'free' || resize || direction || toggle) && typeof change !== 'function') fail(`${where}的 edit 需要 change`)
   if ((actions as unknown[]).length > 0 && typeof change !== 'function') fail(`${where}的 actions 需要 change`)
   const layout = value as unknown as LayoutPlugin
   return {

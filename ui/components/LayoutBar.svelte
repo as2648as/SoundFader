@@ -2,7 +2,7 @@
 <script lang="ts">
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Action, Layout, Option, OptionValue, Text } from '../layout-plugins/api.ts'
-  import { shownOptions, textOf } from '../layout/arranging.ts'
+  import { shownActions, shownOptions, textOf } from '../layout/arranging.ts'
   import Segmented from './base/Segmented.svelte'
 
   interface Props {
@@ -27,7 +27,7 @@
   const shown = $derived(shownOptions(layout, options))
   const usual = $derived(shown.filter(({ bar }) => bar === true))
   const whenEditing = $derived(editing ? shown.filter(({ bar }) => bar === 'edit') : [])
-  const actions = $derived((layout.actions ?? []).filter(({ bar }) => bar))
+  const actions = $derived(shownActions(layout, 'overview', editing).filter(({ bar }) => bar))
 </script>
 
 {#snippet tool(option: Option, order: number)}

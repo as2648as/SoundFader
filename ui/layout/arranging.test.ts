@@ -180,7 +180,7 @@ test.each<[string, unknown, RegExp]>([
   ['沒有宣告就折疊群組', { folded: { a: true } }, /edit.toggle/],
   ['共用的內容太大', { shared: '字'.repeat(5500) }, /16 KB/],
 ])('編輯的結果%s_不使用', (_case, change, reason) => {
-  expect(() => runChange(plugin(good, change), input, { kind: 'reset' })).toThrow(reason)
+  expect(() => runChange(plugin(good, change), input, { kind: 'action', key: 'reset' })).toThrow(reason)
 })
 
 test('自行處理折疊_只能改看得到的群組，要是開或關；不能折疊的略過', () => {
@@ -189,7 +189,7 @@ test('自行處理折疊_只能改看得到的群組，要是開或關；不能�
   expect(run({ a: true, b: false })).toHaveProperty('folded', { a: true, b: false })
   const [a, b] = input.groups
   const fixed = { ...input, groups: [{ ...a, foldable: false }, b] }
-  const change = (folded: object) => runChange({ ...plugin(good, { folded }), edit: { toggle: true } }, fixed, { kind: 'reset' })
+  const change = (folded: object) => runChange({ ...plugin(good, { folded }), edit: { toggle: true } }, fixed, { kind: 'action', key: 'reset' })
   expect(change({ a: false, b: true })).toHaveProperty('folded', { b: true })
   expect(change({ a: false })).not.toHaveProperty('folded')
   expect(() => run({ c: true })).toThrow(/沒有 c/)
@@ -197,7 +197,7 @@ test('自行處理折疊_只能改看得到的群組，要是開或關；不能�
 })
 
 test('共用的內容_沒有給、清掉與改變分得出來', () => {
-  const shared = (change: unknown) => runChange(plugin(good, change), input, { kind: 'reset' })
+  const shared = (change: unknown) => runChange(plugin(good, change), input, { kind: 'action', key: 'reset' })
   expect('shared' in shared({ data: { a: 1 }, shared: undefined })).toBe(false)
   expect(shared({ shared: null })).toHaveProperty('shared', null)
   expect(shared({ shared: { zones: 2 } })).toHaveProperty('shared', { zones: 2 })

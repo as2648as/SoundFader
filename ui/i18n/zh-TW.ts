@@ -73,7 +73,6 @@ export const zhTW = {
   groupDirection: '方向',
   vertical: '直向',
   horizontal: '橫向',
-  resetLayout: '重新開始排列',
   layoutFailed: '「{name}」排不出目前的畫面，先用基本的方式顯示；你的設定都會保留。',
   styleFailed: '「{name}」不能正常顯示，先改用預設的樣式；你的設定都會保留。',
   noLayouts: '目前沒有可用的排法，先用基本的方式顯示。可以到「設定」的插件啟用。',

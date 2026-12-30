@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Action, Layout, OptionValue } from '../layout-plugins/api.ts'
-  import { textOf } from '../layout/arranging.ts'
+  import { shownActions, textOf } from '../layout/arranging.ts'
   import type { ReadyStyle } from '../style-plugins/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
   import LayoutOptions from './LayoutOptions.svelte'
@@ -25,7 +25,7 @@
     onoption: (key: string, value: OptionValue) => void
     /** 執行排法的動作。 */
     onaction: (action: Action) => void
-    /** 編輯版面時才能重新開始排列。 */
+    /** 正在編輯版面；有些動作這時才列出來。 */
     editing: boolean
     /** 可以選的推桿樣式；目前的排法不用時沒有。 */
     styles?: readonly ReadyStyle[]
@@ -63,8 +63,7 @@
     return () => cancelAnimationFrame(frame)
   })
 
-  const actions = $derived((layout.actions ?? []).filter(({ scope }) => scope === 'overview'))
-  const canReset = $derived(editing && 'arrange' in layout && layout.edit?.reset)
+  const actions = $derived(shownActions(layout, 'overview', editing))
 </script>
 
 <div class="popup scroll" data-popup role="group" aria-label={t('layoutsAndStyles')}>
@@ -78,14 +77,11 @@
   {:else}
     <LayoutChoices {layouts} {layout} {options} {pinned} {faderHeight} {onlayout} {onpin} {onoption} />
   {/if}
-  {#if canReset || actions.length > 0}
+  {#if actions.length > 0}
     <div class="actions">
       {#each actions as { key, label } (key)}
         <button type="button" onclick={() => onaction({ kind: 'action', key })}>{textOf(label, locale.current)}</button>
       {/each}
-      {#if canReset}
-        <button type="button" onclick={() => onaction({ kind: 'reset' })}>{t('resetLayout')}</button>
-      {/if}
     </div>
   {/if}
   {#if source}<small class="source">{t('layoutFrom', { plugin: source })}</small>{/if}

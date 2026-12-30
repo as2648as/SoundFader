@@ -248,7 +248,7 @@ test('直向與橫向_各記一份排列', () => {
   const vertical = put(turned(horizontal, 'vertical'), { a: [3, 20] })
   expect(cells(vertical).a).toEqual([3, 20])
   expect(cells(turned(vertical, 'horizontal'))).toEqual(cells(horizontal))
-  const again = act(vertical, { kind: 'reset' })
+  const again = act(vertical, { kind: 'action', key: 'reset' })
   expect(cells(again)).toEqual(cells(start(abcd(), { direction: 'vertical' })))
   expect(cells(turned(again, 'horizontal'))).toEqual(cells(horizontal))
 })
@@ -278,7 +278,7 @@ test('隱藏的群組再出現_位置被佔用時放到空位，現在的不動'
 
 test('重新開始_隱藏的群組之後出現也不留在舊位置', () => {
   const input = put(start(abcd()), { d: [5, 30] })
-  const reset = act({ ...input, groups: input.groups.slice(0, 3) }, { kind: 'reset' })
+  const reset = act({ ...input, groups: input.groups.slice(0, 3) }, { kind: 'action', key: 'reset' })
   expect(cells({ ...reset, groups: [...reset.groups, input.groups[3]] })).toEqual(cells(start(abcd())))
 })
 

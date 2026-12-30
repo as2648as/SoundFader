@@ -15,10 +15,11 @@ describe.each([FALLBACK_LAYOUT, createTestCells()].map((plugin) => [plugin.id, p
 test('標示不能移動與縮放時_不檢查這些動作，其他動作照樣檢查', () => {
   const plugin: LayoutPlugin = {
     ...FALLBACK_LAYOUT,
-    edit: { move: 'free', resize: true, reset: true },
+    edit: { move: 'free', resize: true },
+    actions: [{ key: 'reset', label: { en: 'Start over' }, scope: 'overview', edit: true }],
     arrange: (input) => ({ ...FALLBACK_LAYOUT.arrange(input), locked: { en: 'Not now' } }),
     change: (_, { kind }) => {
-      if (kind !== 'reset') throw new Error(kind)
+      if (kind !== 'action') throw new Error(kind)
       return {}
     },
   }
@@ -33,7 +34,7 @@ test.each<[string, Partial<LayoutPlugin>, string]>([
   ['修改輸入', { arrange: (input) => { input.groups.reverse(); return FALLBACK_LAYOUT.arrange(input) } }, 'TypeError'],
   ['每次結果不同', { arrange: (input) => ({ ...FALLBACK_LAYOUT.arrange(input), guides: { columns: Math.random(), rowHeight: 1 } }) }, '結果不同'],
   ['挑到別的群組的推桿', { select: ({ groups }) => (groups[1] ? { [groups[0].id]: [groups[1].faders[0].id] } : {}) }, '沒有推桿'],
-  ['存的內容太大', { change: ({ groups }) => ({ data: { [groups[0].id]: 'x'.repeat(3000) } }), edit: { reset: true } }, '超過 2 KB'],
+  ['存的內容太大', { change: ({ groups }) => ({ data: { [groups[0].id]: 'x'.repeat(3000) } }), actions: [{ key: 'reset', label: { en: 'Start over' }, scope: 'overview' }] }, '超過 2 KB'],
   ['折疊後排不出來', { edit: { toggle: true }, change: (_, action) => ({ folded: { [(action as { id: string }).id]: true } }), arrange: (input) => { if (input.groups.some(({ folded }) => folded)) throw new Error('折疊壞掉'); return FALLBACK_LAYOUT.arrange(input) } }, '"toggle"'],
   ['動作拋出錯誤', { actions: [{ key: 'pin', label: { en: 'Pin' }, scope: 'group' }], change: () => { throw new Error('動作壞掉') } }, '動作壞掉'],
   ['蓋到區塊的標題', { arrange: (input) => { const result = FALLBACK_LAYOUT.arrange(input); return { ...result, height: result.height + 28, sections: [{ id: 'all', title: { en: 'All' }, x: 0, y: 0, width: input.area.width, height: result.height + 28 }] } } }, '標題'],

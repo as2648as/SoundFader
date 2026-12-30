@@ -73,7 +73,6 @@ export const en: Messages = {
   groupDirection: 'Direction',
   vertical: 'Vertical',
   horizontal: 'Horizontal',
-  resetLayout: 'Start over',
   layoutFailed: '“{name}” could not arrange this view, so a basic arrangement is shown instead. Your settings are kept.',
   styleFailed: '“{name}” could not be shown correctly, so the default style is used instead. Your settings are kept.',
   noLayouts: 'No layouts are available, so a basic arrangement is shown. You can turn on a plugin in Settings.',

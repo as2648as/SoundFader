@@ -44,7 +44,8 @@ export function createTestCells(): LayoutPlugin {
       { key: 'reverse', label: { en: 'Reverse', 'zh-TW': '反過來' }, type: 'toggle', default: false },
       { key: 'indent', label: { en: 'Indent', 'zh-TW': '內縮' }, type: 'number', min: 0, max: 40, step: 10, default: 0 },
     ],
-    edit: { move: 'free', resize: true, direction: true, reset: true },
+    edit: { move: 'free', resize: true, direction: true },
+    actions: [{ key: 'reset', label: { en: 'Start over', 'zh-TW': '重新開始排列' }, scope: 'overview', edit: true }],
     look: ({ direction }) => ({ form: direction === 'vertical' ? 'strips' : 'rows' }),
 
     arrange(input) {
@@ -76,8 +77,7 @@ export function createTestCells(): LayoutPlugin {
 
     change(input, action) {
       const { area, gap, groups, options } = input
-      if (action.kind === 'action') return {}
-      if (action.kind === 'reset') return { data: Object.fromEntries(groups.map(({ id }) => [id, null])), shared: null }
+      if (action.kind === 'action') return { data: Object.fromEntries(groups.map(({ id }) => [id, null])), shared: null }
       const indent = options.indent as number
       const [column, row] = [(area.width - indent + gap) / COLUMNS, ROW + gap]
       const cell = cellOf(input, groups.findIndex(({ id }) => id === action.id))

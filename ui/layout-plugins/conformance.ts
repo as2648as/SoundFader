@@ -158,7 +158,7 @@ export function actionsFor(plugin: LayoutPlugin, input: Input): Action[] {
   const { edit: declared = {}, actions: own = [] } = plugin
   const { groups, area } = input
   const edit = plugin.arrange(input).locked ? { ...declared, move: undefined, resize: false } : declared
-  const actions: Action[] = edit.reset ? [{ kind: 'reset' }] : []
+  const actions: Action[] = []
   const keysOf = (wanted: ActionItem['scope']) => own.filter(({ scope }) => scope === wanted).map(({ key }) => key)
   for (const key of keysOf('overview')) actions.push({ kind: 'action', key })
   for (const { id, foldable } of groups) {

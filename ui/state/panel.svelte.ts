@@ -3,7 +3,7 @@ import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
 import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
-import { accepts, checkShared, optionsOf, textOf, type Picked } from '../layout/arranging.ts'
+import { accepts, checkShared, optionsOf, shownActions, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
@@ -1019,7 +1019,7 @@ export class Panel {
       if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup) {
-      const actions = group.hidden ? [] : (this.layout.actions ?? []).filter(({ scope }) => scope === 'group')
+      const actions = group.hidden ? [] : shownActions(this.layout, 'group', this.editor.active)
       if (actions.length > 0) {
         const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
         sections.push({ heading: null, items: own })

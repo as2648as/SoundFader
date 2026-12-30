@@ -61,7 +61,6 @@ export interface Edit {
   resize?: boolean
   /** 各群組可以單獨選直向或橫向。 */
   direction?: boolean
-  reset?: boolean
   /** 折疊與展開由 `change` 決定，不在編輯版面時也一樣；沒寫時主程式直接切換那個群組。 */
   toggle?: boolean
 }
@@ -74,6 +73,8 @@ export interface ActionItem {
   scope: 'group' | 'overview'
   /** 也放在工具列；只適用 `overview`。 */
   bar?: true
+  /** 只在編輯版面時顯示。 */
+  edit?: true
 }
 
 export interface Choice {
@@ -244,7 +245,6 @@ export type Action =
   /** 用鍵盤移動一格；`resize` 是調整大小。 */
   | { kind: 'step'; id: string; dx: -1 | 0 | 1; dy: -1 | 0 | 1; resize: boolean }
   | { kind: 'direction'; id: string; direction: Direction }
-  | { kind: 'reset' }
   /** 使用者要折疊或展開這個群組；目前的狀態見 `folded`。不能折疊的群組不會收到。 */
   | { kind: 'toggle'; id: string }
   /** 排法自己的動作；`group` 範圍的才有 `id`。 */

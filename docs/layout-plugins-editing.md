@@ -21,7 +21,6 @@
 | `resize` | 拖曳右下角 | `resize`：想要的 `width`、`height` |
 | | 在標題的圓點按 Shift 加方向鍵 | `step`：`resize` 是 true |
 | `direction` | 按標題右邊的按鈕，切換這個群組的方向 | `direction`：要改成的方向 |
-| `reset` | 按排法面板裡的「重新開始排列」 | `reset` |
 | `toggle` | 點標題、按箭頭，或在右鍵選單折疊與展開 | `toggle`，見「自行處理折疊」 |
 
 - `move` 與 `resize` 是滑鼠的位置換算的，可能是小數、負數或超出區域，要自行對齊與限制。縮放的算法見「縮放」。
@@ -71,7 +70,7 @@ return { height, boxes, locked: { en: 'The window is too narrow', 'zh-TW': '視�
 ```
 
 - 編輯時主程式在群組上方顯示原因，並收起移動的圓點與縮放角。`change` 不會收到 `move`、`resize` 與 `step`。
-- 換方向、重新開始、折疊與自己的動作仍可使用，位置是暫時的就不要存。
+- 換方向、折疊與自己的動作仍可使用，位置是暫時的就不要存。
 - 可以操作時不要寫。
 
 ## 自行處理折疊
@@ -95,12 +94,13 @@ change({ groups }, action) {
 
 ## 自己的動作
 
-`actions` 宣告的動作由主程式放進選單，不用進入編輯就能執行：
+`actions` 宣告的動作由主程式放進選單，不用進入編輯就能執行；加上 `edit: true` 的只在編輯版面時列出來：
 
 ```js
 actions: [
   { key: 'favorite', label: { en: 'Add to or remove from favorites', 'zh-TW': '加入或移出常用' }, scope: 'group' },
   { key: 'clear', label: { en: 'Clear favorites', 'zh-TW': '清空常用' }, scope: 'overview' },
+  { key: 'reset', label: { en: 'Start over', 'zh-TW': '重新開始排列' }, scope: 'overview', edit: true },
 ]
 ```
 
@@ -130,7 +130,7 @@ actions: [
 
 ### 重新開始
 
-`reset` 時 `change` 也拿不到隱藏的群組，它們的舊內容清不掉，之後出現會回到舊位置。需要一起清掉時，在 `shared` 記下次序，讀取時略過比它舊的：
+用自己的動作提供「重新開始排列」時，`change` 也拿不到隱藏的群組，它們的舊內容清不掉，之後出現會回到舊位置。需要一起清掉時，在 `shared` 記下次序，讀取時略過比它舊的：
 
 ```js
 // 每次調整：data 寫入這一次的次序

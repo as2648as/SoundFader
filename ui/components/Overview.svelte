@@ -267,7 +267,7 @@
   class={['cards', { 'fixed-strips': fixed.strips !== null, 'auto-rows': fixed.rows === null, sorting: drag.active }]}
   data-cards
   style:--height={fixed.strips === null ? undefined : `${fixed.strips}px`}
-  style:--align={{ left: 'flex-start', center: 'center', right: 'flex-end' }[look.align]}
+  style:--align={look.form === 'rows' ? 'center' : { left: 'flex-start', center: 'center', right: 'flex-end' }[look.align]}
   bind:this={cards}
   {@attach watchSize}
 >
@@ -470,6 +470,9 @@
 
   /* 橫向：每一列平均分到多出來的高度；排法給的高度較矮時在卡片裡捲動 */
   .rows {
+    /* 對齊只用在直向的推桿，橫向的標題固定置中 */
+    --align: center;
+
     > .faders > :global(.group) {
       display: flex;
       flex-direction: column;

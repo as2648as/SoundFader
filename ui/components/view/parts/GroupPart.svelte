@@ -60,7 +60,8 @@
     height === null ? {} : { '--fader-flex': 'none', '--fader-min': '0', '--fader-height': `${height}px` },
   )
   $effect(() => {
-    const align = { left: 'flex-start', center: 'center', right: 'flex-end' }[part.align ?? 'center']
+    // 對齊只用在直向的推桿，橫向的標題固定置中
+    const align = { left: 'flex-start', center: 'center', right: 'flex-end' }[(direction === 'vertical' && part.align) || 'center']
     const variables = Object.entries({ '--align': align, ...fixedVariables })
     for (const [name, value] of variables) element.style.setProperty(name, value)
     return () => {

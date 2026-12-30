@@ -73,7 +73,6 @@ export const zhCN: Messages = {
   groupDirection: '方向',
   vertical: '纵向',
   horizontal: '横向',
-  resetLayout: '重新开始排列',
   layoutFailed: '“{name}”排不出目前的画面，先用基本的方式显示；你的设置都会保留。',
   styleFailed: '“{name}”不能正常显示，先改用默认的样式；你的设置都会保留。',
   noLayouts: '目前没有可用的排法，先用基本的方式显示。可以到“设置”的插件启用。',
