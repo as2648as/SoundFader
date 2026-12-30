@@ -282,6 +282,7 @@ export const ja: Messages = {
   'button.skip': 'このバージョンをスキップ',
   'button.openPage': 'ダウンロードページを開く',
   'update.available': '新しいバージョン {version} があります',
+  'update.beta': '{version} (ベータ版)',
   'update.ready': '{version} をダウンロードしました。終了時にインストールします',
   'update.done': '{version} に更新しました',
   'update.failed': '{version} に更新できませんでした',

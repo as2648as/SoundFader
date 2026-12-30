@@ -18,7 +18,8 @@ pub enum UpdateMode {
     Off,
 }
 
-/// `settings.json` 裡和更新有關的內容。不放在 [`crate::Settings`]，外部連線才不能提案更改。
+/// `settings.json` 裡和更新有關的內容，外部連線不能提案更改；
+/// 只有更新方式例外，由 [`crate::Settings::update_mode`] 改變。
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UpdateFile {
@@ -48,6 +49,19 @@ pub struct Release {
     pub version: String,
     /// 更新內容，可能是空的
     pub notes: String,
+    /// 還是測試版；同一版之後可能轉成正式版
+    pub beta: bool,
+}
+
+impl Release {
+    /// 顯示的版本，測試版會標示出來。
+    pub(crate) fn say(&self) -> Say {
+        if self.beta {
+            Say::key("update.beta").with("version", self.version.as_str())
+        } else {
+            self.version.as_str().into()
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,8 +90,13 @@ impl UpdateProblem {
 /// 主程式要做的事；結果用 [`crate::Api::update_event`] 交回來。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateAction {
-    Check,
+    /// `beta` 是連測試版一起找
+    Check {
+        beta: bool,
+    },
     Download,
+    /// 停止下載，並丟掉找到與下載好的版本
+    Discard,
     /// 走完平常的結束流程再安裝，完成後重新開啟。`quiet` 是使用者不在場，不顯示安裝進度
     Install {
         quiet: bool,
@@ -99,12 +118,17 @@ pub enum UpdateEvent {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateView {
     pub mode: UpdateMode,
+    /// 執行中的版本；主程式沒有提供更新功能時是 `None`
+    pub current: Option<String>,
     pub can_install: bool,
     pub state: UpdateState,
     /// 有新版時才有
     pub version: Option<String>,
+    /// 找到的新版是測試版
+    pub beta: bool,
     pub notes: Option<String>,
     pub percent: Option<u8>,
+    /// 上次檢查為什麼沒有結果。自動檢查的不必告訴使用者，所以 `state` 不會是 `failed`
     pub problem: Option<Say>,
 }
 

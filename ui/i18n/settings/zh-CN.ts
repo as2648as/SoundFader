@@ -111,6 +111,8 @@ export const settingsZhCN = {
   'updateNote.onQuit': '自动下载新版本，下次退出 SoundFader 时安装，安装后不会自己打开。',
   'updateNote.auto': '自动下载新版本，超过 10 分钟没有操作时重新启动。编辑布局、独奏或按住按钮时不会重新启动。',
   'updateNote.off': '不会自动联网，仍可点“检查更新”。',
+  betaUpdates: '接收测试版',
+  betaUpdatesNote: '测试版是正式发布前的版本，可能不稳定。关闭后会保留当前版本，有更新的正式版时才更新。',
   updateSource: '只连接 GitHub 检查与下载，不会发送你的设置。',
   updatePortable: '这是免安装版，不能自动安装，请到下载页获取新版本。',
   updateChecking: '检查中…',

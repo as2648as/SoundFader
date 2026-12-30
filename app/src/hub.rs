@@ -275,6 +275,8 @@ struct Worker {
     inputs: mpsc::UnboundedSender<Input>,
     picker: Arc<dyn Picker>,
     updater: Option<Arc<dyn Updater>>,
+    /// 正在下載的更新
+    download: Option<AbortHandle>,
     data: PathBuf,
     /// 改變後還沒交給存檔流程的檔案
     unsaved: Vec<File>,
@@ -372,6 +374,7 @@ impl Worker {
             inputs,
             picker: config.picker,
             updater: config.updater,
+            download: None,
             data: config.data,
             unsaved: loaded.unsaved,
             save_error: None,
@@ -884,7 +887,7 @@ impl Worker {
         self.api.finish(ticket, result, time)
     }
 
-    fn update(&self, action: UpdateAction) {
+    fn update(&mut self, action: UpdateAction) {
         let Some(updater) = self.updater.clone() else {
             return;
         };
@@ -893,14 +896,22 @@ impl Worker {
             let _ = inputs.send(Input::Update(event));
         };
         match action {
-            UpdateAction::Check => {
-                tokio::spawn(async move { report(UpdateEvent::Checked(updater.check().await)) });
+            UpdateAction::Check { beta } => {
+                let work = updater.check(beta);
+                tokio::spawn(async move { report(UpdateEvent::Checked(work.await)) });
             }
             UpdateAction::Download => {
                 let progress = report.clone();
                 let progress = move |percent| progress(UpdateEvent::Progress(percent));
                 let work = updater.download(Box::new(progress));
-                tokio::spawn(async move { report(UpdateEvent::Downloaded(work.await)) });
+                let task = tokio::spawn(async move { report(UpdateEvent::Downloaded(work.await)) });
+                self.download = Some(task.abort_handle());
+            }
+            UpdateAction::Discard => {
+                if let Some(download) = self.download.take() {
+                    download.abort();
+                }
+                updater.discard();
             }
             UpdateAction::Install { quiet } => updater.restart(quiet),
             UpdateAction::OpenPage => updater.open_page(),

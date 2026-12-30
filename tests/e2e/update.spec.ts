@@ -66,6 +66,21 @@ test.describe('關於', () => {
     await expect(page.getByRole('status')).toContainText('閒置時會重新啟動並安裝')
   })
 
+  test('接收測試版_預設關閉，標示找到的是測試版，關閉後不再提供', async ({ page }) => {
+    await openAbout(page)
+    const receive = page.getByLabel('接收測試版')
+    await expect(receive).not.toBeChecked()
+    await expect(page.getByText('可能不穩定')).toBeVisible()
+    await receive.check()
+    await page.evaluate(() => window.fakeCore.offerUpdate('1.2.0', '- 新功能', true))
+    const statuses = page.getByRole('status')
+    // 關於頁與跳出的訊息
+    await expect(statuses.filter({ hasText: '有新版 1.2.0 (測試版)' })).toHaveCount(2)
+    await receive.uncheck()
+    await expect(statuses.filter({ hasText: '1.2.0' })).toHaveCount(0)
+    expect(await stateOf(page)).toMatchObject({ state: 'idle', version: null })
+  })
+
   test('免安裝版_只能選擇要不要提示，按鈕改成開啟下載頁', async ({ page }) => {
     // 和安裝版共用設定，先前選過自動更新
     await page.evaluate(() =>

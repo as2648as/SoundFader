@@ -111,6 +111,8 @@ export const settingsEn = {
   'updateNote.onQuit': 'Downloads new versions and installs them the next time you quit SoundFader. It does not reopen afterwards.',
   'updateNote.auto': 'Downloads new versions and restarts after 10 minutes without use. It never restarts while you edit the layout, solo a fader or hold a button.',
   'updateNote.off': 'Never connects by itself. You can still press “Check for updates”.',
+  betaUpdates: 'Receive beta versions',
+  betaUpdatesNote: 'Beta versions are released for testing and may be unstable. If you turn this off, you keep the current version until a newer stable version is available.',
   updateSource: 'Connects only to GitHub to check and download. Your settings are never sent.',
   updatePortable: 'This is the portable version. It cannot install updates; get new versions from the download page.',
   updateChecking: 'Checking…',

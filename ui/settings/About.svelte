@@ -1,6 +1,7 @@
 <script lang="ts">
   import Field from '../components/base/Field.svelte'
   import SelectField from '../components/base/SelectField.svelte'
+  import SwitchRow from '../components/base/SwitchRow.svelte'
   import Progress from '../components/Progress.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import type { UpdateMode } from '../state/api.ts'
@@ -16,7 +17,8 @@
   const mode = $derived(modes.includes(update.mode) ? update.mode : 'ask')
 
   const status = $derived.by(() => {
-    const version = update.version ?? ''
+    const found = update.version ?? ''
+    const version = update.beta ? t('update.beta', { version: found }) : found
     switch (update.state) {
       case 'checking':
         return t('updateChecking')
@@ -61,6 +63,12 @@
   onchange={(to) => panel.run('update.mode', { mode: to })}
 />
 <small class="note">{t(`updateNote.${mode}`)}{#if !update.canInstall}<br />{t('updatePortable')}{/if}</small>
+<SwitchRow
+  label={t('betaUpdates')}
+  checked={panel.settings.betaUpdates}
+  onchange={(betaUpdates) => panel.updateSettings({ betaUpdates })}
+/>
+<small class="note">{t('betaUpdatesNote')}</small>
 <small class="note">{t('updateSource')}</small>
 <div class="tour">
   <Field label={t('tour')} group>

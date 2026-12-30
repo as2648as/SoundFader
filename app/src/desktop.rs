@@ -544,6 +544,9 @@ fn finish(app: &AppHandle, ending: Ending) {
             }
         } else if hub.shutdown(may_install).await {
             install(&app, ending, is_hidden);
+        } else if may_install && matches!(ending, Ending::Update { .. }) {
+            // 更新在結束期間作廢了，仍要重新開啟
+            start_again(is_hidden);
         }
         if window.is_none() {
             // 主執行緒還停在建立視窗，收不到一般的結束要求

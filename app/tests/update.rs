@@ -4,70 +4,14 @@
 mod support;
 
 use std::fs;
-use std::sync::{Arc, Mutex};
 
 use serde_json::{Value as Json, json};
-use sf_api::{Release, UpdateProblem, UpdateSetup};
-use soundfader_app::update::{Updater, Work};
+use sf_api::UpdateProblem;
+use support::updater::FakeUpdater;
 use support::*;
 
 const ROUTES: usize = 2;
 const DAC: &str = "Studio DAC ASIO";
-
-/// 發布了 1.1.0。
-struct FakeUpdater {
-    current: &'static str,
-    /// `None` 是一直下載不完
-    download: Option<Result<(), UpdateProblem>>,
-    /// 要求重新啟動的次數
-    restarts: Mutex<usize>,
-}
-
-impl FakeUpdater {
-    fn new(current: &'static str, download: Option<Result<(), UpdateProblem>>) -> Arc<Self> {
-        Arc::new(Self {
-            current,
-            download,
-            restarts: Mutex::default(),
-        })
-    }
-}
-
-impl Updater for FakeUpdater {
-    fn setup(&self) -> UpdateSetup {
-        UpdateSetup {
-            version: self.current.to_owned(),
-            can_install: true,
-            automatic: false,
-        }
-    }
-
-    fn check(&self) -> Work<Option<Release>> {
-        Box::pin(async {
-            Ok(Some(Release {
-                version: "1.1.0".to_owned(),
-                notes: String::new(),
-            }))
-        })
-    }
-
-    fn download(&self, progress: Box<dyn Fn(u8) + Send + Sync>) -> Work<()> {
-        let download = self.download;
-        Box::pin(async move {
-            progress(50);
-            match download {
-                Some(result) => result,
-                None => std::future::pending().await,
-            }
-        })
-    }
-
-    fn restart(&self, _quiet: bool) {
-        *self.restarts.lock().unwrap() += 1;
-    }
-
-    fn open_page(&self) {}
-}
 
 fn is_muted(world: &World, input: &str) -> bool {
     let matrix = world.server.matrix();
@@ -152,5 +96,23 @@ fn 下載到一半時結束_直接結束不安裝() {
     app.until(|state| state["update"]["state"] == "available");
     app.run("update.install", json!({}));
     app.until(|state| state["update"]["percent"] == 50);
+    assert!(!app.close());
+}
+
+#[test]
+fn 下載測試版途中關閉接收_停止下載並丟掉() {
+    let mut world = World::new("update-beta");
+    let updater = FakeUpdater::new("1.0.0", None);
+    world.updater = Some(updater.clone());
+    let mut app = world.open();
+    app.run("settings.update", json!({ "betaUpdates": true }));
+    app.run("update.check", json!({}));
+    app.until(|state| state["update"]["state"] == "available");
+    assert_eq!(app.state["update"]["version"], "1.2.0");
+    app.run("update.install", json!({}));
+    app.until(|state| state["update"]["percent"] == 50);
+    app.run("settings.update", json!({ "betaUpdates": false }));
+    app.until(|state| state["update"]["state"] == "idle");
+    app.until(|_| *updater.is_stopped.lock().unwrap());
     assert!(!app.close());
 }

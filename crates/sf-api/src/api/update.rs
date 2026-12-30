@@ -25,7 +25,9 @@ const IDLE_MS: u64 = 10 * MINUTE_MS + 30 * 1000;
 enum Work {
     #[default]
     Idle,
-    Checking,
+    Checking {
+        beta: bool,
+    },
     Downloading(u8),
     Installing,
 }
@@ -33,13 +35,15 @@ enum Work {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Updates {
     pub file: UpdateFile,
+    /// 也接收測試版
+    beta: bool,
     /// 主程式沒有提供更新功能時是 `None`
     setup: Option<UpdateSetup>,
     work: Work,
     release: Option<Release>,
     downloaded: bool,
     is_latest: bool,
-    /// 使用者按的檢查沒有結果
+    /// 上次的檢查沒有結果
     problem: Option<UpdateProblem>,
     is_manual: bool,
     /// 使用者按了「更新」，下載完就安裝
@@ -49,17 +53,19 @@ pub(super) struct Updates {
     next_poll: Option<u64>,
     /// 上次確認時的 UTC 時間
     polled: u64,
-    /// 上次檢查的 UTC 時間，以及之後要等多久。用時鐘計算，電腦睡眠的時間才會算在內
-    checked: Option<(u64, u64)>,
+    /// 上次檢查的 UTC 時間，以及之後要等多久。用時鐘計算，電腦睡眠的時間才會算在內。
+    /// 只看正式版與連測試版一起找的分開記，改變開關才會重新檢查，來回切換也不會多檢查
+    checked: [Option<(u64, u64)>; 2],
     last_active: u64,
     /// 正在編輯版面或開著對話框的畫面
     busy: BTreeSet<ConnectionId>,
 }
 
 impl Updates {
-    pub fn new(file: UpdateFile) -> Self {
+    pub fn new(file: UpdateFile, beta: bool) -> Self {
         Self {
             file,
+            beta,
             ..Self::default()
         }
     }
@@ -94,6 +100,21 @@ impl Updates {
             && !self.is(&self.file.failed)
     }
 
+    /// 目前的開關上次檢查的時間。
+    fn checked(&mut self) -> &mut Option<(u64, u64)> {
+        &mut self.checked[usize::from(self.beta)]
+    }
+
+    /// 找到或下載好的版本不能再使用。
+    fn forget_release(&mut self) {
+        self.release = None;
+        self.downloaded = false;
+        self.wants_install = false;
+        if matches!(self.work, Work::Downloading(_) | Work::Installing) {
+            self.work = Work::Idle;
+        }
+    }
+
     pub fn view(&self) -> UpdateView {
         let release = self.release.as_ref();
         let percent = match self.work {
@@ -102,18 +123,20 @@ impl Updates {
         };
         UpdateView {
             mode: self.file.mode,
+            current: self.setup.as_ref().map(|setup| setup.version.clone()),
             can_install: self.setup.as_ref().is_some_and(|setup| setup.can_install),
             state: match self.work {
-                Work::Checking => UpdateState::Checking,
+                Work::Checking { .. } => UpdateState::Checking,
                 Work::Downloading(_) => UpdateState::Downloading,
                 Work::Installing => UpdateState::Installing,
-                Work::Idle if self.problem.is_some() => UpdateState::Failed,
+                Work::Idle if self.problem.is_some() && self.is_manual => UpdateState::Failed,
                 Work::Idle if release.is_some() && self.downloaded => UpdateState::Ready,
                 Work::Idle if release.is_some() => UpdateState::Available,
                 Work::Idle if self.is_latest => UpdateState::Latest,
                 Work::Idle => UpdateState::Idle,
             },
             version: release.map(|release| release.version.clone()),
+            beta: release.is_some_and(|release| release.beta),
             notes: release
                 .map(|release| release.notes.clone())
                 .filter(|notes| !notes.is_empty()),
@@ -133,13 +156,13 @@ impl Updates {
             if self.mode() == UpdateMode::Auto || !self.downloaded {
                 return None;
             }
-            let title = Say::key("update.ready").with("version", release.version.clone());
+            let title = Say::key("update.ready").with("version", release.say());
             Message::new("update.ready", title).button("install", true)
         } else {
             if self.mode() == UpdateMode::Off {
                 return None;
             }
-            let title = Say::key("update.available").with("version", release.version.clone());
+            let title = Say::key("update.available").with("version", release.say());
             let can_install = self.setup.as_ref().is_some_and(|setup| setup.can_install);
             let mut message = Message::new("update.available", title)
                 .button("skip", false)
@@ -193,15 +216,21 @@ impl Api {
             (Work::Downloading(_), UpdateEvent::Progress(percent)) => {
                 updates.work = Work::Downloading(percent.min(100));
             }
-            (Work::Checking, UpdateEvent::Checked(result)) => {
+            (Work::Checking { beta }, UpdateEvent::Checked(result)) => {
                 updates.work = Work::Idle;
                 let wait = if result.is_ok() { DAY_MS } else { RETRY_MS };
-                updates.checked = Some((time.utc, wait));
+                updates.checked[usize::from(beta)] = Some((time.utc, wait));
                 match result {
+                    // 檢查期間改變了開關，結果不能用；使用者按的才馬上重新檢查
+                    _ if beta != updates.beta => {
+                        updates.forget_release();
+                        if updates.is_manual {
+                            self.check_updates(true);
+                        }
+                    }
                     Ok(release) => self.found(release),
-                    // 自動檢查失敗時使用者不必知道；主程式已經寫進紀錄
                     Err(problem) => {
-                        updates.problem = updates.is_manual.then_some(problem);
+                        updates.problem = Some(problem);
                         self.proceed();
                     }
                 }
@@ -214,7 +243,7 @@ impl Api {
                         self.proceed();
                     }
                     Err(problem) => {
-                        updates.checked = Some((time.utc, RETRY_MS));
+                        *updates.checked() = Some((time.utc, RETRY_MS));
                         if std::mem::take(&mut updates.wants_install) {
                             self.post_download_failed(problem, time);
                         }
@@ -304,7 +333,7 @@ impl Api {
         }
         // 使用者可能往回調整時鐘，所以看差距
         let is_due = updates
-            .checked
+            .checked()
             .is_none_or(|(at, wait)| time.utc.abs_diff(at) >= wait);
         if is_due && updates.mode() != UpdateMode::Off {
             self.check_updates(false);
@@ -318,10 +347,12 @@ impl Api {
     }
 
     fn check_updates(&mut self, is_manual: bool) {
-        self.updates.work = Work::Checking;
+        let beta = self.updates.beta;
+        self.updates.work = Work::Checking { beta };
         self.updates.is_manual = is_manual;
         self.updates.problem = None;
-        self.outputs.push(Output::Update(UpdateAction::Check));
+        self.outputs
+            .push(Output::Update(UpdateAction::Check { beta }));
     }
 
     /// 現在重新啟動不會打斷使用者。
@@ -379,9 +410,26 @@ impl Api {
         Ok(json!({}))
     }
 
-    pub(super) fn set_update_mode(&mut self, mode: UpdateMode) {
-        self.updates.file.mode = mode;
-        self.settings_changed = true;
+    /// 設定可能由視窗、同意的提案或復原改變，所以每次處理完都在這裡比對。
+    pub(super) fn sync_update_settings(&mut self) {
+        let (mode, beta) = {
+            let settings = &self.state.settings;
+            (settings.update_mode, settings.beta_updates)
+        };
+        let updates = &mut self.updates;
+        if (updates.file.mode, updates.beta) == (mode, beta) {
+            return;
+        }
+        updates.file.mode = mode;
+        if updates.beta != beta {
+            updates.beta = beta;
+            updates.is_latest = false;
+            updates.problem = None;
+            if !beta && updates.release.as_ref().is_some_and(|found| found.beta) {
+                updates.forget_release();
+                self.outputs.push(Output::Update(UpdateAction::Discard));
+            }
+        }
         self.proceed();
     }
 
@@ -398,8 +446,12 @@ impl Api {
     }
 
     fn post_download_failed(&mut self, problem: UpdateProblem, time: Time) {
-        let version = self.updates.release.as_ref().map(|r| r.version.clone());
-        let title = Say::key("update.failed").with("version", version.unwrap_or_default());
+        let version = self
+            .updates
+            .release
+            .as_ref()
+            .map_or_else(|| "".into(), Release::say);
+        let title = Say::key("update.failed").with("version", version);
         let mut message = Message::new("update.failed", title);
         message.level = MessageLevel::Warning;
         message.attention = true;

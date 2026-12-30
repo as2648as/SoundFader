@@ -282,6 +282,7 @@ export const zhCN: Messages = {
   'button.skip': '跳过这个版本',
   'button.openPage': '打开下载页',
   'update.available': '有新版本 {version}',
+  'update.beta': '{version} (测试版)',
   'update.ready': '新版本 {version} 已下载，退出时会安装',
   'update.done': '已更新到 {version}',
   'update.failed': '没有更新到 {version}',

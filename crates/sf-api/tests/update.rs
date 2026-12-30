@@ -12,6 +12,8 @@ use support::*;
 const MINUTE: u64 = 60 * 1000;
 const HOUR: u64 = 60 * MINUTE;
 
+const CHECK: UpdateAction = UpdateAction::Check { beta: false };
+const CHECK_ALL: UpdateAction = UpdateAction::Check { beta: true };
 const INSTALL: UpdateAction = UpdateAction::Install { quiet: false };
 const INSTALL_QUIETLY: UpdateAction = UpdateAction::Install { quiet: true };
 
@@ -58,15 +60,30 @@ fn report(rig: &mut Rig, event: UpdateEvent) -> Vec<UpdateAction> {
 }
 
 fn release(version: &str) -> UpdateEvent {
+    found(version, false)
+}
+
+fn beta(version: &str) -> UpdateEvent {
+    found(version, true)
+}
+
+fn found(version: &str, beta: bool) -> UpdateEvent {
     UpdateEvent::Checked(Ok(Some(Release {
         version: version.to_owned(),
         notes: "- 新功能".to_owned(),
+        beta,
     })))
+}
+
+/// 切換「接收測試版」。回傳馬上要主程式做的工作。
+fn receive_beta(rig: &mut Rig, on: bool) -> Vec<UpdateAction> {
+    rig.run("settings.update", json!({ "betaUpdates": on }));
+    std::mem::take(&mut rig.updates)
 }
 
 /// 開啟後的檢查找到這一版。
 fn find(rig: &mut Rig, version: &str) -> Vec<UpdateAction> {
-    assert_eq!(pass(rig, 2 * MINUTE), [UpdateAction::Check]);
+    assert_eq!(pass(rig, 2 * MINUTE), [CHECK]);
     report(rig, release(version))
 }
 
@@ -83,11 +100,11 @@ fn press(rig: &mut Rig, kind: &str, button: &str) {
 fn 開啟後過一段時間才檢查_之後每天一次() {
     let mut rig = rig("ask");
     assert_eq!(pass(&mut rig, 30 * 1000), []);
-    assert_eq!(pass(&mut rig, MINUTE), [UpdateAction::Check]);
+    assert_eq!(pass(&mut rig, MINUTE), [CHECK]);
     report(&mut rig, UpdateEvent::Checked(Ok(None)));
     assert_eq!(view(&mut rig)["state"], "latest");
     assert_eq!(pass(&mut rig, 23 * HOUR), []);
-    assert_eq!(pass(&mut rig, 2 * HOUR), [UpdateAction::Check]);
+    assert_eq!(pass(&mut rig, 2 * HOUR), [CHECK]);
 }
 
 #[test]
@@ -97,7 +114,7 @@ fn 電腦睡眠超過一天_恢復後檢查一次() {
     report(&mut rig, UpdateEvent::Checked(Ok(None)));
     // 睡眠期間沒有執行，計時器也可能停住，只有時鐘繼續走
     rig.time.utc += 30 * HOUR;
-    assert_eq!(pass(&mut rig, 5 * MINUTE), [UpdateAction::Check]);
+    assert_eq!(pass(&mut rig, 5 * MINUTE), [CHECK]);
 }
 
 #[test]
@@ -105,7 +122,7 @@ fn 不檢查更新_不自動檢查但仍可手動檢查() {
     let mut rig = rig("off");
     assert_eq!(pass(&mut rig, 48 * HOUR), []);
     rig.run("update.check", json!({}));
-    assert_eq!(std::mem::take(&mut rig.updates), [UpdateAction::Check]);
+    assert_eq!(std::mem::take(&mut rig.updates), [CHECK]);
     assert_eq!(report(&mut rig, release("1.1.0")), []);
     let update = view(&mut rig);
     assert_eq!(update["state"], "available");
@@ -119,10 +136,12 @@ fn 自動檢查失敗_不打擾使用者並稍後再試() {
     pass(&mut rig, 2 * MINUTE);
     let failed = UpdateEvent::Checked(Err(UpdateProblem::Unreachable));
     report(&mut rig, failed);
-    assert_eq!(view(&mut rig)["state"], "idle");
+    let update = view(&mut rig);
+    assert_eq!(update["state"], "idle");
+    assert_eq!(update["problem"]["key"], "update.unreachable");
     assert_eq!(rig.state()["messages"], json!({}));
     assert_eq!(pass(&mut rig, 20 * MINUTE), []);
-    assert_eq!(pass(&mut rig, 15 * MINUTE), [UpdateAction::Check]);
+    assert_eq!(pass(&mut rig, 15 * MINUTE), [CHECK]);
 }
 
 #[test]
@@ -355,7 +374,7 @@ fn 安裝成功_重開後說明已經更新() {
 }
 
 #[test]
-fn 外部連線_不能檢查安裝或更改更新方式() {
+fn 外部連線_不能檢查安裝或直接更改更新方式() {
     let mut rig = rig("ask");
     find(&mut rig, "1.1.0");
     let ai = rig.ai();
@@ -414,7 +433,7 @@ fn 開發版與測試_不自動檢查() {
     rig.run("update.mode", json!({ "mode": "auto" }));
     assert_eq!(pass(&mut rig, 48 * HOUR), []);
     rig.run("update.check", json!({}));
-    assert_eq!(std::mem::take(&mut rig.updates), [UpdateAction::Check]);
+    assert_eq!(std::mem::take(&mut rig.updates), [CHECK]);
     assert_eq!(report(&mut rig, release("1.1.0")), []);
 }
 
@@ -427,4 +446,189 @@ fn 舊的設定檔沒有更新方式_使用預設值() {
         ..Files::default()
     });
     assert_eq!(view(&mut rig)["mode"], "ask");
+}
+
+#[test]
+fn 舊的設定檔_沿用更新方式且不接收測試版() {
+    let settings = json!({ "version": 1, "updates": { "mode": "onQuit" } });
+    let mut rig = Rig::open(Files {
+        settings: serde_json::from_value(settings).unwrap(),
+        ..Files::default()
+    });
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["updateMode"], "onQuit");
+    assert_eq!(settings["betaUpdates"], false);
+}
+
+#[test]
+fn 更新方式與測試版_重開後保留_更新方式仍存在舊版讀取的位置() {
+    let mut rig = rig("ask");
+    let change = json!({ "updateMode": "auto", "betaUpdates": true });
+    rig.run("settings.update", change);
+    let file = serde_json::to_value(rig.api.settings_file()).unwrap();
+    assert_eq!(file["updates"]["mode"], "auto");
+
+    let mut rig = rig.reopen();
+    open(&mut rig, installed("1.0.0"));
+    assert_eq!(rig.state()["settings"]["updateMode"], "auto");
+    assert_eq!(view(&mut rig)["mode"], "auto");
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
+}
+
+#[test]
+fn 打開接收測試版_重新檢查並標示找到的是測試版() {
+    let mut rig = rig("ask");
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK]);
+    report(&mut rig, UpdateEvent::Checked(Ok(None)));
+    assert_eq!(receive_beta(&mut rig, true), []);
+    assert_eq!(view(&mut rig)["state"], "idle", "還沒找過測試版");
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
+    report(&mut rig, beta("1.1.0"));
+    let update = view(&mut rig);
+    assert_eq!(update["version"], "1.1.0");
+    assert_eq!(update["beta"], true);
+    let title = &rig.messages("update.available")[0]["title"];
+    let version = json!({ "key": "update.beta", "args": { "version": "1.1.0" } });
+    assert_eq!(title["args"]["version"], version);
+}
+
+#[test]
+fn 來回切換接收測試版_不會多檢查() {
+    let mut rig = rig("ask");
+    pass(&mut rig, 2 * MINUTE);
+    report(&mut rig, UpdateEvent::Checked(Ok(None)));
+    receive_beta(&mut rig, true);
+    pass(&mut rig, 2 * MINUTE);
+    report(&mut rig, UpdateEvent::Checked(Ok(None)));
+    for on in [false, true, false, true] {
+        assert_eq!(receive_beta(&mut rig, on), []);
+        assert_eq!(pass(&mut rig, 5 * HOUR), [], "{on}");
+    }
+    assert_eq!(pass(&mut rig, 5 * HOUR), [CHECK_ALL]);
+}
+
+#[test]
+fn 不檢查更新時打開接收測試版_不自動連線_手動檢查包含測試版() {
+    let mut rig = rig("off");
+    assert_eq!(receive_beta(&mut rig, true), []);
+    assert_eq!(pass(&mut rig, 48 * HOUR), []);
+    rig.run("update.check", json!({}));
+    assert_eq!(rig.updates, [CHECK_ALL]);
+}
+
+/// 結束時更新，並找到測試版 1.1.0，正在下載。
+fn downloading_beta() -> Rig {
+    let mut rig = rig("onQuit");
+    receive_beta(&mut rig, true);
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
+    assert_eq!(report(&mut rig, beta("1.1.0")), [UpdateAction::Download]);
+    rig
+}
+
+#[test]
+fn 下載好測試版後關閉接收_作廢且結束時不安裝_之後改找正式版() {
+    let mut rig = downloading_beta();
+    report(&mut rig, UpdateEvent::Downloaded(Ok(())));
+    assert_eq!(rig.messages("update.ready").len(), 1);
+    assert_eq!(receive_beta(&mut rig, false), [UpdateAction::Discard]);
+    assert!(!rig.api.installs_on_quit(true));
+    assert_eq!(rig.messages("update.ready"), [Json::Null; 0]);
+    let update = view(&mut rig);
+    assert_eq!(update["state"], "idle");
+    assert_eq!(update["version"], Json::Null);
+    // 同一版後來轉成正式版
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK]);
+    let after = report(&mut rig, release("1.1.0"));
+    assert_eq!(after, [UpdateAction::Download]);
+}
+
+#[test]
+fn 下載測試版途中關閉接收_停止下載_剛好完成的也不安裝() {
+    let mut rig = downloading_beta();
+    assert_eq!(receive_beta(&mut rig, false), [UpdateAction::Discard]);
+    report(&mut rig, UpdateEvent::Progress(90));
+    report(&mut rig, UpdateEvent::Downloaded(Ok(())));
+    assert_eq!(view(&mut rig)["state"], "idle");
+    assert!(!rig.api.installs_on_quit(true));
+}
+
+#[test]
+fn 正要安裝測試版時關閉接收_不安裝也不說明失敗() {
+    let mut rig = rig("ask");
+    receive_beta(&mut rig, true);
+    pass(&mut rig, 2 * MINUTE);
+    report(&mut rig, beta("1.1.0"));
+    press(&mut rig, "update.available", "install");
+    assert_eq!(std::mem::take(&mut rig.updates), [UpdateAction::Download]);
+    assert_eq!(report(&mut rig, UpdateEvent::Downloaded(Ok(()))), [INSTALL]);
+    receive_beta(&mut rig, false);
+    assert!(!rig.api.installs_on_quit(true));
+    let mut rig = rig.reopen();
+    open(&mut rig, installed("1.0.0"));
+    assert_eq!(rig.messages("update.failed"), [Json::Null; 0]);
+}
+
+#[test]
+fn 下載好正式版後關閉接收測試版_仍在結束時安裝() {
+    let mut rig = rig("onQuit");
+    receive_beta(&mut rig, true);
+    pass(&mut rig, 2 * MINUTE);
+    report(&mut rig, release("1.1.0"));
+    report(&mut rig, UpdateEvent::Downloaded(Ok(())));
+    assert_eq!(receive_beta(&mut rig, false), []);
+    assert!(rig.api.installs_on_quit(true));
+}
+
+#[test]
+fn 檢查途中關閉接收測試版_結果不使用_手動的馬上重新檢查() {
+    let mut rig = rig("onQuit");
+    receive_beta(&mut rig, true);
+    rig.run("update.check", json!({}));
+    assert_eq!(receive_beta(&mut rig, false), [CHECK_ALL]);
+    assert_eq!(report(&mut rig, beta("1.1.0")), [CHECK]);
+    assert_eq!(view(&mut rig)["version"], Json::Null);
+    report(&mut rig, UpdateEvent::Checked(Ok(None)));
+    assert_eq!(view(&mut rig)["state"], "latest");
+
+    let mut rig = self::rig("onQuit");
+    receive_beta(&mut rig, true);
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
+    receive_beta(&mut rig, false);
+    assert_eq!(report(&mut rig, beta("1.1.0")), []);
+    assert_eq!(view(&mut rig)["state"], "idle");
+}
+
+#[test]
+fn 測試版轉成正式版_不重新下載並改掉標示() {
+    let mut rig = downloading_beta();
+    report(&mut rig, UpdateEvent::Downloaded(Ok(())));
+    assert_eq!(pass(&mut rig, 25 * HOUR), [CHECK_ALL]);
+    assert_eq!(report(&mut rig, release("1.1.0")), []);
+    let update = view(&mut rig);
+    assert_eq!(update["state"], "ready");
+    assert_eq!(update["beta"], false);
+    let title = &rig.messages("update.ready")[0]["title"];
+    assert_eq!(title["args"]["version"], "1.1.0");
+    assert!(rig.api.installs_on_quit(true));
+}
+
+#[test]
+fn 外部連線提出更新方式與測試版_使用者同意後才改變_不會直接安裝() {
+    let mut rig = rig("ask");
+    find(&mut rig, "1.1.0");
+    let ai = rig.ai();
+    let change = json!({ "updateMode": "onQuit", "betaUpdates": true });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+    let result = rig.call(ai, "changes.apply", ops).unwrap();
+    assert_eq!(result["status"], "pending");
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["updateMode"], "ask");
+    assert_eq!(settings["betaUpdates"], false);
+    assert_eq!(rig.updates, []);
+
+    press(&mut rig, "change.proposal", "accept");
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["updateMode"], "onQuit");
+    assert_eq!(settings["betaUpdates"], true);
+    assert_eq!(rig.updates, [UpdateAction::Download]);
 }

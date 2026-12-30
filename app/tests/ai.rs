@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use sf_matrix_sim::Matrix;
+use support::updater::FakeUpdater;
 use support::*;
 
 const ROUTES: usize = 2;
@@ -314,6 +315,41 @@ fn AI列出排法並選擇_使用者同意後才改變() {
     answer(&mut app, "accept");
     assert_eq!(ai.end_tool(apply)["status"], "applied");
     app.until(|state| state["settings"]["layout"] == grid["id"]);
+    app.close();
+}
+
+#[test]
+fn AI打開接收測試版_使用者同意後才改變_並讀到檢查的結果() {
+    let mut world = World::new("ai-updates");
+    world.updater = Some(FakeUpdater::new("1.0.0", Some(Ok(()))));
+    let mut app = world.open();
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let state = ai.tool("get_state", json!({ "settings": true }));
+    assert_eq!(state["settings"]["updateMode"], "ask");
+    assert_eq!(state["settings"]["betaUpdates"], false);
+    assert_eq!(
+        state["update"],
+        json!({ "current": "1.0.0", "state": "idle" })
+    );
+
+    let params = json!({ "updateMode": "onQuit", "betaUpdates": true });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": params }] });
+    let apply = ai.begin_tool("apply_changes", ops);
+    app.until(|state| proposals(state).len() == 1);
+    assert_eq!(app.state["settings"]["betaUpdates"], false);
+    answer(&mut app, "accept");
+    assert_eq!(ai.end_tool(apply)["status"], "applied");
+
+    app.run("update.check", json!({}));
+    app.until(|state| state["update"]["state"] == "available");
+    let state = ai.tool("get_state", json!({ "settings": true }));
+    assert_eq!(state["settings"]["updateMode"], "onQuit");
+    assert_eq!(state["settings"]["betaUpdates"], true);
+    assert_eq!(
+        state["update"],
+        json!({ "current": "1.0.0", "state": "available", "version": "1.2.0", "beta": true })
+    );
     app.close();
 }
 
