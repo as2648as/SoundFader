@@ -136,6 +136,43 @@ fn 查詢路由_回報是否接通與使用中的推桿() {
 }
 
 #[test]
+fn 查詢路由時來源的裝置不在_回報不知道是否接通() {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software.absent.insert("chat".to_owned());
+    desk.connect(MIXER);
+    let route = RouteRequest {
+        group: desk.group(MIXER, "main"),
+        source: Key::new(MIXER, "chat"),
+        channels: Vec::new(),
+    };
+    desk.core.probe(7, &[route]);
+    desk.run();
+    let [Event::Probed { results, .. }] = desk.events.as_slice() else {
+        panic!("{:?}", desk.events);
+    };
+    assert_eq!(results[0].exists, None);
+}
+
+#[test]
+fn 新增兩支推桿期間另一個插件更新清單_兩條路由都會建立() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    desk.connect(APPS);
+    desk.pause(MIXER);
+    desk.add("chat", "main");
+    desk.add("web", "phones");
+    // 只回覆第一條，還在等第二條
+    desk.step(MIXER);
+    desk.relist(APPS);
+    desk.resume(MIXER);
+    for route in ["chat>main", "web>phones"] {
+        let created = desk.software[MIXER].values.get(&format!("{route}.mute"));
+        assert_eq!(created, Some(&on(true)), "{route}");
+    }
+}
+
+#[test]
 fn 一支推桿綁兩個來源_一起移動() {
     let mut desk = Desk::new();
     desk.connect(MIXER);

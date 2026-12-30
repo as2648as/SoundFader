@@ -227,6 +227,16 @@ test.describe('推桿與總推桿', () => {
     await expect(inspector.getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('通話')
   })
 
+  test('新增推桿時來源的裝置不在_說明無法確認是否接通', async ({ panel, page }) => {
+    await page.evaluate(() => void window.fakeCore.absentSources.add('mic'))
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    const inspector = panel.inspector()
+    await inspector.getByRole('button', { name: '手機' }).click()
+    await inspector.getByRole('button', { name: '麥克風', exact: true }).click()
+    await expect(inspector).toContainText('無法確認這條路由是否已經接通')
+    await expect(inspector).not.toContainText('還沒接通這條路由')
+  })
+
   test('新增推桿_先選輸出再選來源，換輸出才清掉已選的來源', async ({ panel, page }) => {
     await page.getByRole('button', { name: '新增推桿' }).click()
     const inspector = panel.inspector()

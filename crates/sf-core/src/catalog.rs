@@ -361,7 +361,12 @@ impl Core {
         match resolving.purpose {
             Purpose::Probe { ticket, index } => {
                 if let Some(results) = self.probes.get_mut(&ticket) {
-                    results[index].exists = result.ok().map(|found| found.missing.is_empty());
+                    // 裝置不在時軟體無法回答，不能當成已經接通
+                    let found = result.ok().filter(|found| {
+                        !found.missing.is_empty()
+                            || found.fader.availability != Availability::Absent
+                    });
+                    results[index].exists = found.map(|found| found.missing.is_empty());
                 }
                 self.finish_probe(ticket);
             }
@@ -515,7 +520,8 @@ impl Core {
             }
         }
         for (strip, lacking) in std::mem::take(&mut self.lacking) {
-            if self.fresh.contains_key(&strip) {
+            let is_ours = self.plugin_of(&strip) == Some(name);
+            if !is_ours || self.fresh.contains_key(&strip) {
                 self.lacking.insert(strip, lacking);
                 continue;
             }

@@ -10,9 +10,9 @@ use sf_core::{
     Pick, PluginEvent, RouteSpec, Session, Switching, Target,
 };
 use sf_protocol::{
-    Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, Master, Range,
-    Resolve, Resolved, SetFailure, SetItem, SetResult, Source, State, StateItem, Status, Switch,
-    Text, UnusableItem, Value,
+    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group,
+    Master, Range, Resolve, Resolved, SetFailure, SetItem, SetResult, Source, State, StateItem,
+    Status, Switch, Text, UnusableItem, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -46,6 +46,8 @@ pub struct Software {
     pub values: BTreeMap<String, Value>,
     /// 改了前者時後者跟著改，除非同時指定了後者
     pub follows: Option<(&'static str, &'static str)>,
+    /// 裝置不在的來源
+    pub absent: BTreeSet<String>,
     /// 收到設定也不會改變的項目
     pub stuck: BTreeSet<String>,
     /// 回覆做不到的項目
@@ -416,6 +418,7 @@ impl Software {
                 .map(|(id, value)| ((*id).to_owned(), value.clone()))
                 .collect(),
             follows: None,
+            absent: BTreeSet::new(),
             stuck: BTreeSet::new(),
             refused: BTreeSet::new(),
             unusable: BTreeSet::new(),
@@ -519,15 +522,21 @@ impl Software {
         let id = format!("{}>{}", request.source, request.group);
         let volumes = vec![format!("{id}.left"), format!("{id}.right")];
         let mutes = vec![format!("{id}.mute")];
+        let is_absent = self.absent.contains(&request.source);
         Resolved {
             missing: volumes
                 .iter()
                 .chain(&mutes)
-                .filter(|id| !self.values.contains_key(*id))
+                .filter(|id| !is_absent && !self.values.contains_key(*id))
                 .cloned()
                 .collect(),
             fader: Fader {
                 id,
+                availability: if is_absent {
+                    Availability::Absent
+                } else {
+                    Availability::Active
+                },
                 group: request.group.clone(),
                 range: Range {
                     max: Db(12.0),

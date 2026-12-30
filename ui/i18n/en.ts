@@ -118,6 +118,7 @@ export const en: Messages = {
   hasFader: 'In use',
   routeSummary: 'Changes only how loud {source} is in {group}.',
   newRouteHint: 'This route does not exist yet. It will be created muted.',
+  unknownRouteHint: 'The device is not available, so it cannot be confirmed whether this route exists.',
   oldSourceStays: 'The previous source will still be heard.',
   allChannels: 'All channels of {source} ({channels})',
   advancedChannels: 'Advanced: channels',

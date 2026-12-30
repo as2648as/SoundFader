@@ -32,8 +32,8 @@
   const picked = $derived(sources.filter(({ id }) => routes.some((route) => route.source === id)))
 
   let advanced = $state(false)
-  /** 軟體裡還沒有這條路由的來源。 */
-  let missing = $state.raw<string[]>([])
+  /** 每條路由在軟體裡有沒有；不知道時是 null，例如裝置不在。 */
+  let exists = $state.raw<(boolean | null)[]>([])
 
   const channelsOf = (source: Source) => source.channels.map(({ id }) => id)
   const routeOf = (source: Source) => routes.find((route) => route.source === source.id)
@@ -93,13 +93,13 @@
   $effect(() => {
     let current = true
     const asked = routes
-    if (asked.length === 0) return void (missing = [])
+    if (asked.length === 0) return void (exists = [])
     const work = host.request('route.probe', {
       routes: asked.map(({ source, channels }) => ({ group: group.id, source, channels })),
     })
     work.then(
       ({ results }) => {
-        if (current) missing = asked.filter((_, index) => results[index].exists === false).map(({ source }) => source)
+        if (current) exists = results.map((result) => result.exists)
       },
       (error) => console.warn('無法查詢路由', error),
     )
@@ -138,7 +138,8 @@
       source: picked.map(({ name }) => host.say(name)).join(' + '),
       group: host.groupName(group),
     })}
-    {#if missing.length > 0}<small class="new">{t('newRouteHint')}</small>{/if}
+    {#if exists.includes(false)}<small class="new">{t('newRouteHint')}</small>{/if}
+    {#if exists.includes(null)}<small class="new">{t('unknownRouteHint')}</small>{/if}
   </div>
   {#each surround as { source, pairs, checked, isUsed, label } (source.id)}
     <label class="all">

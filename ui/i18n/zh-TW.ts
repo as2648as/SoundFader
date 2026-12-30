@@ -118,6 +118,7 @@ export const zhTW = {
   hasFader: '已有推桿',
   routeSummary: '調整「{source}」送到「{group}」的音量，不影響其他輸出。',
   newRouteHint: '還沒接通這條路由，加入後會先保持靜音。',
+  unknownRouteHint: '裝置目前不在，無法確認這條路由是否已經接通。',
   oldSourceStays: '原本的來源仍會出聲。',
   allChannels: '「{source}」的全部聲道 ({channels})',
   advancedChannels: '進階：聲道',

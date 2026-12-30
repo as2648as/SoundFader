@@ -118,6 +118,7 @@ export const ja: Messages = {
   hasFader: '使用中',
   routeSummary: '「{source}」から「{group}」への音量だけを調整します。',
   newRouteHint: 'この経路は未接続です。追加後はミュートで始まります。',
+  unknownRouteHint: 'デバイスが見つからないため、この経路が接続済みか確認できません。',
   oldSourceStays: '元の音源は引き続き音が出ます。',
   allChannels: '「{source}」の全チャンネル ({channels})',
   advancedChannels: '詳細：チャンネル',

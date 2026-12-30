@@ -118,6 +118,7 @@ export const zhCN: Messages = {
   hasFader: '已有推子',
   routeSummary: '调整“{source}”送到“{group}”的音量，不影响其他输出。',
   newRouteHint: '还没接通这条路由，添加后会先保持静音。',
+  unknownRouteHint: '设备目前不在，无法确认这条路由是否已经接通。',
   oldSourceStays: '原来的来源仍会出声。',
   allChannels: '“{source}”的全部声道 ({channels})',
   advancedChannels: '高级：声道',

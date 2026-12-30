@@ -127,6 +127,8 @@ export class FakeCore implements Connection {
   readonly openedWindows: string[] = []
   /** 沒有授權的虛擬音效格式。 */
   readonly unlicensed = new Set<string>()
+  /** 裝置不在的來源，查不到路由有沒有接通。 */
+  readonly absentSources = new Set<string>()
   /** 執行過的指令。 */
   readonly commands: string[] = []
   /** 開啟過幾次下載頁。 */
@@ -1094,7 +1096,7 @@ export class FakeCore implements Connection {
     },
     'route.probe': ({ routes }) => ({
       results: routes.map(({ group, source, channels = [] }) => ({
-        exists: this.#routed(group, source),
+        exists: this.absentSources.has(source) ? null : this.#routed(group, source),
         usedBy: this.#routeUser(group, { source, channels }),
       })),
     }),
