@@ -10,6 +10,8 @@ const HEADER_BYTES: usize = 28;
 const MAX_TEXT_BYTES: usize = 1436;
 /// Matrix 的回覆超過約 1,450 bytes 就會拆開；留一些空間，讓回覆通常只有一個封包。
 const MAX_REPLY_BYTES: usize = 1200;
+/// 尋找路由時的長度。沒有接通的回覆長度都相同，可以估得更準，所以留少一點空間。
+pub const MAX_LINK_REPLY_BYTES: usize = 1400;
 /// 一次最多查幾條路由。
 pub const MAX_POINTS: usize = 8;
 
@@ -127,6 +129,78 @@ impl Point {
 impl fmt::Display for Point {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}>{}", self.input, self.output)
+    }
+}
+
+/// 錯開相同距離的連續路由：第一個輸入接第一個輸出、下一個接下一個。
+///
+/// Matrix 用範圍查詢時只回覆這些，不是整塊。
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Diagonal {
+    pub first: Point,
+    pub length: u16,
+}
+
+impl Diagonal {
+    fn point(&self, index: u16) -> Point {
+        let Point { input, output } = &self.first;
+        Point {
+            input: input.side.channel(input.number + index),
+            output: output.side.channel(output.number + index),
+        }
+    }
+
+    pub fn points(&self) -> impl Iterator<Item = Point> {
+        (0..self.length).map(|index| self.point(index))
+    }
+
+    pub fn last(&self) -> Point {
+        self.point(self.length - 1)
+    }
+
+    /// 去掉前後不需要的點；全部都不需要時是 `None`。
+    pub fn trim(&self, is_wanted: impl Fn(&Point) -> bool) -> Option<Self> {
+        let mut wanted = (0..self.length).filter(|index| is_wanted(&self.point(*index)));
+        let start = wanted.next()?;
+        let end = wanted.next_back().unwrap_or(start);
+        Some(Self {
+            first: self.point(start),
+            length: end - start + 1,
+        })
+    }
+
+    /// 查詢音量時等號左邊的文字，回覆也相同。
+    pub fn gain_target(&self) -> String {
+        if self.length == 1 {
+            return format!("{}.dBGain", self.first.target());
+        }
+        let last = self.last();
+        let range = |first: &Channel, last: &Channel| {
+            format!("{}[{}..{}]", first.side, first.number, last.number)
+        };
+        format!(
+            "Point({},{}).dBGain",
+            range(&self.first.input, &last.input),
+            range(&self.first.output, &last.output)
+        )
+    }
+
+    /// 估計回覆的長度；大多是沒有接通的 `-inf ,`。
+    pub fn reply_bytes(&self) -> usize {
+        self.gain_target().len() + 4 + 6 * usize::from(self.length)
+    }
+
+    /// 解讀 `0.0 ,-inf`，得到每個點有沒有接通；Matrix 說沒有這個點時是 `None`。
+    /// 數量不對時無法知道是哪一個點，整個不採用。
+    pub fn parse_links(&self, value: &str) -> Option<Vec<(Point, Option<bool>)>> {
+        if is_error(value) {
+            return Some(self.points().map(|point| (point, None)).collect());
+        }
+        let links: Vec<_> = value
+            .split(',')
+            .map(|gain| parse_gain(gain.trim()).map(|gain| gain != f64::NEG_INFINITY))
+            .collect();
+        (links.len() == usize::from(self.length)).then(|| self.points().zip(links).collect())
     }
 }
 
