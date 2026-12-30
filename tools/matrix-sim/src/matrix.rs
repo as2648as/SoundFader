@@ -812,6 +812,15 @@ mod tests {
     }
 
     #[test]
+    fn 範圍查詢兩邊長度不同_回覆錯誤() {
+        let query = "Point(VAIO1.IN[1..2],ASIO32.OUT[1..1]).dBGain";
+        assert_eq!(
+            ask(&mut Matrix::default(), &format!("{query} = ?;")),
+            [format!("{query}  =  Err;")]
+        );
+    }
+
+    #[test]
     fn 每三個回覆遺失一個_其他照常回覆() {
         let mut matrix = Matrix {
             lose_every: 3,
