@@ -85,7 +85,7 @@
           "type": "array"
         },
         "faders": {
-          "description": "軟體裡目前有的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得",
+          "description": "軟體裡目前有的推桿，加上 `list` 的 `known` 問到的每一支。沒列出來的不會顯示",
           "items": {
             "$ref": "#/definitions/Fader"
           },
@@ -103,8 +103,12 @@
           },
           "type": "array"
         },
+        "searching": {
+          "description": "還在找其他接通的路由；找完後送出 [`crate::Changed`]。第一次設定時顯示「尋找中」",
+          "type": "boolean"
+        },
         "sources": {
-          "description": "推桿的來源，例如程式；可以接到群組的要附上聲道",
+          "description": "推桿的來源，例如程式或輸入裝置",
           "items": {
             "$ref": "#/definitions/Source"
           },
@@ -120,39 +124,7 @@
       "type": "object"
     },
     "Changed": {
-      "description": "清單變了，請重新 `list`，並重新 `resolve` 用到的路由。",
-      "type": "object"
-    },
-    "Channel": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "name": {
-          "$ref": "#/definitions/Label"
-        }
-      },
-      "required": [
-        "id",
-        "name"
-      ],
-      "type": "object"
-    },
-    "ChannelPair": {
-      "properties": {
-        "from": {
-          "description": "來源的聲道代號",
-          "type": "string"
-        },
-        "to": {
-          "description": "群組的聲道代號",
-          "type": "string"
-        }
-      },
-      "required": [
-        "from",
-        "to"
-      ],
+      "description": "清單變了，請重新 `list`。",
       "type": "object"
     },
     "Choice": {
@@ -313,6 +285,13 @@
     "Configure": {
       "description": "套用設定。`initialize` 之後一定會先送一次使用者改過的設定，沒改過時是空的；之後改變時再送。\n\n每次都是全部的設定：沒寫的用預設值，不認得的略過。不能接受時回覆錯誤並附上原因， 維持原本的設定；第一次就不能接受時用預設值。",
       "properties": {
+        "learned": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "[`FieldKind::Split`] 先前判斷的切法，以設定的代號為鍵。使用者要求重新判斷時不寫， 插件要再判斷一次並重新送出 [`Form`]",
+          "type": "object"
+        },
         "values": {
           "additionalProperties": {
             "$ref": "#/definitions/SettingValue"
@@ -382,17 +361,10 @@
       "type": "object"
     },
     "Fader": {
-      "description": "一支推桿：一個來源的一組聲道在一個群組的音量，四者相同就是同一支。名稱與圖示屬於來源。",
+      "description": "一支推桿：一個來源在一個群組的音量與靜音，來源與群組相同就是同一支。名稱與圖示屬於來源。",
       "properties": {
         "availability": {
           "$ref": "#/definitions/Availability"
-        },
-        "channels": {
-          "description": "用到哪些聲道；沒寫是整個來源",
-          "items": {
-            "$ref": "#/definitions/ChannelPair"
-          },
-          "type": "array"
         },
         "group": {
           "type": "string"
@@ -413,7 +385,7 @@
           "type": "array"
         },
         "mutes": {
-          "description": "靜音項目，可以有多個",
+          "description": "靜音項目，可以有多個。沒有順序，也不必和音量成對；其他和 `volumes` 相同",
           "items": {
             "type": "string"
           },
@@ -426,7 +398,7 @@
           "type": "string"
         },
         "volumes": {
-          "description": "音量項目，可以有多個；推桿一起移動它們，並保留原本的差距",
+          "description": "音量項目，可以有多個；推桿一起移動它們，並保留原本的差距。只列目前接通的，增減時送出 [`crate::Changed`]； 狀態是 `unlinked` 時列出接通後會有的，設定它們要加上 `\"create\": true`",
           "items": {
             "type": "string"
           },
@@ -561,6 +533,34 @@
           },
           "required": [
             "default",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "把 1 到 `size` 切成幾段，例如把 8 個接孔分給幾個來源。值是使用者指定的段落，寫成 `1,2,3-4`； 沒寫到的用 `auto`，空白是全部自動",
+          "properties": {
+            "auto": {
+              "description": "插件判斷的切法，格式和值相同；還沒判斷時不寫。`SoundFader` 會存起來， 之後用 [`Configure::learned`] 送回，重新開啟後才不會切得不一樣",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "size": {
+              "format": "uint16",
+              "minimum": 0.0,
+              "type": "integer"
+            },
+            "type": {
+              "enum": [
+                "split"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "size",
             "type"
           ],
           "type": "object"
@@ -703,13 +703,6 @@
         "availability": {
           "$ref": "#/definitions/Availability"
         },
-        "channels": {
-          "description": "可以接收來源的聲道；不支援路由時不用填",
-          "items": {
-            "$ref": "#/definitions/Channel"
-          },
-          "type": "array"
-        },
         "hidden": {
           "description": "預設隱藏；使用者選過顯示或隱藏後，以使用者的為準",
           "type": "boolean"
@@ -744,6 +737,10 @@
         },
         "name": {
           "$ref": "#/definitions/Label"
+        },
+        "routable": {
+          "description": "使用者可以把來源接到這裡",
+          "type": "boolean"
         }
       },
       "required": [
@@ -777,9 +774,6 @@
         },
         {
           "$ref": "#/definitions/listRequest"
-        },
-        {
-          "$ref": "#/definitions/resolveRequest"
         },
         {
           "$ref": "#/definitions/watchRequest"
@@ -989,6 +983,21 @@
       ],
       "type": "object"
     },
+    "KnownRoute": {
+      "properties": {
+        "group": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "group",
+        "source"
+      ],
+      "type": "object"
+    },
     "Label": {
       "anyOf": [
         {
@@ -1043,6 +1052,15 @@
     },
     "List": {
       "description": "取得群組、推桿、來源、開關、選項與指令。",
+      "properties": {
+        "known": {
+          "description": "SoundFader 在可以接收來源的群組裡已經有的推桿，包含使用者剛新增的。每一支都要列出目前的狀態， 而且要先向軟體查過，不能用舊的結果。沒有路由的插件忽略它",
+          "items": {
+            "$ref": "#/definitions/KnownRoute"
+          },
+          "type": "array"
+        }
+      },
       "type": "object"
     },
     "Manifest": {
@@ -1403,9 +1421,6 @@
           "$ref": "#/definitions/listReply"
         },
         {
-          "$ref": "#/definitions/resolveReply"
-        },
-        {
           "$ref": "#/definitions/watchReply"
         },
         {
@@ -1435,48 +1450,6 @@
       },
       "required": [
         "max"
-      ],
-      "type": "object"
-    },
-    "Resolve": {
-      "description": "把「來源 → 群組」換成一支可控制的推桿。只查詢，不能改變軟體的設定。",
-      "properties": {
-        "channels": {
-          "description": "聲道怎麼對應；沒寫時由插件決定",
-          "items": {
-            "$ref": "#/definitions/ChannelPair"
-          },
-          "type": "array"
-        },
-        "group": {
-          "type": "string"
-        },
-        "source": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "group",
-        "source"
-      ],
-      "type": "object"
-    },
-    "Resolved": {
-      "properties": {
-        "fader": {
-          "$ref": "#/definitions/Fader",
-          "description": "同樣的來源、群組與聲道，每次都要回報同一個推桿代號"
-        },
-        "missing": {
-          "description": "軟體裡還沒有的項目；設定它們要加上 `\"create\": true`",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "fader"
       ],
       "type": "object"
     },
@@ -1662,13 +1635,6 @@
         "availability": {
           "$ref": "#/definitions/Availability"
         },
-        "channels": {
-          "description": "可以接到群組的聲道；不支援路由時不用填",
-          "items": {
-            "$ref": "#/definitions/Channel"
-          },
-          "type": "array"
-        },
         "icon": {
           "description": "圖示代號，內容由 `icon` 取得；圖示更新時換一個代號",
           "type": [
@@ -1680,7 +1646,7 @@
           "type": "string"
         },
         "meters": {
-          "description": "接到群組之前的電平，每個聲道一個，順序和 `channels` 相同；讀不到時不用填",
+          "description": "接到群組之前的電平，每個聲道一個；讀不到時不用填",
           "items": {
             "type": "string"
           },
@@ -1688,6 +1654,10 @@
         },
         "name": {
           "$ref": "#/definitions/Label"
+        },
+        "routable": {
+          "description": "使用者可以把它接到群組",
+          "type": "boolean"
         }
       },
       "required": [
@@ -2234,49 +2204,6 @@
       "required": [
         "jsonrpc",
         "method"
-      ],
-      "type": "object"
-    },
-    "resolveReply": {
-      "properties": {
-        "id": {
-          "type": "integer"
-        },
-        "jsonrpc": {
-          "const": "2.0"
-        },
-        "result": {
-          "$ref": "#/definitions/Resolved"
-        }
-      },
-      "required": [
-        "jsonrpc",
-        "id",
-        "result"
-      ],
-      "type": "object"
-    },
-    "resolveRequest": {
-      "properties": {
-        "id": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "jsonrpc": {
-          "const": "2.0"
-        },
-        "method": {
-          "const": "resolve"
-        },
-        "params": {
-          "$ref": "#/definitions/Resolve"
-        }
-      },
-      "required": [
-        "jsonrpc",
-        "id",
-        "method",
-        "params"
       ],
       "type": "object"
     },
