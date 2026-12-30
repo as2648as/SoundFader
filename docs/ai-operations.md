@@ -88,6 +88,8 @@
   - 項目要不要列在選單。有些選項共用一份設定，例如每個裝置的虛擬音效格式，改一個就全部改變。
 - `settings.update`：`{…要改的欄位}`
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
+  - `startHidden` 是開啟時隱藏到系統匣，預設是 `false`。下次開啟時生效，不影響目前的視窗。
+    - 設為 `true` 後，開機自動啟動與使用者自己開啟都不顯示視窗。按系統匣圖示或再開啟一次才會顯示。
   - `layout` 是主畫面的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。方向、推桿高度、對齊與輸出位置都是排法的選項，每種排法各記一份。
     - 排法由插件提供，識別碼像 `soundfader.layouts/fill`。`get_state` 帶 `settings: true` 時，`layouts` 列出目前可以選的排法、選項與可以填的值。
       - `items` 的 `id` 是可以填的值；數字在 `min` 與 `max` 之間並從 `min` 起對齊 `step`，有 `auto` 時也可以填 `"auto"`。

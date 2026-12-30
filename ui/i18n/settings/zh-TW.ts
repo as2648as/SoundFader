@@ -7,6 +7,8 @@ export const settingsZhTW = {
   language: '語言',
   followSystem: '跟隨系統',
   startWithWindows: '開機時自動啟動',
+  startHidden: '開啟時隱藏到系統匣',
+  startHiddenNote: '開啟後不顯示視窗，按系統匣圖示或再開啟一次就能看到。',
   closeToTray: '關閉時縮到系統匣',
   alwaysOnTop: '視窗保持在最上層',
   popup: '主動跳出',

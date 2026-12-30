@@ -755,6 +755,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tourSeen: true,
   language: 'system',
   startWithWindows: false,
+  startHidden: false,
   closeToTray: true,
   trayNoticeShown: false,
   alwaysOnTop: false,

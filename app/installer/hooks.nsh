@@ -286,6 +286,19 @@ Function SfRememberAutostart
   ReadRegStr $SfAutostart HKCU "${SF_RUN}" "SoundFader"
 FunctionEnd
 
+; 決定要寫入的開機啟動，放在 $SfLine，空的是不更改。呼叫時 $SfLine 是目前的內容，
+; $SfAutostart 是移除舊版之前的內容。
+Function SfNextAutostart
+  ${If} $SfLine == ""
+  ${AndIf} $SfAutostart != ""
+  ; 0.1.0 寫入的帶著 --tray，不換掉的話開機後會一直隱藏，不受設定影響
+  ${OrIf} $SfLine == '"$INSTDIR\SoundFader.exe" --tray'
+    StrCpy $SfLine '"$INSTDIR\SoundFader.exe"'
+  ${Else}
+    StrCpy $SfLine ""
+  ${EndIf}
+FunctionEnd
+
 ; 更新沒有完成時，重新開啟 SoundFader；主程式還沒更換時就是原本的版本。
 Function .onInstFailed
   Push $0
@@ -311,11 +324,10 @@ FunctionEnd
 
 !macro NSIS_HOOK_POSTINSTALL
   Call SfRemoveUnlisted
-  ${If} $SfAutostart != ""
-    ReadRegStr $SfLine HKCU "${SF_RUN}" "SoundFader"
-    ${If} $SfLine == ""
-      WriteRegStr HKCU "${SF_RUN}" "SoundFader" '"$INSTDIR\${MAINBINARYNAME}.exe" --tray'
-    ${EndIf}
+  ReadRegStr $SfLine HKCU "${SF_RUN}" "SoundFader"
+  Call SfNextAutostart
+  ${If} $SfLine != ""
+    WriteRegStr HKCU "${SF_RUN}" "SoundFader" $SfLine
   ${EndIf}
 !macroend
 

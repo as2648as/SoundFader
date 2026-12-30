@@ -184,6 +184,15 @@ impl Content {
     }
 }
 
+/// 設定的「開啟時隱藏到系統匣」。要在顯示視窗之前就知道，所以不等 [`Storage::open`]，也不更動檔案。
+/// 讀不到或損壞時當作關閉，即使備份裡是打開的，使用者才看得到發生了什麼事。
+pub fn starts_hidden(dir: &Path) -> bool {
+    fs::read(dir.join(format!("{SETTINGS}.json")))
+        .ok()
+        .and_then(|json| parse::<SettingsFile>(&json))
+        .is_some_and(|file| file.settings.start_hidden)
+}
+
 impl Storage {
     /// 讀取所有檔案。`now` 是 UTC 毫秒。
     ///
@@ -529,6 +538,41 @@ mod tests {
         fs::remove_file(dir.join("layout.json")).unwrap();
         let (_, loaded) = Storage::open(&dir, 3).unwrap();
         assert_eq!(loaded.listing, Progress::default());
+    }
+
+    const HIDDEN: &str = r#"{"version":1,"settings":{"startHidden":true}}"#;
+
+    #[test]
+    fn 設定檔損壞_當作沒有要隱藏_內容照樣用備份恢復() {
+        let dir = folder("hidden-damaged");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        fs::write(&path, HIDDEN).unwrap();
+        let _ = Storage::open(&dir, 1).unwrap();
+        assert!(starts_hidden(&dir));
+
+        fs::write(&path, &HIDDEN[..HIDDEN.len() - 1]).unwrap();
+        assert!(!starts_hidden(&dir));
+        let (_, loaded) = Storage::open(&dir, 2).unwrap();
+        assert!(loaded.damaged[0].restored);
+        assert!(loaded.files.settings.settings.start_hidden);
+    }
+
+    #[test]
+    fn 沒有設定檔_讀不到或沒有這個欄位_當作沒有要隱藏() {
+        let dir = folder("hidden-unknown");
+        fs::create_dir_all(&dir).unwrap();
+        assert!(!starts_hidden(&dir));
+
+        let path = dir.join("settings.json");
+        fs::write(&path, HIDDEN).unwrap();
+        let held = occupy(&path);
+        assert!(!starts_hidden(&dir));
+        drop(held);
+
+        let old = r#"{"version":1,"settings":{"startWithWindows":true}}"#;
+        fs::write(&path, old).unwrap();
+        assert!(!starts_hidden(&dir));
     }
 
     /// `faders` 是「來源>群組」。

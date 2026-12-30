@@ -6,6 +6,8 @@ export const settingsEn = {
   language: 'Language',
   followSystem: 'Follow system',
   startWithWindows: 'Start with Windows',
+  startHidden: 'Open hidden in tray',
+  startHiddenNote: 'The window stays hidden when SoundFader opens. Click the tray icon or open SoundFader again to show it.',
   closeToTray: 'Close to tray',
   alwaysOnTop: 'Keep window on top',
   popup: 'Pop up',

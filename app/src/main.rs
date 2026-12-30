@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use sf_api::Language;
 use sf_host::{PluginLog, Timing};
+use soundfader_app::autostart::UserStartup;
 use soundfader_app::hub::{Config, Hub, RECHECK};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::{modules, pipe, plugins};
@@ -58,7 +59,9 @@ fn main() -> ExitCode {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let cover = Cover::default();
     let running = Arc::new(OnceLock::<AppHandle>::new());
-    if !options.starts_in_tray {
+    // 要先知道會不會隱藏，才不會閃出底色視窗。只讀一個檔案，不會變慢
+    let is_hidden = options.is_hidden();
+    if !is_hidden {
         let running = running.clone();
         cover.begin(move || match running.get() {
             Some(app) => desktop::quit(app),
@@ -97,7 +100,7 @@ fn main() -> ExitCode {
         })
         .setup(move |app| {
             // 交給 Tauri 處理的話，程式會直接中斷而沒有說明
-            open(app, options, instance, &opening, &running)
+            open(app, options, is_hidden, instance, &opening, &running)
                 .unwrap_or_else(|error| give_up(app, &opening, error.as_ref()));
             Ok(())
         })
@@ -169,16 +172,19 @@ fn read_options() -> Result<Options, String> {
     let app_data = std::env::var_os("APPDATA").ok_or("找不到 %APPDATA%")?;
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let program_dir = program.parent().ok_or("找不到執行檔的位置")?;
-    Options::parse(
+    let mut options = Options::parse(
         std::env::args().skip(1),
         &PathBuf::from(app_data),
         program_dir,
-    )
+    )?;
+    options.upgrade_startup(&UserStartup, &program);
+    Ok(options)
 }
 
 fn open(
     app: &mut App,
     options: Options,
+    is_hidden: bool,
     instance: Instance,
     cover: &Cover,
     running: &OnceLock<AppHandle>,
@@ -219,7 +225,7 @@ fn open(
     let place = hub.window();
     app.manage(Bridge::new(hub));
     cover.set_place(place);
-    app.manage(Desktop::new(cover.clone(), !options.starts_in_tray, place));
+    app.manage(Desktop::new(cover.clone(), !is_hidden, place));
     // 建立視窗可能很久，這段時間重複開啟或關閉底色視窗也要有反應
     let handle = app.handle().clone();
     instance.on_open(move || desktop::open(&handle));
@@ -237,7 +243,7 @@ fn open(
         window_frame::restore(window.hwnd()?, place)?;
     }
     desktop::follow_settings(app.handle(), program.as_deref())?;
-    if options.starts_in_tray {
+    if is_hidden {
         browser::hide(window.as_ref())?;
     }
     Ok(())

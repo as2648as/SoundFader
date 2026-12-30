@@ -80,6 +80,8 @@ pub struct Settings {
     pub tour_seen: bool,
     pub language: Language,
     pub start_with_windows: bool,
+    /// 每次開啟都留在系統匣，不顯示視窗；開機啟動與自己開啟都一樣
+    pub start_hidden: bool,
     pub close_to_tray: bool,
     /// 第一次關閉視窗時說明過會留在系統匣
     pub tray_notice_shown: bool,
@@ -171,6 +173,7 @@ impl Default for Settings {
             tour_seen: false,
             language: Language::System,
             start_with_windows: false,
+            start_hidden: false,
             close_to_tray: true,
             tray_notice_shown: false,
             always_on_top: false,
