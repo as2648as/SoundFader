@@ -4,7 +4,9 @@
 mod support;
 
 use sf_core::{Error, Event, FaderPatch, Key};
-use sf_protocol::{Availability, AvailabilityItem, Db, State, StateItem, Text, Value, WhenAbsent};
+use sf_protocol::{
+    Availability, AvailabilityItem, Db, Fader, Master, State, StateItem, Text, Value, WhenAbsent,
+};
 use support::*;
 
 #[test]
@@ -261,6 +263,76 @@ fn 獨奏_同組其他推桿靜音且解除後恢復原本的靜音() {
     assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
     assert_eq!(*desk.value(MIXER, "web>main.mute"), on(true));
     assert!(desk.muted(&web));
+}
+
+/// 總推桿由 SoundFader 計算、推桿又沒有靜音功能的群組。
+fn without_mutes() -> Desk {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.groups[1].master = Some(Master::Host);
+    for id in ["radio", "tv"] {
+        software.catalog.faders.push(Fader {
+            mutes: Vec::new(),
+            ..app(id, "headset")
+        });
+        software.values.insert(format!("{id}.volume"), db(-6.0));
+    }
+    desk.connect(APPS);
+    desk
+}
+
+#[test]
+fn 推桿沒有靜音功能_總靜音時沒有聲音且解除後恢復() {
+    let mut desk = without_mutes();
+    let master = desk.group(APPS, "headset");
+    let radio = desk.listed("radio");
+    desk.mute(&master, true);
+    assert_eq!(*desk.value(APPS, "radio.volume"), Value::Level(Db::SILENCE));
+    assert!(desk.core.strip(&radio).silent);
+    assert_eq!(desk.shown(&radio), Some(-6.0));
+
+    desk.volume(&radio, -10.0);
+    assert_eq!(*desk.value(APPS, "radio.volume"), Value::Level(Db::SILENCE));
+    let mut desk = desk.reopen();
+    desk.connect(APPS);
+    assert_eq!(desk.shown(&radio), Some(-10.0));
+
+    desk.mute(&master, false);
+    assert_eq!(*desk.value(APPS, "radio.volume"), db(-10.0));
+    assert!(!desk.core.strip(&radio).silent);
+}
+
+#[test]
+fn 推桿沒有靜音功能_獨奏時其他的沒有聲音且異常結束後恢復() {
+    let mut desk = without_mutes();
+    let radio = desk.listed("radio");
+    let tv = desk.listed("tv");
+    desk.solo(&radio, true);
+    assert_eq!(*desk.value(APPS, "radio.volume"), db(-6.0));
+    assert_eq!(*desk.value(APPS, "tv.volume"), Value::Level(Db::SILENCE));
+    assert!(desk.core.strip(&tv).silent);
+
+    let mut desk = desk.reopen();
+    desk.connect(APPS);
+    assert_eq!(*desk.value(APPS, "tv.volume"), db(-6.0));
+    assert_eq!(desk.shown(&tv), Some(-6.0));
+
+    desk.solo(&radio, true);
+    desk.solo(&radio, false);
+    assert_eq!(*desk.value(APPS, "tv.volume"), db(-6.0));
+}
+
+#[test]
+fn 推桿沒有靜音功能_總靜音沒有送到時退回() {
+    let mut desk = without_mutes();
+    let master = desk.group(APPS, "headset");
+    let software = desk.software.get_mut(APPS).unwrap();
+    software
+        .refused
+        .extend(["radio.volume".to_owned(), "tv.volume".to_owned()]);
+    desk.mute(&master, true);
+    assert!(!desk.muted(&master));
+    assert_eq!(desk.shown(&desk.listed("radio")), Some(-6.0));
 }
 
 #[test]

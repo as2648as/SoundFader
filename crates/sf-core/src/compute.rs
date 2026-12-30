@@ -302,6 +302,11 @@ impl Core {
             && group(strip).is_some_and(|own| self.solo.iter().any(|id| group(id) == Some(own)))
     }
 
+    /// 因為總靜音或別的推桿獨奏而不出聲，和推桿自己的靜音無關。
+    fn is_silenced(&self, strip: &str, temporary: bool) -> bool {
+        self.host_mute(strip, temporary) || temporary && self.excluded(strip)
+    }
+
     /// 這個項目應該是什麼值。`temporary` 是 false 時不含獨奏與「按住」，也就是解除後的樣子。
     pub(crate) fn target(
         &self,
@@ -312,14 +317,17 @@ impl Core {
     ) -> Option<Value> {
         match (item.kind, &item.strip) {
             (Kind::Volume, Some(strip)) => {
+                let range = self.range(strip)?;
+                // 不能靜音的推桿，不出聲時把音量降到最低
+                if !self.can_mute(strip) && self.is_silenced(strip, temporary) {
+                    return Some(Value::Level(clamp(Db::SILENCE, range)));
+                }
                 let own = add(self.volume(strip, temporary)?, self.offset(strip, id));
                 let sum = add(own, self.host_volume(strip, temporary));
-                Some(Value::Level(clamp(sum, self.range(strip)?)))
+                Some(Value::Level(clamp(sum, range)))
             }
             (Kind::Mute, Some(strip)) => Some(Value::Switch(
-                self.item_mute(strip, id, temporary)?
-                    || self.host_mute(strip, temporary)
-                    || temporary && self.excluded(strip),
+                self.item_mute(strip, id, temporary)? || self.is_silenced(strip, temporary),
             )),
             (Kind::Free, None) => self
                 .shifts(temporary, |prop| prop.is_value(plugin, id))
@@ -442,7 +450,10 @@ impl Core {
         let fader = self.layout.faders.get(strip);
         StripState {
             db: self.shown_volume(strip),
-            display: self.display(strip),
+            // 音量降到最低只是為了不出聲，不是推桿的音量
+            display: self
+                .display(strip)
+                .filter(|_| self.can_mute(strip) || !self.is_silenced(strip, true)),
             range: self.range(strip),
             mute: if self.can_mute(strip) {
                 self.mute(strip, true)
@@ -475,21 +486,31 @@ impl Core {
         if self.host_master(strip) {
             return self.mute(strip, true).unwrap_or(false);
         }
-        let mutes = self.mutes(strip);
         let Some(plugin) = self.plugin_of(strip).and_then(|id| self.plugins.get(id)) else {
             return false;
         };
-        !mutes.is_empty()
-            && mutes.iter().all(|id| {
-                let read = plugin.items.get(*id).and_then(|item| {
-                    let pending = item.pending.as_ref().map(|pending| &pending.value);
-                    pending.or(item.actual.as_ref())
-                });
-                match read {
-                    Some(Value::Switch(on)) => *on,
-                    _ => self.item_mute(strip, id, true).unwrap_or(false),
-                }
-            })
+        let is_silent = |id: &&str, expected: Option<Value>, silence: &Value| {
+            let read = plugin.items.get(*id).and_then(|item| {
+                let pending = item.pending.as_ref().map(|pending| &pending.value);
+                pending.or(item.actual.as_ref())
+            });
+            read.or(expected.as_ref()) == Some(silence)
+        };
+        let mutes = self.mutes(strip);
+        if !mutes.is_empty() {
+            return mutes.iter().all(|id| {
+                let expected = self.item_mute(strip, id, true).map(Value::Switch);
+                is_silent(id, expected, &Value::Switch(true))
+            });
+        }
+        let Some(range) = self.range(strip).filter(|_| self.is_silenced(strip, true)) else {
+            return false;
+        };
+        let silence = Value::Level(clamp(Db::SILENCE, range));
+        let volumes = self.volumes(strip);
+        volumes
+            .iter()
+            .all(|id| is_silent(id, Some(silence.clone()), &silence))
     }
 
     /// 群組內推桿的顯示順序：先套用鎖定位置，隱藏的排在最後。

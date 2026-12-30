@@ -77,18 +77,19 @@ impl Core {
         item.belongs(prop, name, id) || self.follows(item, prop)
     }
 
-    /// 項目的值要加上這個由 SoundFader 計算的總推桿。
+    /// 項目的值受這個由 SoundFader 計算的總推桿影響。
     fn follows(&self, item: &Item, master: &Prop) -> bool {
-        let is_same_kind = match item.kind {
-            Kind::Volume => master.kind == PropKind::Volume,
-            Kind::Mute => master.kind == PropKind::Mute,
-            Kind::Free => false,
+        let Some(strip) = &item.strip else {
+            return false;
         };
-        let fader = item
-            .strip
-            .as_ref()
-            .and_then(|it| self.layout.faders.get(it));
-        is_same_kind
+        let is_followed = match (item.kind, master.kind) {
+            (Kind::Volume, PropKind::Volume) | (Kind::Mute, PropKind::Mute) => true,
+            // 不能靜音的推桿，總靜音時降低音量
+            (Kind::Volume, PropKind::Mute) => !self.can_mute(strip),
+            _ => false,
+        };
+        let fader = self.layout.faders.get(strip);
+        is_followed
             && fader.is_some_and(|fader| fader.group == master.id)
             && self.host_master(&master.id)
     }
