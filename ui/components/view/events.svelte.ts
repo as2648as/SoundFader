@@ -2,6 +2,7 @@ import type { Panel } from '../../state/panel.svelte.ts'
 import type { ChannelEvents, OutputEvents } from '../../state/view.ts'
 import { FaderDrag } from '../edit/fader-drag.svelte.ts'
 import { OutputDrag } from '../edit/output-drag.svelte.ts'
+import type { FaderMove } from '../fader-move.svelte.ts'
 
 /** 主畫面以外、由面板管理的浮動視窗。 */
 export interface Popups {
@@ -25,12 +26,14 @@ export interface Popups {
 export class ViewEvents {
   readonly #panel: Panel
   readonly #popups: Popups
+  readonly move: FaderMove
   readonly #faders: FaderDrag
   readonly #outputs: OutputDrag
 
-  constructor(panel: Panel, popups: Popups) {
+  constructor(panel: Panel, popups: Popups, move: FaderMove) {
     this.#panel = panel
     this.#popups = popups
+    this.move = move
     this.#faders = new FaderDrag(() => panel.editor)
     this.#outputs = new OutputDrag(() => panel.editor)
   }
@@ -45,6 +48,7 @@ export class ViewEvents {
       solo: setSolo,
       menu: this.#popups.openChannelMenu,
       styles: styleEvents,
+      move: this.move,
       edit: editor.active
         ? {
             selected: editor.selection?.kind === 'channel' ? editor.selection.id : null,
@@ -63,6 +67,7 @@ export class ViewEvents {
     return {
       select: (id) => this.#panel.selectGroup(id),
       menu: this.#popups.openChannelMenu,
+      move: this.move,
       edit: this.#panel.editor.active ? { dragging, grab, nudge } : undefined,
     }
   })

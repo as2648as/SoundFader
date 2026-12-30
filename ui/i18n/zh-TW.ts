@@ -66,6 +66,7 @@ export const zhTW = {
   openFaderSettings: '點一下開啟設定',
   locked: '已鎖定在這一格，其他推桿也不能移動它',
   moveFader: '拖曳或用方向鍵調整順序',
+  moveToOutput: '拖曳到其他輸出',
   moveOutput: '拖曳或按 Alt + 方向鍵調整輸出順序',
   groupIsHidden: '這個輸出已隱藏',
   moveGroup: '拖曳可調整順序，也可用方向鍵',

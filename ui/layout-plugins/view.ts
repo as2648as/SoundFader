@@ -303,6 +303,16 @@ export interface Parts {
   pad: Part<{ id: string }>
   /** 編輯版面時用來拖曳換順序的把手；沒有在編輯時，元素是空的。 */
   grip: Part<GripPart>
+  /**
+   * 從這個元素把推桿拖到別的輸出，放下後由插件切換。插件讓它換到別的輸出時才能拖曳，點一下照常。
+   * 完整的推桿與 `controls` 的 `title` 已經有。
+   */
+  drag: Part<{ id: string }>
+  /**
+   * 可以放下推桿的輸出。拖曳時元素有 `data-accepts`：`yes` 可以放下、`here` 是目前所在、`no` 不行；
+   * 指著可以放下的時還有 `data-over`。主程式有基本的外觀，也可以自己畫。`outputs` 與有外框的 `group` 已經有。
+   */
+  drop: Part<{ id: string }>
   /** 一小塊圖示與文字，可以按；狀態列的小工具用它就和其他的一致。 */
   chip: Part<ChipPart>
   /** 會捲動的區域：和推桿的滾輪操作分開，捲軸也和主程式相同。捲動本身由元素的 CSS 決定。 */

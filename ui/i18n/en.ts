@@ -66,6 +66,7 @@ export const en: Messages = {
   openFaderSettings: 'Click to open its settings',
   locked: 'Locked to this slot. Other faders cannot move it',
   moveFader: 'Drag or use arrow keys to reorder',
+  moveToOutput: 'Drag to another output',
   moveOutput: 'Drag or press Alt + arrow keys to reorder outputs',
   groupIsHidden: 'This output is hidden',
   moveGroup: 'Drag or use the arrow keys to reorder',

@@ -83,7 +83,13 @@
     />
   {/snippet}
   {#if part.framed}
-    <section class="framed" data-group={group.id} data-folded={group.folded ? '' : undefined} aria-label={group.name}>
+    <section
+      class="framed"
+      data-group={group.id}
+      data-folded={group.folded ? '' : undefined}
+      aria-label={group.name}
+      {@attach (card) => ui.channels.move!.target(card, () => part.id)}
+    >
       <GroupTitle
         {group}
         concealed={content.concealed}

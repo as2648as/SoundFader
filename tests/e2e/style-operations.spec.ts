@@ -56,6 +56,21 @@ async function operate(panel: PanelPage, horizontal: boolean) {
   return { dragged, fine, steps }
 }
 
+test('沒有可以用的樣式而改用備用的_仍能一直拖曳音量', async ({ page, panel }) => {
+  await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.styles' }))
+  await expect(panel.channel('f1').locator('.well')).toBeVisible()
+  const move = await panel.grab('f1')
+  const levels: number[] = []
+  for (const dy of [-10, -30, -60]) {
+    await move(0, dy)
+    await painted(page)
+    levels.push((await panel.coreLevel('f1')) as number)
+  }
+  await page.mouse.up()
+  expect(levels[1]).toBeGreaterThan(levels[0])
+  expect(levels[2]).toBeGreaterThan(levels[1])
+})
+
 for (const direction of ['vertical', 'horizontal'] as const) {
   test(`${direction} 每種樣式_編輯版面時操作推桿不改變聲音，音量表照常跳動，離開後恢復`, async ({ page, panel }) => {
     await page.evaluate((to) => window.useView('single', to), direction)

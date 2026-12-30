@@ -744,6 +744,16 @@ fn 移動播放中的程式_確認後推桿換組且沿用代號() {
     let mut world = World::new(windows);
     let option = world.option(BROWSER_OUTPUT).unwrap();
     assert!(option.moves);
+    let places: Vec<_> = option.items.into_iter().map(|item| item.group).collect();
+    // 「跟隨預設」不代表特定的裝置，其他項目各是一個群組
+    assert_eq!(
+        places,
+        [
+            None,
+            Some(format!("device:{SPEAKERS}")),
+            Some(format!("device:{HEADPHONES}")),
+        ]
+    );
 
     world.messages();
     assert_eq!(
@@ -891,6 +901,11 @@ fn 指定的裝置被移除_提醒並能改回預設() {
     let option = world.option(BROWSER_OUTPUT).unwrap();
     assert_eq!(option.scope, Scope::Plugin);
     assert!(option.items.iter().any(|item| item.id == HEADPHONES));
+    // 沒有推桿可以拖，裝置的選單也不能多出這個程式的選項；預設輸出仍要標示在裝置上
+    assert!(option.items.iter().all(|item| item.group.is_none()));
+    let default = world.option("defaultDevice").unwrap();
+    assert!(default.moves);
+    assert_eq!(default.items[0].group, Some(format!("device:{SPEAKERS}")));
 
     world.choose(BROWSER_OUTPUT, "default");
     assert_eq!(world.windows().assigned[&10], Assigned::Default);

@@ -1416,7 +1416,7 @@ impl<A: Audio> Mixer<A> {
                     moves: true,
                     icon: Some(DEFAULT_ICON.into()),
                     accent: true,
-                    items: self.default_items(),
+                    items: self.device_items().collect(),
                     ..Choice::default()
                 });
             }
@@ -1428,7 +1428,7 @@ impl<A: Audio> Mixer<A> {
                     name: Text::new("option.communications").into(),
                     short_name: Some(Text::new("option.communications.short").into()),
                     icon: Some(COMMUNICATIONS_ICON.into()),
-                    items: self.default_items(),
+                    items: self.device_items().collect(),
                     ..Choice::default()
                 });
             }
@@ -1436,19 +1436,12 @@ impl<A: Audio> Mixer<A> {
         view
     }
 
-    /// 每一項代表一個裝置的群組，群組才會標示自己是不是預設。
-    fn default_items(&self) -> Vec<ChoiceItem> {
-        let items = self.device_items().map(|item| ChoiceItem {
-            group: Some(group_id(&item.id)),
-            ..item
-        });
-        items.collect()
-    }
-
+    /// 每一項代表一個裝置的群組：群組才會標示自己是不是預設，程式的推桿才能拖過去。
     fn device_items(&self) -> impl Iterator<Item = ChoiceItem> {
         self.devices.iter().map(|state| ChoiceItem {
             id: state.device.id.clone(),
             name: state.device.name.clone().into(),
+            group: Some(group_id(&state.device.id)),
             ..ChoiceItem::default()
         })
     }
@@ -1649,6 +1642,12 @@ impl<A: Audio> Mixer<A> {
             name: Text::new("output.default").into(),
             ..ChoiceItem::default()
         };
+        // 沒有推桿時不代表任何群組，否則裝置的選單會多出這個程式的選項
+        let has_fader = matches!(scope, Scope::Fader { .. });
+        let devices = self.device_items().map(|item| ChoiceItem {
+            group: item.group.filter(|_| has_fader),
+            ..item
+        });
         // 指定的裝置已經移除時仍要列出，使用者才知道為什麼沒有聲音
         let missing = match assigned {
             Assigned::Device(id) if self.device(id).is_none() => Some(ChoiceItem {
@@ -1663,7 +1662,7 @@ impl<A: Audio> Mixer<A> {
             name: Text::new("option.output").into(),
             scope,
             items: std::iter::once(follow)
-                .chain(self.device_items())
+                .chain(devices)
                 .chain(missing)
                 .collect(),
             moves: true,

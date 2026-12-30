@@ -66,6 +66,7 @@ export const ja: Messages = {
   openFaderSettings: 'クリックして設定を開く',
   locked: 'この位置に固定中。ほかのフェーダーでも動きません',
   moveFader: 'ドラッグまたは矢印キーで並べ替え',
+  moveToOutput: 'ほかの出力へドラッグ',
   moveOutput: 'ドラッグまたは Alt + 矢印キーで出力を並べ替え',
   groupIsHidden: 'この出力は非表示です',
   moveGroup: 'ドラッグまたは矢印キーで並べ替え',

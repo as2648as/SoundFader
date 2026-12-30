@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { createServer } from 'node:net'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { targetDir } from '../../scripts/build-plugin.ts'
+import { buildPlugin, targetDir } from '../../scripts/build-plugin.ts'
 
 const root = path.join(import.meta.dirname, '../..')
 const release = path.join(targetDir, 'release')
@@ -73,6 +73,11 @@ export class World {
     const manifest = { id, name, version: '1.0.0', [ability]: `${ability}.js` }
     writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify(manifest))
     writeFileSync(path.join(dir, `${ability}.js`), script)
+  }
+
+  /** 加入範例插件：它有自己的假軟體，推桿可以換到別的輸出。 */
+  async addDemo() {
+    cpSync(await buildPlugin('demo'), path.join(this.data, 'plugins', 'soundfader.demo'), { recursive: true })
   }
 
   /** 等設定資料夾裡的檔案存好。 */

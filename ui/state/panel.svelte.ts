@@ -937,12 +937,37 @@ export class Panel {
     return Object.values(this.#data.options).filter((option) => option.targets.includes(id))
   }
 
-  /** 代表這個群組的項目，例如預設輸出。 */
+  /** 代表這個群組的項目，例如預設輸出。移動某支推桿的選項是那支推桿的，項目代表它能換到哪裡，不標示在群組。 */
   #itemsOf(group: Group) {
     return Object.values(this.#data.options).flatMap((option) => {
+      if (option.moves && option.targets.some((id) => this.#data.faders[id]?.master === false)) return []
       const item = option.items.find((item) => item.group === group.id && !item.hidden)
       return item ? [{ option, item }] : []
     })
+  }
+
+  /**
+   * 這支推桿現在能換到哪些其他輸出，以及要選哪一項。
+   * 只看插件的宣告：屬於它的選項會移動推桿，而且有一項代表那個輸出；項目只能代表同一個插件的輸出。
+   */
+  placesFor(id: string): ReadonlyMap<string, { option: Option; item: string }> {
+    const places = new Map<string, { option: Option; item: string }>()
+    const from = this.#data.faders[id]?.group
+    for (const option of this.#optionsOf(id)) {
+      if (!option.moves || !this.#isOperable(option.enabled)) continue
+      for (const { id: item, group, hidden } of option.items) {
+        if (group !== null && group !== from && !hidden && !places.has(group)) places.set(group, { option, item })
+      }
+    }
+    return places
+  }
+
+  /** 換到別的輸出，和從選單選擇相同。要再確認一次的先提示，再放一次才執行。 */
+  async moveTo(id: string, group: string) {
+    const place = this.placesFor(id).get(group)
+    if (!place) return
+    const status = await this.#confirmable('option.set', { id: place.option.id, item: place.item })
+    this.waitingAgain = status === 'confirm' ? this.#texts.say(place.option.name) : null
   }
 
   /** 推桿或輸出的選單。有寫 `only` 時只有這個選項的清單；選項不見時是 null。 */

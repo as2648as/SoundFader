@@ -192,7 +192,7 @@ pub struct Choice {
     #[serde(default, skip_serializing_if = "is_default")]
     pub scope: Scope,
     pub items: Vec<ChoiceItem>,
-    /// 改變後推桿會換到另一組
+    /// 改變後推桿會換到另一組；屬於推桿的選項，使用者可以把那支推桿拖到項目的 `group`
     #[serde(default, skip_serializing_if = "is_default")]
     pub moves: bool,
     /// 直接顯示在群組標題
@@ -230,7 +230,7 @@ pub struct DisplaySet {
 pub struct ChoiceItem {
     pub id: String,
     pub name: Label,
-    /// 這一項代表的群組，只能是自己的；那個群組會直接顯示這一項
+    /// 這一項代表的群組，只能是自己的。那個群組會直接顯示這一項；屬於推桿又有 `moves` 的選項不顯示，改為推桿可以拖過去
     #[serde(default, skip_serializing_if = "is_default")]
     pub group: Option<String>,
     /// 直接顯示在群組標題時使用；沒寫時用 `name`

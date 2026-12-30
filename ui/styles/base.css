@@ -74,6 +74,22 @@ svg {
   outline-offset: 2px;
 }
 
+/* 拖著推桿時標示可以放下的輸出，見 components/fader-move.svelte.ts */
+[data-accepts='yes'] {
+  outline: 2px dashed color-mix(in srgb, var(--live) 75%, transparent);
+  outline-offset: -2px;
+}
+
+[data-accepts='no'] {
+  opacity: 0.35;
+}
+
+[data-over] {
+  outline: 3px solid var(--live);
+  outline-offset: -3px;
+  filter: brightness(1.35);
+}
+
 /* 標題列交給系統處理拖曳、雙擊與貼齊。放在這裡是因為 svelte-check 不認得 app-region */
 .window-drag {
   app-region: drag;

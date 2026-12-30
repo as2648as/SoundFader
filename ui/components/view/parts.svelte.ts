@@ -106,6 +106,8 @@ export function createParts(
     pad: drawn(PadPart),
     grip: drawn(GripPart),
     chip: drawn(ChipPart),
+    drag: attached((element, props) => events.move.source(element, () => props().id)),
+    drop: attached((element, props) => events.move.target(element, () => props().id)),
     controls: attached((element, props) => attachControls(element, props, ui)),
     scroll: attached((element, props) => watchScroll(element, props)),
     workspace: attached((element) => {

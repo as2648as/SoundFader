@@ -425,6 +425,8 @@ impl Software {
                         .map(|id| ChoiceItem {
                             id: id.into(),
                             name: Text::new(format!("group.{id}")).into(),
+                            // 推桿可以拖到這個群組
+                            group: Some(id.into()),
                             ..ChoiceItem::default()
                         })
                         .to_vec(),

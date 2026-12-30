@@ -146,6 +146,7 @@
       editing: events.edit,
       selected: events.edit?.selected === id,
       moving: events.edit?.dragging === id,
+      moved: events.move?.id === id,
     },
   ]}
   data-channel={isCopy ? undefined : id}
@@ -245,6 +246,11 @@
       outline: 0;
       background: var(--groove);
     }
+  }
+
+  /* 正在拖到別的輸出 */
+  .moved {
+    opacity: 0.45;
   }
 
   /* 以下是編輯版面時的標示 */

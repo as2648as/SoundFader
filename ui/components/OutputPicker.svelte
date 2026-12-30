@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
   import { sectionsOf } from '../layout/outputs.ts'
   import type { GroupView, OutputEvents } from '../state/view.ts'
@@ -36,7 +37,20 @@
       if (open) onopen(false)
     },
     menu: (id, x, y) => events.menu(id, x, y),
+    move: events.move,
     edit: events.edit,
+  })
+
+  /** 拖著推桿指到選擇列才展開的清單，放下或取消後收回。 */
+  let isBorrowed = false
+  function borrow() {
+    isBorrowed = true
+    onopen(true)
+  }
+  $effect(() => {
+    if (events.move.id !== null || !isBorrowed) return
+    isBorrowed = false
+    untrack(() => onopen(false))
   })
 
   const step = (by: number) => list.select(outputs[(index + by + outputs.length) % outputs.length].id)
@@ -48,8 +62,12 @@
     step(delta < 0 ? -1 : 1)
   })
 
-  const focusSelected = (popup: HTMLElement) =>
-    popup.querySelector<HTMLElement>('[aria-selected=true]')?.focus({ preventScroll: true })
+  function focusSelected(popup: HTMLElement) {
+    const selected = popup.querySelector<HTMLElement>('[aria-selected=true]')
+    selected?.focus({ preventScroll: true })
+    // 能放下的通常在目前的輸出附近
+    if (isBorrowed) selected?.scrollIntoView({ block: 'center' })
+  }
 </script>
 
 {#snippet arrow(by: number, label: string, path: string)}
@@ -70,6 +88,7 @@
     aria-label="{t('chooseOutput')}: {title}"
     onclick={() => onopen(!open)}
     {@attach (element) => board.overload(() => channelIds(group), element)}
+    {@attach (element) => events.move.target(element, () => group.id, open ? undefined : borrow)}
   >
     <OutputLabel {group} shape="current" note={sections.length > 1 ? group.source.name : undefined} />
     <span

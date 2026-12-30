@@ -68,6 +68,7 @@
   {onkeydown}
   {oncontextmenu}
   {@attach (element) => board.overload(() => channelIds(group), element)}
+  {@attach (element) => events.move.target(element, () => group.id)}
 >
   {#if group.aiMark && !selected}<AiMark mark={group.aiMark} label={false} />{/if}
   <OutputLabel {group} {shape} {movable} />

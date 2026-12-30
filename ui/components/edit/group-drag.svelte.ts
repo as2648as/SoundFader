@@ -3,10 +3,7 @@ import type { Action, Box } from '../../layout-plugins/api.ts'
 import { runChange } from '../../layout/arranging.ts'
 import type { Arrangement, Editor } from '../../state/editor.svelte.ts'
 import type { Placed } from '../overview-layout.svelte.ts'
-import { arrowStep, trackPointer } from './drag.ts'
-
-/** 靠近上下邊緣時捲動。 */
-const EDGE = { size: 28, step: 14 }
+import { arrowStep, scrollNearEdge, trackPointer } from './drag.ts'
 
 type Kind = 'move' | 'resize'
 
@@ -79,7 +76,7 @@ export class GroupDrag {
       onmove: (moved) => {
         this.active = dragged
         this.#cards = cards
-        scrollNearEdge(view, moved.clientY)
+        scrollNearEdge(view, { x: moved.clientX, y: moved.clientY })
         const now = at(moved)
         const [dx, dy] = [now.x - from.x, now.y - from.y]
         if (kind === 'resize') {
@@ -182,9 +179,3 @@ const boxOf = ({ result }: Placed, { id, isCopy }: Dragged): Box | undefined => 
 
 const contains = (box: Box, { x, y }: { x: number; y: number }) =>
   x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height
-
-function scrollNearEdge(view: HTMLElement, y: number) {
-  const { top, bottom } = view.getBoundingClientRect()
-  if (y > bottom - EDGE.size) view.scrollTop += EDGE.step
-  else if (y < top + EDGE.size) view.scrollTop -= EDGE.step
-}

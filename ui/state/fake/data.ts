@@ -606,7 +606,7 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
   const option = (id: string, name: string, targets: string[], items: Declared['items'], change: Partial<Omit<Option, 'items'>>) =>
     createOption({ id: `windows/${id}`, plugin: 'windows', name: say('windows', name), items, value: null, targets, ...change })
   const item = (id: string, name: Say, group: string | null = null) => ({ id, name, group })
-  const devices = groups.map((group) => item(group.id, group.defaultName))
+  const devices = groups.map((group) => item(group.id, group.defaultName, group.id))
   return [
     ...groups.map((group) =>
       option(
@@ -622,14 +622,15 @@ export function windowsOptions({ groups, faders }: Section): Option[] {
       ),
     ),
     ...[
-      { id: 'default', value: 'ws', icon: iconFor('default'), accent: true },
+      // 沒有另外指定輸出的程式跟著換過去
+      { id: 'default', value: 'ws', icon: iconFor('default'), accent: true, moves: true },
       { id: 'communications', value: 'ws2', icon: iconFor('communications') },
     ].map(({ id, ...change }) =>
       option(
         id,
         id,
         [],
-        groups.map((group) => item(group.id, group.defaultName, group.id)),
+        devices,
         { ...change, shortName: say('windows', `${id}Short`) },
       ),
     ),

@@ -3,9 +3,10 @@
   import Backdrop from './components/Backdrop.svelte'
   import { CONFIRM_MS } from './components/confirming.svelte.ts'
   import ContextMenu from './components/ContextMenu.svelte'
-  import { provideMeters } from './components/context.ts'
+  import { provideFaderMove, provideMeters } from './components/context.ts'
   import { dialogs } from './components/base/dialogs.svelte.ts'
   import EditTools from './components/edit/EditTools.svelte'
+  import { FaderMove } from './components/fader-move.svelte.ts'
   import FloatingPanel from './components/FloatingPanel.svelte'
   import LayoutBar from './components/LayoutBar.svelte'
   import LayoutPopover from './components/LayoutPopover.svelte'
@@ -21,10 +22,12 @@
   import { locale, t } from './i18n/index.svelte.ts'
   import Tour from './tour/Tour.svelte'
   import type { Popups } from './components/view/events.svelte.ts'
+  import { channelIn } from './components/view/state.ts'
   import { HostStates, provideHostStates } from './components/view/host-states.svelte.ts'
   import WidgetMenu from './components/WidgetMenu.svelte'
   import type { Layout } from './layout-plugins/api.ts'
   import { textOf } from './layout/arranging.ts'
+  import { placeMenu } from './layout/popup.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import SetupView from './setup/SetupView.svelte'
   import type { Jump } from './state/api.ts'
@@ -65,9 +68,12 @@
 
   // 面板在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
+  const move = panel && new FaderMove(panel, () => close())
+  // svelte-ignore state_referenced_locally
   if (panel) {
     provideMeters(panel.meters)
     provideHostStates(new HostStates(panel))
+    provideFaderMove(move!)
   }
 
   let root = $state<HTMLElement>()!
@@ -165,6 +171,20 @@
       open({ kind: 'panel', owner, button, label, draw })
     },
     closePanel: (owner) => untrack(() => popups.panelOwner === owner && close()),
+  }
+
+  const moved = $derived(move?.id ? channelIn(panel!, move.id) : undefined)
+
+  /** 跟在滑鼠旁邊，不超出視窗。 */
+  function follow(label: HTMLElement) {
+    const { left, top } = root.getBoundingClientRect()
+    const place = placeMenu(
+      move!.at.x - left + 14,
+      move!.at.y - top + 16,
+      { width: label.offsetWidth, height: label.offsetHeight },
+      { width: root.clientWidth, height: root.clientHeight },
+    )
+    Object.assign(label.style, { left: `${place.left}px`, top: `${place.top}px` })
   }
 
   const toggleWidgets = () => (popup?.kind === 'widgets' ? close() : open({ kind: 'widgets' }))
@@ -325,7 +345,7 @@
 />
 
 <div
-  class="app"
+  class={['app', { moving: moved }]}
   lang={language}
   style:--live={settings?.accent}
   style:--on-live={onAccent}
@@ -451,6 +471,7 @@
       {/key}
     {/if}
 
+    {#if moved}<div class="moved" data-moved {@attach follow}>{moved.title}</div>{/if}
     {#if panel.touring}<Tour {panel} {root} onend={() => void endTour()} />{/if}
 
     {#if panel.quiet}
@@ -509,5 +530,26 @@
     isolation: isolate;
     font-variant-numeric: tabular-nums;
     overflow: clip;
+  }
+
+  .moving,
+  .moving :global(*) {
+    cursor: grabbing !important;
+  }
+
+  .moved {
+    position: absolute;
+    z-index: 24;
+    max-width: 220px;
+    padding: 4px 10px;
+    border: 1px solid var(--live);
+    border-radius: 7px;
+    background: var(--popup);
+    box-shadow: var(--popup-shadow);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: none;
   }
 </style>

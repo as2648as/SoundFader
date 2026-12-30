@@ -5,6 +5,7 @@ import type { Action, Method } from '../../state/api.ts'
 import { FakeCore } from '../../state/fake/core.ts'
 import { fakeModules } from '../../state/fake/modules.ts'
 import { Panel } from '../../state/panel.svelte.ts'
+import { FaderMove } from '../fader-move.svelte.ts'
 import { ViewEvents, type Popups } from './events.svelte.ts'
 import { createHost } from './host.svelte.ts'
 
@@ -46,7 +47,7 @@ beforeEach(async () => {
     panel,
     board: panel.meters,
     popups,
-    events: new ViewEvents(panel, popups),
+    events: new ViewEvents(panel, popups, new FaderMove(panel, () => {})),
     context: new Map(),
     placeInspector: () => () => {},
     id: 'studio/mine',

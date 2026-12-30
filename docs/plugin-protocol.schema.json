@@ -187,7 +187,7 @@
           "type": "array"
         },
         "moves": {
-          "description": "改變後推桿會換到另一組",
+          "description": "改變後推桿會換到另一組；屬於推桿的選項，使用者可以把那支推桿拖到項目的 `group`",
           "type": "boolean"
         },
         "name": {
@@ -223,7 +223,7 @@
     "ChoiceItem": {
       "properties": {
         "group": {
-          "description": "這一項代表的群組，只能是自己的；那個群組會直接顯示這一項",
+          "description": "這一項代表的群組，只能是自己的。那個群組會直接顯示這一項；屬於推桿又有 `moves` 的選項不顯示，改為推桿可以拖過去",
           "type": [
             "string",
             "null"

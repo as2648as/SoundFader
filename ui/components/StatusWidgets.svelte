@@ -2,6 +2,7 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import { useFaderMove } from './context.ts'
   import FloatingPanel from './FloatingPanel.svelte'
   import { ViewEvents, type Popups } from './view/events.svelte.ts'
   import ChipPart from './view/parts/ChipPart.svelte'
@@ -20,7 +21,7 @@
 
   // 面板與浮動視窗在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
-  const events = new ViewEvents(panel, popups)
+  const events = new ViewEvents(panel, popups, useFaderMove())
 
   const shown = $derived(panel.widgets.filter((widget) => widget.shown))
   const listed = $derived(shown.filter(({ id }) => tucked.includes(id)))

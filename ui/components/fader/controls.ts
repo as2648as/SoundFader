@@ -1,4 +1,5 @@
 /** 推桿的操作與無障礙資訊。樣式插件只把它們放到自己的元素上，所以每一種樣式的操作都相同。 */
+import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { t } from '../../i18n/index.svelte.ts'
 import { FaderWheel } from '../../layout/fader-wheel.ts'
@@ -70,10 +71,13 @@ export class StyleControls {
       const listening = new AbortController()
       const { signal } = listening
       const on: Listen = (type, run) => element.addEventListener(type, run, { signal, passive: false })
-      const update = setup(element, on, signal)
       this.placed.set(name, element)
-      this.#updates.set(element, update)
-      update()
+      // 狀態改變時由 `update` 更新；重新裝一次會中斷正在進行的拖曳
+      untrack(() => {
+        const update = setup(element, on, signal)
+        this.#updates.set(element, update)
+        update()
+      })
       return () => {
         listening.abort()
         this.#updates.delete(element)
@@ -84,9 +88,13 @@ export class StyleControls {
 
   // ---- 名稱 ----
 
-  #title: Setup = (element, on) => {
+  #title: Setup = (element, on, signal) => {
     asButton(element, on)
     element.setAttribute('data-title', '')
+    const { channel, events } = this.#state()
+    const { id } = channel
+    const stop = events.move?.source(element, () => id)
+    if (stop) signal.addEventListener('abort', stop)
     on('click', (event) => {
       const { channel, events } = this.#state()
       if (events.edit) return events.edit.select(channel.id)
@@ -105,7 +113,8 @@ export class StyleControls {
     return () => {
       const { channel, events } = this.#state()
       const note = channel.missing === 'removed' ? t('removed') : channel.idle ? t('notPlaying') : ''
-      set(element, 'title', [channel.title, note, events.edit && t('openFaderSettings')].filter(Boolean).join(' · '))
+      const hint = events.edit ? t('openFaderSettings') : events.move?.canMove(id) && t('moveToOutput')
+      set(element, 'title', [channel.title, note, hint].filter(Boolean).join(' · '))
       set(element, 'aria-label', note ? `${channel.title}, ${note}` : channel.title)
       set(element, 'aria-haspopup', events.edit ? null : 'menu')
     }

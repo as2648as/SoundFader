@@ -134,6 +134,8 @@ export class FakeCore implements Connection {
   readonly unlicensed = new Set<string>()
   /** 插件連線中，但還不能用的選項。 */
   readonly unready = new Set<string>()
+  /** 不照著移動推桿的選項。 */
+  readonly refusing = new Set<string>()
   /** 裝置不在的來源，查不到路由有沒有接通。 */
   readonly absentSources = new Set<string>()
   /** 執行過的指令。 */
@@ -506,7 +508,7 @@ export class FakeCore implements Connection {
       if (faders[id]) Object.assign(faders[id], level)
       if (on !== undefined) switches[id].on = on
       if (item == null || options[id].value === item) continue
-      if (options[id].moves) this.#moveApp(options[id].targets[0], id, item)
+      if (options[id].moves && options[id].targets.length > 0) this.#moveApp(options[id].targets[0], id, item)
       else options[id].value = item
     }
   }
@@ -1294,7 +1296,7 @@ export class FakeCore implements Connection {
         return { status: 'confirm' }
       }
       this.#armed = null
-      if (option.moves) this.#moveApp(option.targets[0], id, item)
+      if (option.moves && option.targets.length > 0) this.#moveApp(option.targets[0], id, item)
       else if (this.unlicensed.has(item)) this.#refuseLicense(id, item)
       else {
         option.value = item
@@ -1521,7 +1523,7 @@ export class FakeCore implements Connection {
     })
   }
 
-  /** 把程式移到別的裝置；自行指定輸出的程式移不動。 */
+  /** 把推桿移到項目代表的群組；自行指定輸出的程式移不動。 */
   #moveApp(id: string, optionId: string, item: string) {
     const { faders, groups, options } = this.#state
     const option = options[optionId]
@@ -1530,19 +1532,20 @@ export class FakeCore implements Connection {
     this.#later(MOVE_MS, () => {
       if (faders[id] !== app) return
       option.pending = false
-      if (app.identity === 'Discord') {
+      const isOwn = app.identity === 'Discord'
+      if (isOwn || this.refusing.has(optionId)) {
         this.#post({
           kind: 'option.failed',
           level: 'info',
-          title: { key: 'option.failed', args: { option: say('windows', 'output') } },
-          body: say('windows', 'ownOutput', { app: 'Discord' }),
+          title: { key: 'option.failed', args: { option: option.name } },
+          body: isOwn ? say('windows', 'ownOutput', { app: 'Discord' }) : { key: 'reason.notApplied' },
           attention: true,
         })
         return
       }
       option.value = item
-      const target = item === 'follow' ? options['windows/default'].value! : item
-      const twin = groups[target].faders.some((other) => other !== id && faders[other].identity === app.identity)
+      const target = option.items.find((one) => one.id === item)!.group ?? options['windows/default'].value!
+      const twin = app.identity !== null && groups[target].faders.some((other) => other !== id && faders[other].identity === app.identity)
       if (target === app.group || twin) return
       const order = this.#order.get(app.group)!
       order.splice(order.indexOf(id), 1)

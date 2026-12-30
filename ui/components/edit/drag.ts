@@ -1,19 +1,23 @@
 /** 移動超過這個距離才算拖曳，否則是點擊。 */
 const DRAG_START = 5
+/** 離邊緣多近時捲動，以及一次捲多少。 */
+const EDGE = { size: 28, step: 14 }
 
 /** 沒有移動到算拖曳的距離時，三個都不會呼叫。 */
 interface Drag {
   onmove: (event: PointerEvent) => void
   onend: () => void
-  /** 按 Esc 或被系統中斷，要恢復原狀。 */
+  /** 按 Esc、被系統中斷或 `signal` 中止，要恢復原狀。 */
   oncancel: () => void
+  /** 由外面取消，例如拖曳的東西不見了。 */
+  signal?: AbortSignal
 }
 
 /**
  * 按下後追蹤指標，直到放開或取消；拖曳或取消之後的那一次放開不算點擊。
  * 監聽整個視窗而不是元素：重排時元素會換位置，元素上的指標追蹤會中斷。
  */
-export function trackPointer(start: PointerEvent, { onmove, onend, oncancel }: Drag) {
+export function trackPointer(start: PointerEvent, { onmove, onend, oncancel, signal }: Drag) {
   const listening = new AbortController()
   const options = { signal: listening.signal }
   let isDragging = false
@@ -38,6 +42,14 @@ export function trackPointer(start: PointerEvent, { onmove, onend, oncancel }: D
     options,
   )
   addEventListener('pointercancel', () => finish(oncancel), options)
+  signal?.addEventListener(
+    'abort',
+    () => {
+      if (isDragging) ignoreRelease()
+      finish(oncancel)
+    },
+    options,
+  )
   // 在其他地方收到之前攔下來，否則會連展開的清單或編輯版面一起離開
   addEventListener(
     'keydown',
@@ -74,6 +86,17 @@ function ignoreRelease() {
   )
   addEventListener('pointercancel', stop, options)
   addEventListener('pointerdown', stop, options)
+}
+
+/** 靠近還能捲動的邊緣時捲動。 */
+export function scrollNearEdge(view: Element, { x, y }: { x: number; y: number }) {
+  const [isWide, isTall] = [view.scrollWidth > view.clientWidth, view.scrollHeight > view.clientHeight]
+  if (!isWide && !isTall) return
+  const { overflowX, overflowY } = getComputedStyle(view)
+  const { left, right, top, bottom } = view.getBoundingClientRect()
+  const step = (at: number, start: number, end: number) => (at > end - EDGE.size ? EDGE.step : at < start + EDGE.size ? -EDGE.step : 0)
+  if (isWide && overflowX !== 'hidden' && overflowX !== 'visible') view.scrollLeft += step(x, left, right)
+  if (isTall && overflowY !== 'hidden' && overflowY !== 'visible') view.scrollTop += step(y, top, bottom)
 }
 
 /** 方向鍵對應的移動方向；直向與橫向的排列都適用。 */

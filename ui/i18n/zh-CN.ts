@@ -66,6 +66,7 @@ export const zhCN: Messages = {
   openFaderSettings: '点一下打开设置',
   locked: '已锁定在这一格，其他推子也不能移动它',
   moveFader: '拖动或用方向键调整顺序',
+  moveToOutput: '拖动到其他输出',
   moveOutput: '拖动或按 Alt + 方向键调整输出顺序',
   groupIsHidden: '这个输出已隐藏',
   moveGroup: '拖动可调整顺序，也可用方向键',

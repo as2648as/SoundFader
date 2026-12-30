@@ -113,6 +113,7 @@
   /** 正在拖曳、輸入數值，或滑鼠停在推桿上。 */
   const isOperating = () =>
     held.size > 0 ||
+    events.move!.id !== null ||
     drag.active !== null ||
     editor.order !== null ||
     cards.querySelector('.slot:hover, .slot input:focus') !== null
@@ -325,6 +326,7 @@
       data-folded={folded ? '' : undefined}
       aria-label={isCopy ? t('openedCopy', { name: group.name }) : group.name}
       aria-describedby={zone < 0 ? undefined : `${uid}-${zone}`}
+      {@attach (card) => events.move!.target(card, () => group.id)}
     >
       {#if group.hidden}<HiddenGroup onshow={() => void editor.setHidden(group.id, false)} />{/if}
       <GroupTitle
