@@ -419,7 +419,7 @@ test.describe('各種畫面', () => {
   test('備用的排法與備用的推桿樣式_照樣能拖曳，音量改變時不中斷', async ({ page }) => {
     await declare(page)
     await page.evaluate(async () => {
-      for (const id of ['soundfader.layouts', 'soundfader.styles']) await window.fakeCore.request('plugin.disable', { id })
+      for (const id of ['soundfader.layouts', 'soundfader.styles']) window.fakeCore.breakModules(id)
     })
     await arranged(page)
     await pick(page)

@@ -13,7 +13,7 @@
 
   const fromPlugin = $derived(fader.icon !== null && 'plugin' in fader.icon)
   const builtin = $derived(fader.icon === null ? DEFAULT_ICON : 'builtin' in fader.icon ? fader.icon.builtin : null)
-  const shown = $derived(fader.title ?? editor.host.data().settings.title ?? (fromPlugin ? 'both' : 'text'))
+  const shown = $derived(editor.host.titleStyle(fader))
 
   const original = $derived(
     // 使用者能接的來源是裝置，沒有自己的圖示

@@ -79,7 +79,7 @@ test('Svelte 元件更新時拋出錯誤_全部推桿改用備用的樣式，剛
   await expectUsable(panel, 'neon')
 })
 
-test('停用外部樣式_換成備用的樣式並移除樣式表，重新啟用後恢復', async ({ page, panel }) => {
+test('停用外部樣式_換回上一個還在的樣式並移除樣式表，重新啟用後可以再選', async ({ page, panel }) => {
   const sheets = () =>
     page.evaluate(() => document.adoptedStyleSheets.filter((sheet) => [...sheet.cssRules].some(({ cssText }) => cssText.includes('.neon'))).length)
   await use(page, await buildNeon(), 'neon')
@@ -89,13 +89,10 @@ test('停用外部樣式_換成備用的樣式並移除樣式表，重新啟用�
   await expect(panel.channel('f1').locator('.cap')).toBeVisible()
   await expect.poll(sheets).toBe(0)
   await expect(page.getByRole('status').filter({ hasText: 'Neon' })).toHaveCount(0)
-  // 不替使用者換成別種內建的；到面板選一種就恢復
-  expect(await current(page)).toBe(FALLBACK)
-  await page.evaluate((to) => window.panel.chooseStyle(to), INSIDE)
-  await expect.poll(() => current(page)).toBe(INSIDE)
-  await page.evaluate(() => window.panel.chooseStyle('external/neon'))
+  expect(await current(page)).toBe(INSIDE)
 
   await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
+  await page.evaluate(() => window.panel.chooseStyle('external/neon'))
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
   expect(await sheets()).toBe(1)
 })
@@ -119,7 +116,7 @@ test('在各自的插件頁選外部樣式與它的選項_預覽跟著變，選�
   await expect(page.getByRole('group', { name: '推桿帽' })).toBeVisible()
   const { style, styleOptions } = (await panel.core()).settings
   expect(style).toBe(INSIDE)
-  expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
+  expect(styleOptions).toMatchObject({ 'external/neon': { breaks: true } })
 })
 
 test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自己切換，不影響真的音量', async ({ page, panel }) => {

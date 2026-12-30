@@ -49,7 +49,6 @@
       }
     },
     "accent": "#35e0c2",
-    "title": null,
     "style": "soundfader.styles/knob",
     "styleOptions": {
       "soundfader.styles/knob": {

@@ -562,8 +562,8 @@ test.describe('排法出錯', () => {
     await expect(page.locator('.plain')).toHaveCount(0)
   })
 
-  test('目前是清單時停用內建排法_用備用的畫面，仍能調音量與切換總覽', async ({ panel, page }) => {
-    await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.layouts' }))
+  test('內建排法不能載入時的清單_用備用的畫面，仍能調音量與切換總覽', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.breakModules('soundfader.layouts'))
     await arranged(page)
     await expect(stage(page)).toHaveCount(0)
     await panel.slider('f1').press('ArrowUp')

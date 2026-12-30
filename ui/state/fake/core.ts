@@ -71,6 +71,7 @@ import {
 } from './data.ts'
 import { FakeLevels } from './levels.ts'
 import { Steps } from './steps.ts'
+import { switchOptions } from './switching.ts'
 
 const FRAME_MS = 33
 const CONFIRM_MS = 3000
@@ -249,7 +250,7 @@ export class FakeCore implements Connection {
     const { groups, faders, pads, options, scenes, layoutShared, settings } = this.#state
     const each = <T, R>(items: Record<string, T>, pick: (item: T) => R) =>
       Object.fromEntries(Object.entries(items).map(([id, item]) => [id, pick(item)]))
-    const { layout, layoutOptions } = settings
+    const { layout, layoutOptions, style, styleOptions } = settings
     return structuredClone({
       groupOrder: this.#groupOrder,
       order: Object.fromEntries(this.#order),
@@ -268,7 +269,7 @@ export class FakeCore implements Connection {
       scenes,
       captured: [...this.#scenes].map(([id, plan]) => [id, [...plan]] as const),
       layoutShared,
-      settings: { layout, layoutOptions },
+      settings: { layout, layoutOptions, style, styleOptions },
     })
   }
 
@@ -793,6 +794,14 @@ export class FakeCore implements Connection {
 
   #loads = 1
 
+  /** 插件在畫面裡執行的檔案都不能用了；重新啟用後恢復。 */
+  breakModules(id: string) {
+    this.#scene(() => {
+      const plugin = this.#state.plugins[id]
+      for (const ability of MODULES) if (plugin[ability]) plugin[ability] = { ...NO_MODULE, state: 'failed', problem: 'unreadable' }
+    })
+  }
+
   /** 開放畫面重新載入插件的檔案。 */
   #publish(plugin: Plugin) {
     for (const ability of MODULES) {
@@ -1138,7 +1147,14 @@ export class FakeCore implements Connection {
       if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
       if (icon !== undefined) fader.icon = icon === null ? this.#originalIcon(fader) : { builtin: icon }
       if (title !== undefined) fader.title = title
-      if (style !== undefined) fader.style = style
+      if (style !== undefined) {
+        const { settings } = this.#state
+        if (style !== null) {
+          settings.styleOptions[settings.style] ??= {}
+          switchOptions(settings.styleOptions, fader.style ?? settings.style, style, this.#declared('styles'))
+        }
+        fader.style = style
+      }
       if (locked !== undefined) {
         const { faders: shown } = this.#state.groups[fader.group]
         // 先存下畫面上的順序，鎖定後其他推桿才不會移動
@@ -1366,7 +1382,9 @@ export class FakeCore implements Connection {
     },
     'plugin.disable': ({ id }) => {
       const plugin = this.#state.plugins[id]
+      if (plugin.builtin && !plugin.provides.includes('device') && (plugin.layouts || plugin.styles)) throw new ApiError('unsupported', id)
       Object.assign(plugin, { enabled: false, state: 'disabled' })
+      this.#leave(id)
       for (const ability of MODULES) if (plugin[ability]) plugin[ability] = { ...NO_MODULE }
       return {}
     },
@@ -1394,6 +1412,8 @@ export class FakeCore implements Connection {
       return { id: 'external' }
     },
     'plugin.remove': ({ id }) => {
+      this.#state.plugins[id].enabled = false
+      this.#leave(id)
       delete this.#state.plugins[id]
       return {}
     },
@@ -1459,6 +1479,8 @@ export class FakeCore implements Connection {
     'settings.update': (change) => {
       const { settings } = this.#state
       const { background, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
+      switchOptions(settings.layoutOptions, settings.layout, change.layout, this.#declared('layouts'))
+      switchOptions(settings.styleOptions, settings.style, change.style, this.#declared('styles'))
       Object.assign(settings, rest)
       settings.background = changeBackground(settings.background, background)
       Object.assign(settings.widgets, widgets)
@@ -1467,8 +1489,9 @@ export class FakeCore implements Connection {
         [settings.styleOptions, styleOptions],
         [settings.widgetOptions, widgetOptions],
       ] as const) {
-        for (const [id, options] of Object.entries(changed ?? {})) saved[id] = { ...saved[id], ...options }
+        for (const [id, options] of Object.entries(changed ?? {})) saved[id] = options ? { ...saved[id], ...options } : {}
       }
+      this.#noteUsed()
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()
       if (change.betaUpdates === false && this.#state.update.beta) {
@@ -1477,6 +1500,29 @@ export class FakeCore implements Connection {
       }
       return {}
     },
+  }
+
+  /** 目前載入的宣告。 */
+  #declared = (ability: 'layouts' | 'styles') => (id: string) =>
+    this.#state.plugins[id.split('/')[0]]?.[ability]?.items.filter((item) => item.id === id).map(({ options = [] }) => options)[0]
+
+  /** 用過的排法與樣式，最近的在最後面。 */
+  #used: Record<'layout' | 'style', string[]> = { layout: [], style: [] }
+
+  #noteUsed() {
+    const { settings } = this.#state
+    for (const kind of ['layout', 'style'] as const) this.#used[kind] = [...this.#used[kind].filter((id) => id !== settings[kind]), settings[kind]]
+  }
+
+  /** 正在用這個插件的排法或樣式時，換回上一個還在的。 */
+  #leave(plugin: string) {
+    this.#noteUsed()
+    const { settings, plugins } = this.#state
+    for (const kind of ['layout', 'style'] as const) {
+      if (settings[kind].split('/')[0] !== plugin) continue
+      const last = this.#used[kind].findLast((id) => plugins[id.split('/')[0]]?.enabled)
+      this.#methods['settings.update']({ [kind]: last ?? DEFAULT_SETTINGS[kind] })
+    }
   }
 
   #checkPlace(place: Pick<Pad, 'id' | 'x' | 'y' | 'w' | 'h'>) {

@@ -334,6 +334,7 @@ export const zhTW = {
   'field.item.hidden': '隱藏「{item}」',
   'field.item.shown': '重新顯示「{item}」',
   'field.setting': '設定項目 {name}：{value}',
+  'field.setting.default': '預設值',
   'field.newRoute': '會建立「{source}」的新路由，先保持靜音',
   'action.mute.on': '{target} 靜音',
   'action.mute.off': '{target} 取消靜音',

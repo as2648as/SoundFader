@@ -183,7 +183,7 @@ test('視窗最小時_有應用圖示的名稱與 M、S 按鈕完整顯示', asy
   await page.setViewportSize({ width: 620, height: 520 })
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ title: 'both' })
+    window.panel.setStyleOption('title', 'both')
     window.panel.selectGroup('ws')
   })
   const problems = () =>
@@ -238,7 +238,7 @@ test('視窗縮放後放大_名稱自動恢復', async ({ panel, page }) => {
 test('總覽橫向每列 3 組_預設視窗看得到名稱，更窄時一起只留圖示', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.panel.updateSettings({ title: 'both' })
+    window.panel.setStyleOption('title', 'both')
     window.useView('overview')
   })
   await chooseLayout(page, 3)

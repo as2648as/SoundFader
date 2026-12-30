@@ -334,6 +334,7 @@ export const ja: Messages = {
   'field.item.hidden': '「{item}」を隠す',
   'field.item.shown': '「{item}」を再表示',
   'field.setting': '設定項目 {name}: {value}',
+  'field.setting.default': '既定値',
   'field.newRoute': '「{source}」の経路を新しく作成し、ミュートで始めます',
   'action.mute.on': '{target} をミュート',
   'action.mute.off': '{target} のミュートを解除',

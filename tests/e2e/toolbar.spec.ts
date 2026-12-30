@@ -124,7 +124,7 @@ test('在排法面板換推桿樣式_立即套用而且面板不關，「選項�
 })
 
 test('沒有可用的樣式_面板說明原因，也沒有地方可以開', async ({ page }) => {
-  await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'soundfader.styles' }))
+  await page.evaluate(() => window.fakeCore.breakModules('soundfader.styles'))
   const popup = await openLayouts(page)
   await expect(popup).toContainText('目前沒有可用的樣式')
   await expect(popup.getByRole('button', { name: '選項與預覽' })).toHaveCount(0)

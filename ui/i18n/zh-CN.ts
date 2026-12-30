@@ -334,6 +334,7 @@ export const zhCN: Messages = {
   'field.item.hidden': '隐藏“{item}”',
   'field.item.shown': '重新显示“{item}”',
   'field.setting': '设置项目 {name}：{value}',
+  'field.setting.default': '默认值',
   'field.newRoute': '会建立“{source}”的新路由，先保持静音',
   'action.mute.on': '{target} 静音',
   'action.mute.off': '{target} 取消静音',
