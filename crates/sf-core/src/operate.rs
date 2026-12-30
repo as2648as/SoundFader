@@ -755,6 +755,10 @@ impl Core {
             return;
         };
         let mut engaged = self.engaged.remove(at);
+        let restored = engaged.changes.iter().filter(|change| !change.detached);
+        let restored = restored.filter(|change| change.prop.kind == PropKind::Value);
+        self.touched
+            .extend(restored.map(|change| change.prop.clone()));
         engaged.changes.retain(|change| {
             !change.detached && !engaged.temporary && !self.ready_prop(&change.prop)
         });

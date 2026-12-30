@@ -34,5 +34,7 @@
   "error.value": "不支持这个值",
   "error.unknown": "没有这个项目",
   "info.default": "默认输出",
-  "info.communications": "默认通讯设备"
+  "info.communications": "默认通讯设备",
+  "settings.followDefault": "通讯设备跟随默认输出",
+  "settings.followDefault.note": "在 SoundFader 更改 Windows 默认输出时，默认通讯设备会一并更改。关闭后，两者分别更改。"
 }

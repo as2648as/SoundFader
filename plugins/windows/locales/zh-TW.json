@@ -34,5 +34,7 @@
   "error.value": "不支援這個值",
   "error.unknown": "沒有這個項目",
   "info.default": "預設輸出",
-  "info.communications": "預設通訊裝置"
+  "info.communications": "預設通訊裝置",
+  "settings.followDefault": "通訊裝置跟著預設輸出",
+  "settings.followDefault.note": "在 SoundFader 變更 Windows 預設輸出時，預設通訊裝置會一併變更。關閉後，兩者各自變更。"
 }

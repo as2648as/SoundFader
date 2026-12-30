@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{Resolve, Run, Set, SetItem, Text, Value, Watch};
+use sf_protocol::{Resolve, Run, Scope, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
 use crate::catalog::{Lacking, Resolving};
@@ -370,6 +370,7 @@ impl Core {
             if !plugin.connected() {
                 continue;
             }
+            let resent = self.changing_together(name, plugin, &touched);
             let mut queue = Vec::new();
             for (id, item) in &mut plugin.items {
                 // 還沒讀到目前的值就不能送，否則啟動時會改變軟體的設定
@@ -392,7 +393,7 @@ impl Core {
                     Some(pending) => same(Some(&pending.value)),
                     None => same(item.actual.as_ref()),
                 };
-                if !arrived {
+                if !arrived || resent.contains(id) {
                     // 直接設定的不用記：沒送到就以軟體的值為準，也不必每次拖曳都先存檔
                     let key = Key::new(name, id);
                     if self.stacking || self.restore.contains_key(&key) {
@@ -422,6 +423,35 @@ impl Core {
         self.plugins = plugins;
         self.forget_proven();
         self.update_restore();
+    }
+
+    /// 要一起送出的選項與開關，包含已經是那個值的。
+    ///
+    /// 屬於整個插件的可能互相影響，例如換預設輸出時通訊裝置跟著換。同一次操作指定了好幾個，
+    /// 而其中一個要改變時全部送出，插件才知道哪些是使用者指定的。
+    fn changing_together(&self, name: &str, plugin: &Plugin, touched: &[Prop]) -> BTreeSet<String> {
+        let is_wide = |id: &str| {
+            let mut options = plugin.catalog.options.iter();
+            options.all(|option| option.id != id || option.scope == Scope::Plugin)
+        };
+        let mut is_changing = false;
+        let mut together = BTreeSet::new();
+        for prop in touched.iter().filter(|prop| prop.kind == PropKind::Value) {
+            let Some(key) = Key::parse(&prop.id).filter(|key| key.plugin == *name) else {
+                continue;
+            };
+            let Some(item) = plugin.items.get(&key.id).filter(|_| is_wide(&key.id)) else {
+                continue;
+            };
+            let pending = item.pending.as_ref().map(|pending| &pending.value);
+            let current = pending.or(item.actual.as_ref());
+            is_changing |= self.target(name, &key.id, item, true).as_ref() != current;
+            together.insert(key.id);
+        }
+        if !is_changing {
+            together.clear();
+        }
+        together
     }
 
     /// 記下暫時效果改過的項目與解除後的值。

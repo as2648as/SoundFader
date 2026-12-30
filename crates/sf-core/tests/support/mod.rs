@@ -44,6 +44,8 @@ pub fn choice(item: &str) -> Value {
 pub struct Software {
     pub catalog: Catalog,
     pub values: BTreeMap<String, Value>,
+    /// 改了前者時後者跟著改，除非同時指定了後者
+    pub follows: Option<(&'static str, &'static str)>,
     /// 收到設定也不會改變的項目
     pub stuck: BTreeSet<String>,
     /// 回覆做不到的項目
@@ -413,6 +415,7 @@ impl Software {
                 .iter()
                 .map(|(id, value)| ((*id).to_owned(), value.clone()))
                 .collect(),
+            follows: None,
             stuck: BTreeSet::new(),
             refused: BTreeSet::new(),
             unusable: BTreeSet::new(),
@@ -453,6 +456,13 @@ impl Software {
                 let mut result = SetResult::default();
                 let mut ids = Vec::new();
                 let mut unusable = Vec::new();
+                let own = |id: &str| request.items.iter().find(|item| item.id == id);
+                if let Some((leader, follower)) = self.follows
+                    && let (Some(item), None) = (own(leader), own(follower))
+                {
+                    self.values.insert(follower.to_owned(), item.value.clone());
+                    ids.push(follower.to_owned());
+                }
                 for item in request.items {
                     self.sent.push(item.clone());
                     self.log.push(format!("{}={:?}", item.id, item.value));

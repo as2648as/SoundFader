@@ -7,7 +7,7 @@ use sf_core::{
     Action, Error, Event, Failed, Key, Lamp, Layout, Mode, Pad, PadChoice, Pick, PluginEvent,
     Pressed, Switching, Target,
 };
-use sf_protocol::{Connection, State, StateItem, Text, UnusableItem, Value};
+use sf_protocol::{Choice, Connection, State, StateItem, Text, UnusableItem, Value};
 use support::*;
 
 fn lamp(desk: &Desk, pad: &str) -> Lamp {
@@ -157,6 +157,45 @@ fn 切換按鈕影響選項_重新開啟程式後關閉仍恢復原本的項目(
     desk.connect(APPS);
     desk.press(&pad);
     assert_eq!(*desk.value(APPS, "effect"), Value::Choice("off".into()));
+}
+
+/// 兩個都屬於整個插件的選項；改了 `output` 時 `voice` 跟著改，除非同時指定。
+fn linked_options() -> Desk {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(APPS).unwrap();
+    for (id, item) in [("output", "off"), ("voice", "hall")] {
+        let option = Choice {
+            id: id.to_owned(),
+            ..software.catalog.options[0].clone()
+        };
+        software.catalog.options.push(option);
+        software.values.insert(id.to_owned(), choice(item));
+    }
+    software.follows = Some(("output", "voice"));
+    desk.connect(APPS);
+    desk
+}
+
+#[test]
+fn 按鈕同時指定互相影響的選項_其中一個原本就是那個值_開啟與關閉都照指定的() {
+    let option = |id: &str, item: &str| Action::Option {
+        option: Key::new(APPS, id),
+        item: item.to_owned(),
+    };
+    for is_output_first in [true, false] {
+        let mut desk = linked_options();
+        let mut actions = vec![option("output", "room"), option("voice", "hall")];
+        if !is_output_first {
+            actions.reverse();
+        }
+        let pad = desk.pad(Mode::Toggle, actions);
+        let both = |desk: &Desk| ["output", "voice"].map(|id| desk.value(APPS, id).clone());
+        desk.press(&pad);
+        assert_eq!(both(&desk), [choice("room"), choice("hall")]);
+        assert_eq!(lamp(&desk, &pad), Lamp::On);
+        desk.press(&pad);
+        assert_eq!(both(&desk), [choice("off"), choice("hall")]);
+    }
 }
 
 #[test]

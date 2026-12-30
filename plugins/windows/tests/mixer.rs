@@ -16,7 +16,9 @@ use sf_plugin_windows::audio::{
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::worker::Signals;
 use sf_protocol::plugin::Notifier;
-use sf_protocol::{Catalog, Choice, Db, Fader, Scope, SetItem, Value, Watch};
+use sf_protocol::{
+    Catalog, Choice, Db, Fader, Scope, SetItem, SettingValue, SettingValues, Value, Watch,
+};
 
 use fake::{FakeAudio, FakeSession, FakeWindows, HEADPHONES, SONIC, SPEAKERS};
 
@@ -953,28 +955,58 @@ fn 單獨設定通訊裝置_不動預設輸出並回報讀回的裝置() {
     );
 }
 
-#[test]
-fn 改預設輸出_通訊裝置原本相同才一起換() {
-    let mut world = World::new(FakeWindows::default());
-    world.watch(&[COMMUNICATIONS], &[]);
-    world.messages();
-    world.choose("defaultDevice", HEADPHONES);
-    assert_eq!(world.defaults(), both(HEADPHONES, HEADPHONES));
-    assert_eq!(world.reported().len(), 2);
-
+/// 三個裝置，通訊裝置原本就和預設輸出不同。
+fn separate_defaults() -> World {
     let mut world = World::new(FakeWindows {
         communications: Some(HEADPHONES.into()),
         ..FakeWindows::default()
     });
     world.windows().add_device("usb", "USB");
     world.signal(Event::DevicesChanged);
-    world.choose("defaultDevice", "usb");
-    assert_eq!(world.defaults(), both("usb", HEADPHONES));
+    world
 }
 
-/// 通訊裝置改成和目前的預設輸出相同時，接著改預設輸出不能把它一起帶走。
 #[test]
-fn 兩個預設裝置都指定_不論順序與是否同時都是指定的結果() {
+fn 改預設輸出_通訊裝置原本不同也一起換() {
+    let mut world = separate_defaults();
+    world.watch(&[COMMUNICATIONS], &[]);
+    world.messages();
+    world.choose("defaultDevice", "usb");
+    assert_eq!(world.defaults(), both("usb", "usb"));
+    assert_eq!(world.reported().len(), 2);
+}
+
+#[test]
+fn 剛指定過通訊裝置_改預設輸出仍一起換() {
+    let mut world = World::new(FakeWindows::default());
+    world.choose(COMMUNICATIONS, SPEAKERS);
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(world.defaults(), both(HEADPHONES, HEADPHONES));
+}
+
+#[test]
+fn 關閉跟著預設輸出_改預設輸出時通訊裝置不變() {
+    let mut world = World::new(FakeWindows::default());
+    let values = |value| SettingValues::from([("communicationsFollowDefault".to_owned(), value)]);
+    let off = values(SettingValue::Switch(false));
+    world.mixer.configure(&off).unwrap();
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(world.defaults(), both(HEADPHONES, SPEAKERS));
+    // 看不懂的設定不套用，維持原本的
+    let wrong = values(SettingValue::Number(1.0));
+    assert!(world.mixer.configure(&wrong).is_err());
+    world.choose("defaultDevice", SPEAKERS);
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(world.defaults(), both(HEADPHONES, SPEAKERS));
+    // 沒有改過的設定是開啟
+    world.mixer.configure(&SettingValues::new()).unwrap();
+    world.choose("defaultDevice", SPEAKERS);
+    world.choose("defaultDevice", HEADPHONES);
+    assert_eq!(world.defaults(), both(HEADPHONES, HEADPHONES));
+}
+
+#[test]
+fn 同時指定兩個預設裝置_不論順序都是指定的結果() {
     for (general, communications) in [
         (HEADPHONES, SPEAKERS),
         (HEADPHONES, HEADPHONES),
@@ -982,47 +1014,28 @@ fn 兩個預設裝置都指定_不論順序與是否同時都是指定的結果(
     ] {
         for start in [SPEAKERS, HEADPHONES] {
             for is_general_first in [true, false] {
-                for is_together in [true, false] {
-                    let mut world = World::new(FakeWindows {
-                        communications: Some(start.into()),
-                        ..FakeWindows::default()
-                    });
-                    let mut items =
-                        vec![("defaultDevice", general), (COMMUNICATIONS, communications)];
-                    if !is_general_first {
-                        items.reverse();
-                    }
-                    if is_together {
-                        let items = items.iter().map(|(id, item)| SetItem {
-                            id: (*id).to_owned(),
-                            value: Value::Choice((*item).to_owned()),
-                            create: false,
-                        });
-                        world.mixer.set(world.now, items.collect());
-                    } else {
-                        for (id, item) in items {
-                            world.choose(id, item);
-                            world.run(500);
-                        }
-                    }
-                    assert_eq!(
-                        world.defaults(),
-                        both(general, communications),
-                        "{start} {is_general_first} {is_together}"
-                    );
+                let mut world = World::new(FakeWindows {
+                    communications: Some(start.into()),
+                    ..FakeWindows::default()
+                });
+                let mut items = [("defaultDevice", general), (COMMUNICATIONS, communications)];
+                if !is_general_first {
+                    items.reverse();
                 }
+                let items = items.iter().map(|(id, item)| SetItem {
+                    id: (*id).to_owned(),
+                    value: Value::Choice((*item).to_owned()),
+                    create: false,
+                });
+                world.mixer.set(world.now, items.collect());
+                assert_eq!(
+                    world.defaults(),
+                    both(general, communications),
+                    "{start} {is_general_first}"
+                );
             }
         }
     }
-}
-
-#[test]
-fn 指定通訊裝置很久之後改預設輸出_相同時仍一起換() {
-    let mut world = World::new(FakeWindows::default());
-    world.choose(COMMUNICATIONS, SPEAKERS);
-    world.run(60_000);
-    world.choose("defaultDevice", HEADPHONES);
-    assert_eq!(world.defaults(), both(HEADPHONES, HEADPHONES));
 }
 
 #[test]

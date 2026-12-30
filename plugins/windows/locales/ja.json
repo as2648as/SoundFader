@@ -34,5 +34,7 @@
   "error.value": "この値には対応していません",
   "error.unknown": "この項目はありません",
   "info.default": "既定の出力",
-  "info.communications": "既定の通信デバイス"
+  "info.communications": "既定の通信デバイス",
+  "settings.followDefault": "通信デバイスを既定の出力に連動",
+  "settings.followDefault.note": "SoundFader で Windows の既定の出力を変更すると、既定の通信デバイスも同じデバイスに変更します。オフにすると、それぞれ個別に変更します。"
 }

@@ -8,7 +8,8 @@ use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
     DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master, Meter,
     MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, SetFailure, SetItem,
-    State, StateItem, Status, Text, UnusableItem, Value, Watch, WhenAbsent, Withdraw,
+    SettingValues, State, StateItem, Status, Text, UnusableItem, Value, Watch, WhenAbsent,
+    Withdraw,
 };
 
 use crate::audio::{
@@ -41,8 +42,6 @@ const STRANDED_CHECK: Duration = Duration::from_secs(5);
 
 const DEFAULT_DEVICE: &str = "defaultDevice";
 const COMMUNICATIONS_DEVICE: &str = "communicationsDevice";
-/// 剛指定過通訊裝置時，接著改預設輸出不會把它一起帶走，連續設定兩者才會都是使用者要的結果。
-const COMMUNICATIONS_PIN: Duration = Duration::from_secs(5);
 const FOLLOW_DEFAULT: &str = "default";
 const SPATIAL_OFF: &str = "off";
 /// 所有裝置共用一份「要顯示哪些格式」
@@ -54,8 +53,8 @@ pub struct Mixer<A> {
     devices: Vec<DeviceState>,
     default_device: Option<String>,
     communications_device: Option<String>,
-    /// 使用者剛指定過通訊裝置，到這個時間前不跟著預設輸出改變
-    communications_pinned: Option<Duration>,
+    /// 在 SoundFader 改預設輸出時，通訊裝置一起改
+    follows_default: bool,
     /// 每個程式被指定到哪裡；沒有的代表這個功能不能用
     assigned: BTreeMap<String, Assigned>,
     moves: BTreeMap<String, Move>,
@@ -177,7 +176,7 @@ impl<A: Audio> Mixer<A> {
             devices: Vec::new(),
             default_device: None,
             communications_device: None,
-            communications_pinned: None,
+            follows_default: page::FOLLOWS_DEFAULT,
             assigned: BTreeMap::new(),
             moves: BTreeMap::new(),
             spatial_changes: BTreeMap::new(),
@@ -203,6 +202,7 @@ impl<A: Audio> Mixer<A> {
             connection: Connection::Connected,
             ..Status::default()
         });
+        mixer.notifier.send(&page::form());
         mixer.publish_info();
         mixer
     }
@@ -229,12 +229,22 @@ impl<A: Audio> Mixer<A> {
         !self.meters.is_empty()
     }
 
+    /// 有一項不能接受時全部不套用。
+    pub fn configure(&mut self, values: &SettingValues) -> Result<()> {
+        self.follows_default = page::follows_default(values)?;
+        Ok(())
+    }
+
     pub fn set(&mut self, now: Duration, items: Vec<SetItem>) -> Vec<SetFailure> {
         self.now = now;
         let mut failed = Vec::new();
         let mut done = Vec::new();
+        // 一起指定時各自照指定的，和先後無關
+        let has_own = items.iter().any(|item| item.id == COMMUNICATIONS_DEVICE);
+        let follows = self.follows_default && !has_own;
         for SetItem { id, value, .. } in items {
             let result = match self.view.items.get(&id).cloned() {
+                Some(Target::DefaultDevice) => self.set_default(value, follows),
                 Some(target) => self.apply(now, &target, value),
                 None => Err(Text::new("error.unknown")),
             };
@@ -296,11 +306,28 @@ impl<A: Audio> Mixer<A> {
         providers.filter(|provider| provider.can_open)
     }
 
-    fn apply(&mut self, now: Duration, target: &Target, value: Value) -> Result<Applied, Text> {
-        let failed = |error: String| {
-            eprintln!("設定 {target:?} 失敗：{error}");
-            Text::new("error.failed")
+    /// 改預設輸出；`follows` 是通訊裝置一起改。
+    fn set_default(&mut self, value: Value, follows: bool) -> Result<Applied, Text> {
+        let Value::Choice(device) = value else {
+            return Err(Text::new("error.value"));
         };
+        self.device(&device).ok_or_else(gone)?;
+        self.audio
+            .set_default_device(&device, Role::General)
+            .map_err(|error| failed(DEFAULT_DEVICE, &error))?;
+        if follows && let Err(error) = self.audio.set_default_device(&device, Role::Communications)
+        {
+            eprintln!("通訊裝置沒有跟著更改：{error}");
+        }
+        self.refresh_defaults();
+        if self.default_device.as_ref() != Some(&device) {
+            return Ok(Applied::Refused(Text::new("error.default")));
+        }
+        Ok(Applied::Done)
+    }
+
+    fn apply(&mut self, now: Duration, target: &Target, value: Value) -> Result<Applied, Text> {
+        let failed = |error: String| failed(target, &error);
         match (target, value) {
             (Target::DeviceVolume(id), Value::Level(Db(volume))) => {
                 let status = self.device(id).ok_or_else(gone)?.status;
@@ -345,31 +372,11 @@ impl<A: Audio> Mixer<A> {
                     Some(Some(reason)) => Applied::Refused(reason),
                 });
             }
-            (Target::DefaultDevice, Value::Choice(device)) => {
-                self.device(&device).ok_or_else(gone)?;
-                // 先讀取，別處可能剛改過。使用者替通訊另外選了裝置時，不去更改它
-                self.refresh_defaults();
-                let is_shared = self.communications_device == self.default_device
-                    && self.communications_pinned.is_none_or(|until| now >= until);
-                self.audio
-                    .set_default_device(&device, Role::General)
-                    .map_err(failed)?;
-                if is_shared
-                    && let Err(error) = self.audio.set_default_device(&device, Role::Communications)
-                {
-                    eprintln!("通訊裝置沒有跟著更改：{error}");
-                }
-                self.refresh_defaults();
-                if self.default_device.as_ref() != Some(&device) {
-                    return Ok(Applied::Refused(Text::new("error.default")));
-                }
-            }
             (Target::CommunicationsDevice, Value::Choice(device)) => {
                 self.device(&device).ok_or_else(gone)?;
                 self.audio
                     .set_default_device(&device, Role::Communications)
                     .map_err(failed)?;
-                self.communications_pinned = Some(now + COMMUNICATIONS_PIN);
                 self.refresh_defaults();
                 if self.communications_device.as_ref() != Some(&device) {
                     return Ok(Applied::Refused(Text::new("error.communications")));
@@ -1665,6 +1672,11 @@ impl Place {
     fn contains(&self, session: &Session) -> bool {
         session.device == self.device && session.program.id == self.program
     }
+}
+
+fn failed(target: impl std::fmt::Debug, error: &str) -> Text {
+    eprintln!("設定 {target:?} 失敗：{error}");
+    Text::new("error.failed")
 }
 
 fn gone() -> Text {

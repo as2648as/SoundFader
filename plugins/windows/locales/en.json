@@ -34,5 +34,7 @@
   "error.value": "This value is not supported",
   "error.unknown": "This item does not exist",
   "info.default": "Default output",
-  "info.communications": "Default communications device"
+  "info.communications": "Default communications device",
+  "settings.followDefault": "Change the communications device with the default output",
+  "settings.followDefault.note": "Changing the Windows default output in SoundFader also changes the default communications device. When turned off, each is changed separately."
 }
