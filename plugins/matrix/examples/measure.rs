@@ -89,7 +89,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
             [1, 2].map(|channel| format!("{input}.IN/{channel}>{output}.OUT/{channel}"))
         })
         .collect();
-    let channels = catalog.groups.iter().flat_map(|group| &group.meters);
+    let totals = catalog.faders.iter().filter(|fader| fader.source.is_none());
+    let channels = totals.flat_map(|fader| &fader.meters);
     let channels = channels.chain(catalog.sources.iter().flat_map(|source| &source.meters));
     let meters: Vec<String> = channels
         .cloned()

@@ -71,7 +71,7 @@ fn listed(app: &App, group: &str) -> Vec<Json> {
 }
 
 fn until_gone(app: &mut App, group: &str) {
-    let id = app.group(group);
+    let id = app.master(group);
     app.until(|state| state["faders"][&id]["enabled"] == false);
 }
 
@@ -183,7 +183,7 @@ fn 停止的輸出_顯示離線且操作不會送出() {
     connect_screen(&mut world.server.matrix());
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
-    let screen = app.group(SCREEN);
+    let (screen, total) = (app.group(SCREEN), app.master(SCREEN));
     let game = app.fader("VAIO2.IN", SCREEN);
 
     stop(&world, SCREEN_SLOT);
@@ -191,8 +191,8 @@ fn 停止的輸出_顯示離線且操作不會送出() {
     assert_eq!(app.state["groups"][&screen]["availability"], "absent");
     app.until(|state| state["faders"][&game]["availability"] == "absent");
     for (method, params) in [
-        ("fader.set", json!({ "id": screen, "db": -6 })),
-        ("fader.mute", json!({ "id": screen, "mute": true })),
+        ("fader.set", json!({ "id": total, "db": -6 })),
+        ("fader.mute", json!({ "id": total, "mute": true })),
         ("fader.set", json!({ "id": game, "db": -6 })),
         ("fader.mute", json!({ "id": game, "mute": true })),
         ("fader.solo", json!({ "id": game, "solo": true })),
@@ -354,7 +354,7 @@ fn 調整過的裝置停止再恢復_音量與靜音不變且不寫入() {
     connect_screen(&mut world.server.matrix());
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
-    let master = app.group(SCREEN);
+    let master = app.master(SCREEN);
     let system = app.fader("VAIO1.IN", SCREEN);
     let game = app.fader("VAIO2.IN", SCREEN);
     app.run("fader.set", json!({ "id": master, "db": -6 }));

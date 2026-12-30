@@ -1,10 +1,10 @@
 //! 由基本值、按鈕效果、總推桿與獨奏算出每個項目的目標值，以及畫面要顯示的狀態。
 
-use sf_protocol::{Availability, Db, Label, Master, Range, Scope, Value};
+use sf_protocol::{Availability, Db, Label, Range, Scope, Value};
 
 use crate::core::{Core, Engaged};
-use crate::layout::{GroupLayout, Id, Layout, Level};
-use crate::level::{add, clamp, from_user, same, same_value};
+use crate::layout::{FaderLayout, Id, Layout, Level};
+use crate::level::{FULL, add, clamp, from_user, same, same_value};
 use crate::operate::Hit;
 use crate::pad::{Action, Change, Mode, Pad, Prop, PropKind, Shift, Subject, Target};
 use crate::plugin::{Item, Kind};
@@ -63,12 +63,13 @@ pub struct Tuning {
 
 /// 推桿或總推桿屬於這一類。
 fn is_kind(layout: &Layout, strip: &str, kind: &Key) -> bool {
-    if let Some(fader) = layout.faders.get(strip) {
-        return kind.is(&fader.plugin, &fader.source);
-    }
-    let (plugin, id) = Target::MASTER;
-    let group = layout.groups.get(strip);
-    kind.is(plugin, id) && group.is_some_and(|group| group.last.master.is_some())
+    layout.faders.get(strip).is_some_and(|fader| {
+        let (master, id) = Target::MASTER;
+        match &fader.source {
+            Some(source) => kind.is(&fader.plugin, source),
+            None => kind.is(master, id),
+        }
+    })
 }
 
 /// 效果有沒有套用到這個東西，不管是否已經脫離。
@@ -100,94 +101,54 @@ pub(crate) fn props_of(layout: &Layout, change: &Change) -> Vec<Prop> {
 }
 
 fn strips_of<'a>(layout: &'a Layout, kind: &'a Key) -> impl Iterator<Item = &'a Id> {
-    let strips = layout.faders.keys().chain(layout.groups.keys());
-    strips.filter(move |id| is_kind(layout, id, kind))
+    layout
+        .faders
+        .keys()
+        .filter(move |id| is_kind(layout, id, kind))
 }
 
 impl Core {
     pub fn plugin_of(&self, strip: &str) -> Option<&str> {
-        self.layout
-            .faders
-            .get(strip)
-            .map(|fader| fader.plugin.as_str())
-            .or_else(|| Some(self.layout.groups.get(strip)?.plugin.as_str()))
+        Some(&self.layout.faders.get(strip)?.plugin)
     }
 
     pub(crate) fn level(&self, strip: &str) -> Option<&Level> {
-        self.layout
-            .faders
-            .get(strip)
-            .map(|fader| &fader.level)
-            .or_else(|| Some(&self.layout.groups.get(strip)?.level))
+        Some(&self.layout.faders.get(strip)?.level)
     }
 
     pub(crate) fn level_mut(&mut self, strip: &str) -> Option<&mut Level> {
         self.layout_changed = true;
-        match self.layout.faders.get_mut(strip) {
-            Some(fader) => Some(&mut fader.level),
-            None => Some(&mut self.layout.groups.get_mut(strip)?.level),
-        }
+        Some(&mut self.layout.faders.get_mut(strip)?.level)
     }
 
     /// 目前能用的音量項目；裝置不在時沒有。
-    pub(crate) fn volumes(&self, strip: &str) -> Vec<&str> {
-        if !self.availability(strip).is_present() {
-            Vec::new()
-        } else if let Some(fader) = self.layout.faders.get(strip) {
-            fader.last.volumes.iter().map(String::as_str).collect()
-        } else if let Some(Some(Master::Plugin { volume, .. })) = self
-            .layout
-            .groups
-            .get(strip)
-            .map(|group| &group.last.master)
-        {
-            vec![volume]
-        } else {
-            Vec::new()
-        }
+    pub(crate) fn volumes(&self, strip: &str) -> &[String] {
+        let fader = self.present(strip);
+        fader.map_or(&[], |fader| &fader.last.volumes)
     }
 
-    pub(crate) fn mutes(&self, strip: &str) -> Vec<&str> {
-        if !self.availability(strip).is_present() {
-            Vec::new()
-        } else if let Some(fader) = self.layout.faders.get(strip) {
-            fader.last.mutes.iter().map(String::as_str).collect()
-        } else if let Some(Some(Master::Plugin {
-            mute: Some(mute), ..
-        })) = self
-            .layout
-            .groups
-            .get(strip)
-            .map(|group| &group.last.master)
-        {
-            vec![mute]
-        } else {
-            Vec::new()
-        }
+    pub(crate) fn mutes(&self, strip: &str) -> &[String] {
+        self.present(strip).map_or(&[], |fader| &fader.last.mutes)
+    }
+
+    fn present(&self, strip: &str) -> Option<&FaderLayout> {
+        let fader = self.layout.faders.get(strip)?;
+        self.availability(strip).is_present().then_some(fader)
     }
 
     /// 每個聲道的電平代號。
     pub fn meters(&self, strip: &str) -> &[String] {
-        if let Some(fader) = self.layout.faders.get(strip) {
-            &fader.last.meters
-        } else {
-            let group = self.layout.groups.get(strip);
-            group.map_or(&[], |group| &group.last.meters)
-        }
+        let fader = self.layout.faders.get(strip);
+        fader.map_or(&[], |fader| &fader.last.meters)
     }
 
     /// 可用範圍；沒有音量時是 `None`。
     pub(crate) fn range(&self, strip: &str) -> Option<Range> {
-        let range = if let Some(fader) = self.layout.faders.get(strip) {
-            (!fader.last.volumes.is_empty()).then_some(fader.last.range)?
+        let range = if self.is_computed(strip, PropKind::Volume) {
+            FULL
         } else {
-            match self.layout.groups.get(strip)?.last.master.as_ref()? {
-                Master::Host => Range {
-                    min: Db::SILENCE,
-                    max: Db(MAX_DB),
-                },
-                Master::Plugin { range, .. } => *range,
-            }
+            let last = &self.layout.faders.get(strip)?.last;
+            (!last.volumes.is_empty()).then_some(last.range)?
         };
         Some(Range {
             max: Db(range.max.0.min(MAX_DB)),
@@ -196,18 +157,26 @@ impl Core {
     }
 
     pub(crate) fn can_mute(&self, strip: &str) -> bool {
-        if let Some(fader) = self.layout.faders.get(strip) {
-            !fader.last.mutes.is_empty()
-        } else {
-            self.host_master(strip) || !self.mutes(strip).is_empty()
-        }
+        let fader = self.layout.faders.get(strip);
+        fader.is_some_and(|fader| fader.is_master() || !fader.last.mutes.is_empty())
     }
 
-    pub(crate) fn host_master(&self, strip: &str) -> bool {
-        self.layout
-            .groups
-            .get(strip)
-            .is_some_and(GroupLayout::host_master)
+    /// 軟體沒有這個總音量或總靜音，由 SoundFader 計算後加到同一個群組的其他推桿。
+    pub(crate) fn is_computed(&self, strip: &str, kind: PropKind) -> bool {
+        let fader = self.layout.faders.get(strip);
+        fader.is_some_and(|fader| {
+            fader.is_master()
+                && match kind {
+                    PropKind::Volume => fader.last.volumes.is_empty(),
+                    PropKind::Mute => fader.last.mutes.is_empty(),
+                    PropKind::Value => false,
+                }
+        })
+    }
+
+    pub(crate) fn is_master(&self, strip: &str) -> bool {
+        let fader = self.layout.faders.get(strip);
+        fader.is_some_and(FaderLayout::is_master)
     }
 
     /// 仍有效的按鈕效果，由先按的到後按的。`temporary` 是 false 時略過「按住」。
@@ -255,7 +224,7 @@ impl Core {
     /// 音量還在等軟體確認時沒有，否則會是上一個音量的文字。
     fn display(&self, strip: &str) -> Option<Label> {
         let plugin = self.plugins.get(self.plugin_of(strip)?)?;
-        let volumes = self.volumes(strip).into_iter();
+        let volumes = self.volumes(strip).iter();
         volumes
             .filter_map(|id| plugin.items.get(id))
             .filter(|item| item.pending.is_none())
@@ -294,20 +263,22 @@ impl Core {
 
     /// 由 SoundFader 計算的總音量；軟體自己有總音量時不必加上去。
     pub(crate) fn host_volume(&self, strip: &str, temporary: bool) -> Db {
-        self.host_group(strip)
-            .and_then(|group| Some(clamp(self.volume(group, temporary)?, self.range(group)?)))
+        self.computed_master(strip, PropKind::Volume)
+            .and_then(|master| Some(clamp(self.volume(master, temporary)?, self.range(master)?)))
             .unwrap_or(Db(0.0))
     }
 
     pub(crate) fn host_mute(&self, strip: &str, temporary: bool) -> bool {
-        self.host_group(strip)
-            .and_then(|group| self.mute(group, temporary))
+        self.computed_master(strip, PropKind::Mute)
+            .and_then(|master| self.mute(master, temporary))
             .unwrap_or(false)
     }
 
-    fn host_group(&self, strip: &str) -> Option<&str> {
-        let group = &self.layout.faders.get(strip)?.group;
-        self.host_master(group).then_some(group)
+    /// 要加到這支推桿的總推桿。
+    fn computed_master(&self, strip: &str, kind: PropKind) -> Option<&Id> {
+        let fader = self.layout.faders.get(strip)?;
+        let master = self.layout.master_of(&fader.group)?;
+        (!fader.is_master() && self.is_computed(master, kind)).then_some(master)
     }
 
     /// 同一群組有其他推桿獨奏，所以這支不出聲。
@@ -315,6 +286,7 @@ impl Core {
         let group = |id: &str| self.layout.faders.get(id).map(|fader| &fader.group);
         !self.solo.is_empty()
             && !self.solo.contains(strip)
+            && !self.is_master(strip)
             && group(strip).is_some_and(|own| self.solo.iter().any(|id| group(id) == Some(own)))
     }
 
@@ -381,20 +353,20 @@ impl Core {
 
     /// 推桿取自己、來源與群組中最差的；沒有列出的就是不在。
     pub fn availability(&self, strip: &str) -> Availability {
-        let group_state = |id: &str| {
-            let group = self.layout.groups.get(id).filter(|group| group.listed);
-            group.map_or(Availability::Absent, |group| group.last.availability)
-        };
-        let Some(fader) = self.layout.faders.get(strip) else {
-            return group_state(strip);
-        };
-        if !fader.listed {
+        let fader = self.layout.faders.get(strip);
+        let Some(fader) = fader.filter(|fader| fader.listed) else {
             return Availability::Absent;
-        }
-        let source = self.layout.sources.get(&fader.source_key());
+        };
+        let source = fader.source_key();
+        let source = source.and_then(|key| self.layout.sources.get(&key));
         let source = source.map_or(Availability::Active, |source| source.last.availability);
         let own = fader.last.availability;
-        own.max(source).max(group_state(&fader.group))
+        own.max(source).max(self.group_availability(&fader.group))
+    }
+
+    pub fn group_availability(&self, id: &str) -> Availability {
+        let group = self.layout.groups.get(id).filter(|group| group.listed);
+        group.map_or(Availability::Absent, |group| group.last.availability)
     }
 
     /// 現在能不能操作：已連線、存在，而且讀到所有項目目前的值。
@@ -405,21 +377,14 @@ impl Core {
         if !self.availability(strip).is_present() {
             return false;
         }
-        // 離線時會清掉清單與讀到的值，所以下面兩種情況都不成立
-        if self.host_master(strip) {
-            return plugin.listed;
-        }
-        let mut items = self
-            .volumes(strip)
-            .into_iter()
-            .chain(self.mutes(strip))
-            .peekable();
-        items.peek().is_some()
-            && items.all(|id| {
-                plugin
-                    .items
-                    .get(id)
-                    .is_some_and(|item| item.actual.is_some())
+        // 離線時會清掉清單與讀到的值，所以下面的條件都不成立
+        let (volumes, mutes) = (self.volumes(strip), self.mutes(strip));
+        let has_items = !volumes.is_empty() || !mutes.is_empty() || self.is_master(strip);
+        plugin.listed
+            && has_items
+            && volumes.iter().chain(mutes).all(|id| {
+                let item = plugin.items.get(id);
+                item.is_some_and(|item| item.actual.is_some())
             })
     }
 
@@ -431,23 +396,22 @@ impl Core {
         }
     }
 
-    pub fn hidden(&self, strip: &str) -> bool {
-        if let Some(fader) = self.layout.faders.get(strip) {
-            fader.shown.map_or(fader.last.hidden, |shown| !shown)
+    /// 推桿或群組是不是隱藏。
+    pub fn hidden(&self, id: &str) -> bool {
+        let (shown, is_hidden) = if let Some(fader) = self.layout.faders.get(id) {
+            (fader.shown, fader.last.hidden)
+        } else if let Some(group) = self.layout.groups.get(id) {
+            (group.shown, group.last.hidden)
         } else {
-            let group = self.layout.groups.get(strip);
-            group.is_some_and(|group| group.shown.map_or(group.last.hidden, |shown| !shown))
-        }
+            return false;
+        };
+        shown.map_or(is_hidden, |shown| !shown)
     }
 
-    /// 插件沒有列出時是 false，主畫面與編輯版面都不顯示。
+    /// 插件有沒有列出這支推桿；沒有時主畫面與編輯版面都不顯示。
     pub fn listed(&self, strip: &str) -> bool {
-        if let Some(fader) = self.layout.faders.get(strip) {
-            fader.listed
-        } else {
-            let group = self.layout.groups.get(strip);
-            group.is_some_and(|group| group.listed)
-        }
+        let fader = self.layout.faders.get(strip);
+        fader.is_some_and(|fader| fader.listed)
     }
 
     pub fn strip(&self, strip: &str) -> StripState {
@@ -468,7 +432,8 @@ impl Core {
             // 由我們計算的總靜音已經反映在每支推桿讀回的靜音
             silent: self.silent(strip)
                 || fader.is_some_and(|fader| {
-                    !self.host_master(&fader.group) && self.silent(&fader.group)
+                    let master = self.layout.master_of(&fader.group);
+                    master.is_some_and(|it| !self.mutes(it).is_empty() && self.silent(it))
                 }),
             ready: self.ready(strip),
             availability: self.availability(strip),
@@ -481,14 +446,14 @@ impl Core {
 
     /// 以讀回的靜音為準；還沒讀到時用計算的結果。
     fn silent(&self, strip: &str) -> bool {
-        if self.host_master(strip) {
+        if self.is_computed(strip, PropKind::Mute) {
             return self.mute(strip, true).unwrap_or(false);
         }
         let Some(plugin) = self.plugin_of(strip).and_then(|id| self.plugins.get(id)) else {
             return false;
         };
-        let is_silent = |id: &&str, expected: Option<Value>, silence: &Value| {
-            let read = plugin.items.get(*id).and_then(|item| {
+        let is_silent = |id: &String, expected: Option<Value>, silence: &Value| {
+            let read = plugin.items.get(id).and_then(|item| {
                 let pending = item.pending.as_ref().map(|pending| &pending.value);
                 pending.or(item.actual.as_ref())
             });
@@ -521,28 +486,15 @@ impl Core {
         let Some(layout) = self.layout.groups.get(group) else {
             return Default::default();
         };
-        let locked_at = |id: &Id| {
-            if id == group {
-                layout.slot
-            } else {
-                self.layout.faders.get(id).and_then(|fader| fader.slot)
-            }
-        };
+        let locked_at = |id: &Id| self.layout.faders.get(id).and_then(|fader| fader.slot);
         let (hidden, shown): (Vec<_>, Vec<_>) = layout
             .order
             .iter()
             .filter(|id| {
-                if *id == group {
-                    layout.last.master.is_some()
-                } else {
-                    self.layout
-                        .faders
-                        .get(*id)
-                        .is_some_and(|fader| fader.group == group)
-                        && self.listed(id)
-                }
+                let fader = self.layout.faders.get(*id);
+                fader.is_some_and(|fader| fader.group == group && fader.listed)
             })
-            .partition(|id| *id != group && self.hidden(id));
+            .partition(|id| self.hidden(id));
         let (mut locked, mut order): (Vec<_>, Vec<_>) =
             shown.into_iter().partition(|id| locked_at(id).is_some());
         locked.sort_by_key(|id| locked_at(id));
@@ -553,17 +505,25 @@ impl Core {
         (order, hidden)
     }
 
-    /// 除了總輸出，還看得到其他推桿的群組才能折疊。`with_hidden` 是編輯版面時，隱藏的也看得到。
+    /// 除了總推桿，還看得到其他推桿的群組才能折疊。`with_hidden` 是編輯版面時，隱藏的也看得到。
     pub fn can_fold(&self, group: &str, with_hidden: bool) -> bool {
         let (shown, hidden) = self.split_order(group);
-        shown.into_iter().any(|id| id != group) || (with_hidden && !hidden.is_empty())
+        let hidden = hidden.into_iter().filter(|_| with_hidden);
+        shown
+            .into_iter()
+            .chain(hidden)
+            .any(|id| !self.is_master(id))
     }
 
-    /// 選項屬於這個插件的哪些推桿或群組。
+    /// 選項屬於這個插件的哪些推桿；屬於群組的在總推桿上。
     pub fn scope_strips(&self, plugin: &str, scope: &Scope) -> Vec<Id> {
         match scope {
             Scope::Plugin => Vec::new(),
-            Scope::Group { id } => self.group_id(plugin, id).into_iter().collect(),
+            Scope::Group { id } => {
+                let group = self.group_id(plugin, id);
+                let master = group.and_then(|group| self.layout.master_of(&group).cloned());
+                master.into_iter().collect()
+            }
             Scope::Fader { id } => self.fader_id(plugin, id).into_iter().collect(),
             Scope::Source { id } => strips_of(&self.layout, &Key::new(plugin, id))
                 .cloned()

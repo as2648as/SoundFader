@@ -330,7 +330,7 @@ fn 訂閱狀態的外部連線調整_先收到變更再收到結果() {
 #[test]
 fn 等不到插件確認就結束程式_重新開啟後總推桿與推桿維持原本的音量() {
     let (mut rig, music, _, _) = panel();
-    let main = rig.group("main");
+    let main = rig.master("main");
     rig.pause(MIXER);
     rig.run("fader.set", json!({ "id": main, "db": -20 }));
     let outputs = rig.api.shutdown(rig.time);

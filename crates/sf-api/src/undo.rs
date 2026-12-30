@@ -257,24 +257,15 @@ impl UndoRecord {
     ) -> Result<Self, ApiError> {
         let layout = Difference::new(before.0.layout(), after.0.layout())?;
         let settings = Difference::new(before.1, after.1)?;
-        let strips = |layout: &Layout| -> Vec<Id> {
-            layout
-                .faders
-                .keys()
-                .chain(layout.groups.keys())
-                .cloned()
-                .collect()
-        };
-        let levels: Vec<LevelChange> = strips(before.0.layout())
-            .into_iter()
+        let strips = before.0.layout().faders.keys().cloned();
+        let levels: Vec<LevelChange> = strips
             .filter_map(|strip| {
                 let change = LevelChange {
                     before: before.0.shown(&strip),
                     after: after.0.shown(&strip),
                     strip,
                 };
-                let exists = after.0.layout().faders.contains_key(&change.strip)
-                    || after.0.layout().groups.contains_key(&change.strip);
+                let exists = after.0.layout().faders.contains_key(&change.strip);
                 (exists && change.before != change.after).then_some(change)
             })
             .collect();

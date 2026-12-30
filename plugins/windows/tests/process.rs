@@ -75,10 +75,10 @@ async fn 讀音量表比間隔慢_設定與監看仍很快回覆_恢復後音量
         }
     });
     plugin.request(&Configure::default()).await.unwrap();
-    let speakers = plugin.list(Vec::new()).await.unwrap().groups.swap_remove(0);
-    let Some(sf_protocol::Master::Plugin { volume, .. }) = speakers.master else {
-        panic!("裝置要有總音量");
-    };
+    let mut faders = plugin.list(Vec::new()).await.unwrap().faders.into_iter();
+    let speakers = faders.find(|fader| fader.source.is_none());
+    let speakers = speakers.expect("裝置要有總音量");
+    let volume = speakers.volumes[0].clone();
     let watch = Watch {
         items: vec![volume.clone()],
         meters: speakers.meters,

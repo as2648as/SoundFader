@@ -391,11 +391,7 @@ fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
                 };
             }
             let layout = core.layout();
-            let plugin = layout
-                .faders
-                .get(id)
-                .map(|fader| fader.plugin.as_str())
-                .or_else(|| Some(layout.groups.get(id)?.plugin.as_str()));
+            let plugin = layout.faders.get(id).map(|fader| fader.plugin.as_str());
             MessageItem {
                 title: strip_name(core, id),
                 body: vec![explain(plugin, reason, "reason.notApplied")],

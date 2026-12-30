@@ -420,7 +420,7 @@ mod tests {
     use std::os::windows::fs::OpenOptionsExt;
 
     use sf_core::Id;
-    use sf_protocol::{Db, Group, Label, Master};
+    use sf_protocol::{Db, Fader, Group, Label};
 
     use super::*;
 
@@ -459,16 +459,21 @@ mod tests {
             ..Layout::default()
         };
         let group = serde_json::from_value(serde_json::json!({
-            "plugin": "test.a", "name": null, "shown": null, "order": ["g1"], "listed": true,
-            "look": {}, "slot": null, "level": { "db": db },
-            "last": Group { name: Label::from("喇叭"), master: Some(Master::Host), ..Group::default() },
+            "plugin": "test.a", "name": null, "shown": null, "order": ["f1"], "listed": true,
+            "last": Group { name: Label::from("喇叭"), ..Group::default() },
         }));
         layout.groups.insert(Id::from("g1"), group.unwrap());
+        let master = serde_json::from_value(serde_json::json!({
+            "plugin": "test.a", "group": "g1", "source": null, "look": {}, "shown": null,
+            "slot": null, "guarded": false, "level": { "db": db }, "last": Fader::default(),
+            "listed": true,
+        }));
+        layout.faders.insert(Id::from("f1"), master.unwrap());
         layout
     }
 
     fn master(loaded: &Loaded) -> Option<Db> {
-        loaded.files.layout.groups.get("g1")?.level.db
+        loaded.files.layout.faders.get("f1")?.level.db
     }
 
     #[test]

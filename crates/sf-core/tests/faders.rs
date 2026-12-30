@@ -4,7 +4,7 @@
 mod support;
 
 use sf_core::{Error, Event, FaderPatch, Key};
-use sf_protocol::{Availability, AvailabilityItem, Db, Fader, Master, State, Text, Value};
+use sf_protocol::{Availability, AvailabilityItem, Db, Fader, State, Text, Value};
 use support::*;
 
 #[test]
@@ -12,7 +12,7 @@ fn 推桿加總推桿超過上限_停在12dB且總推桿拉下後恢復() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
 
     desk.volume(&mic, 6.0);
     desk.volume(&master, 10.0);
@@ -81,7 +81,7 @@ fn 在軟體裡改音量_算到來源推桿且總推桿不動() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     desk.volume(&master, -10.0);
     desk.forget_sent();
 
@@ -174,7 +174,7 @@ fn 重新開啟_採用軟體目前的值且不送出設定() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     desk.volume(&master, -10.0);
     desk.mute(&master, true);
 
@@ -201,7 +201,7 @@ fn 被上限截掉的音量重新開啟_仍記得推桿位置() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     desk.volume(&mic, 6.0);
     desk.volume(&master, 10.0);
 
@@ -267,7 +267,7 @@ fn 獨奏_同組其他推桿靜音且解除後恢復原本的靜音() {
 fn without_mutes() -> Desk {
     let mut desk = Desk::new();
     let software = desk.software.get_mut(APPS).unwrap();
-    software.catalog.groups[1].master = Some(Master::Host);
+    software.catalog.faders.push(master("headset"));
     for id in ["radio", "tv"] {
         software.catalog.faders.push(Fader {
             mutes: Vec::new(),
@@ -282,7 +282,7 @@ fn without_mutes() -> Desk {
 #[test]
 fn 推桿沒有靜音功能_總靜音時沒有聲音且解除後恢復() {
     let mut desk = without_mutes();
-    let master = desk.group(APPS, "headset");
+    let master = desk.master(APPS, "headset");
     let radio = desk.listed("radio");
     desk.mute(&master, true);
     assert_eq!(*desk.value(APPS, "radio.volume"), Value::Level(Db::SILENCE));
@@ -323,7 +323,7 @@ fn 推桿沒有靜音功能_獨奏時其他的沒有聲音且異常結束後恢�
 #[test]
 fn 推桿沒有靜音功能_總靜音沒有送到時退回() {
     let mut desk = without_mutes();
-    let master = desk.group(APPS, "headset");
+    let master = desk.master(APPS, "headset");
     let software = desk.software.get_mut(APPS).unwrap();
     software
         .refused
@@ -446,7 +446,7 @@ fn 總靜音_整組靜音且解除後恢復各自的靜音() {
     desk.connect(MIXER);
     desk.add("mic", "main");
     desk.add("web", "main");
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
 
     desk.mute(&master, true);
     assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(true));
@@ -459,7 +459,7 @@ fn 總靜音_整組靜音且解除後恢復各自的靜音() {
 fn 軟體有自己的總音量_只改總音量不動各推桿() {
     let mut desk = Desk::new();
     desk.connect(APPS);
-    let master = desk.group(APPS, "speakers");
+    let master = desk.master(APPS, "speakers");
     assert_eq!(desk.shown(&master), Some(-10.0));
 
     desk.volume(&master, -20.0);
@@ -480,8 +480,9 @@ fn 推桿上限是0dB_超過時套用上限() {
 fn 群組沒有總音量_沒有總推桿() {
     let mut desk = Desk::new();
     desk.connect(APPS);
+    desk.play_on("game", "headset");
     let group = desk.group(APPS, "headset");
-    assert!(!desk.core.strip_order(&group).contains(&group));
+    assert_eq!(desk.core.strip_order(&group), [desk.listed("game@headset")]);
     assert_eq!(
         desk.core.set_volume(ME, &group, Db(0.0)),
         Err(Error::NotFound(group))
@@ -812,7 +813,7 @@ fn 調整總推桿時各推桿都失敗_只說明總推桿() {
     desk.connect(MIXER);
     desk.add("mic", "main");
     desk.add("music", "main");
-    let main = desk.group(MIXER, "main");
+    let main = desk.master(MIXER, "main");
     refuse(
         &mut desk,
         &[
@@ -902,7 +903,7 @@ fn 調整還沒確認就斷線_馬上顯示最後讀到的值_恢復後也不補
     let mut desk = Desk::new();
     desk.connect(APPS);
     let browser = desk.listed("browser");
-    let speakers = desk.group(APPS, "speakers");
+    let speakers = desk.master(APPS, "speakers");
     let effect = Key::new(APPS, "effect");
     desk.volume(&browser, -5.0);
     desk.pause(APPS);
@@ -935,7 +936,7 @@ fn 總推桿的調整沒有任何推桿接受_總推桿與推桿都維持原本�
         desk.connect(MIXER);
         let mic = desk.add("mic", "main");
         let music = desk.add("music", "main");
-        let main = desk.group(MIXER, "main");
+        let main = desk.master(MIXER, "main");
         if is_lost {
             desk.pause(MIXER);
         } else {
@@ -964,7 +965,7 @@ fn 總推桿的調整只有部分推桿接受_沒接受的推桿顯示實際的�
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let music = desk.add("music", "main");
-    let main = desk.group(MIXER, "main");
+    let main = desk.master(MIXER, "main");
     refuse(&mut desk, &["music>main.left", "music>main.right"]);
     desk.volume(&main, -10.0);
     assert_eq!(desk.shown(&main), Some(-10.0));

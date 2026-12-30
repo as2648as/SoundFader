@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use sf_protocol::{
     Availability, Catalog, Choice, ChoiceItem, Command, Db, Fader, Field, FieldChoice, FieldGroup,
-    FieldKind, Form, Group, Info, InfoRow, InfoSection, KnownRoute, Label, Master, Range, Scope,
-    SetItem, SettingValue, SettingValues, Source, Summary, Switch, Text, Value,
+    FieldKind, Form, Group, Info, InfoRow, InfoSection, KnownRoute, Label, Range, Scope, SetItem,
+    SettingValue, SettingValues, Source, Summary, Switch, Text, Value,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
@@ -330,22 +330,15 @@ impl Software {
                 Group {
                     id: "speakers".into(),
                     name: Text::new("group.speakers").into(),
-                    master: Some(Master::Plugin {
-                        volume: "speakers.volume".into(),
-                        mute: Some("speakers.mute".into()),
-                        range: Range::default(),
-                    }),
-                    meters: vec!["speakers.meter.left".into(), "speakers.meter.right".into()],
                     ..Group::default()
                 },
                 Group {
                     id: "stream".into(),
                     name: Text::new("group.stream").into(),
-                    master: Some(Master::Host),
                     routable: true,
                     ..Group::default()
                 },
-                // 沒有總音量也沒有音量表的群組
+                // 沒有總輸出的群組
                 Group {
                     id: "inputs".into(),
                     name: Text::new("group.inputs").into(),
@@ -353,10 +346,25 @@ impl Software {
                 },
             ],
             faders: vec![
+                // 沒有來源的是總輸出；軟體本身就有總音量與總靜音
+                Fader {
+                    id: "speakers.total".into(),
+                    group: "speakers".into(),
+                    volumes: vec!["speakers.volume".into()],
+                    mutes: vec!["speakers.mute".into()],
+                    meters: vec!["speakers.meter.left".into(), "speakers.meter.right".into()],
+                    ..Fader::default()
+                },
+                // 軟體沒有總音量時不寫項目，由 SoundFader 計算後加到每支推桿
+                Fader {
+                    id: "stream.total".into(),
+                    group: "stream".into(),
+                    ..Fader::default()
+                },
                 Fader {
                     id: format!("music@{music_group}"),
                     group: music_group,
-                    source: "music".into(),
+                    source: Some("music".into()),
                     range: boosted,
                     volumes: MUSIC_VOLUMES.map(String::from).to_vec(),
                     mutes: vec!["music.mute.left".into(), "music.mute.right".into()],
@@ -373,7 +381,7 @@ impl Software {
                 Fader {
                     id: "microphone@inputs".into(),
                     group: "inputs".into(),
-                    source: "microphone".into(),
+                    source: Some("microphone".into()),
                     range: boosted,
                     volumes: vec!["microphone.volume".into()],
                     mutes: vec!["microphone.mute".into()],
@@ -483,7 +491,7 @@ impl Software {
         (is_linked || is_known).then(|| Fader {
             id: "guitar@stream".into(),
             group: "stream".into(),
-            source: "guitar".into(),
+            source: Some("guitar".into()),
             range: Range {
                 max: self.max_volume(),
                 ..Range::default()
@@ -514,7 +522,7 @@ fn program(items: &str, source: &str, group: &str) -> Fader {
     Fader {
         id: format!("{source}@{group}"),
         group: group.into(),
-        source: source.into(),
+        source: Some(source.into()),
         volumes: vec![format!("{items}.volume")],
         mutes: vec![format!("{items}.mute")],
         ..Fader::default()

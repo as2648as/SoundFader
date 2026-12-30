@@ -2,6 +2,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import type { Group } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
+  import { masterOf } from '../../state/master.ts'
   import SwitchRow from '../base/SwitchRow.svelte'
   import TextInput from '../base/TextInput.svelte'
   import LockField from './LockField.svelte'
@@ -13,7 +14,7 @@
   let { editor, group }: { editor: Editor; group: Group } = $props()
 
   /** 不是每個群組都有總推桿。 */
-  const master = $derived(editor.host.data().faders[group.id])
+  const master = $derived(masterOf(editor.host.data().faders, group))
   const original = $derived(editor.host.say(group.defaultName))
 
   function rename(text: string) {

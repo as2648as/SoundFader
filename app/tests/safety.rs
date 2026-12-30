@@ -39,7 +39,7 @@ fn 調整後關閉再開啟_閒置與關閉_不寫入任何設定() {
     let world = World::new("second");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let master = app.group(DAC);
+    let master = app.master(DAC);
     let system = app.fader("VAIO1.IN", DAC);
     let browser = app.fader("browser", "Speakers");
     app.run("fader.set", json!({ "id": master, "db": -6 }));

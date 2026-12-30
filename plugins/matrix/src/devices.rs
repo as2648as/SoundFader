@@ -3,8 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Availability, Catalog, Command, Db, Fader, Group, KnownRoute, Label, Master, Range, Source,
-    Text,
+    Availability, Catalog, Command, Db, Fader, Group, KnownRoute, Label, Range, Source, Text,
 };
 
 use crate::split::{Route, Sound, Sounds};
@@ -188,6 +187,13 @@ impl Devices {
             let points = source.connect(output);
             Some(fader(route, &points, availability, features))
         });
+        // Matrix 沒有總音量與總靜音，由 SoundFader 計算
+        let totals = sounds.outputs.iter().map(|sound| Fader {
+            id: format!("{}:total", sound.id()),
+            group: sound.id(),
+            meters: wired_meters(&sounds.routes, &sound.id(), features),
+            ..Fader::default()
+        });
         Catalog {
             groups: sounds
                 .outputs
@@ -195,8 +201,6 @@ impl Devices {
                 .map(|sound| Group {
                     id: sound.id(),
                     name: self.sound_name(sound),
-                    master: Some(Master::Host),
-                    meters: wired_meters(&sounds.routes, &sound.id(), features),
                     routable: true,
                     availability: availability(sound),
                     ..Group::default()
@@ -219,7 +223,7 @@ impl Devices {
                     ..Source::default()
                 })
                 .collect(),
-            faders: linked.chain(missing).collect(),
+            faders: linked.chain(missing).chain(totals).collect(),
             commands,
             ..Catalog::default()
         }
@@ -271,7 +275,7 @@ fn fader(
     Fader {
         id: format!("{}>{}", route.source, route.group),
         group: route.group.clone(),
-        source: route.source.clone(),
+        source: Some(route.source.clone()),
         range: features.range(),
         volumes: ids("g"),
         mutes: ids("m"),

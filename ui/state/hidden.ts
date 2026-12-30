@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.svelte.ts'
+import { groupsOf } from './master.ts'
 import type { Panel } from './panel.svelte.ts'
 import type { Icon } from './view.ts'
 
@@ -27,13 +28,13 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
     }))
 
   const hiddenFaders = Object.values(faders)
-    .filter((fader) => fader.plugin === plugin && fader.hidden && !fader.master)
+    .filter((fader) => fader.plugin === plugin && fader.hidden)
     .map((fader) => {
       const group = groups[fader.group]
       return {
         key: `fader ${fader.id}`,
         icon: panel.iconOf(fader.icon),
-        name: fader.name ?? fader.defaultNames.map(panel.say).join(),
+        name: panel.nameOfFader(fader),
         note: [group && panel.nameOfGroup(group), fader.availability === 'absent' && t('notInUse')].filter(Boolean).join(' · '),
         show: () => panel.run('fader.update', { id: fader.id, hidden: false }),
       }
@@ -61,8 +62,8 @@ export function hiddenItems(panel: Panel, plugin: string): HiddenItem[] {
   const hiddenChoices = own
     .filter((option) => !option.displaySet)
     .flatMap((option) => {
-      const owner = option.targets.map((id) => groups[id] ?? faders[id]).find((item) => item !== undefined)
-      const places = option.targets.map((id) => groups[id]).filter((group) => group !== undefined)
+      const places = groupsOf(panel.snapshot, option)
+      const owner = places[0] ?? option.targets.map((id) => faders[id]).find((item) => item !== undefined)
       return option.items
         .filter((item) => item.hidden)
         .map((item) => ({

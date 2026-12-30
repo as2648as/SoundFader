@@ -64,9 +64,9 @@ fn scene(random: &mut Random) -> Scene {
     faders.extend(["browser", "game@speakers"].map(|id| desk.listed(id)));
     let mut strips = faders.clone();
     strips.extend([
-        desk.group(MIXER, "main"),
-        desk.group(MIXER, "phones"),
-        desk.group(APPS, "speakers"),
+        desk.master(MIXER, "main"),
+        desk.master(MIXER, "phones"),
+        desk.master(APPS, "speakers"),
     ]);
     let pads = [
         Mode::Toggle,
@@ -371,7 +371,7 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
         for _ in 0..60 {
             let desk = &mut scene.desk;
             let strip = random.pick(&scene.strips).clone();
-            match random.below(15) {
+            match random.below(17) {
                 0..=2 => press(desk, random.pick(&scene.pads)),
                 3 => desk.release(random.pick(&scene.pads)),
                 4 => {
@@ -403,6 +403,14 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
                 11 => move_game(desk, &mut random),
                 12 => connect_route(&mut scene),
                 13 => connect_jack(desk),
+                14 => {
+                    let ids = ["mic>main.mute", "music>main.mute", "web>main.mute"];
+                    desk.change_all(MIXER, &ids, on(random.chance()));
+                }
+                15 => {
+                    let ids = ["music>main.left", "music>main.right"];
+                    desk.change_all(MIXER, &ids, db(random.level().min(12.0)));
+                }
                 _ => desk.wait(random.below(1_000) as u64),
             }
             scene.desk.run();
@@ -419,6 +427,19 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
             let muted = layout.last.mutes.iter().all(|id| values[id] == on(true));
             let master = layout.plugin == APPS && *desk.value(APPS, "speakers.mute") == on(true);
             assert_eq!(state.silent, muted || master, "種子 {seed}：{fader}");
+            if layout.plugin == MIXER {
+                // 總靜音或總推桿在最底時，不能還有聲音
+                let total = desk
+                    .core
+                    .strip(&desk.core.layout().master_of(&layout.group).unwrap().clone());
+                let silence = |id: &String| values[id] == db(f64::NEG_INFINITY);
+                assert!(total.mute == Some(false) || muted, "種子 {seed}：{fader}");
+                let lowest = total.db == Some(Db::SILENCE);
+                assert!(
+                    !lowest || layout.last.volumes.iter().all(silence),
+                    "種子 {seed}：{fader}"
+                );
+            }
         }
         assert_eq!(desk.core.next_deadline(), None, "種子 {seed}");
     }

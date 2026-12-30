@@ -356,7 +356,11 @@ impl Core {
                     .target
                     .as_ref()
                     .is_some_and(|target| same_value(target, &value));
-                if unchanged && !touched.iter().any(|prop| item.belongs(prop, name, id)) {
+                if unchanged
+                    && !touched
+                        .iter()
+                        .any(|prop| self.affects(prop, name, id, item))
+                {
                     continue;
                 }
                 let same =

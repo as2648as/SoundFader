@@ -118,6 +118,8 @@ test('輸入名稱與選顏色_各自合併成一步，輸入框內的 Ctrl+Z �
 })
 
 test('刪除推桿、調過別支的音量再復原_音量不變，側欄關閉且焦點還在畫面上', async ({ panel, page }) => {
+  // 只有軟體裡已經中斷的才能刪除
+  await page.evaluate(() => window.fakeCore.unlink('f2'))
   await panel.startEditing()
   await panel.editChannel('f2')
   await panel.inspector().getByRole('button', { name: '刪除' }).click()
@@ -136,6 +138,8 @@ test('刪除推桿、調過別支的音量再復原_音量不變，側欄關閉�
 })
 
 test('按側欄的復原後_同一筆不能再用 Ctrl+Z 復原', async ({ panel, page }) => {
+  // 只有軟體裡已經中斷的才能刪除
+  await page.evaluate(() => window.fakeCore.unlink('f2'))
   await panel.startEditing()
   await panel.editChannel('f2')
   await panel.inspector().getByRole('button', { name: '刪除' }).click()
@@ -197,6 +201,8 @@ test('開著對話框時_Ctrl+Z 沒有作用', async ({ panel, page }) => {
 })
 
 test('按完成離開編輯後_Ctrl+Z 沒有作用；再進編輯可以逐步退回，期間調過的音量與靜音不變', async ({ panel, page }) => {
+  // 只有軟體裡已經中斷的才能刪除
+  await page.evaluate(() => window.fakeCore.unlink('f2'))
   await panel.startEditing()
   await panel.editChannel('f1')
   await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()

@@ -6,6 +6,7 @@ use sf_protocol::{Choice, Db, Scope, Value};
 
 use crate::compute::{affects, aims, props_of};
 use crate::core::{Arm, Core, Effect, Engaged, Event, Kept, is_live};
+use crate::layout::FaderLayout;
 use crate::level::{FULL, add, from_user};
 use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, Subject, Target, check_step};
 use crate::plugin::Cause;
@@ -85,7 +86,7 @@ impl Core {
 
     pub fn set_solo(&mut self, id: &str, on: bool) -> Result<(), Error> {
         self.find_strip(id)?;
-        if !self.layout.faders.contains_key(id) {
+        if self.is_master(id) {
             return Err(Error::Unsupported("總推桿沒有獨奏"));
         }
         if !on {
@@ -332,13 +333,7 @@ impl Core {
     }
 
     fn find_strip(&self, id: &str) -> Result<(), Error> {
-        let known = self.layout.faders.contains_key(id)
-            || self
-                .layout
-                .groups
-                .get(id)
-                .is_some_and(|group| group.last.master.is_some());
-        if known {
+        if self.layout.faders.contains_key(id) {
             Ok(())
         } else {
             Err(Error::NotFound(id.to_owned()))
@@ -586,10 +581,13 @@ impl Core {
     /// 這個選項會不會移動對象。
     fn reaches(&self, key: &Key, option: &Choice, target: &Subject) -> bool {
         let source = match target {
-            Subject::Fader(id) => match self.layout.faders.get(id) {
-                Some(fader) => fader.source_key(),
-                None => return false,
-            },
+            Subject::Fader(id) => {
+                let fader = self.layout.faders.get(id);
+                let Some(source) = fader.and_then(FaderLayout::source_key) else {
+                    return false;
+                };
+                source
+            }
             Subject::Kind(kind) => kind.clone(),
             Subject::Value(_) => return false,
         };

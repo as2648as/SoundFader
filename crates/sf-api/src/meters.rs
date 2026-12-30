@@ -127,13 +127,8 @@ impl Meters {
             };
             let layout = core.layout();
             for id in &subscription.faders {
-                let plugin = layout
-                    .faders
-                    .get(id)
-                    .map(|fader| &fader.plugin)
-                    .or_else(|| layout.groups.get(id).map(|group| &group.plugin));
-                if let Some(plugin) = plugin {
-                    add(id, plugin, core.meters(id));
+                if let Some(fader) = layout.faders.get(id) {
+                    add(id, &fader.plugin, core.meters(id));
                 }
             }
             for key in &subscription.sources {

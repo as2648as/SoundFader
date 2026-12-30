@@ -200,8 +200,10 @@ pub(crate) enum NewsFrom {
     Recovered,
     /// 插件照抄的靜音，改成對象自己的
     Copied,
-    /// 在軟體裡另外改的，或沒有照設定改變
+    /// 在軟體裡另外改的
     Outside,
+    /// 沒有照我們的設定改變
+    Answered,
 }
 
 #[derive(Clone, Debug)]

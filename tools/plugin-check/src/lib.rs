@@ -312,7 +312,8 @@ async fn check_route(session: &Session, catalog: &Catalog) -> Result<Option<Cata
         let answer = session.plugin.request(&request).await;
         let catalog = answer.map_err(|error| format!("list：{error}"))?;
         let mut faders = catalog.faders.iter();
-        let fader = faders.find(|fader| fader.group == group.id && fader.source == source.id);
+        let fader = faders
+            .find(|fader| fader.group == group.id && fader.source.as_ref() == Some(&source.id));
         let id = fader.map(|fader| fader.id.clone()).ok_or_else(|| {
             format!(
                 "known 問了「{}」接到「{}」，但清單沒有這支推桿",

@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Availability, Catalog, FieldKind, Form, Info, Label, Master, Notice, NoticeAction, Range,
-    Scope, Text, Value, parse_split,
+    Availability, Catalog, FieldKind, Form, Info, Label, Notice, NoticeAction, Range, Scope, Text,
+    Value, parse_split,
 };
 
 /// 可以設定的項目，以及它能接受的值。
@@ -30,17 +30,6 @@ impl Kind {
 /// 所有可以設定的項目；同一個代號出現多次時一併列出，由呼叫端判斷。
 pub fn settable(catalog: &Catalog) -> Vec<(&str, Kind)> {
     let mut items = Vec::new();
-    for group in &catalog.groups {
-        if let Some(Master::Plugin {
-            volume,
-            mute,
-            range,
-        }) = &group.master
-        {
-            items.push((volume.as_str(), Kind::Volume(*range)));
-            items.extend(mute.iter().map(|id| (id.as_str(), Kind::Mute)));
-        }
-    }
     for fader in &catalog.faders {
         items.extend(
             fader
@@ -73,9 +62,6 @@ pub fn absent(catalog: &Catalog) -> BTreeSet<&str> {
         .filter(|it| !it.availability.is_present())
     {
         gone.insert(&group.id);
-        if let Some(Master::Plugin { volume, mute, .. }) = &group.master {
-            items.extend([volume].into_iter().chain(mute).map(String::as_str));
-        }
     }
     let sources = catalog.sources.iter();
     let sources = sources.filter(|source| !source.availability.is_present());
@@ -83,7 +69,7 @@ pub fn absent(catalog: &Catalog) -> BTreeSet<&str> {
     for fader in &catalog.faders {
         let is_gone = !fader.availability.is_present()
             || gone.contains(&fader.group)
-            || sources.contains(&fader.source);
+            || fader.source.as_ref().is_some_and(|it| sources.contains(it));
         if is_gone {
             items.extend(fader.volumes.iter().chain(&fader.mutes).map(String::as_str));
         }
@@ -93,14 +79,9 @@ pub fn absent(catalog: &Catalog) -> BTreeSet<&str> {
 
 /// 所有電平；同一個電平可以給多個地方使用。
 pub fn meters(catalog: &Catalog) -> BTreeSet<&str> {
-    let groups = catalog.groups.iter().flat_map(|group| &group.meters);
     let faders = catalog.faders.iter().flat_map(|fader| &fader.meters);
     let sources = catalog.sources.iter().flat_map(|source| &source.meters);
-    groups
-        .chain(faders)
-        .chain(sources)
-        .map(String::as_str)
-        .collect()
+    faders.chain(sources).map(String::as_str).collect()
 }
 
 /// 接通後才會有的項目，設定它們要加上 `create`。
@@ -138,13 +119,20 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
     let groups: BTreeSet<&str> = ids(&catalog.groups, |group| &group.id)
         .into_iter()
         .collect();
+    let mut totals = BTreeSet::new();
     for fader in &catalog.faders {
         let id = &fader.id;
         if !groups.contains(fader.group.as_str()) {
             problems.push(format!("推桿「{id}」指向不存在的群組「{}」", fader.group));
         }
-        if !catalog.sources.iter().any(|it| it.id == fader.source) {
-            problems.push(format!("推桿「{id}」的來源「{}」不在清單裡", fader.source));
+        let Some(source) = &fader.source else {
+            if !totals.insert(&fader.group) {
+                problems.push(format!("群組「{}」有多支總輸出", fader.group));
+            }
+            continue;
+        };
+        if !catalog.sources.iter().any(|it| it.id == *source) {
+            problems.push(format!("推桿「{id}」的來源「{source}」不在清單裡"));
         }
         if fader.volumes.is_empty() && fader.mutes.is_empty() {
             problems.push(format!("推桿「{id}」沒有音量也沒有靜音"));

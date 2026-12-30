@@ -29,7 +29,7 @@ export class FaderDrag {
       const { faders } = editor.host.data()
       const next = [...document.querySelectorAll<HTMLElement>('[data-channel]')].find((channel) => {
         const other = faders[channel.dataset.channel!]
-        if (other?.group !== group || other.id === id || other.slot !== null || (other.hidden && !other.master)) return false
+        if (other?.group !== group || other.id === id || other.slot !== null || other.hidden) return false
         const box = channel.getBoundingClientRect()
         return byRows ? clientY < box.top + box.height / 2 : clientX < box.left + box.width / 2
       })

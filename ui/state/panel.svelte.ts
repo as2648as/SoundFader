@@ -1,3 +1,4 @@
+import { groupOf, masterOf } from './master.ts'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
@@ -440,7 +441,7 @@ export class Panel {
         : group.faders
     return ids
       .map((id) => this.#data.faders[id])
-      .filter((fader) => fader && (fader.master || this.#isShown(fader)))
+      .filter((fader) => fader && this.#isShown(fader))
   }
 
   groups: GroupView[] = $derived.by(() => {
@@ -481,7 +482,7 @@ export class Panel {
       id: group.id,
       name: this.#groupName(group),
       icon: this.#icons.view(icon),
-      titleStyle: this.#titleStyle(faders[group.id] ?? { title: null, icon }),
+      titleStyle: this.#titleStyle(masterOf(faders, group) ?? { title: null, icon }),
       source: { id: group.plugin, name: this.#texts.say(plugins[group.plugin].name) },
       online: group.online,
       absent: group.availability === 'absent',
@@ -574,8 +575,7 @@ export class Panel {
       idle: fader.availability === 'idle',
       pending: this.#optionsOf(fader.id).some((option) => option.pending),
       missing: fader.availability === 'absent' ? 'removed' : fader.availability === 'unlinked' ? 'unlinked' : null,
-      // 隱藏群組時整組一起變淡，總推桿不算隱藏
-      hidden: fader.hidden && !fader.master,
+      hidden: fader.hidden,
       locked: fader.slot !== null,
       aiMark: this.#aiMarks('fader', fader.id),
     }
@@ -920,7 +920,8 @@ export class Panel {
   // ---- 右鍵選單 ----
 
   #optionsOf(id: string): Option[] {
-    return Object.values(this.#data.options).filter((option) => option.targets.includes(id))
+    const own = masterOf(this.#data.faders, this.#data.groups[id] ?? { faders: [] })?.id ?? id
+    return Object.values(this.#data.options).filter((option) => option.targets.includes(own))
   }
 
   /** 代表這個群組的項目，例如預設輸出。移動某支推桿的選項是那支推桿的，項目代表它能換到哪裡，不標示在群組。 */
@@ -959,7 +960,7 @@ export class Panel {
   /** 推桿或輸出的選單。有寫 `only` 時只有這個選項的清單；選項不見時是 null。 */
   menuFor(id: string, only?: string): MenuView | null {
     const fader = this.#data.faders[id]
-    const group = this.#data.groups[id]
+    const group = groupOf(this.#data, id)
     if (!fader && !group) return null
     const isGroup = group !== undefined
     const title = isGroup ? this.#groupName(group) : this.#channelView(fader).title
@@ -1002,7 +1003,7 @@ export class Panel {
       if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup && this.#folds) {
-      const others = this.#visibleGroups.filter((other) => other.id !== id && this.#canFold(other))
+      const others = this.#visibleGroups.filter((other) => other.id !== group.id && this.#canFold(other))
       const items: MenuItem[] = []
       if (this.#canFold(group)) items.push(item('action', MENU.fold, t(this.#isFolded(group) ? 'unfoldGroup' : 'foldGroup'), false, true))
       if (others.length > 0) {
@@ -1017,7 +1018,7 @@ export class Panel {
         const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
         sections.push({ heading: null, items: own })
       }
-      const concealed = 'arrange' in this.layout ? this.#concealedItems(id) : []
+      const concealed = 'arrange' in this.layout ? this.#concealedItems(group.id) : []
       if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
     const { hidden } = isGroup ? group : fader
@@ -1130,6 +1131,8 @@ export class Panel {
   async chooseMenuItem(id: string, itemId: string): Promise<Pressed['status']> {
     const fader = this.#data.faders[id]
     const [kind, option, item] = itemId.split('\n')
+    const group = groupOf(this.#data, id)
+    const owner = group?.id ?? id
     if (kind === MENU.option) return this.#confirmable('option.set', { id: option, item })
     if (kind === MENU.command) return this.#confirmable('command.run', { id: option })
     if (kind === MENU.listed) {
@@ -1138,16 +1141,16 @@ export class Panel {
     }
     else if (kind === MENU.mute) this.setMute(id, !fader.mute)
     else if (kind === MENU.solo) this.setSolo(id, !fader.solo)
-    else if (kind === MENU.act) this.actOnLayout?.({ kind: 'action', key: option, id })
-    else if (kind === MENU.fold) this.toggleFolded(id)
+    else if (kind === MENU.act) this.actOnLayout?.({ kind: 'action', key: option, id: owner })
+    else if (kind === MENU.fold) this.toggleFolded(owner)
     else if (kind === MENU.foldOthers || kind === MENU.unfoldAll) {
       const shown = this.#visibleGroups.map((group) => group.id)
-      this.setFolded(kind === MENU.unfoldAll ? shown : [id], false)
-      if (kind === MENU.foldOthers) this.setFolded(shown.filter((other) => other !== id), true)
+      this.setFolded(kind === MENU.unfoldAll ? shown : [owner], false)
+      if (kind === MENU.foldOthers) this.setFolded(shown.filter((other) => other !== owner), true)
     }
     else if (kind === MENU.hide) {
-      const { hidden } = this.#data.groups[id] ?? fader
-      void this.editor.setHidden(id, !hidden)
+      const { hidden } = group ?? fader
+      void this.editor.setHidden(owner, !hidden)
     }
     return 'done'
   }
@@ -1163,6 +1166,8 @@ export class Panel {
   iconOf = (icon: ApiIcon | null): Icon => this.#icons.view(icon)
 
   nameOfGroup = (group: Group): string => this.#groupName(group)
+
+  nameOfFader = (fader: Fader): string => this.#channelName(fader)
 
   /** 送出操作並等待結果；失敗時丟出 ApiError，由呼叫的畫面說明。 */
   request: Connection['request'] = (method, params) => this.#request(method, params)

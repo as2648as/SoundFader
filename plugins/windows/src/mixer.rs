@@ -6,9 +6,9 @@ use std::time::Duration;
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
-    DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master, Meter,
-    MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem,
-    SettingValues, Source, State, StateItem, Status, Text, UnusableItem, Value, Watch, Withdraw,
+    DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Meter, MeterItem,
+    Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem, SettingValues,
+    Source, State, StateItem, Status, Text, UnusableItem, Value, Watch, Withdraw,
 };
 
 use crate::audio::{
@@ -1630,16 +1630,21 @@ impl<A: Audio> Mixer<A> {
             .max()
             .unwrap_or_default();
         let channels = status.map_or(0, |status| status.channels.min(used.max(2)));
-        Group {
-            master: Some(Master::Plugin {
-                volume,
-                mute: Some(mute),
-                range: status.map_or_else(Range::default, |status| Range {
-                    min: round(status.min),
-                    max: round(status.max),
-                }),
+        let meters = add_meters(view, &id, &source, channels);
+        view.catalog.faders.push(Fader {
+            id: format!("{id}:total"),
+            group: id.clone(),
+            source: None,
+            range: status.map_or_else(Range::default, |status| Range {
+                min: round(status.min),
+                max: round(status.max),
             }),
-            meters: add_meters(view, &id, &source, channels),
+            volumes: vec![volume],
+            mutes: vec![mute],
+            meters,
+            ..Fader::default()
+        });
+        Group {
             id,
             ..Group::default()
         }
@@ -1721,7 +1726,7 @@ impl<A: Audio> Mixer<A> {
             view.catalog.faders.push(Fader {
                 id,
                 group,
-                source: program.id.clone(),
+                source: Some(program.id.clone()),
                 volumes: vec![volume],
                 mutes: vec![mute],
                 meters,

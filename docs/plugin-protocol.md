@@ -31,7 +31,7 @@
 ← {"jsonrpc":"2.0","id":1,"result":{}}
 ← {"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}
 → {"jsonrpc":"2.0","id":2,"method":"list","params":{}}
-← {"jsonrpc":"2.0","id":2,"result":{"groups":[{"id":"main","name":"My software"}],"sources":[{"id":"sound","name":"Volume"}],"faders":[{"id":"master","group":"main","source":"sound","range":{"max":0.0},"volumes":["volume"]}]}}
+← {"jsonrpc":"2.0","id":2,"result":{"groups":[{"id":"main","name":"My software"}],"sources":[{"id":"sound","name":"Volume"}],"faders":[{"id":"sound@main","group":"main","source":"sound","range":{"max":0.0},"volumes":["volume"]}]}}
 → {"jsonrpc":"2.0","id":3,"method":"watch","params":{"items":["volume"],"meters":[]}}
 ← {"jsonrpc":"2.0","method":"state","params":{"items":[{"id":"volume","value":-10.0}]}}
 ← {"jsonrpc":"2.0","id":3,"result":{}}

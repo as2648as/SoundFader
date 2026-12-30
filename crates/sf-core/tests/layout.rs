@@ -585,14 +585,15 @@ fn 隱藏的推桿_排在最後且重新顯示後回到原位() {
     let mic = desk.add("mic", "main");
     let music = desk.add("music", "main");
     let main = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
 
     hide(&mut desk, &mic, true);
     assert_eq!(
         desk.core.strip_order(&main),
-        [music.clone(), main.clone(), mic.clone()]
+        [music.clone(), master.clone(), mic.clone()]
     );
     hide(&mut desk, &mic, false);
-    assert_eq!(desk.core.strip_order(&main), [mic, music, main]);
+    assert_eq!(desk.core.strip_order(&main), [mic, music, master]);
 }
 
 #[test]
@@ -603,6 +604,7 @@ fn 鎖定的推桿_其他推桿重新排序時留在同一格() {
     let music = desk.add("music", "main");
     let web = desk.add("web", "main");
     let main = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     let patch = FaderPatch {
         locked: Some(true),
         ..FaderPatch::default()
@@ -612,7 +614,7 @@ fn 鎖定的推桿_其他推桿重新排序時留在同一格() {
     desk.core
         .order_faders(&main, &[web.clone(), mic.clone()])
         .unwrap();
-    assert_eq!(desk.core.strip_order(&main), [web, music, mic, main]);
+    assert_eq!(desk.core.strip_order(&main), [web, music, mic, master]);
 }
 
 #[test]
@@ -623,13 +625,14 @@ fn 調整順序時有隱藏的推桿_隱藏的留在原位() {
     let music = desk.add("music", "main");
     let web = desk.add("web", "main");
     let main = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     hide(&mut desk, &music, true);
 
     desk.core
         .order_faders(&main, &[web.clone(), mic.clone()])
         .unwrap();
     hide(&mut desk, &music, false);
-    assert_eq!(desk.core.strip_order(&main), [web, music, mic, main]);
+    assert_eq!(desk.core.strip_order(&main), [web, music, mic, master]);
 }
 
 /// 遊戲在喇叭上，和瀏覽器同一組。
@@ -663,7 +666,7 @@ fn 程式換到別的裝置_來源的名稱仍在_獨奏解除() {
     desk.play_on("game", "headset");
     let layout = desk.core.layout();
     let headset = &layout.faders[&desk.listed("game@headset")];
-    assert_eq!(headset.source_key(), source);
+    assert_eq!(headset.source_key().as_ref(), Some(&source));
     let look = headset.look.or(&layout.sources[&source].look);
     assert_eq!(look.name.as_deref(), Some("遊戲"));
     assert_eq!(*desk.value(APPS, "browser.mute"), on(false));
@@ -837,7 +840,7 @@ fn 按下靜音整個程式時不在的裝置_程式回來就靜音_放開後恢
 fn 按住按鈕壓低總輸出時出現新的路由_放開後是它原本的音量() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let main = desk.group(MIXER, "main");
+    let main = desk.master(MIXER, "main");
     let pad = desk.pad(Mode::Hold, vec![level_action(&main, -40.0)]);
     desk.press(&pad);
     let music = desk.find("music", "main");

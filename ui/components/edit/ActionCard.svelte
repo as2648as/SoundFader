@@ -2,6 +2,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import type { Action, Option, Pad } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
+  import { groupOf } from '../../state/master.ts'
   import { LEVEL_RANGE, usableItems } from '../../state/pad-rules.ts'
   import NumberInput from '../base/NumberInput.svelte'
   import Segmented from '../base/Segmented.svelte'
@@ -47,10 +48,10 @@
 
   /** 同名的選項很多，例如每個輸出各有一個，所以加上屬於誰。 */
   function optionName(option: Option): string {
-    const { faders, groups } = host.data()
-    const owners = option.targets.map((id) =>
-      groups[id] ? host.groupName(groups[id]) : host.channelName(faders[id]),
-    )
+    const owners = option.targets.map((id) => {
+      const group = groupOf(host.data(), id)
+      return group ? host.groupName(group) : host.channelName(host.data().faders[id])
+    })
     const name = host.say(option.name)
     return owners.length > 0 ? `${name} · ${[...new Set(owners)].join('、')}` : name
   }

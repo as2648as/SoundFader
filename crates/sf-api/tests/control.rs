@@ -1036,19 +1036,22 @@ fn 替總推桿選圖示_群組跟著換_取消後都用插件的圖示() {
     catalog.groups[0].icon = Some("speaker".to_owned());
     rig.software.get_mut(MIXER).unwrap().catalog = catalog;
     rig.start(MIXER);
-    let group = rig.group("main");
+    let (group, master) = (rig.group("main"), rig.master("main"));
     let icons = |rig: &mut Rig| {
         let state = rig.state();
-        ["groups", "faders"].map(|kind| state[kind][&group]["icon"].clone())
+        [&state["groups"][&group], &state["faders"][&master]].map(|it| it["icon"].clone())
     };
     let offered = json!({ "plugin": MIXER, "id": "speaker" });
     assert_eq!(icons(&mut rig), [offered.clone(), offered.clone()]);
 
-    rig.run("fader.update", json!({ "id": group, "icon": "headphones" }));
+    rig.run(
+        "fader.update",
+        json!({ "id": master, "icon": "headphones" }),
+    );
     let chosen = json!({ "builtin": "headphones" });
     assert_eq!(icons(&mut rig), [chosen.clone(), chosen]);
 
-    rig.run("fader.update", json!({ "id": group, "icon": null }));
+    rig.run("fader.update", json!({ "id": master, "icon": null }));
     assert_eq!(icons(&mut rig), [offered.clone(), offered]);
 }
 
@@ -1058,8 +1061,8 @@ fn 單獨指定推桿的樣式_改全部推桿時不變_重新開啟後維持_�
     rig.start(MIXER);
     let music = rig.add("music", "main");
     let knob = "soundfader.styles/knob";
-    let master = rig.state()["faders"][&music]["group"].clone();
-    for id in [&json!(music), &master] {
+    let master = rig.master("main");
+    for id in [&music, &master] {
         rig.run("fader.update", json!({ "id": id, "style": knob }));
     }
     rig.run(
@@ -1067,8 +1070,7 @@ fn 單獨指定推桿的樣式_改全部推桿時不變_重新開啟後維持_�
         json!({ "style": "soundfader.styles/meter" }),
     );
     let mut rig = rig.reopen();
-    let master = master.as_str().unwrap();
-    for id in [music.as_str(), master] {
+    for id in [&music, &master] {
         assert_eq!(rig.state()["faders"][id]["style"], knob);
     }
 
@@ -1087,5 +1089,5 @@ fn 單獨指定推桿的樣式_改全部推桿時不變_重新開啟後維持_�
     assert_eq!(rig.state()["faders"][&music]["style"], missing);
     rig.run("fader.update", json!({ "id": music, "style": null }));
     assert_eq!(rig.state()["faders"][&music]["style"], Json::Null);
-    assert_eq!(rig.state()["faders"][master]["style"], knob);
+    assert_eq!(rig.state()["faders"][&master]["style"], knob);
 }

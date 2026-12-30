@@ -80,9 +80,9 @@ impl Plugin for MyPlugin {
                 ..Group::default()
             }],
             faders: vec![Fader {
-                id: "master".into(),
+                id: "sound@main".into(),
                 group: "main".into(),
-                source: "sound".into(),
+                source: Some("sound".into()),
                 volumes: vec!["volume".into()],
                 ..Fader::default()
             }],

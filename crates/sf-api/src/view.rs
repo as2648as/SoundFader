@@ -157,6 +157,9 @@ pub struct FaderView {
     pub effects: [Json; 0],
 }
 
+/// 總推桿沒有來源，沒有自訂顏色時使用。
+const MASTER_COLOR: &str = "#dfe6f2";
+
 /// 協定的 `Range` 在負無限大時會省略 `min`，介面需要固定有兩個值。
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct RangeView {
@@ -385,41 +388,25 @@ impl Snapshot {
             .iter()
             .filter(|(_, group)| shown(&group.plugin))
         {
-            let state = core.strip(id);
-            let icon = builtin_icon(group.look.icon.as_ref())
+            // 群組和它的總推桿用同一個圖示
+            let master = layout.master_of(id).and_then(|id| layout.faders.get(id));
+            let icon = builtin_icon(master.and_then(|master| master.look.icon.as_ref()))
                 .or_else(|| plugin_icon(&group.plugin, group.last.icon.as_ref()));
             let view = GroupView {
                 id: id.clone(),
                 plugin: group.plugin.clone(),
                 name: group.name.clone(),
                 default_name: Say::label(&group.plugin, &group.last.name),
-                icon: icon.clone(),
-                hidden: state.hidden,
+                icon,
+                hidden: core.hidden(id),
                 folded: group.folded,
                 layout_data: group.layout_data.clone(),
-                listed: state.listed,
-                availability: state.availability,
+                listed: group.listed,
+                availability: core.group_availability(id),
                 online: online(&group.plugin),
                 faders: core.strip_order(id),
                 routable: group.last.routable,
             };
-            if group.last.master.is_some() {
-                let master = FaderView {
-                    master: true,
-                    name: group.look.name.clone(),
-                    color: group
-                        .look
-                        .color
-                        .clone()
-                        .unwrap_or_else(|| "#dfe6f2".to_owned()),
-                    icon,
-                    title: group.look.title,
-                    style: group.look.style.clone(),
-                    slot: group.slot,
-                    ..strip_view(from, id, id, &group.plugin)
-                };
-                snapshot.faders.insert(id.clone(), master);
-            }
             snapshot.groups.insert(id.clone(), view);
         }
         let (hidden, order): (Vec<_>, Vec<_>) = layout
@@ -520,11 +507,7 @@ impl Snapshot {
                     targets: core
                         .scope_strips(plugin, &option.scope)
                         .into_iter()
-                        .filter(|id| {
-                            let is_shown = snapshot.faders.contains_key(id)
-                                || snapshot.groups.contains_key(id);
-                            is_shown && core.listed(id)
-                        })
+                        .filter(|id| snapshot.faders.contains_key(id) && core.listed(id))
                         .collect(),
                     in_title: option.in_title,
                     short_name: option
@@ -681,29 +664,42 @@ fn plugin_icon(plugin: &str, icon: Option<&String>) -> Option<IconView> {
     })
 }
 
-/// 沒有自訂名稱時使用。
-pub(crate) fn default_name(layout: &Layout, fader: &FaderLayout) -> Say {
-    let Some(source) = layout.sources.get(&fader.source_key()) else {
-        return fader.source.clone().into();
-    };
-    Say::label(&fader.plugin, &source.last.name)
+/// 沒有自訂名稱時使用；總推桿沒有來源，由介面顯示。
+pub(crate) fn default_name(layout: &Layout, fader: &FaderLayout) -> Option<Say> {
+    let key = fader.source_key()?;
+    let source = layout.sources.get(&key);
+    Some(source.map_or_else(
+        || key.id.clone().into(),
+        |source| Say::label(&fader.plugin, &source.last.name),
+    ))
 }
 
-fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
+fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
+    let layout = from.core.layout();
     let state = from.core.strip(id);
+    let source_key = fader.source_key();
+    let source = source_key.as_ref().and_then(|key| layout.sources.get(key));
+    let look = source.map_or_else(|| fader.look.clone(), |source| fader.look.or(&source.look));
+    let offered = if fader.is_master() {
+        let group = layout.groups.get(&fader.group);
+        group.and_then(|group| group.last.icon.as_ref())
+    } else {
+        source.and_then(|source| source.last.icon.as_ref())
+    };
+    let tint = source.map_or(MASTER_COLOR, |source| &source.tint);
     FaderView {
         id: id.to_owned(),
-        group: group.to_owned(),
-        plugin: plugin.to_owned(),
-        master: false,
-        name: None,
-        default_names: Vec::new(),
-        color: String::new(),
-        icon: None,
-        title: None,
-        style: None,
+        group: fader.group.clone(),
+        plugin: fader.plugin.clone(),
+        master: fader.is_master(),
+        name: look.name,
+        default_names: default_name(layout, fader).into_iter().collect(),
+        color: look.color.unwrap_or_else(|| tint.to_owned()),
+        icon: builtin_icon(look.icon.as_ref()).or_else(|| plugin_icon(&fader.plugin, offered)),
+        title: look.title,
+        style: look.style,
         db: state.db,
-        display: state.display.map(|text| Say::label(plugin, &text)),
+        display: state.display.map(|text| Say::label(&fader.plugin, &text)),
         range: state.range.map(Into::into),
         mute: state.mute,
         solo: state.solo,
@@ -712,35 +708,13 @@ fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
         availability: state.availability,
         hidden: state.hidden,
         listed: state.listed,
-        slot: None,
-        source: None,
-        removable: false,
+        slot: fader.slot,
+        source: source_key.map(|key| key.to_string()),
+        removable: fader.is_unlinked(),
         channels: state.channels,
         held_by: state.held_by.and_then(from.clients),
-        guarded: false,
+        guarded: fader.guarded,
         path: "direct",
         effects: [],
-    }
-}
-
-fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
-    let layout = from.core.layout();
-    let source_key = fader.source_key();
-    let source = layout.sources.get(&source_key);
-    let look = source.map_or_else(|| fader.look.clone(), |source| fader.look.or(&source.look));
-    let offered = source.and_then(|source| source.last.icon.as_ref());
-    let tint = source.map(|source| source.tint.clone());
-    FaderView {
-        name: look.name,
-        default_names: vec![default_name(layout, fader)],
-        color: look.color.or(tint).unwrap_or_default(),
-        icon: builtin_icon(look.icon.as_ref()).or_else(|| plugin_icon(&fader.plugin, offered)),
-        title: look.title,
-        style: look.style,
-        slot: fader.slot,
-        source: Some(source_key.to_string()),
-        removable: fader.is_unlinked(),
-        guarded: fader.guarded,
-        ..strip_view(from, id, &fader.group, &fader.plugin)
     }
 }

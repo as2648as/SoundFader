@@ -138,7 +138,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         let body = look_changes(&previous.look, &source.look, None, None);
         if !body.is_empty() {
             let mut faders = new.faders.iter();
-            let first = faders.find(|(_, fader)| fader.source_key() == *key);
+            let first = faders.find(|(_, fader)| fader.source_key().as_ref() == Some(key));
             items.push(MessageItem {
                 title: Say::key("change.source.update").with("source", source_name(core, key)),
                 body,
@@ -225,9 +225,9 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         ));
     }
 
-    for id in old.faders.keys().chain(old.groups.keys()) {
+    for id in old.faders.keys() {
         let body = level_changes(before.core.shown(id), core.shown(id));
-        if !body.is_empty() && (new.faders.contains_key(id) || new.groups.contains_key(id)) {
+        if !body.is_empty() && new.faders.contains_key(id) {
             items.push(MessageItem {
                 title: Say::key("change.fader.level").with("fader", strip_name(core, id)),
                 body,
@@ -312,20 +312,21 @@ fn group_name(group: &GroupLayout) -> Say {
 /// 「推桿 → 群組」；總推桿是「群組的總輸出」。
 pub(crate) fn strip_name(core: &Core, id: &str) -> Say {
     let layout = core.layout();
-    if let Some(fader) = layout.faders.get(id) {
-        let source = layout.sources.get(&fader.source_key());
-        let own = fader.look.name.as_ref();
-        let name = own.or_else(|| source?.look.name.as_ref()).cloned();
-        let name = name.map_or_else(|| default_name(layout, fader), Say::from);
-        let group = layout.groups.get(&fader.group).map(group_name);
-        Say::key("name.fader")
-            .with("fader", name)
-            .with("group", group.unwrap_or_else(|| Say::key("name.untitled")))
-    } else if let Some(group) = layout.groups.get(id) {
-        Say::key("name.master").with("group", group_name(group))
-    } else {
-        Say::key("target.missing")
-    }
+    let Some(fader) = layout.faders.get(id) else {
+        return Say::key("target.missing");
+    };
+    let group = layout.groups.get(&fader.group).map(group_name);
+    let group = group.unwrap_or_else(|| Say::key("name.untitled"));
+    let Some(source) = fader.source_key() else {
+        return Say::key("name.master").with("group", group);
+    };
+    let source = layout.sources.get(&source);
+    let own = fader.look.name.as_ref();
+    let name = own.or_else(|| source?.look.name.as_ref()).cloned();
+    let name = name.map(Say::from).or_else(|| default_name(layout, fader));
+    Say::key("name.fader")
+        .with("fader", name.unwrap_or_else(|| Say::key("name.untitled")))
+        .with("group", group)
 }
 
 pub(crate) fn option_name(core: &Core, key: &Key) -> Say {
@@ -489,8 +490,9 @@ fn say_action(core: &Core, action: &Action) -> Vec<Say> {
 
 fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) -> Vec<Say> {
     let Some(old) = old else {
-        let source = source_name(core, &fader.source_key());
-        return vec![Say::key("field.newRoute").with("source", source)];
+        let source = fader.source_key().map(|key| source_name(core, &key));
+        let new = source.map(|source| Say::key("field.newRoute").with("source", source));
+        return new.into_iter().collect();
     };
     let mut body = look_changes(&old.look, &fader.look, old.slot, fader.slot);
     body.extend(shown_change(old.shown, fader.shown));
@@ -526,7 +528,6 @@ fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
     if old.layout_data != group.layout_data {
         body.push(Say::key("field.position"));
     }
-    body.extend(look_changes(&old.look, &group.look, old.slot, group.slot));
     body
 }
 

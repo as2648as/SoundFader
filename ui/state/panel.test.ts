@@ -197,6 +197,34 @@ test('通用預設圖示_標示為回退圖示，明確自選的圖示則不是'
   expect(fader('m2').iconIsDefault).toBe(false)
 })
 
+test('總推桿和群組的識別碼不同_選單與側欄仍是群組的', async () => {
+  const { rev, faders, groups, options } = await connection.core.request('state.get', {})
+  const { dac, ...others } = faders
+  const swap = (ids: readonly string[]) => ids.map((id) => (id === 'dac' ? 'f99' : id))
+  const own = Object.values(options).map((option) => [option.id, { ...option, targets: swap(option.targets) }])
+  connection.handlers.changed({
+    rev: rev + 1,
+    state: {
+      faders: { ...others, dac: null, f99: { ...dac, id: 'f99', title: 'icon' } },
+      groups: { dac: { ...groups.dac, faders: swap(groups.dac.faders) } },
+      options: Object.fromEntries(own),
+    },
+  })
+  const menu = panel.menuFor('dac')!
+  expect(menu.title).toBe(panel.groups.find(({ id }) => id === 'dac')!.name)
+  expect(panel.menuFor('f99')).toEqual(menu)
+  expect(panel.groups.find(({ id }) => id === 'dac')!.titleStyle).toBe('icon')
+
+  panel.editor.toggleChannel('dac')
+  expect(panel.editor.selection).toEqual({ kind: 'channel', id: 'f99' })
+  panel.editor.toggleChannel('dac')
+  expect(panel.editor.selection).toBeNull()
+
+  connection.sent = []
+  await panel.chooseMenuItem('f99', 'hide')
+  expect(connection.sent[0]).toEqual(['group.update', { id: 'dac', hidden: true }])
+})
+
 test('整體標題設定與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
   const styles = () => panel.groups.slice(0, 2).map((group) => group.titleStyle)
   expect(styles()).toEqual(['text', 'text'])

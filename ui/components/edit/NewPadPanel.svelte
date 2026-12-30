@@ -3,6 +3,7 @@
   import { isFree } from '../../layout/pads.ts'
   import type { Target } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
+  import { groupsOf } from '../../state/master.ts'
   import {
     actionsOf,
     aimed,
@@ -43,7 +44,7 @@
   const optionList = $derived(
     Object.values(data.options).filter(
       (option) =>
-        usableItems(option).length >= MIN_OPTIONS && (option.targets.length === 0 || option.targets.includes(shown)),
+        usableItems(option).length >= MIN_OPTIONS && (option.targets.length === 0 || groupsOf(data, option).some(({ id }) => id === shown)),
     ),
   )
 

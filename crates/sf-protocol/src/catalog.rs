@@ -38,12 +38,6 @@ pub struct Group {
     /// 圖示代號，內容由 `icon` 取得；圖示更新時換一個代號
     #[serde(default, skip_serializing_if = "is_default")]
     pub icon: Option<String>,
-    /// 總音量與總靜音
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub master: Option<Master>,
-    /// 整組的電平，每個聲道一個
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub meters: Vec<String>,
     /// 使用者可以把來源接到這裡
     #[serde(default, skip_serializing_if = "is_default")]
     pub routable: bool,
@@ -54,23 +48,10 @@ pub struct Group {
     pub hidden: bool,
 }
 
-/// 總音量由誰提供。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "by", rename_all = "camelCase")]
-pub enum Master {
-    /// 軟體沒有總音量，由 SoundFader 計算後加到每支推桿
-    Host,
-    /// 軟體本身就有總音量
-    Plugin {
-        volume: String,
-        #[serde(default, skip_serializing_if = "is_default")]
-        mute: Option<String>,
-        range: Range,
-    },
-}
-
 /// 一支推桿：一個來源在一個群組的音量與靜音，來源與群組相同就是同一支。名稱與圖示屬於來源。
+///
+/// 沒有來源的是這個群組的總輸出，一個群組最多一支。軟體沒有總音量時不寫 `volumes`，由 `SoundFader`
+/// 計算後加到同一個群組的其他推桿；總靜音也一樣，兩者分開判斷。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -78,7 +59,10 @@ pub struct Fader {
     /// 只在這次連線使用，用來回報狀態與指定選項屬於誰
     pub id: String,
     pub group: String,
-    pub source: String,
+    /// 沒寫就是這個群組的總輸出
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default")]
     pub range: Range,
     /// 音量項目，可以有多個；推桿一起移動它們，並保留原本的差距。只列目前接通的，增減時送出 [`crate::Changed`]；
     /// 狀態是 `unlinked` 時列出接通後會有的，設定它們要加上 `"create": true`

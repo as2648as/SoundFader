@@ -304,6 +304,15 @@ impl Rig {
             .unwrap()
     }
 
+    /// 群組的總推桿。
+    pub fn master(&mut self, group: &str) -> String {
+        let group = self.group(group);
+        let state = self.state();
+        let mut faders = state["faders"].as_object().unwrap().iter();
+        let master = faders.find(|(_, it)| it["master"] == true && it["group"] == *group);
+        master.unwrap().0.clone()
+    }
+
     pub fn add(&mut self, source: &str, group: &str) -> String {
         let group = self.group(group);
         let source = format!("{MIXER}/{source}");

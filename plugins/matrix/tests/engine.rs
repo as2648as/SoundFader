@@ -249,7 +249,8 @@ impl World {
     fn known(&mut self, source: &str, group: &str) -> Fader {
         let catalog = self.list_known(&[(source, group)]);
         let mut faders = catalog.faders.into_iter();
-        let fader = faders.find(|fader| fader.source == source && fader.group == group);
+        let fader =
+            faders.find(|fader| fader.source.as_deref() == Some(source) && fader.group == group);
         fader.expect("SoundFader 有的推桿都要列出")
     }
 
@@ -368,10 +369,10 @@ fn groups(catalog: &Catalog) -> Vec<&str> {
     groups.map(|group| group.id.as_str()).collect()
 }
 
-/// 每支推桿的代號、狀態與接點數。
+/// 每支推桿的代號、狀態與接點數，不含總輸出。
 fn faders(catalog: &Catalog) -> Vec<(&str, Availability, usize)> {
     let fader = |it: &'_ Fader| (it.availability, it.volumes.len());
-    let faders = catalog.faders.iter();
+    let faders = catalog.faders.iter().filter(|it| it.source.is_some());
     let faders = faders.map(|it| (it.id.as_str(), fader(it)));
     faders
         .map(|(id, (state, count))| (id, state, count))
@@ -413,10 +414,10 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
     assert_eq!(catalog.sources[0].meters[0], "i:VAIO1.IN/1");
     // 輸出只列有接線的
     assert_eq!(
-        catalog.groups[0].meters,
+        catalog.faders[2].meters,
         ["o:ASIO32.OUT/1", "o:ASIO32.OUT/2"]
     );
-    assert_eq!(catalog.groups[2].meters, [""; 0]);
+    assert_eq!(catalog.faders[4].meters, [""; 0]);
     assert!(catalog.groups.iter().all(|group| group.routable));
     assert!(catalog.sources.iter().all(|source| source.routable));
     world.run(5000);
@@ -559,7 +560,7 @@ fn 在Matrix接通與中斷_清單跟著變且不寫入() {
 
     world.connect("VAIO3.IN", "WIN1.OUT", "2>2", f64::NEG_INFINITY);
     world.run(3000);
-    assert_eq!(world.list().faders.len(), 2);
+    assert_eq!(faders(&world.list()).len(), 2);
     let fader = world.known("VAIO3.IN", "WIN1.OUT");
     assert_eq!(fader.availability, Availability::Unlinked);
     assert_eq!(world.matrix.take_commands(), [""; 0]);
@@ -614,7 +615,7 @@ fn 音訊引擎停止一段時間_不會把路由當成中斷() {
     world.watch(&[GAIN], &[]);
     world.run(1000);
     let before = world.list().faders;
-    assert_eq!(before.len(), 3);
+    assert_eq!(faders(&world.list()).len(), 3);
     // 停止的時間點不固定，可能剛好在查詢途中
     for offset in [0, 300, 700, 1100, 1500, 1900] {
         world.run(offset);
@@ -743,6 +744,52 @@ fn 在Matrix改音量與靜音_半秒內回報() {
         messages,
         [json!({"items":[{"id":GAIN,"value":-12.5},{"id":MUTE,"value":true}]})]
     );
+}
+
+/// 九個接點要分兩個封包讀，改變時可能只讀了一半；分開回報會被當成一支一支靜音。
+#[test]
+fn 在Matrix一次靜音整個輸出_不論讀到哪裡都用同一則訊息回報() {
+    let points = [
+        "VAIO1.IN/1>ASIO32.OUT/1",
+        "VAIO1.IN/2>ASIO32.OUT/2",
+        "VAIO2.IN/1>ASIO32.OUT/1",
+        "VAIO2.IN/2>ASIO32.OUT/2",
+        "VAIO3.IN/1>ASIO32.OUT/1",
+        "VAIO3.IN/2>ASIO32.OUT/2",
+        "VBAN1.IN/1>ASIO32.OUT/1",
+        "VBAN1.IN/1>ASIO32.OUT/2",
+        "VBAN1.IN/2>ASIO32.OUT/2",
+    ];
+    let mute_all = |matrix: &mut Matrix, muted: bool| {
+        for point in points {
+            let (input, output) = point.split_once('>').unwrap();
+            let channel = |id: &str| id.replace('/', "[") + "]";
+            matrix.set_point(&channel(input), &channel(output), -3.0, muted);
+        }
+    };
+    let mut matrix = Matrix::default();
+    mute_all(&mut matrix, false);
+    let mut world = World::connected(matrix);
+    let ids = points.map(|point| [format!("g:{point}"), format!("m:{point}")]);
+    let ids: Vec<&str> = ids.iter().flatten().map(String::as_str).collect();
+    world.watch(&ids, &[]);
+    world.run(3000);
+    let first = world.notifications("state");
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0]["items"].as_array().unwrap().len(), 18);
+
+    for offset in 0..220 {
+        world.run(offset);
+        world.messages();
+        let muted = offset % 2 == 0;
+        mute_all(&mut world.matrix, muted);
+        world.run(500);
+        let states = world.notifications("state");
+        assert_eq!(states.len(), 1, "{offset}");
+        let items = states[0]["items"].as_array().unwrap();
+        assert_eq!(items.len(), 9, "{offset}");
+        assert!(items.iter().all(|item| item["value"] == muted), "{offset}");
+    }
 }
 
 #[test]
@@ -1131,13 +1178,8 @@ fn 代號夾帶其他指令_拒絕且不送出() {
     let mut world = World::connected(Matrix::default());
     let id = "g:VAIO1.IN/1>ASIO32.OUT/1]).Remove;Point(VAIO1.IN[1],ASIO32.OUT[1";
     assert_eq!(world.set(&[(id, level(0.0), true)]), ["error.unknown"]);
-    assert_eq!(
-        world
-            .list_known(&[("VAIO1;X.IN", "ASIO32.OUT")])
-            .faders
-            .len(),
-        2
-    );
+    let catalog = world.list_known(&[("VAIO1;X.IN", "ASIO32.OUT")]);
+    assert_eq!(faders(&catalog).len(), 2);
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
 
@@ -1203,7 +1245,7 @@ fn 沒有電平查詢的舊版本_停用音量表並說明原因() {
     let notices = world.notifications("notice");
     assert_eq!(notices[0]["body"]["args"]["version"], "2.0.2.6");
     let catalog = world.list();
-    assert!(catalog.groups.iter().all(|group| group.meters.is_empty()));
+    assert!(catalog.faders.iter().all(|fader| fader.meters.is_empty()));
     assert!(
         catalog
             .sources
@@ -1239,7 +1281,7 @@ fn 不能查出路由的舊版本_提示更新且不說成未接通() {
     world.matrix.version = [1, 0, 1, 2];
     world.run(3000);
     assert_eq!(world.notifications("withdraw"), [json!({"id":"tooOld"})]);
-    assert_eq!(world.list().faders.len(), 2);
+    assert_eq!(faders(&world.list()).len(), 2);
 }
 
 #[test]

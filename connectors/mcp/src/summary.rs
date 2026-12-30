@@ -146,7 +146,14 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         for id in list(&group["faders"]) {
             let fader = &state["faders"][id.as_str()?];
             if fader["master"] == true {
+                output["master"] = id;
                 level(&mut output, fader);
+                set(
+                    &mut output,
+                    "master_hidden",
+                    &fader["hidden"],
+                    &json!(false),
+                );
                 set(&mut output, "master_style", &fader["style"], &Json::Null);
                 continue;
             }

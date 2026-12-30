@@ -2,6 +2,7 @@
   import { tick } from 'svelte'
   import { t } from '../../i18n/index.svelte.ts'
   import type { Editor, Selection } from '../../state/editor.svelte.ts'
+  import { groupOf } from '../../state/master.ts'
   import DeletedPanel from './DeletedPanel.svelte'
   import FaderPanel from './FaderPanel.svelte'
   import GroupPanel from './GroupPanel.svelte'
@@ -14,7 +15,7 @@
   let { editor, selection }: { editor: Editor; selection: Selection } = $props()
 
   const { host } = $derived(editor)
-  const group = $derived(selection.kind === 'channel' ? host.data().groups[selection.id] : undefined)
+  const group = $derived(selection.kind === 'channel' ? groupOf(host.data(), selection.id) : undefined)
   const fader = $derived(selection.kind === 'channel' && !group ? host.data().faders[selection.id] : undefined)
 
   const title = $derived.by(() => {

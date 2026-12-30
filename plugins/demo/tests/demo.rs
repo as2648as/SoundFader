@@ -203,7 +203,9 @@ async fn 路由還沒建立_明確要求時才先靜音再建立() {
         }];
         let catalog = plugin.request(&List { known }).await.unwrap();
         let mut faders = catalog.faders.into_iter();
-        faders.find(|fader| fader.source == "guitar").unwrap()
+        faders
+            .find(|fader| fader.source.as_deref() == Some("guitar"))
+            .unwrap()
     };
     let guitar = route().await;
     let volume = &guitar.volumes[0];
@@ -238,7 +240,10 @@ async fn 改變會移動推桿的選項_推桿換到另一組() {
     })
     .await;
     let catalog = plugin.request(&List::default()).await.unwrap();
-    let music = catalog.faders.iter().find(|fader| fader.source == "music");
+    let music = catalog
+        .faders
+        .iter()
+        .find(|fader| fader.source.as_deref() == Some("music"));
     let music = music.unwrap();
     assert_eq!(
         (music.group.as_str(), music.id.as_str()),
@@ -251,9 +256,10 @@ async fn 限制增益_提醒並降低上限_解除後收回() {
     let mut host = host("limit");
     let (plugin, mut events, _) = start(&mut host, "limit", "test.demo").await;
     async fn max(plugin: &Plugin) -> Db {
-        plugin.request(&List::default()).await.unwrap().faders[0]
-            .range
-            .max
+        let faders = plugin.request(&List::default()).await.unwrap().faders;
+        let mut faders = faders.iter();
+        let music = faders.find(|fader| fader.source.as_deref() == Some("music"));
+        music.unwrap().range.max
     }
 
     plugin.request(&run("limit")).await.unwrap();

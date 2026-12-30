@@ -39,9 +39,10 @@ impl Core {
             .filter(|fader| fader.plugin == name)
             .filter_map(|fader| {
                 let group = self.layout.groups.get(&fader.group)?;
-                (group.listed && group.last.routable).then(|| KnownRoute {
+                let is_asked = group.listed && group.last.routable;
+                Some(KnownRoute {
                     group: group.last.id.clone(),
-                    source: fader.source.clone(),
+                    source: fader.source.clone().filter(|_| is_asked)?,
                 })
             })
             .collect();
@@ -119,10 +120,7 @@ impl Core {
                     shown: None,
                     folded: false,
                     layout_data: BTreeMap::new(),
-                    order: vec![id.clone()],
-                    look: Look::default(),
-                    slot: None,
-                    level: Level::default(),
+                    order: Vec::new(),
                     last: group.clone(),
                     listed: true,
                 };
@@ -131,11 +129,6 @@ impl Core {
             });
             if let Some(layout) = self.layout.groups.get_mut(&id) {
                 layout.last = group.clone();
-                if layout.host_master() {
-                    // 第一次使用時總推桿是 0 dB，不會改變任何音量
-                    layout.level.db.get_or_insert(Db(0.0));
-                    layout.level.mute.get_or_insert(false);
-                }
             }
             seen.insert(id);
         }
@@ -175,13 +168,13 @@ impl Core {
                 .map(|(id, _)| id.clone());
             let id = own.unwrap_or_else(|| {
                 let id = self.layout.new_id('f');
-                let layout = self.new_fader(name, &group, &fader.source);
+                let layout = self.new_fader(name, &group, fader.source.as_deref());
                 self.layout.faders.insert(id.clone(), layout);
                 id
             });
-            let is_known = known
-                .iter()
-                .any(|route| route.group == fader.group && route.source == fader.source);
+            let is_known = known.iter().any(|route| {
+                route.group == fader.group && fader.source.as_ref() == Some(&route.source)
+            });
             // 剛新增的要等插件專程查過，之前的回覆可能是舊的
             if self.fresh.contains_key(&id) && !is_known {
                 continue;
@@ -191,6 +184,13 @@ impl Core {
                 layout.last = fader.clone();
                 if fader.availability.is_present() {
                     layout.level.keep_only(&fader.volumes, &fader.mutes);
+                    // 由 SoundFader 計算的總音量從 0 dB 開始，不會改變任何音量
+                    if fader.source.is_none() && fader.volumes.is_empty() {
+                        layout.level.db.get_or_insert(Db(0.0));
+                    }
+                    if fader.source.is_none() && fader.mutes.is_empty() {
+                        layout.level.mute.get_or_insert(false);
+                    }
                 } else if let (Availability::Unlinked, Some(external)) =
                     (fader.availability, created_by)
                 {
@@ -208,7 +208,7 @@ impl Core {
                     layout.last.availability = Availability::Active;
                 }
             }
-            self.join_group(&group, &id);
+            self.layout.join(&group, &id);
             seen.insert(id);
         }
         let mut failed = Vec::new();
@@ -225,7 +225,9 @@ impl Core {
             let is_waiting = group.is_some_and(|group| {
                 let mut known = known.iter();
                 group.listed
-                    && known.all(|it| it.group != group.last.id || it.source != fader.source)
+                    && known.all(|it| {
+                        it.group != group.last.id || Some(&it.source) != fader.source.as_ref()
+                    })
             });
             if !is_waiting {
                 fader.last.availability = Availability::Unlinked;
@@ -244,7 +246,31 @@ impl Core {
         created
     }
 
-    pub(crate) fn new_fader(&mut self, plugin: &str, group: &str, source: &str) -> FaderLayout {
+    pub(crate) fn new_fader(
+        &mut self,
+        plugin: &str,
+        group: &str,
+        source: Option<&str>,
+    ) -> FaderLayout {
+        if let Some(source) = source {
+            self.choose_tint(plugin, source);
+        }
+        FaderLayout {
+            plugin: plugin.to_owned(),
+            group: group.to_owned(),
+            source: source.map(str::to_owned),
+            look: Look::default(),
+            shown: None,
+            slot: None,
+            guarded: false,
+            level: Level::default(),
+            last: Fader::default(),
+            listed: true,
+        }
+    }
+
+    /// 同一個來源在每個群組用同一個顏色，第一次有推桿時決定。
+    fn choose_tint(&mut self, plugin: &str, source: &str) {
         let colors = self.layout.sources.values();
         let used = colors.filter(|source| !source.tint.is_empty()).count();
         let own = self.layout.sources.entry(Key::new(plugin, source));
@@ -257,27 +283,8 @@ impl Core {
             },
             ..SourceLayout::default()
         });
-        // 同一個來源在每個群組用同一個顏色
         if own.tint.is_empty() {
             PALETTE[used % PALETTE.len()].clone_into(&mut own.tint);
-        }
-        FaderLayout {
-            plugin: plugin.to_owned(),
-            group: group.to_owned(),
-            source: source.to_owned(),
-            look: Look::default(),
-            shown: None,
-            slot: None,
-            guarded: false,
-            level: Level::default(),
-            last: Fader::default(),
-            listed: true,
-        }
-    }
-
-    fn join_group(&mut self, group: &str, id: &Id) {
-        if let Some(layout) = self.layout.groups.get_mut(group) {
-            layout.add(group, id);
         }
     }
 
@@ -290,14 +297,11 @@ impl Core {
             .map(|(id, _)| id.clone())
     }
 
-    /// 這個插件目前可以調整的推桿與總推桿。
+    /// 這個插件目前可以調整的推桿。
     fn present_strips(&self, name: &str) -> BTreeSet<Id> {
         let faders = self.layout.faders.iter();
-        let faders = faders.map(|(id, fader)| (id, &fader.plugin));
-        let groups = self.layout.groups.iter();
-        let strips = faders.chain(groups.map(|(id, group)| (id, &group.plugin)));
-        strips
-            .filter(|(id, plugin)| *plugin == name && self.availability(id).is_present())
+        faders
+            .filter(|(id, fader)| fader.plugin == name && self.availability(id).is_present())
             .map(|(id, _)| id.clone())
             .collect()
     }
@@ -373,10 +377,7 @@ impl Core {
         let faders = self.layout.faders.iter();
         let faders = faders.filter(|(_, fader)| fader.plugin == name);
         let faders = faders.map(|(id, _)| id);
-        let faders = faders.filter(|id| !self.fresh.contains_key(*id));
-        let groups = self.layout.groups.iter();
-        let groups = groups.filter(|(_, group)| group.plugin == name);
-        for id in faders.chain(groups.map(|(id, _)| id)) {
+        for id in faders.filter(|id| !self.fresh.contains_key(*id)) {
             for volume in self.volumes(id) {
                 keep(volume, Kind::Volume, Some(id));
             }
@@ -456,7 +457,8 @@ impl Core {
     pub(crate) fn route_user(&self, group: &str, source: &Key, own: Option<&str>) -> Option<Id> {
         let faders = self.layout.faders.iter();
         let mut others = faders.filter(|(id, _)| Some(id.as_str()) != own);
-        let user = others.find(|(_, it)| it.group == group && source.is(&it.plugin, &it.source));
+        let user =
+            others.find(|(_, it)| it.group == group && it.source_key().as_ref() == Some(source));
         user.map(|(id, _)| id.clone())
     }
 

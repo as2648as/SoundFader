@@ -28,17 +28,14 @@
 {
   "id": "speakers",
   "name": "Speakers",
-  "master": { "by": "plugin", "volume": "speakers.volume", "mute": "speakers.mute", "range": { "max": 0 } },
-  "meters": ["speakers.left", "speakers.right"]
+  "icon": "speakers-1"
 }
 ```
 
-除了 `id` 與 `name` 都可以不寫，沒寫就不顯示：
+除了 `id` 與 `name` 都可以不寫：
 
-- `master`：總音量與總靜音。軟體沒有這個功能時寫 `{"by":"host"}`，由 SoundFader 計算。
-- `meters`：整組的電平，每一項畫成一條，只列有接線的聲道。
 - `routable`：使用者可以把來源接到這裡，沒寫是 `false`，見「路由」。
-- `icon`：切換輸出的清單與總推桿共用；使用者另選圖示時以使用者的為準，都沒有時顯示喇叭。
+- `icon`：切換輸出的清單與總輸出共用；使用者另選圖示時以使用者的為準，都沒有時顯示喇叭。
 - `availability`、`hidden`：和推桿相同。裝置移除後仍有程式指定到它時，可以繼續列出並寫 `absent`。
 
 ## 來源
@@ -68,7 +65,7 @@
 
 - 群組與來源都相同就是同一支推桿，不能列出兩次。程式換到別的群組就是另一支，名稱與圖示不受影響。
 - `id`：只用來回報狀態與指定選項屬於誰，可以包含群組。
-- `range`：`min` 沒寫時是 `"-inf"`。
+- `range`：`min` 沒寫時是 `"-inf"`；整個沒寫時是 `-inf` 到 0 dB。
 - `volumes`、`mutes`：可以有多個，例如左右聲道；推桿會一起移動並保留差距。沒有順序，也不必成對。
   - 只列目前接通的，增減時送 `changed`。項目改變時 SoundFader 只採用讀到的值，不會寫入。
   - 沒有 `mutes` 時不顯示靜音按鈕。其他推桿獨奏，或由 SoundFader 計算的總靜音開啟時，改成把音量設為 `range` 的下限。
@@ -78,8 +75,31 @@
   - `idle`：閒置，仍可調整。
   - `absent`：裝置或來源不在，不知道有沒有接通。顯示虛線框，等它回來。
   - `unlinked`：裝置都在，但軟體裡沒有這條路由。`volumes` 與 `mutes` 列出接通後會有的。使用者可以刪除或重新接通。
+- `meters`：每一項畫成一條。
 - 從清單消失代表沒有這支推桿，不會顯示；使用者的設定留著，再次出現時恢復。
 - `hidden`：預設隱藏；使用者選過之後以使用者的為準。
+
+### 總輸出
+
+沒有寫 `source` 的推桿就是群組的總輸出，一個群組最多一支，沒有列出就沒有總輸出：
+
+```json
+{
+  "id": "speakers.total",
+  "group": "speakers",
+  "range": { "max": 0 },
+  "volumes": ["speakers.volume"],
+  "mutes": ["speakers.mute"],
+  "meters": ["speakers.left", "speakers.right"]
+}
+```
+
+- 軟體沒有總音量時不寫 `volumes`，由 SoundFader 加到同一個群組的其他推桿；總靜音也一樣，兩者分開判斷。`volumes` 沒寫時不看 `range`。
+- `meters` 只列有接線的聲道。
+- 由 SoundFader 計算總靜音時，使用者可能在軟體裡一次靜音或解除整個群組。**一起發生的改變要放在同一則 `state`**，否則會被當成一支一支改變：
+  - 一次讓好幾支靜音，而且整個群組都沒有聲音時，亮起的是總靜音。
+  - 總靜音時有任何一支解除，總靜音就熄滅，仍然靜音的改成自己靜音。
+  - 都不會寫入軟體。
 
 ## 路由
 

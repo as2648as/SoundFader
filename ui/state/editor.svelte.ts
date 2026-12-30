@@ -1,3 +1,4 @@
+import { masterOf } from './master.ts'
 import type { Change, Json } from '../layout-plugins/api.ts'
 import { moveItem, rearrange } from '../layout/order.ts'
 import {
@@ -192,7 +193,9 @@ export class Editor {
   /** 再點一次已經選取的推桿會關閉側欄。 */
   toggleChannel(id: string) {
     const { selection } = this
-    if (selection?.kind === 'channel' && selection.id === id) this.select(null)
+    const { faders } = this.host.data()
+    const isSame = (other: string) => other === id || (faders[other]?.master && faders[other].group === id)
+    if (selection?.kind === 'channel' && isSame(selection.id)) this.select(null)
     // 隱藏後群組的順序會改變，要停在目前的群組
     else this.openChannel(id)
   }
@@ -200,9 +203,12 @@ export class Editor {
   /** 進入編輯，切到所在的群組並選取。 */
   openChannel(id: string) {
     this.enter()
-    this.host.showGroup(this.host.data().faders[id]?.group ?? id)
-    this.host.unfoldFor(id)
-    this.select({ kind: 'channel', id })
+    const { groups, faders } = this.host.data()
+    const group = groups[id]
+    const channel = (group && masterOf(faders, group)?.id) ?? id
+    this.host.showGroup(faders[channel]?.group ?? id)
+    this.host.unfoldFor(channel)
+    this.select({ kind: 'channel', id: channel })
   }
 
   /** 切換群組後，看不到的推桿不再選取。 */
@@ -263,7 +269,7 @@ export class Editor {
   /** 核心目前的順序；隱藏的推桿固定排在最後，不能移動。 */
   #saved(group: string) {
     const { groups, faders } = this.host.data()
-    return groups[group].faders.filter((id) => faders[id].listed && (faders[id].master || !faders[id].hidden))
+    return groups[group].faders.filter((id) => faders[id].listed && !faders[id].hidden)
   }
 
   /** 畫面上的順序。 */

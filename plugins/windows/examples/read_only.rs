@@ -14,8 +14,8 @@ use sf_plugin_windows::audio::{
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::windows_audio::{Signal, WindowsAudio};
 use sf_plugin_windows::worker::Signals;
+use sf_protocol::Watch;
 use sf_protocol::plugin::Notifier;
-use sf_protocol::{Master, Watch};
 
 struct ReadOnly(WindowsAudio);
 
@@ -126,26 +126,18 @@ fn main() -> Result<(), String> {
         }
     }
 
-    let groups = catalog.groups.iter().flat_map(|group| &group.meters);
     let faders = &catalog.faders;
     let options = catalog.options.iter().map(|option| &option.id);
-    let masters = catalog
-        .groups
-        .iter()
-        .filter_map(|group| match &group.master {
-            Some(Master::Plugin { volume, .. }) => Some(volume),
-            _ => None,
-        });
     mixer.watch(Watch {
         items: faders
             .iter()
             .flat_map(|fader| fader.volumes.iter().chain(&fader.mutes))
             .chain(options)
-            .chain(masters)
             .cloned()
             .collect(),
-        meters: groups
-            .chain(faders.iter().flat_map(|fader| &fader.meters))
+        meters: faders
+            .iter()
+            .flat_map(|fader| &fader.meters)
             .cloned()
             .collect(),
     });

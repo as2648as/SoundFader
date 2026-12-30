@@ -477,6 +477,15 @@ impl App {
     }
 
     /// 群組裡某個名稱的推桿。
+    /// 群組的總輸出。
+    pub fn master(&self, group: &str) -> String {
+        let group = self.group(group);
+        let faders = entries(&self.state, "faders");
+        let mut faders = faders.iter();
+        let master = faders.find(|it| it["group"] == *group && it["master"] == true);
+        master.unwrap()["id"].as_str().unwrap().to_owned()
+    }
+
     pub fn fader(&self, name: &str, group: &str) -> String {
         let group = self.group(group);
         let faders = entries(&self.state, "faders");

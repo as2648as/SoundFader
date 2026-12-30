@@ -2,6 +2,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import type { Action, Command, Pad } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
+  import { groupsOf } from '../../state/master.ts'
   import { canControl, moveUp } from '../../state/pad-rules.ts'
   import ActionCard from './ActionCard.svelte'
   import Section from './Section.svelte'
@@ -60,7 +61,7 @@
         return scene ? { type: 'scene', scene } : null
       }
       case 'option': {
-        const option = options.find(({ targets }) => targets.includes(host.shownGroup() ?? '')) ?? options[0]
+        const option = options.find((one) => groupsOf(data, one).some(({ id }) => id === host.shownGroup())) ?? options[0]
         return { type: 'option', option: option.id, item: option.value ?? option.items[0].id }
       }
       case 'switch':

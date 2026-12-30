@@ -11,7 +11,7 @@ use sf_core::{
 };
 use sf_protocol::{
     Availability, Catalog, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, KnownRoute,
-    Master, Range, SetItem, Source, State, StateItem, Status, Switch, Text, UnusableItem, Value,
+    Range, SetItem, Source, State, StateItem, Status, Switch, Text, UnusableItem, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -326,6 +326,13 @@ impl Desk {
             .unwrap()
     }
 
+    /// 群組的總推桿。
+    pub fn master(&self, plugin: &str, group: &str) -> Id {
+        let layout = self.core.layout();
+        let master = layout.master_of(&self.group(plugin, group));
+        master.unwrap().clone()
+    }
+
     /// 自動列出的推桿。
     pub fn listed(&self, id: &str) -> Id {
         let faders = &self.core.layout().faders;
@@ -366,7 +373,7 @@ impl Desk {
         let (volume, mute) = (fader.volumes[0].clone(), fader.mutes[0].clone());
         if !software.values.contains_key(&mute) {
             let others = software.catalog.faders.iter();
-            let mut others = others.filter(|it| it.source == program);
+            let mut others = others.filter(|it| it.source.as_deref() == Some(program));
             let muted = others.find(|it| software.values[&it.mutes[0]] == on(true));
             if let Some(muted) = muted {
                 software.copied.insert(mute.clone(), muted.mutes[0].clone());
@@ -397,7 +404,8 @@ impl Desk {
     pub fn route(&self, source: &str, group: &str) -> Option<Id> {
         let group = self.group(MIXER, group);
         let mut faders = self.core.layout().faders.iter();
-        let found = faders.find(|(_, it)| it.group == group && it.source == source);
+        let found =
+            faders.find(|(_, it)| it.group == group && it.source.as_deref() == Some(source));
         found.map(|(id, _)| id.clone())
     }
 
@@ -645,7 +653,7 @@ impl Software {
             id,
             availability,
             group: group.to_owned(),
-            source: source.to_owned(),
+            source: Some(source.to_owned()),
             range: Range {
                 max: Db(12.0),
                 ..Range::default()
@@ -661,7 +669,6 @@ pub fn mixer() -> Software {
     let group = |id: &str| Group {
         id: id.to_owned(),
         name: id.into(),
-        master: Some(Master::Host),
         routable: true,
         ..Group::default()
     };
@@ -673,6 +680,7 @@ pub fn mixer() -> Software {
     };
     let catalog = Catalog {
         groups: vec![group("main"), group("phones")],
+        faders: ["main", "phones"].map(master).to_vec(),
         sources: ["mic", "music", "web", "chat"].map(source).to_vec(),
         commands: vec![
             Command {
@@ -707,11 +715,20 @@ pub fn mixer() -> Software {
     )
 }
 
+/// 由 SoundFader 計算的總推桿。
+pub fn master(group: &str) -> Fader {
+    Fader {
+        id: format!("{group}.master"),
+        group: group.to_owned(),
+        ..Fader::default()
+    }
+}
+
 pub fn app(id: &str, group: &str) -> Fader {
     Fader {
         id: id.to_owned(),
         group: group.to_owned(),
-        source: id.to_owned(),
+        source: Some(id.to_owned()),
         volumes: vec![format!("{id}.volume")],
         mutes: vec![format!("{id}.mute")],
         ..Fader::default()
@@ -721,7 +738,7 @@ pub fn app(id: &str, group: &str) -> Fader {
 /// 程式在某個裝置上的推桿；音量與靜音的項目固定屬於那個裝置。
 pub fn app_on(program: &str, device: &str) -> Fader {
     Fader {
-        source: program.to_owned(),
+        source: Some(program.to_owned()),
         ..app(&format!("{program}@{device}"), device)
     }
 }
@@ -741,11 +758,6 @@ pub fn apps() -> Software {
             Group {
                 id: "speakers".to_owned(),
                 name: "Speakers".into(),
-                master: Some(Master::Plugin {
-                    volume: "speakers.volume".to_owned(),
-                    mute: Some("speakers.mute".to_owned()),
-                    range: Range::default(),
-                }),
                 ..Group::default()
             },
             Group {
@@ -755,7 +767,15 @@ pub fn apps() -> Software {
             },
         ],
         sources: ["browser", "game"].map(program).to_vec(),
-        faders: vec![app("browser", "speakers"), app("game", "speakers")],
+        faders: vec![
+            app("browser", "speakers"),
+            app("game", "speakers"),
+            Fader {
+                volumes: vec!["speakers.volume".to_owned()],
+                mutes: vec!["speakers.mute".to_owned()],
+                ..master("speakers")
+            },
+        ],
         switches: vec![Switch {
             id: "night".to_owned(),
             name: "Night".into(),

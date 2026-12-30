@@ -522,7 +522,7 @@ fn 調整總推桿失敗_跳到總推桿() {
     rig.start(MIXER);
     rig.add("music", "main");
     refuse_volume(&mut rig, "music");
-    let main = rig.group("main");
+    let main = rig.master("main");
     rig.run("fader.set", json!({ "id": main, "db": -20 }));
     let message = rig.messages("fader.failed").remove(0);
     assert_eq!(message["target"], json!({ "type": "fader", "id": main }));

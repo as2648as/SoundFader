@@ -120,12 +120,10 @@ impl Core {
         check_look(&look)?;
         self.check_route(&new.group, &new.source, None)?;
         let id = self.layout.new_id('f');
-        let mut fader = self.new_fader(&new.source.plugin, &new.group, &new.source.id);
+        let mut fader = self.new_fader(&new.source.plugin, &new.group, Some(&new.source.id));
         fader.look = look;
         self.layout.faders.insert(id.clone(), fader);
-        if let Some(group) = self.layout.groups.get_mut(&new.group) {
-            group.add(&new.group, &id);
-        }
+        self.layout.join(&new.group, &id);
         self.layout_changed = true;
         self.start_route(&id, by);
         Ok(id)
@@ -148,7 +146,7 @@ impl Core {
         let plugin = self
             .plugins
             .get(&group.plugin)
-            .filter(|plugin| plugin.connected() && self.availability(group_id).is_present())
+            .filter(|plugin| plugin.connected() && self.group_availability(group_id).is_present())
             .ok_or_else(|| Error::Offline(group_id.to_owned()))?;
         if !group.last.routable {
             return Err(Error::Unsupported("這個群組不能新增推桿"));
@@ -185,14 +183,11 @@ impl Core {
         Ok(())
     }
 
-    /// 外觀只改這一支。`id` 是群組時修改總推桿。
+    /// 外觀只改這一支。
     pub fn update_fader(&mut self, by: By, id: &str, patch: FaderPatch) -> Result<(), Error> {
-        let mut look = match (self.layout.faders.get(id), self.layout.groups.get(id)) {
-            (Some(fader), _) => &fader.look,
-            (None, Some(group)) if group.last.master.is_some() => &group.look,
-            _ => return Err(Error::NotFound(id.to_owned())),
-        }
-        .clone();
+        let fader = self.layout.faders.get(id);
+        let fader = fader.ok_or_else(|| Error::NotFound(id.to_owned()))?;
+        let mut look = fader.look.clone();
         let looks = SourcePatch {
             name: patch.name,
             color: patch.color,
@@ -202,30 +197,27 @@ impl Core {
         };
         looks.apply(&mut look)?;
 
-        if let Some(fader) = self.layout.faders.get(id) {
-            // 已經接通而且來源相同時，沒有要改的
-            let source = patch.source;
-            let source = source.filter(|it| fader.is_unlinked() || *it != fader.source_key());
-            if let Some(source) = &source {
-                self.check_route(&fader.group, source, Some(id))?;
-            }
-            if let Some(hidden) = patch.hidden {
-                self.hide_fader(id, hidden);
-            }
-            if let Some(source) = source {
-                self.reroute(id, &source, by);
-            }
-        } else if patch.hidden.is_some() || patch.source.is_some() {
-            return Err(Error::Unsupported("總推桿不能隱藏，也沒有來源"));
+        if fader.is_master() && patch.source.is_some() {
+            return Err(Error::Unsupported("總推桿沒有來源"));
         }
-
+        // 已經接通而且來源相同時，沒有要改的
+        let source = patch
+            .source
+            .filter(|source| fader.is_unlinked() || Some(source) != fader.source_key().as_ref());
+        if let Some(source) = &source {
+            self.check_route(&fader.group, source, Some(id))?;
+        }
+        if let Some(hidden) = patch.hidden {
+            self.hide_fader(id, hidden);
+        }
+        if let Some(source) = source {
+            self.reroute(id, &source, by);
+        }
         if let Some(locked) = patch.locked {
             self.lock(id, locked);
         }
         if let Some(fader) = self.layout.faders.get_mut(id) {
             fader.look = look;
-        } else if let Some(group) = self.layout.groups.get_mut(id) {
-            group.look = look;
         }
         self.layout_changed = true;
         Ok(())
@@ -238,7 +230,7 @@ impl Core {
         };
         let group = old.group.clone();
         // 讓新的來源有顏色
-        let new = self.new_fader(&source.plugin, &group, &source.id);
+        let new = self.new_fader(&source.plugin, &group, Some(&source.id));
         if let Some(fader) = self.layout.faders.get_mut(id) {
             fader.source = new.source;
             fader.level = Level::default();
@@ -259,12 +251,10 @@ impl Core {
     }
 
     fn lock(&mut self, id: &str, locked: bool) {
-        let group = self
-            .layout
-            .faders
-            .get(id)
-            .map_or(id, |fader| fader.group.as_str())
-            .to_owned();
+        let Some(fader) = self.layout.faders.get(id) else {
+            return;
+        };
+        let group = fader.group.clone();
         // 先把畫面上的順序存下來，鎖定後其他推桿才不會移動
         let shown: Vec<Id> = self.split_order(&group).0.into_iter().cloned().collect();
         let slot = shown.iter().position(|other| other == id);
@@ -277,8 +267,6 @@ impl Core {
         let slot = slot.filter(|_| locked);
         if let Some(fader) = self.layout.faders.get_mut(id) {
             fader.slot = slot;
-        } else if let Some(layout) = self.layout.groups.get_mut(id) {
-            layout.slot = slot;
         }
     }
 
@@ -545,8 +533,7 @@ impl Core {
 
     /// 離線的推桿讀不到目前的值，保留場景裡原本的。
     fn capture(&self, scene: &mut Scene) {
-        let strips = self.layout.faders.keys().chain(self.layout.groups.keys());
-        for id in strips.filter(|id| self.ready(id)) {
+        for id in self.layout.faders.keys().filter(|id| self.ready(id)) {
             let value = SceneValue {
                 db: self.shown_volume(id),
                 mute: self.mute(id, true).filter(|_| self.can_mute(id)),
@@ -621,7 +608,6 @@ impl Core {
         }
         for (id, group) in &mut layout.groups {
             if let Some(current) = self.layout.groups.get(id) {
-                group.level.clone_from(&current.level);
                 group.last.clone_from(&current.last);
                 group.listed = current.listed;
             }
@@ -701,13 +687,13 @@ impl Core {
             if !is_gone {
                 continue;
             }
-            if let Some(group) = layout.groups.get_mut(&fader.group) {
-                group.add(&fader.group, id);
-                let shown = Some(false);
-                let fader = fader.clone();
-                layout
-                    .faders
-                    .insert(id.clone(), FaderLayout { shown, ..fader });
+            if layout.groups.contains_key(&fader.group) {
+                let hidden = FaderLayout {
+                    shown: Some(false),
+                    ..fader.clone()
+                };
+                layout.faders.insert(id.clone(), hidden);
+                layout.join(&fader.group, id);
             }
         }
     }

@@ -105,6 +105,8 @@ pub struct Engine<S> {
 
     pending_lists: Vec<PendingList>,
     pending_sets: Vec<PendingSet>,
+    /// 正在整個重讀的輸出，讀完才一起回報
+    gathering: BTreeMap<Side, Gathering>,
     state: State,
 }
 
@@ -237,6 +239,8 @@ struct PointState {
     /// 裝置不存在時是 `None`
     reading: Option<Reading>,
     read_at: Option<Duration>,
+    /// 最後一次讀到的是第幾個查詢
+    read_in: u64,
     /// 最後一次寫入的編號
     written: u64,
     /// 什麼時候要馬上讀取
@@ -286,6 +290,14 @@ struct PendingList {
     /// 讀到有接通的
     linked: BTreeSet<Point>,
     reply: Reply<Catalog>,
+}
+
+/// 使用者在 Matrix 一次靜音或解除整個輸出時，分開回報會被當成一支一支改變。
+#[derive(Default)]
+struct Gathering {
+    /// 改變之後還沒讀過的
+    unread: BTreeSet<Point>,
+    items: Vec<StateItem>,
 }
 
 /// 要先確認路由是否存在，才能決定能不能設定。
@@ -340,6 +352,7 @@ impl<S: System> Engine<S> {
             splits: Splits::new(),
             pending_lists: Vec::new(),
             pending_sets: Vec::new(),
+            gathering: BTreeMap::new(),
             state: State::default(),
         }
     }
@@ -451,13 +464,57 @@ impl<S: System> Engine<S> {
 
     /// 重新讀取並回報所有 `watch` 指定的項目，不論有沒有改變。
     fn report_watched(&mut self, now: Duration) {
+        self.gathering.clear();
         for item in &self.watched {
-            let state = self.points.entry(item.point().clone()).or_default();
+            let point = item.point();
+            let state = self.points.entry(point.clone()).or_default();
             match item {
                 Item::Gain(_) => state.report_gain = true,
                 Item::Mute(_) => state.report_mute = true,
             }
             state.read_now(now);
+            let gathering = self.gathering.entry(point.output.side.clone());
+            gathering.or_default().unread.insert(point.clone());
+        }
+    }
+
+    /// 使用者在 Matrix 改了靜音：這個輸出其他的接點可能也一起改了，讀過才知道。
+    fn gather(&mut self, now: Duration, sequence: u64, side: &Side) {
+        let gathering = self.gathering.entry(side.clone()).or_default();
+        for point in self.watched.iter().map(Item::point) {
+            let state = self.points.get_mut(point);
+            let Some(state) =
+                state.filter(|it| point.output.side == *side && it.read_in < sequence)
+            else {
+                continue;
+            };
+            state.read_now(now);
+            gathering.unread.insert(point.clone());
+        }
+    }
+
+    /// 這個輸出還有接點沒讀完時先留著；同一項只留最新的。設定的回答不必等。
+    fn report(&mut self, side: &Side, item: StateItem) {
+        if let Some(gathering) = self.gathering.get_mut(side) {
+            gathering.items.retain(|other| other.id != item.id);
+            if item.batch.is_none() {
+                gathering.items.push(item);
+                return;
+            }
+        }
+        self.state.items.push(item);
+    }
+
+    fn finish_gathering(&mut self, point: &Point) {
+        let side = &point.output.side;
+        let Some(gathering) = self.gathering.get_mut(side) else {
+            return;
+        };
+        gathering.unread.remove(point);
+        if gathering.unread.is_empty()
+            && let Some(gathering) = self.gathering.remove(side)
+        {
+            self.state.items.extend(gathering.items);
         }
     }
 
@@ -972,6 +1029,7 @@ impl<S: System> Engine<S> {
             *state = PointState::default();
         }
         self.pending_sets.clear();
+        self.gathering.clear();
         self.finder.disconnect();
         self.finish_lists();
         self.report_status(now);
@@ -1218,6 +1276,7 @@ impl<S: System> Engine<S> {
         let previous = state.reading;
         state.reading = reading;
         state.read_at = Some(now);
+        state.read_in = sequence;
         state.read_after = None;
 
         let is_gone = reading.is_none();
@@ -1282,7 +1341,9 @@ impl<S: System> Engine<S> {
 
         // 還沒確認前不回報，SoundFader 的推桿才不會來回跳。
         // 裝置離線時也會讀到沒有接通與沒有靜音，那不是使用者改的值
+        let mut reports = Vec::new();
         let mut lost = Vec::new();
+        let mut is_muted_outside = false;
         if state.creating.is_none()
             && let Some(reading) = reading.filter(|reading| reading.exists())
         {
@@ -1294,7 +1355,7 @@ impl<S: System> Engine<S> {
                         && previous.map(|previous| previous.gain) != Some(reading.gain))
             {
                 state.report_gain = false;
-                self.state.items.push(StateItem {
+                reports.push(StateItem {
                     id: format!("g:{point}"),
                     value: Some(Value::Level(Db(reading.gain))),
                     reason: gain_reason,
@@ -1309,8 +1370,10 @@ impl<S: System> Engine<S> {
                     || self.watched.contains(&mute)
                         && previous.map(|previous| previous.muted) != Some(reading.muted))
             {
+                is_muted_outside = state.mute_batch.is_none()
+                    && previous.is_some_and(|previous| previous.muted != reading.muted);
                 state.report_mute = false;
-                self.state.items.push(StateItem {
+                reports.push(StateItem {
                     id: format!("m:{point}"),
                     value: Some(Value::Switch(reading.muted)),
                     reason: mute_reason,
@@ -1338,6 +1401,13 @@ impl<S: System> Engine<S> {
                 lost.push((batch, format!("m:{point}"), reason));
             }
         }
+        if is_muted_outside {
+            self.gather(now, sequence, &point.output.side);
+        }
+        for item in reports {
+            self.report(&point.output.side, item);
+        }
+        self.finish_gathering(&point);
         for (batch, id, reason) in lost {
             self.refuse(batch, id, reason);
         }

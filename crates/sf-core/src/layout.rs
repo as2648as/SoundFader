@@ -4,13 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use sf_protocol::{Availability, Db, Fader, Group, Master, Source};
+use sf_protocol::{Availability, Db, Fader, Group, Source};
 
 use crate::Key;
 use crate::level::add;
 use crate::pad::Pad;
 
-/// 推桿 `f1`、群組 `g1`、按鈕 `p1`、場景 `s1`。總推桿沿用群組的識別碼。
+/// 推桿 `f1`、群組 `g1`、按鈕 `p1`、場景 `s1`。總推桿和其他推桿相同，舊存檔轉換來的沿用群組的識別碼。
 pub type Id = String;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -46,6 +46,29 @@ impl Layout {
     pub(crate) fn new_id(&mut self, prefix: char) -> Id {
         self.next_id += 1;
         format!("{prefix}{}", self.next_id)
+    }
+
+    /// 這個群組的總推桿。
+    pub fn master_of(&self, group: &str) -> Option<&Id> {
+        let mut order = self.groups.get(group)?.order.iter();
+        order.find(|id| {
+            let fader = self.faders.get(*id);
+            fader.is_some_and(|it| it.is_master() && it.listed && it.group == group)
+        })
+    }
+
+    /// 放進群組的順序；曾經在這裡時回到原位，新的排在最後面的總推桿之前。
+    pub(crate) fn join(&mut self, group: &str, id: &Id) {
+        let Some(group) = self.groups.get_mut(group) else {
+            return;
+        };
+        if !group.order.contains(id) {
+            let faders = &self.faders;
+            let is_master = |id: &Id| faders.get(id).is_some_and(FaderLayout::is_master);
+            let is_master_last = !is_master(id) && group.order.last().is_some_and(is_master);
+            let end = group.order.len() - usize::from(is_master_last);
+            group.order.insert(end, id.clone());
+        }
     }
 
     pub fn is_item_hidden(&self, option: &Key, item: &str) -> bool {
@@ -110,42 +133,22 @@ pub struct GroupLayout {
     /// 總覽的各種排法替這個群組存的內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_data: BTreeMap<String, Json>,
-    /// 包含總推桿 (群組自己的識別碼)，以及曾經在這裡的推桿，它們回來時才能回到原位
+    /// 包含曾經在這裡的推桿，它們回來時才能回到原位
     pub order: Vec<Id>,
-    /// 總推桿
-    pub look: Look,
-    pub slot: Option<usize>,
-    pub level: Level,
     /// 插件最後一次的描述
     pub last: Group,
     /// 插件最後一次有沒有列出；沒有就不顯示，設定留著
     pub listed: bool,
 }
 
-impl GroupLayout {
-    pub(crate) fn host_master(&self) -> bool {
-        matches!(self.last.master, Some(Master::Host))
-    }
-
-    /// 放進順序；曾經在這裡時回到原位，新的排在總推桿前面。`own` 是這個群組的識別碼。
-    pub(crate) fn add(&mut self, own: &str, id: &Id) {
-        if !self.order.contains(id) {
-            let end = self.order.len();
-            let is_master_last = self.order.last().is_some_and(|last| last == own);
-            self.order
-                .insert(end - usize::from(is_master_last), id.clone());
-        }
-    }
-}
-
-/// 一個來源在一個群組的音量與靜音。
+/// 一個來源在一個群組的音量與靜音；沒有來源的是這個群組的總推桿。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FaderLayout {
     pub plugin: String,
     pub group: Id,
     /// 插件自己的來源代號
-    pub source: String,
+    pub source: Option<String>,
     pub look: Look,
     /// 使用者選的顯示或隱藏；沒選過時用插件的預設
     pub shown: Option<bool>,
@@ -171,13 +174,17 @@ pub struct SourceLayout {
 }
 
 impl FaderLayout {
-    pub fn source_key(&self) -> Key {
-        Key::new(&self.plugin, &self.source)
+    pub fn source_key(&self) -> Option<Key> {
+        Some(Key::new(&self.plugin, self.source.as_ref()?))
+    }
+
+    pub fn is_master(&self) -> bool {
+        self.source.is_none()
     }
 
     /// 軟體裡沒有這條路由。只有這時可以刪除，否則插件會再列出來。
     pub fn is_unlinked(&self) -> bool {
-        self.listed && self.last.availability == Availability::Unlinked
+        !self.is_master() && self.listed && self.last.availability == Availability::Unlinked
     }
 
     /// 是不是同一支推桿。

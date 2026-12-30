@@ -360,6 +360,7 @@ impl Core {
                 }
                 continue;
             }
+            let was_pending = item.pending.is_some();
             if let Some(pending) = &item.pending {
                 if arrived(Some(&pending.value)) {
                     item.pending = None;
@@ -505,7 +506,11 @@ impl Core {
                 }
                 News {
                     value,
-                    from: NewsFrom::Outside,
+                    from: if was_pending {
+                        NewsFrom::Answered
+                    } else {
+                        NewsFrom::Outside
+                    },
                 }
             };
             item.news = Some(news);
@@ -524,15 +529,19 @@ impl Core {
             changed = self.changed_props(name);
             // 失敗的是總推桿，重試時也要重試它
             for (own, tried) in missed.iter_mut().filter_map(|it| it.change.as_mut()) {
-                let fader = self.layout.faders.get(&own.id);
-                let master = reverted.iter().find(|(master, _)| {
-                    master.kind == own.kind && fader.is_some_and(|fader| fader.group == master.id)
+                let group = |id: &str| self.layout.faders.get(id).map(|fader| &fader.group);
+                let mut masters = reverted.iter();
+                let master = masters.find(|(master, _)| {
+                    master.kind == own.kind && group(&master.id) == group(&own.id)
                 });
                 if let Some((prop, shift)) = master {
                     own.clone_from(prop);
                     tried.clone_from(shift);
                 }
             }
+        }
+        if self.follow_software(name) {
+            changed = self.changed_props(name);
         }
         for prop in changed {
             self.adopt(name, &prop);
@@ -628,7 +637,7 @@ impl Core {
     }
 
     /// 從來沒讀過這支推桿的音量或靜音。
-    fn is_unread(&self, prop: &Prop) -> bool {
+    pub(crate) fn is_unread(&self, prop: &Prop) -> bool {
         let level = self.level(&prop.id);
         level.is_some_and(|level| match prop.kind {
             PropKind::Volume => level.db.is_none(),

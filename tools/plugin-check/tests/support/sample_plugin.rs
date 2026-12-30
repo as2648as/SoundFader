@@ -93,7 +93,7 @@ impl Plugin for Recorder {
                 Fader {
                     id: "fader".into(),
                     group: "group".into(),
-                    source: "source".into(),
+                    source: Some("source".into()),
                     volumes: vec!["volume".into()],
                     mutes: vec!["mute".into()],
                     ..Fader::default()
@@ -101,7 +101,7 @@ impl Plugin for Recorder {
                 Fader {
                     id: "lost".into(),
                     group: "gone".into(),
-                    source: "source".into(),
+                    source: Some("source".into()),
                     volumes: vec!["lost.volume".into()],
                     ..Fader::default()
                 },
@@ -237,7 +237,7 @@ impl Plugin for Faulty {
                 Fader {
                     id: "lost".into(),
                     group: "nowhere".into(),
-                    source: "gone".into(),
+                    source: Some("gone".into()),
                     range: Range {
                         min: Db(0.0),
                         max: Db(0.0),
@@ -248,8 +248,18 @@ impl Plugin for Faulty {
                 Fader {
                     id: "empty".into(),
                     group: "same".into(),
-                    source: "source".into(),
+                    source: Some("source".into()),
                     meters: vec!["wrong-type".into()],
+                    ..Fader::default()
+                },
+                Fader {
+                    id: "total".into(),
+                    group: "same".into(),
+                    ..Fader::default()
+                },
+                Fader {
+                    id: "total-again".into(),
+                    group: "same".into(),
                     ..Fader::default()
                 },
             ],

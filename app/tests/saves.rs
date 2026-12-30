@@ -39,33 +39,27 @@ fn summary(core: &Core) -> Json {
 
 fn strip(core: &Core, layout: &Layout, id: &Id) -> Json {
     let state = core.strip(id);
-    let (look, slot, level) = match layout.faders.get(id) {
-        Some(fader) => (&fader.look, fader.slot, &fader.level),
-        None => {
-            let group = &layout.groups[id];
-            (&group.look, group.slot, &group.level)
-        }
-    };
-    let fader = layout.faders.get(id);
+    let fader = &layout.faders[id];
+    let level = &fader.level;
     // 每個音量項目自己的音量，拆開多個來源的推桿後仍要相同
     let own = |item: &String| {
         let offset = level.offsets.get(item).map_or(0.0, |db| db.0);
         (item.clone(), level.db.map(|db| db.0 + offset))
     };
-    let volumes = fader.into_iter().flat_map(|fader| &fader.last.volumes);
-    let volumes: BTreeMap<_, _> = volumes.map(own).collect();
-    let source = fader.and_then(|fader| layout.sources.get(&fader.source_key()));
-    let look = source.map_or_else(|| look.clone(), |source| look.or(&source.look));
+    let volumes: BTreeMap<_, _> = fader.last.volumes.iter().map(own).collect();
+    let source = fader.source_key();
+    let source = source.and_then(|key| layout.sources.get(&key));
+    let look = source.map_or_else(|| fader.look.clone(), |source| fader.look.or(&source.look));
     json!({
         "id": id,
         "look": look,
         "tint": source.map(|source| &source.tint),
-        "slot": slot,
+        "slot": fader.slot,
         "hidden": state.hidden,
         "db": state.db,
         "mute": state.mute,
         "volumes": volumes,
-        "guarded": fader.is_some_and(|fader| fader.guarded),
+        "guarded": fader.guarded,
     })
 }
 

@@ -267,6 +267,14 @@ impl World {
         self.list().faders.into_iter().find(|fader| fader.id == id)
     }
 
+    /// 裝置的總輸出。
+    fn total(&self, device: &str) -> Fader {
+        let mut faders = self.list().faders.into_iter();
+        let group = format!("device:{device}");
+        let total = faders.find(|fader| fader.source.is_none() && fader.group == group);
+        total.unwrap()
+    }
+
     fn option(&self, id: &str) -> Option<Choice> {
         self.list()
             .options
@@ -274,11 +282,12 @@ impl World {
             .find(|option| option.id == id)
     }
 
-    /// 每支推桿的代號與所在的裝置。
+    /// 每支程式的推桿的代號與所在的裝置。
     fn places(&self) -> Vec<(String, String)> {
         self.list()
             .faders
             .into_iter()
+            .filter(|fader| fader.source.is_some())
             .map(|fader| (fader.id, fader.group.replace("device:", "")))
             .collect()
     }
@@ -309,14 +318,14 @@ fn 列出裝置與程式_沒在播放的程式閒置() {
     let catalog = serde_json::to_value(world.list()).unwrap();
     let group = &catalog["groups"][0];
     assert_eq!(group["name"], "Speakers");
-    assert_eq!(group["master"]["range"], json!({"min":-65.25,"max":0.0}));
+    let total = serde_json::to_value(world.total(SPEAKERS)).unwrap();
+    assert_eq!(total["range"], json!({"min":-65.25,"max":0.0}));
     assert_eq!(
-        catalog["faders"][0],
+        serde_json::to_value(world.fader(BROWSER)).unwrap(),
         json!({
             "id": BROWSER,
             "group": format!("device:{SPEAKERS}"),
             "source": "browser.exe",
-            "range": {"max": 0.0},
             "volumes": [BROWSER_VOLUME],
             "mutes": [BROWSER_MUTE],
             "meters": [format!("{BROWSER}:1"), format!("{BROWSER}:2")],
@@ -326,7 +335,8 @@ fn 列出裝置與程式_沒在播放的程式閒置() {
         catalog["sources"][0],
         json!({ "id": "browser.exe", "name": "browser", "icon": "icon:browser.exe:7" })
     );
-    assert_eq!(catalog["faders"][1]["availability"], "idle");
+    let chat = world.fader(CHAT).unwrap();
+    assert_eq!(chat.availability, Availability::Idle);
 }
 
 #[test]
@@ -397,7 +407,8 @@ fn 同一程式在多個裝置_各有一支推桿且來源相同() {
             place(CHAT, SPEAKERS),
         ]
     );
-    assert_eq!(world.fader(&headphones).unwrap().source, "browser.exe");
+    let fader = world.fader(&headphones).unwrap();
+    assert_eq!(fader.source.as_deref(), Some("browser.exe"));
     let sources = world.list().sources.into_iter().map(|source| source.id);
     assert_eq!(sources.collect::<Vec<_>>(), ["browser.exe", "chat.exe"]);
     let output = world.option(BROWSER_OUTPUT).unwrap();
@@ -739,7 +750,7 @@ fn 八聲道的裝置_總音量只顯示程式用到的聲道() {
     windows.add_session(HEADPHONES, 30, "game.exe", true);
     windows.session(30, HEADPHONES).status.channels = 6;
     let mut world = World::new(windows);
-    let meters = world.list().groups[1].meters.clone();
+    let meters = world.total(HEADPHONES).meters;
     assert_eq!(meters.len(), 6);
     assert_eq!(
         world
@@ -780,9 +791,9 @@ fn 八聲道的裝置只播放立體聲或沒有程式_總音量顯示左右聲�
     let mut windows = FakeWindows::default();
     windows.set_channels(SPEAKERS, 8);
     windows.set_channels(HEADPHONES, 8);
-    let groups = World::new(windows).list().groups;
-    assert_eq!(groups[0].meters.len(), 2);
-    assert_eq!(groups[1].meters.len(), 2);
+    let world = World::new(windows);
+    assert_eq!(world.total(SPEAKERS).meters.len(), 2);
+    assert_eq!(world.total(HEADPHONES).meters.len(), 2);
 }
 
 #[test]
@@ -793,7 +804,7 @@ fn 裝置改成單聲道_音量表跟著變成一個() {
     world.signal(Event::DeviceReset(SPEAKERS.into()));
     world.run(200);
     assert_eq!(world.notifications("changed").len(), 1);
-    assert_eq!(world.list().groups[0].meters.len(), 1);
+    assert_eq!(world.total(SPEAKERS).meters.len(), 1);
 }
 
 #[test]

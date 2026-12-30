@@ -37,14 +37,14 @@
 ## 推桿與輸出
 
 - `fader.set`：`{"id", "db"}`
-  - 設定音量。總推桿用輸出的識別碼。
+  - 設定音量。總輸出用輸出的 `master`。
 - `fader.mute`：`{"id", "mute": true}`
 - `fader.add`：`{"group": 輸出, "source": 來源, "name"?, "color"?: "#rrggbb"}`
   - 新增推桿。已經接通的路由都會自動列出，所以沒有推桿的就是還沒接通；會建立路由，並先保持靜音。
   - 復原後推桿改成隱藏，軟體裡的路由仍在。
 - `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "source"?}`
   - 名稱、顏色、圖示與隱藏都只改這一支。同一個來源的每一支要一起改時用 `source.update`。
-  - `source` 換成控制別的來源，只限 `can_add_faders` 是 `true` 的輸出。原本的來源仍然接通，會另外列出一支推桿。
+  - `source` 換成控制別的來源，只限 `can_add_faders` 是 `true` 的輸出，總輸出不能用。原本的來源仍然接通，會另外列出一支推桿。
   - `removable` 的推桿寫上原本的 `source` 是重新接通，並先保持靜音。
   - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用全部推桿的樣式。可以用的樣式見 `settings.update`。
 - `fader.remove`：`{"id"}`
@@ -136,6 +136,6 @@
 
 ## 對象
 
-- `{"faders": ["f1", "g1"]}`：指定的推桿，可以包含總推桿。
+- `{"faders": ["f1", "f2"]}`：指定的推桿，可以包含總輸出。
 - `{"kind": 來源}`：這個來源或程式在所有輸出的推桿，之後才出現的也算。來源寫在推桿的 `source`。
-- `{"kind": "soundfader/master"}`：所有總推桿。
+- `{"kind": "soundfader/master"}`：所有總輸出。

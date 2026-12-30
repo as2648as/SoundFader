@@ -455,7 +455,7 @@ fn 動作依序執行_指令前後的設定不會顛倒() {
 fn 多選項按鈕_依實際狀態顯示符合的選項() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     let options = [0.0, -6.0, -20.0].map(|value| vec![level_action(&master, value)]);
     let pad = multi(&mut desk, Pick::Menu, options);
     let current = |desk: &Desk| desk.core.pad(&pad).unwrap().current;
@@ -474,7 +474,7 @@ fn 多選項按鈕_依實際狀態顯示符合的選項() {
 fn 多選項按鈕設為換下一個_從目前符合的往後換() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     let options = [0.0, -6.0, -20.0].map(|value| vec![level_action(&master, value)]);
     let pad = multi(&mut desk, Pick::Next, options);
     desk.volume(&master, -20.0);
@@ -795,7 +795,7 @@ fn 套用場景_音量與靜音都和存檔時一致() {
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let web = desk.add("web", "main");
-    let master = desk.group(MIXER, "main");
+    let master = desk.master(MIXER, "main");
     desk.volume(&master, -3.0);
     let scene = desk.core.add_scene("日常".to_owned()).unwrap();
 
@@ -1130,7 +1130,7 @@ fn 切換按鈕降低總音量還沒確認就斷線_當作沒按_恢復連線後
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let main = desk.group(MIXER, "main");
+    let main = desk.master(MIXER, "main");
     let pad = desk.pad(Mode::Toggle, vec![level_action(&main, -20.0)]);
     desk.pause(MIXER);
     desk.press(&pad);
@@ -1150,7 +1150,7 @@ fn 按鈕調整總音量失敗_重試時再調整總音量() {
         let mut desk = Desk::new();
         desk.connect(MIXER);
         let mic = desk.add("mic", "main");
-        let main = desk.group(MIXER, "main");
+        let main = desk.master(MIXER, "main");
         let pad = desk.pad(mode, vec![level_action(&main, -20.0)]);
         let sides = ["mic>main.left", "mic>main.right"];
         let software = desk.software.get_mut(MIXER).unwrap();

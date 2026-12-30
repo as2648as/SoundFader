@@ -361,7 +361,7 @@
       "type": "object"
     },
     "Fader": {
-      "description": "一支推桿：一個來源在一個群組的音量與靜音，來源與群組相同就是同一支。名稱與圖示屬於來源。",
+      "description": "一支推桿：一個來源在一個群組的音量與靜音，來源與群組相同就是同一支。名稱與圖示屬於來源。\n\n沒有來源的是這個群組的總輸出，一個群組最多一支。軟體沒有總音量時不寫 `volumes`，由 `SoundFader` 計算後加到同一個群組的其他推桿；總靜音也一樣，兩者分開判斷。",
       "properties": {
         "availability": {
           "$ref": "#/definitions/Availability"
@@ -395,7 +395,11 @@
           "$ref": "#/definitions/Range"
         },
         "source": {
-          "type": "string"
+          "description": "沒寫就是這個群組的總輸出",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "volumes": {
           "description": "音量項目，可以有多個；推桿一起移動它們，並保留原本的差距。只列目前接通的，增減時送出 [`crate::Changed`]； 狀態是 `unlinked` 時列出接通後會有的，設定它們要加上 `\"create\": true`",
@@ -407,9 +411,7 @@
       },
       "required": [
         "group",
-        "id",
-        "range",
-        "source"
+        "id"
       ],
       "type": "object"
     },
@@ -716,24 +718,6 @@
         },
         "id": {
           "type": "string"
-        },
-        "master": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Master"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "總音量與總靜音"
-        },
-        "meters": {
-          "description": "整組的電平，每個聲道一個",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
         },
         "name": {
           "$ref": "#/definitions/Label"
@@ -1149,55 +1133,6 @@
         "option"
       ],
       "type": "object"
-    },
-    "Master": {
-      "description": "總音量由誰提供。",
-      "oneOf": [
-        {
-          "description": "軟體沒有總音量，由 SoundFader 計算後加到每支推桿",
-          "properties": {
-            "by": {
-              "enum": [
-                "host"
-              ],
-              "type": "string"
-            }
-          },
-          "required": [
-            "by"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "軟體本身就有總音量",
-          "properties": {
-            "by": {
-              "enum": [
-                "plugin"
-              ],
-              "type": "string"
-            },
-            "mute": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "range": {
-              "$ref": "#/definitions/Range"
-            },
-            "volume": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "by",
-            "range",
-            "volume"
-          ],
-          "type": "object"
-        }
-      ]
     },
     "Meter": {
       "description": "即時電平，單位是 dBFS；0 以上視為過載。",

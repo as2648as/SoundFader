@@ -27,7 +27,7 @@ fn 推桿總推桿靜音與獨奏_都送到Matrix() {
     let world = World::new("control");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let master = app.group(DAC);
+    let master = app.master(DAC);
     let system = app.fader("VAIO1.IN", DAC);
     let game = app.fader("VAIO2.IN", DAC);
 
@@ -200,7 +200,7 @@ fn 訂閱即時音量_每秒約30次且對應到推桿() {
     };
     assert_eq!(level(&app.fader("VAIO1.IN", DAC), 0), -20.0);
     assert_eq!(level(&app.fader("VAIO2.IN", DAC), 0), f32::NEG_INFINITY);
-    assert_eq!(level(&app.group(DAC), 1), 1.5);
+    assert_eq!(level(&app.master(DAC), 1), 1.5);
     app.close();
 }
 
@@ -276,7 +276,7 @@ fn 重新載入畫面_獨奏與切換按鈕不變_按住的放開且恢復音量
     app.until_ready(ROUTES);
     let system = app.fader("VAIO1.IN", DAC);
     let game = app.fader("VAIO2.IN", DAC);
-    let master = app.group(DAC);
+    let master = app.master(DAC);
     let mut pad = |x: u8, mode: &str, fader: &str| {
         let action = json!({ "type": "mute", "target": { "faders": [fader] }, "value": "on" });
         let added = app.run(
@@ -405,7 +405,7 @@ fn 調整總推桿時Matrix剛好重新啟動_最多說明一次() {
     let world = World::new("restart-while-adjusting");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let master = app.group(DAC);
+    let master = app.master(DAC);
     // 有風險，要再按一次才執行
     for _ in 0..2 {
         app.send("command.run", json!({ "id": format!("{MATRIX}/restart") }));
