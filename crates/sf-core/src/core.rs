@@ -12,6 +12,7 @@ use crate::layout::{FaderLayout, Id, Layout, Level, Origin};
 use crate::level::same_value;
 use crate::pad::{Change, Prop, PropKind, Shift};
 use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin};
+use crate::revert::Unproven;
 
 /// 音量與靜音送出後，等這麼久仍不相符就以實際狀態為準。
 const SETTLE_MS: u64 = 500;

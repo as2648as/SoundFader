@@ -308,3 +308,86 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
         assert_eq!(desk.core.next_deadline(), None, "種子 {seed}");
     }
 }
+
+/// 每支推桿顯示的音量與靜音。
+fn shown(scene: &Scene) -> Vec<(Option<f64>, Option<bool>)> {
+    let strips = scene.strips.iter().map(|id| scene.desk.core.strip(id));
+    let round = |db: Db| (db.0 * 10.0).round() / 10.0;
+    strips
+        .map(|state| (state.db.map(round), state.mute))
+        .collect()
+}
+
+/// 不低於 −30。總推桿在最底時，推桿怎麼調都不必送出，不算沒送到。
+fn audible(random: &mut Random) -> Db {
+    Db(random.below(300) as f64 / -10.0)
+}
+
+/// 每支推桿都有不同的音量，而且沒有靜音。
+fn audible_scene(random: &mut Random) -> Scene {
+    let mut scene = scene(random);
+    for strip in &scene.strips {
+        let desk = &mut scene.desk;
+        desk.core.set_volume(ME, strip, audible(random)).unwrap();
+        desk.core.set_mute(ME, strip, false).unwrap();
+        desk.run();
+    }
+    scene
+}
+
+fn adjust_randomly(random: &mut Random, scene: &mut Scene) {
+    let Scene {
+        desk,
+        strips,
+        faders,
+        pads,
+    } = scene;
+    for _ in 0..8 {
+        let strip = random.pick(strips);
+        match random.below(6) {
+            0 | 1 => drop(desk.core.set_volume(ME, strip, audible(random)).unwrap()),
+            2 => desk.core.set_mute(ME, strip, random.chance()).unwrap(),
+            3 => press(desk, random.pick(pads)),
+            4 => desk.release(random.pick(pads)),
+            _ => desk.solo(random.pick(faders), random.chance()),
+        }
+        desk.run();
+    }
+}
+
+#[test]
+fn 沒有回覆期間任意調整後斷線_恢復後和調整前相同且不送出設定() {
+    for seed in 1..=SEEDS {
+        let mut random = Random(seed);
+        let mut scene = audible_scene(&mut random);
+        let before = shown(&scene);
+        for plugin in [MIXER, APPS] {
+            scene.desk.pause(plugin);
+        }
+        adjust_randomly(&mut random, &mut scene);
+        scene.desk.forget_sent();
+        for plugin in [MIXER, APPS] {
+            scene.desk.event(plugin, PluginEvent::Restarting);
+            scene.desk.software.get_mut(plugin).unwrap().paused = false;
+            scene.desk.connect(plugin);
+        }
+        assert_eq!(shown(&scene), before, "種子 {seed}");
+        for plugin in [MIXER, APPS] {
+            assert_eq!(scene.desk.sent(plugin), [], "種子 {seed}");
+        }
+    }
+}
+
+#[test]
+fn 軟體拒絕期間任意調整_顯示和調整前相同() {
+    for seed in 1..=SEEDS {
+        let mut random = Random(seed);
+        let mut scene = audible_scene(&mut random);
+        let before = shown(&scene);
+        for software in scene.desk.software.values_mut() {
+            software.refused = software.values.keys().cloned().collect();
+        }
+        adjust_randomly(&mut random, &mut scene);
+        assert_eq!(shown(&scene), before, "種子 {seed}");
+    }
+}

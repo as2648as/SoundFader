@@ -759,3 +759,86 @@ fn 調整還沒有結果時插件重新啟動_不說明_恢復後也不補說() 
     desk.wait(1000);
     assert!(desk.events.is_empty(), "{:?}", desk.events);
 }
+
+/// 斷線時送出的設定沒有回覆；軟體的值不變。
+fn lose_unanswered(desk: &mut Desk, plugin: &str) {
+    desk.event(plugin, sf_core::PluginEvent::Restarting);
+    desk.software.get_mut(plugin).unwrap().paused = false;
+    desk.forget_sent();
+}
+
+#[test]
+fn 調整還沒確認就斷線_馬上顯示最後讀到的值_恢復後也不補送() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    let speakers = desk.group(APPS, "speakers");
+    let effect = Key::new(APPS, "effect");
+    desk.volume(&browser, -5.0);
+    desk.pause(APPS);
+    desk.volume(&browser, -20.0);
+    desk.volume(&browser, -30.0);
+    desk.mute(&browser, true);
+    desk.volume(&speakers, -40.0);
+    desk.option("effect", "hall");
+    assert_eq!(desk.shown(&browser), Some(-30.0));
+
+    lose_unanswered(&mut desk, APPS);
+    let shown = |desk: &Desk| {
+        (
+            desk.shown(&browser),
+            desk.muted(&browser),
+            desk.shown(&speakers),
+        )
+    };
+    assert_eq!(shown(&desk), (Some(-5.0), false, Some(-10.0)));
+    desk.connect(APPS);
+    assert_eq!(shown(&desk), (Some(-5.0), false, Some(-10.0)));
+    assert_eq!(desk.core.option_value(&effect), Some(choice("off")));
+    assert!(desk.sent(APPS).is_empty());
+}
+
+#[test]
+fn 總推桿的調整沒有任何推桿接受_總推桿與推桿都維持原本的音量() {
+    for is_lost in [false, true] {
+        let mut desk = Desk::new();
+        desk.connect(MIXER);
+        let mic = desk.add("mic", "main");
+        let music = desk.add("music", "main");
+        let main = desk.group(MIXER, "main");
+        if is_lost {
+            desk.pause(MIXER);
+        } else {
+            let ids = ["mic>main", "music>main"]
+                .map(|id| ["left", "right", "mute"].map(|side| format!("{id}.{side}")));
+            let ids: Vec<_> = ids.iter().flatten().map(String::as_str).collect();
+            refuse(&mut desk, &ids);
+        }
+        desk.volume(&main, -20.0);
+        desk.mute(&main, true);
+        if is_lost {
+            lose_unanswered(&mut desk, MIXER);
+            desk.connect(MIXER);
+        }
+        assert_eq!(desk.shown(&main), Some(0.0), "{is_lost}");
+        assert!(!desk.muted(&main), "{is_lost}");
+        assert_eq!(desk.shown(&mic), Some(-12.0), "{is_lost}");
+        assert_eq!(desk.shown(&music), Some(-6.0), "{is_lost}");
+        assert!(!desk.muted(&mic) && !desk.muted(&music), "{is_lost}");
+    }
+}
+
+#[test]
+fn 總推桿的調整只有部分推桿接受_沒接受的推桿顯示實際的音量() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.add("music", "main");
+    let main = desk.group(MIXER, "main");
+    refuse(&mut desk, &["music>main.left", "music>main.right"]);
+    desk.volume(&main, -10.0);
+    assert_eq!(desk.shown(&main), Some(-10.0));
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+    // 加上總推桿的 -10 就是軟體裡的 -6
+    assert_eq!(desk.shown(&music), Some(4.0));
+}
