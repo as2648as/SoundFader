@@ -546,6 +546,7 @@ impl Core {
     /// 使用者直接設定的值：成為新的基本值，並脫離所有按鈕。
     pub(crate) fn apply(&mut self, prop: &Prop, shift: &Shift) {
         self.kept.retain(|kept| kept.prop != *prop);
+        self.note_change(prop);
         match shift {
             Shift::Level(_) | Shift::Adjust(_) => {
                 let Some(range) = self.range(&prop.id) else {
@@ -670,6 +671,9 @@ impl Core {
             return Ok(());
         }
         self.touched.extend(hits.iter().map(|hit| hit.prop.clone()));
+        for hit in &hits {
+            self.note_stacked(&hit.prop, id);
+        }
         self.engaged.push(Engaged {
             pad: id.to_owned(),
             temporary,
@@ -704,6 +708,9 @@ impl Core {
         }
         self.touched
             .extend(changes.iter().map(|(prop, _)| prop.clone()));
+        for (prop, _) in &changes {
+            self.note_stacked(prop, id);
+        }
         let changes = changes.into_iter().map(|(prop, shift)| Change {
             prop,
             shift,

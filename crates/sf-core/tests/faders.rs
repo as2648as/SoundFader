@@ -3,7 +3,7 @@
 
 mod support;
 
-use sf_core::{Error, Event, FaderPatch};
+use sf_core::{Error, Event, FaderPatch, Key};
 use sf_protocol::{
     Availability, AvailabilityItem, Db, OnReturn, State, StateItem, Text, Value, WhenAbsent,
 };

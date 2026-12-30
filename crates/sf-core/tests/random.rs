@@ -7,7 +7,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use sf_core::{Action, Id, Lamp, Mode, Switching};
+use sf_core::{Action, Id, Lamp, Mode, PluginEvent, Switching};
 use sf_protocol::{Connection, Db, Value};
 use support::*;
 

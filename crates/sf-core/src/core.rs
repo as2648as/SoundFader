@@ -168,7 +168,7 @@ pub(crate) struct Engaged {
 }
 
 impl Engaged {
-    fn affects(&self, prop: &Prop) -> bool {
+    pub(crate) fn affects(&self, prop: &Prop) -> bool {
         let mut changes = self.changes.iter();
         changes.any(|change| !change.detached && change.prop == *prop)
     }
@@ -220,6 +220,8 @@ pub struct Core {
     pub(crate) cause: Option<Cause>,
     /// 拖曳中的推桿最後一次失敗，放開後才說明；之後又調得到就拿掉
     pub(crate) held_failures: BTreeMap<Id, Event>,
+    /// 送出後還沒有確認的調整，沒有送到時要退回
+    pub(crate) unproven: Vec<Unproven>,
     /// 正在疊加或解除按鈕的效果，送出前要記下還原紀錄
     pub(crate) stacking: bool,
     pub(crate) meters: BTreeSet<Key>,
@@ -368,13 +370,14 @@ impl Core {
             }
         }
         self.plugins = plugins;
+        self.forget_proven();
         self.update_restore();
     }
 
     /// 記下暫時效果改過的項目與解除後的值。
     ///
     /// 已經解除但還沒確認的也要留著，避免送出前就異常結束。
-    fn update_restore(&mut self) {
+    pub(crate) fn update_restore(&mut self) {
         let mut restore = mem::take(&mut self.restore);
         restore.retain(|key, written| {
             let Some(plugin) = self.plugins.get(&key.plugin) else {

@@ -167,6 +167,7 @@ impl Core {
     ///
     /// 獨奏與「按住」一併解除，用還原紀錄在恢復連線後還原。
     fn lose(&mut self, name: &str) {
+        self.withdraw_unconfirmed(name);
         self.drop_unconfirmed(name);
         let strips: Vec<Id> = self
             .layout
@@ -186,6 +187,7 @@ impl Core {
         for strip in &strips {
             self.release_strip(strip);
         }
+        self.kept.retain(|kept| !strips.contains(&kept.prop.id));
         self.drop_temporary(|prop| {
             prop.kind == PropKind::Value
                 && Key::parse(&prop.id).is_some_and(|key| key.plugin == name)
@@ -366,6 +368,7 @@ impl Core {
                         .is_some_and(|pending| pending.batch.is_some())
                     {
                         item.pending = None;
+                        self.prove(name, &id, item);
                     }
                     item.actual = reading.value;
                     item.latest = None;
@@ -395,6 +398,7 @@ impl Core {
                     item.latest = None;
                     item.create = false;
                     item.actual = reading.value;
+                    self.prove(name, &id, item);
                     continue;
                 }
                 // 沒有說明原因時，可能只是送出前的舊值，先記著
@@ -424,6 +428,9 @@ impl Core {
                     || reason.is_some()
                     || now.is_none_or(|now| Some(now) == item.actual.as_ref())
                         && !is_near(item.actual.as_ref(), &pending.value);
+                if !has_failed {
+                    self.prove(name, &id, item);
+                }
                 missed.push(Missed {
                     cause: cause.filter(|cause| has_failed || cause.pad().is_some()),
                     change: prop.zip(shift).map(|(prop, shift)| Change {
@@ -528,6 +535,22 @@ impl Core {
         for (pad, prop) in undone {
             self.drop_shift(pad.as_deref(), &prop);
         }
+        let reverted = self.revert_masters(name);
+        if !reverted.is_empty() {
+            changed = self.changed_props(name);
+            // 失敗的是總推桿，重試時也要重試它
+            for change in missed.iter_mut().filter_map(|it| it.change.as_mut()) {
+                let fader = self.layout.faders.get(&change.prop.id);
+                let master = reverted.iter().find(|(master, _)| {
+                    master.kind == change.prop.kind
+                        && fader.is_some_and(|fader| fader.group == master.id)
+                });
+                if let Some((prop, shift)) = master {
+                    change.prop.clone_from(prop);
+                    change.shift.clone_from(shift);
+                }
+            }
+        }
         for prop in changed {
             self.adopt(name, &prop);
             // 套用時會移除這筆紀錄，所以只改回一次，不會和軟體互相覆蓋
@@ -545,7 +568,7 @@ impl Core {
     }
 
     /// 把和預期不同的值算到推桿上，總推桿不動。
-    fn adopt(&mut self, name: &str, prop: &Prop) {
+    pub(crate) fn adopt(&mut self, name: &str, prop: &Prop) {
         let Some(mut plugin) = self.plugins.remove(name) else {
             return;
         };

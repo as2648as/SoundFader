@@ -191,7 +191,7 @@ impl Core {
         }
     }
 
-    fn host_master(&self, strip: &str) -> bool {
+    pub(crate) fn host_master(&self, strip: &str) -> bool {
         self.layout
             .groups
             .get(strip)

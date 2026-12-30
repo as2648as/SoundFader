@@ -18,6 +18,7 @@ mod operate;
 mod pad;
 mod plugin;
 mod readback;
+mod revert;
 
 pub use crate::core::{Core, Effect, Event, Failed, Failure, ProbeResult, Restore, Session};
 pub use arrange::is_item_id;

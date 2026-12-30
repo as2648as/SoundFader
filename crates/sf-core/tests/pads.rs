@@ -920,3 +920,72 @@ fn 使用中與不存在的項目不能隱藏() {
     assert!(hide("missing").is_err());
     assert!(hide("room").is_ok());
 }
+
+#[test]
+fn 切換按鈕降低總音量還沒確認就斷線_當作沒按_恢復連線後不補送() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let main = desk.group(MIXER, "main");
+    let pad = desk.pad(Mode::Toggle, vec![level_action(&main, -20.0)]);
+    desk.pause(MIXER);
+    desk.press(&pad);
+    desk.event(MIXER, sf_core::PluginEvent::Restarting);
+    desk.software.get_mut(MIXER).unwrap().paused = false;
+    desk.forget_sent();
+    desk.connect(MIXER);
+    assert_eq!(lamp(&desk, &pad), Lamp::Off);
+    assert_eq!(desk.shown(&main), Some(0.0));
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+    assert!(desk.sent(MIXER).is_empty(), "{:?}", desk.sent(MIXER));
+}
+
+#[test]
+fn 按鈕調整總音量失敗_重試時再調整總音量() {
+    for mode in [Mode::Tap, Mode::Toggle] {
+        let mut desk = Desk::new();
+        desk.connect(MIXER);
+        let mic = desk.add("mic", "main");
+        let main = desk.group(MIXER, "main");
+        let pad = desk.pad(mode, vec![level_action(&main, -20.0)]);
+        let sides = ["mic>main.left", "mic>main.right"];
+        let software = desk.software.get_mut(MIXER).unwrap();
+        software.refused = sides.map(str::to_owned).into();
+        desk.press(&pad);
+        assert_eq!(desk.shown(&main), Some(0.0), "{mode:?}");
+        let Some(Event::PadFailed { failures, .. }) = desk.events.pop() else {
+            panic!("要說明按鈕失敗");
+        };
+
+        desk.software.get_mut(MIXER).unwrap().refused.clear();
+        desk.core.retry_pad(ME, &pad, &failures);
+        desk.run();
+        assert_eq!(desk.shown(&main), Some(-20.0), "{mode:?}");
+        assert_eq!(desk.shown(&mic), Some(-12.0), "{mode:?}");
+        assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-32.0), "{mode:?}");
+    }
+}
+
+/// 套用場景後的一段時間內，推桿換了裝置要改回場景的音量；沒有送到的場景不算。
+#[test]
+fn 套用場景還沒確認就斷線_恢復連線後不補送場景的音量() {
+    let mut desk = Desk::new();
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    desk.volume(&browser, -30.0);
+    desk.option("effect", "hall");
+    let scene = desk.core.add_scene("夜間".to_owned()).unwrap();
+    desk.volume(&browser, -3.0);
+    desk.option("effect", "off");
+    desk.pause(APPS);
+    desk.apply_scene(&scene);
+    desk.event(APPS, sf_core::PluginEvent::Restarting);
+    desk.software.get_mut(APPS).unwrap().paused = false;
+    desk.forget_sent();
+    desk.now += 1000;
+    desk.connect(APPS);
+    // 重新啟動期間在軟體裡改過
+    desk.change(APPS, "browser.volume", db(-8.0));
+    assert_eq!(desk.shown(&browser), Some(-8.0));
+    assert!(desk.sent(APPS).is_empty(), "{:?}", desk.sent(APPS));
+}
