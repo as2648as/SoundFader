@@ -80,7 +80,7 @@ pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.htm
 介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。`tests/e2e/mockup/` 的基準圖由介面模擬頁產生。模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo；改版後要重新產生：
 
 ```sh
-node tests/e2e/capture-mockup.ts <模擬頁的路徑>
+node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
 ```
 
 README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-readme.ts` 更新 `docs/images/`。
@@ -90,7 +90,7 @@ README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-
 插件是一個資料夾，可以提供裝置、主畫面的排法、推桿的樣式與狀態列的小工具，一種以上，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
-- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「單一輸出」(`plugins/layouts/single/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
+- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「清單」(`plugins/layouts/list/`) 與「分頁」(`plugins/layouts/tabs/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 - 樣式是打包後的 Svelte 元件，寫法見[寫一種推桿樣式](style-plugins.md)。內建的在 `plugins/styles/`，載入方式和排法相同，主程式自己也只有一種備用樣式。
 - 小工具是在畫面裡執行的 JavaScript 模組，寫法見[寫一個狀態列小工具](widget-plugins.md)，接口在 `ui/widget-plugins/api.ts`。
   - 插件回報的 `summary` 也是一個小工具。
@@ -201,7 +201,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
 | `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
 | `plugins/demo/` | 範例插件，同時提供裝置、排法與樣式，也是測試用的假軟體 |
-| `plugins/layouts/` | 內建的排法：「單一輸出」與群組並列的各種排法 |
+| `plugins/layouts/` | 內建的排法：清單、分頁、依序排列與自由擺放 |
 | `plugins/styles/` | 內建的推桿樣式 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |
