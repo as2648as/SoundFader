@@ -5,7 +5,7 @@ mod support;
 
 use sf_core::{Error, Event, FaderPatch, Key};
 use sf_protocol::{
-    Availability, AvailabilityItem, Db, Fader, Master, State, StateItem, Text, Value, WhenAbsent,
+    Availability, AvailabilityItem, Db, Fader, Master, State, Text, Value, WhenAbsent,
 };
 use support::*;
 
@@ -133,7 +133,7 @@ fn 快速靜音解除再獨奏_較早的讀回值不算完成_最後仍送出() 
 }
 
 #[test]
-fn 軟體沒有照設定改變_等候後推桿回到實際位置() {
+fn 插件一直不回答_等候後推桿回到實際位置() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
@@ -143,7 +143,7 @@ fn 軟體沒有照設定改變_等候後推桿回到實際位置() {
 
     desk.volume(&mic, -3.0);
     assert_eq!(desk.shown(&mic), Some(-3.0));
-    desk.wait(499);
+    desk.wait(4_999);
     assert_eq!(desk.shown(&mic), Some(-3.0));
     desk.wait(1);
     assert_eq!(desk.shown(&mic), Some(-12.0));
@@ -686,7 +686,7 @@ fn 插件拒絕音量或靜音_說明是哪一支推桿與原因_左右聲道只
 }
 
 #[test]
-fn 軟體沒有照設定改變也沒有原因_等候後說明一次() {
+fn 插件一直不回答_等候後說明一次() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
@@ -696,12 +696,12 @@ fn 軟體沒有照設定改變也沒有原因_等候後說明一次() {
     }
     desk.volume(&mic, -3.0);
     assert!(desk.events.is_empty());
-    desk.wait(500);
+    desk.wait(5_000);
     assert_eq!(desk.events, [failed(&mic, None)]);
 
     desk.events.clear();
     desk.mute(&mic, true);
-    desk.wait(500);
+    desk.wait(5_000);
     assert_eq!(desk.events, [failed(&mic, None)]);
 }
 
@@ -710,19 +710,65 @@ fn 軟體只能停在自己的刻度_採用讀回的值_不算失敗() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let software = desk.software.get_mut(MIXER).unwrap();
-    for id in ["mic>main.left", "mic>main.right"] {
-        software.stuck.insert(id.to_owned());
+    // 刻度是 5 dB：差不到一格時停在原位，差得多時停在接近的值
+    for (wanted, step) in [(-11.0, -12.0), (-3.0, -5.0)] {
+        let software = desk.software.get_mut(MIXER).unwrap();
+        for id in ["mic>main.left", "mic>main.right"] {
+            software.steps.insert(id.to_owned(), db(step));
+        }
+        desk.volume(&mic, wanted);
+        assert_eq!(desk.shown(&mic), Some(step));
+        assert!(desk.events.is_empty(), "{:?}", desk.events);
     }
-    // 刻度是 1 dB，差不到一格時停在原位
-    desk.volume(&mic, -11.6);
-    desk.wait(500);
-    // 刻度更粗，但軟體有跟著改變
-    desk.volume(&mic, -3.0);
-    desk.change_all(MIXER, &["mic>main.left", "mic>main.right"], db(-5.0));
-    desk.wait(500);
-    assert_eq!(desk.shown(&mic), Some(-5.0));
+}
+
+/// 送出 −5 與 −40，兩個都還沒有回答。回傳推桿與第一次的編號。
+fn lower_twice(desk: &mut Desk) -> (String, u64) {
+    desk.connect(APPS);
+    let browser = desk.listed("browser");
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.stuck.insert("browser.volume".to_owned());
+    desk.volume(&browser, -5.0);
+    let first = desk.software[APPS].batch;
+    desk.volume(&browser, -40.0);
+    (browser, first)
+}
+
+#[test]
+fn 先收到較早那次設定的回答_推桿停在最後設定的音量() {
+    let mut desk = Desk::new();
+    let (browser, first) = lower_twice(&mut desk);
+    desk.answers(APPS, first, "browser.volume", db(-5.0), None);
+    assert_eq!(desk.shown(&browser), Some(-40.0));
+    let last = desk.software[APPS].batch;
+    desk.answers(APPS, last, "browser.volume", db(-40.0), None);
+    assert_eq!(desk.shown(&browser), Some(-40.0));
+    assert_eq!(desk.core.next_deadline(), None);
+}
+
+#[test]
+fn 較早那次設定被拒絕_不影響最後設定的音量() {
+    let mut desk = Desk::new();
+    let (browser, first) = lower_twice(&mut desk);
+    let reason = Some("error.refused");
+    desk.answers(APPS, first, "browser.volume", db(-3.0), reason);
+    assert_eq!(desk.shown(&browser), Some(-40.0));
     assert!(desk.events.is_empty(), "{:?}", desk.events);
+}
+
+#[test]
+fn 被拒絕的音量_斷線再連線後不補送() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    refuse(&mut desk, &["mic>main.left", "mic>main.right"]);
+    desk.volume(&mic, 0.0);
+    desk.forget_sent();
+    refuse(&mut desk, &[]);
+    desk.status(MIXER, sf_protocol::Connection::Offline);
+    desk.status(MIXER, sf_protocol::Connection::Connected);
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+    assert!(desk.sent(MIXER).is_empty());
 }
 
 #[test]
@@ -781,20 +827,13 @@ fn 拖曳期間軟體附上原因_放開後說明同一個原因() {
     }
     desk.core.hold_fader(ME, &mic, true, desk.now).unwrap();
     desk.volume(&mic, 6.0);
-    let items = ["mic>main.left", "mic>main.right"].map(|id| StateItem {
-        id: id.to_owned(),
-        value: db(0.0),
-        display: None,
-        reason: Some(Text::new("error.limited")),
-    });
-    let state = State {
-        items: items.to_vec(),
-        ..State::default()
-    };
-    desk.event(MIXER, sf_core::PluginEvent::State(state));
+    let batch = desk.software[MIXER].batch;
+    for id in ["mic>main.left", "mic>main.right"] {
+        desk.answers(MIXER, batch, id, db(0.0), Some("error.limited"));
+    }
+    assert_eq!(desk.shown(&mic), Some(6.0));
     desk.core.hold_fader(ME, &mic, false, desk.now).unwrap();
     desk.run();
-    desk.wait(500);
     assert_eq!(desk.shown(&mic), Some(0.0));
     assert_eq!(desk.events, [failed(&mic, Some("error.limited"))]);
 }

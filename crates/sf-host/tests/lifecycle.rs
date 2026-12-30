@@ -48,7 +48,7 @@ fn fake_plugin(workspace: &Path, mode: &[&str]) -> PluginPackage {
     fs::write(
         dir.join("plugin.json"),
         format!(
-            r#"{{"id":"test.fake","name":"假插件","version":"1","protocol":"0.1","run":[{}]}}"#,
+            r#"{{"id":"test.fake","name":"假插件","version":"1","protocol":"0.2","run":[{}]}}"#,
             run.join(",")
         ),
     )
@@ -182,13 +182,13 @@ async fn 插件沒有回應initialize_逾時後重新啟動() {
 async fn 插件回報不相容的版本_停止且不重啟() {
     let (_host, _, mut events) = start(
         &workspace("protocol"),
-        &["protocol", "0.2"],
+        &["protocol", "0.9"],
         quick_restart(),
     );
     assert_eq!(
         wait_for_end(&mut events).await,
         End::Incompatible {
-            protocol: "0.2".to_owned()
+            protocol: "0.9".to_owned()
         }
     );
 }

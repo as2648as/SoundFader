@@ -2,7 +2,7 @@
   "id": "soundfader.demo",
   "name": "SoundFader Demo",
   "version": "0.1.0",
-  "protocol": "0.1",
+  "protocol": "0.2",
   "run": ["soundfader-demo.exe"],
   "layouts": "layouts.js",
   "styles": "styles.js",

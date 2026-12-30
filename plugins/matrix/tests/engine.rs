@@ -16,8 +16,8 @@ use sf_plugin_matrix::system::System;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::Notifier;
 use sf_protocol::{
-    Availability, Catalog, ChannelPair, Db, Label, Resolve, Resolved, RpcError, SetFailure,
-    SetItem, SettingValue, SettingValues, Text, Value, Watch,
+    Availability, Catalog, ChannelPair, Db, Label, Resolve, Resolved, RpcError, Set, SetItem,
+    SettingValue, SettingValues, Text, Value, Watch,
 };
 
 const GAIN: &str = "g:VAIO1.IN/1>ASIO32.OUT/1";
@@ -71,10 +71,14 @@ struct World {
     output: Output,
     now: Duration,
     has_meters: bool,
+    /// 最後一次設定的編號
+    batch: u64,
     /// 送給 Matrix 的每個封包
     sent: Vec<String>,
     /// 新路由的靜音沒有生效
     ignores_new_mute: bool,
+    /// 不論設定成什麼，[`GAIN`] 的路由都是這個音量，而且沒有靜音
+    forced: Option<f64>,
     /// 重啟音訊後，停止的裝置仍無法使用
     restart_is_useless: bool,
 }
@@ -93,8 +97,10 @@ impl World {
             output,
             now: Duration::ZERO,
             has_meters: false,
+            batch: 0,
             sent: Vec::new(),
             ignores_new_mute: false,
+            forced: None,
             restart_is_useless: false,
         }
     }
@@ -127,6 +133,10 @@ impl World {
             self.matrix.receive(self.now, &packet);
             if !self.restart_is_useless && self.sent.last().is_some_and(|text| text == RESTART) {
                 self.reopen_devices();
+            }
+            if let Some(gain) = self.forced {
+                self.matrix
+                    .set_point("VAIO1.IN[1]", "ASIO32.OUT[1]", gain, false);
             }
             if self.ignores_new_mute {
                 let (gain, _) = self.matrix.point("VAIO3.IN[1]", "ASIO32.OUT[1]");
@@ -183,8 +193,11 @@ impl World {
         self.has_meters = self.engine.watch(self.now, &watch);
     }
 
-    fn set(&mut self, items: &[(&str, Value, bool)]) -> Vec<SetFailure> {
-        let items = items
+    /// 送出設定，前進到指令送給 Matrix 或全部有回答為止。回傳已經知道做不到的原因。
+    fn set(&mut self, items: &[(&str, Value, bool)]) -> Vec<String> {
+        self.batch += 1;
+        let batch = self.batch;
+        let request = items
             .iter()
             .map(|(id, value, create)| SetItem {
                 id: (*id).to_owned(),
@@ -192,16 +205,38 @@ impl World {
                 create: *create,
             })
             .collect();
-        let (reply, result) = mpsc::channel();
+        let sent = self.sent.len();
         self.engine.set(
             self.now,
-            items,
-            Box::new(move |failed| reply.send(failed).unwrap()),
+            Set {
+                batch,
+                items: request,
+            },
         );
-        let failed = self.wait_for(&result);
-        // 回覆和指令是同時產生的，再把指令送到假的 Matrix
-        self.exchange();
-        failed
+        for _ in 0..1000 {
+            self.exchange();
+            let answers = self.answers(batch);
+            let is_written = self.sent[sent..]
+                .iter()
+                .any(|text| text.contains('=') && !text.contains('?'));
+            if is_written || answers.len() == items.len() {
+                return answers.into_iter().flatten().collect();
+            }
+            self.now += Duration::from_millis(1);
+        }
+        panic!("一直沒有處理設定");
+    }
+
+    /// 這次設定到目前為止的回答，內容是做不到的原因。不會取出訊息。
+    fn answers(&self, batch: u64) -> Vec<Option<String>> {
+        let output = self.output.0.lock().unwrap();
+        let lines = output.split(|byte| *byte == b'\n');
+        let messages = lines.filter_map(|line| serde_json::from_slice::<Json>(line).ok());
+        let items = messages.filter_map(|it| it["params"]["items"].as_array().cloned());
+        let answers = items.flatten().filter(|item| item["batch"] == batch);
+        answers
+            .map(|item| item["reason"]["key"].as_str().map(str::to_owned))
+            .collect()
     }
 
     fn resolve(&mut self, source: &str, group: &str, channels: &[(&str, &str)]) -> Resolved {
@@ -301,13 +336,6 @@ fn level(gain: f64) -> Value {
     Value::Level(Db(gain))
 }
 
-fn reasons(failed: &[SetFailure]) -> Vec<&str> {
-    failed
-        .iter()
-        .map(|failure| failure.reason.as_ref().unwrap().key.as_str())
-        .collect()
-}
-
 // ---- 連線與清單 ----
 
 #[test]
@@ -398,11 +426,9 @@ fn 裝置移除後再出現_推桿跟著變成不存在與使用中() {
             .availability,
         Availability::Absent
     );
-    assert_eq!(
-        reasons(&world.set(&[(GAIN, level(-3.0), true)])),
-        ["error.device"]
-    );
+    assert_eq!(world.set(&[(GAIN, level(-3.0), true)]), ["error.device"]);
 
+    world.messages();
     world.matrix.slots.insert("ASIO32".into(), slot);
     world.run(2500);
     let states = world.notifications("state");
@@ -442,7 +468,7 @@ fn 裝置停止但仍在清單中_推桿與群組不存在且拒絕設定() {
         assert_eq!(route.fader.availability, Availability::Absent);
     }
     assert_eq!(
-        reasons(&world.set(&[(SCREEN_GAIN, level(-3.0), true)])),
+        world.set(&[(SCREEN_GAIN, level(-3.0), true)]),
         ["error.device"]
     );
     world.messages();
@@ -498,7 +524,7 @@ fn 設定音量與靜音_送給Matrix並回報讀回的值() {
         (GAIN, level(-6.34), false),
         (MUTE, Value::Switch(true), false),
     ]);
-    assert_eq!(failed, []);
+    assert_eq!(failed, [""; 0]);
     world.run(50);
     assert_eq!(
         world.matrix.take_commands(),
@@ -509,7 +535,57 @@ fn 設定音量與靜音_送給Matrix並回報讀回的值() {
     );
     assert_eq!(
         world.notifications("state"),
-        [json!({"items":[{"id":GAIN,"value":-6.3},{"id":MUTE,"value":true}]})]
+        [json!({"items":[
+            {"batch":1,"id":GAIN,"value":-6.3},
+            {"batch":1,"id":MUTE,"value":true},
+        ]})]
+    );
+}
+
+/// 設定後的 1 秒內送給 SoundFader 的回答。
+fn answers_after(world: &mut World) -> Vec<Json> {
+    world.run(1000);
+    let states = world.notifications("state");
+    let items = states
+        .iter()
+        .filter_map(|it| it["items"].as_array().cloned());
+    items.flatten().filter(|it| it["batch"] == 1).collect()
+}
+
+#[test]
+fn Matrix沒有套用設定_回答目前的值與原因() {
+    let mut world = World::connected(Matrix::default());
+    world.run(300);
+    world.forced = Some(-20.0);
+    world.set(&[
+        (GAIN, level(-6.0), false),
+        (MUTE, Value::Switch(true), false),
+    ]);
+    assert_eq!(
+        answers_after(&mut world),
+        [
+            json!({"batch":1,"id":GAIN,"value":-20.0,"reason":{"key":"error.notApplied"}}),
+            json!({"batch":1,"id":MUTE,"value":false,"reason":{"key":"error.notApplied"}}),
+        ]
+    );
+}
+
+#[test]
+fn 設定後路由馬上被移除_回答原因而不是等到逾時() {
+    let mut world = World::connected(Matrix::default());
+    world.watch(&[GAIN], &[]);
+    world.run(300);
+    world.forced = Some(f64::NEG_INFINITY);
+    world.set(&[
+        (GAIN, level(-6.0), false),
+        (MUTE, Value::Switch(true), false),
+    ]);
+    assert_eq!(
+        answers_after(&mut world),
+        [
+            json!({"batch":1,"id":GAIN,"reason":{"key":"error.missing"}}),
+            json!({"batch":1,"id":MUTE,"reason":{"key":"error.missing"}}),
+        ]
     );
 }
 
@@ -679,7 +755,7 @@ fn 離線期間的操作_拒絕且恢復後不補送() {
     world.matrix.offline = true;
     world.run(1000);
     let failed = world.set(&[(GAIN, level(-30.0), false)]);
-    assert_eq!(reasons(&failed), ["error.offline"]);
+    assert_eq!(failed, ["error.offline"]);
     assert!(world.engine.run(world.now, "restart").is_err());
     assert!(world.try_resolve("VAIO1.IN", "ASIO32.OUT", &[]).is_err());
     world.matrix.offline = false;
@@ -788,14 +864,14 @@ fn 音量與靜音都回覆空白的聲道_不算接通() {
 fn 沒有要求建立_不存在的路由列為失敗() {
     let mut world = World::connected(Matrix::default());
     let failed = world.set(&[(NEW_GAIN, level(-6.0), false)]);
-    assert_eq!(reasons(&failed), ["error.missing"]);
+    assert_eq!(failed, ["error.missing"]);
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
 
 #[test]
 fn 要求建立路由_確認靜音後才設定音量() {
     let mut world = World::connected(Matrix::default());
-    assert_eq!(world.set(&[(NEW_GAIN, level(-6.0), true)]), []);
+    assert_eq!(world.set(&[(NEW_GAIN, level(-6.0), true)]), [""; 0]);
     assert_eq!(
         world.matrix.take_commands(),
         [
@@ -823,7 +899,9 @@ fn 建立路由時沒有確認到靜音_不設定音量並說明原因() {
     );
     assert_eq!(
         world.notifications("state"),
-        [json!({"items":[{"id":NEW_GAIN,"value":-100.0,"reason":{"key":"error.create"}}]})]
+        [
+            json!({"items":[{"batch":1,"id":NEW_GAIN,"value":-100.0,"reason":{"key":"error.create"}}]})
+        ]
     );
 }
 
@@ -831,10 +909,7 @@ fn 建立路由時沒有確認到靜音_不設定音量並說明原因() {
 fn 代號夾帶其他指令_拒絕且不送出() {
     let mut world = World::connected(Matrix::default());
     let id = "g:VAIO1.IN/1>ASIO32.OUT/1]).Remove;Point(VAIO1.IN[1],ASIO32.OUT[1";
-    assert_eq!(
-        reasons(&world.set(&[(id, level(0.0), true)])),
-        ["error.unknown"]
-    );
+    assert_eq!(world.set(&[(id, level(0.0), true)]), ["error.unknown"]);
     assert!(world.try_resolve("VAIO1;X.IN", "ASIO32.OUT", &[]).is_err());
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
@@ -859,7 +934,7 @@ fn Matrix限制增益_提醒並把上限降到0_重新檢查後恢復() {
     assert_eq!(find("notice").unwrap()["level"], "warning");
     assert_eq!(
         find("state").unwrap()["items"],
-        json!([{"id":GAIN,"value":0.0,"reason":{"key":"notice.limited.title"}}])
+        json!([{"batch":1,"id":GAIN,"value":0.0,"reason":{"key":"notice.limited.title"}}])
     );
     assert!(find("changed").is_some());
     let max = |world: &mut World| world.resolve("VAIO1.IN", "ASIO32.OUT", &[]).fader.range.max;
@@ -878,7 +953,7 @@ fn 重啟音訊引擎_期間拒絕操作_完成後恢復連線() {
     world.exchange();
     assert_eq!(world.matrix.take_commands(), ["Command.Restart = 1;"]);
     let failed = world.set(&[(GAIN, level(-3.0), false)]);
-    assert_eq!(reasons(&failed), ["error.restarting"]);
+    assert_eq!(failed, ["error.restarting"]);
     assert_eq!(world.connections(), ["restarting"]);
     world.run(2000);
     // 引擎停止時所有裝置都回報沒有執行，不能因此當成裝置不在
@@ -888,7 +963,7 @@ fn 重啟音訊引擎_期間拒絕操作_完成後恢復連線() {
         .map(|message| message["method"].clone())
         .collect();
     assert_eq!(methods, ["status", "info"]);
-    assert_eq!(world.set(&[(GAIN, level(-3.0), false)]), []);
+    assert_eq!(world.set(&[(GAIN, level(-3.0), false)]), [""; 0]);
 }
 
 #[test]

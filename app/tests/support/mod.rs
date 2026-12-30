@@ -61,7 +61,7 @@ pub fn write_module(dir: &Path, id: &str, ability: &str, script: &str) {
     fs::create_dir_all(dir).unwrap();
     let file = format!("{ability}.js");
     let manifest = json!({
-        "id": id, "name": id, "version": "1.0", "protocol": "0.1", ability: file,
+        "id": id, "name": id, "version": "1.0", "protocol": "0.2", ability: file,
     });
     fs::write(dir.join("plugin.json"), manifest.to_string()).unwrap();
     fs::write(dir.join(file), script).unwrap();

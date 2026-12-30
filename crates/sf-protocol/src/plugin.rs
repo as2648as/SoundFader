@@ -14,8 +14,8 @@ use serde_json::value::RawValue;
 use crate::wire::{self, EncodeError, Incoming, Line, LineDecoder, MAX_MESSAGE_BYTES};
 use crate::{
     Catalog, Configure, Done, GetIcon, Icon, Initialize, Initialized, List, Notification,
-    PROTOCOL_VERSION, Request, Resolve, Resolved, RpcError, Run, Set, SetFailure, SetItem,
-    SetResult, SettingValues, Shutdown, Watch,
+    PROTOCOL_VERSION, Request, Resolve, Resolved, RpcError, Run, Set, SettingValues, Shutdown,
+    Watch,
 };
 
 pub type Result<T, E = RpcError> = std::result::Result<T, E>;
@@ -28,8 +28,8 @@ pub trait Plugin {
     /// 改變要回報的項目，並馬上用 [`crate::State`] 回報每個項目目前的值。
     fn watch(&mut self, watch: Watch);
 
-    /// 設定項目並回傳做不到的部分；之後要用 [`crate::State`] 回報實際的值。
-    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure>;
+    /// 設定項目。之後每個項目都要用 [`crate::State`] 回答一次，寫上同一個 `batch`；做不到時附上原因。
+    fn set(&mut self, set: Set);
 
     fn run(&mut self, command: &str) -> Result<()> {
         Err(RpcError::invalid_params(format!(
@@ -265,13 +265,9 @@ fn dispatch(
             plugin.watch(watch);
             Ok(Done {})
         }),
-        Set::METHOD => handle(notifier, id, params, |Set { items }| {
-            let count = items.len();
-            let failed = plugin.set(items);
-            Ok(SetResult {
-                sent: count.saturating_sub(failed.len()),
-                failed,
-            })
+        Set::METHOD => handle(notifier, id, params, |set| {
+            plugin.set(set);
+            Ok(Done {})
         }),
         Run::METHOD => handle(notifier, id, params, |Run { command }| {
             plugin.run(&command).map(|()| Done {})
@@ -301,21 +297,12 @@ mod tests {
 
         fn watch(&mut self, _: Watch) {}
 
-        fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
-            items
-                .into_iter()
-                .filter(|item| item.id == "unknown")
-                .map(|item| SetFailure {
-                    id: item.id,
-                    reason: None,
-                })
-                .collect()
-        }
+        fn set(&mut self, _: Set) {}
     }
 
     /// 完成版本交換後送出幾行訊息，取得插件之後的回覆。
     fn replies_after_initialize(lines: &[&str]) -> Vec<Json> {
-        let mut input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":"0.1","host":{"name":"test","version":"0"}}}"#.to_vec();
+        let mut input = br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":"0.2","host":{"name":"test","version":"0"}}}"#.to_vec();
         for line in lines {
             input.push(b'\n');
             input.extend_from_slice(line.as_bytes());
@@ -330,7 +317,7 @@ mod tests {
             .map(|line| serde_json::from_slice(line).unwrap());
         assert_eq!(
             replies.next(),
-            Some(json!({"jsonrpc":"2.0","id":1,"result":{"protocol":"0.1"}}))
+            Some(json!({"jsonrpc":"2.0","id":1,"result":{"protocol":"0.2"}}))
         );
         replies.collect()
     }
@@ -369,16 +356,5 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":2,"method":"set","params":{"items":7}}"#,
         ]);
         assert_eq!(replies[0]["error"]["code"], -32602);
-    }
-
-    #[test]
-    fn 部分項目設定失敗_回覆送出的數量與失敗的項目() {
-        let replies = replies_after_initialize(&[
-            r#"{"jsonrpc":"2.0","id":2,"method":"set","params":{"items":[{"id":"a","value":-6},{"id":"unknown","value":true}]}}"#,
-        ]);
-        assert_eq!(
-            replies[0]["result"],
-            json!({"sent":1,"failed":[{"id":"unknown"}]})
-        );
     }
 }

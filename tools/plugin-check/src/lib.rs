@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sf_host::{End, PluginHost, PluginPackage, RequestError, Timing};
 use sf_protocol::{
     Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, Label, List, Request, Resolve,
-    Resolved, RpcError, Run, Set, SetItem, Value, Watch,
+    Resolved, RpcError, Run, Value, Watch,
 };
 use tokio::time::sleep;
 
@@ -423,28 +423,21 @@ async fn check_change(session: &mut Session, catalog: &Catalog) -> Outcome {
     }
 }
 
-async fn check_no_create(session: &Session, missing: &[String]) -> Outcome {
+async fn check_no_create(session: &mut Session, missing: &[String]) -> Outcome {
     let Some(id) = missing.first() else {
         return Outcome::Skipped("沒有還沒建立的路由".to_owned());
     };
     // 就算插件做錯了，也只會建立一條沒有聲音的路由
     match refuses(session, id).await {
         true => Outcome::Passed,
-        false => vec![format!("「{id}」還不存在，沒有 create 時應該列入 failed")].into(),
+        false => vec![format!("「{id}」還不存在，沒有 create 時應該回答原因")].into(),
     }
 }
 
-/// 沒有 `create` 時，插件是否把不存在的項目列入 `failed`。
-async fn refuses(session: &Session, id: &str) -> bool {
-    let set = Set {
-        items: vec![SetItem {
-            id: id.to_owned(),
-            value: Value::Level(Db::SILENCE),
-            create: false,
-        }],
-    };
-    let result = session.plugin.request(&set).await;
-    result.is_ok_and(|result| result.failed.iter().any(|item| item.id == id))
+/// 沒有 `create` 時，插件是否說明不存在的項目不能設定。
+async fn refuses(session: &mut Session, id: &str) -> bool {
+    let answer = session.ask(id, &Value::Level(Db::SILENCE)).await;
+    answer.is_ok_and(|answer| answer.reason.is_some())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -455,7 +448,7 @@ impl Request for UnknownMethod {
     type Result = Done;
 }
 
-async fn check_unknown(session: &Session) -> Vec<String> {
+async fn check_unknown(session: &mut Session) -> Vec<String> {
     let mut problems = Vec::new();
     let method = session.plugin.request(&UnknownMethod {}).await;
     if !matches!(
@@ -477,7 +470,7 @@ async fn check_unknown(session: &Session) -> Vec<String> {
         problems.push("執行不存在的指令要回覆錯誤".to_owned());
     }
     if !refuses(session, UNKNOWN).await {
-        problems.push("設定不存在的項目要列入 failed".to_owned());
+        problems.push("設定不存在的項目要回答原因".to_owned());
     }
     problems
 }

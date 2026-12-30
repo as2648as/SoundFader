@@ -368,12 +368,8 @@ impl Core {
                 && !same_value(target, &value)
             {
                 self.remember(Key::new(&name, item_id), item, &value);
-                item.pending = Some(Pending {
-                    value: value.clone(),
-                    batch: None,
-                    deadline: None,
-                    cause: None,
-                });
+                item.pending = Some(Pending::new(value.clone(), None));
+                item.is_rounded = false;
                 item.latest = None;
                 item.target = Some(value);
                 queue.push(item_id.clone());

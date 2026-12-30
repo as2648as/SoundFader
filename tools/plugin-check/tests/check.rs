@@ -18,10 +18,12 @@ fn plugin_folder(test: &str, mode: &str) -> PathBuf {
         dir.join("sample.exe"),
     )
     .unwrap();
+    fs::create_dir_all(dir.join("locales")).unwrap();
+    fs::write(dir.join("locales/en.json"), r#"{"unknown":"Unknown"}"#).unwrap();
     fs::write(
         dir.join("plugin.json"),
         format!(
-            r#"{{"id":"test.{mode}","name":"測試","version":"1","protocol":"0.1","run":["sample.exe","{mode}"]}}"#
+            r#"{{"id":"test.{mode}","name":"測試","version":"1","protocol":"0.2","run":["sample.exe","{mode}"]}}"#
         ),
     )
     .unwrap();
@@ -47,7 +49,6 @@ fn problems<'a>(report: &'a Report, name: &str) -> &'a [String] {
 #[tokio::test]
 async fn 插件每一項都做錯_逐項列出不符合的地方() {
     let dir = plugin_folder("faulty", "faulty");
-    fs::create_dir_all(dir.join("locales")).unwrap();
     fs::write(dir.join("locales/en.json"), r#"{"known":"{name}"}"#).unwrap();
     fs::write(dir.join("locales/ja.json"), r#"{"known":"","extra":""}"#).unwrap();
     let mut options = Options {
@@ -82,9 +83,9 @@ async fn 插件每一項都做錯_逐項列出不符合的地方() {
         ("回報目前的值", "沒有回報「unreported」目前的值"),
         ("回報目前的值", "「wrong-type」回報了不符合類型的值"),
         ("取消後停止電平", "watch 清空後仍持續送出電平"),
-        ("設定後回報", "設定「wrong-type」後沒有用 state 回報"),
+        ("設定後回報", "設定「wrong-type」後沒有用 state 回答"),
         ("不認得的要求", "執行不存在的指令要回覆錯誤"),
-        ("不認得的要求", "設定不存在的項目要列入 failed"),
+        ("不認得的要求", "設定不存在的項目要回答原因"),
         ("設定頁", "用按鈕開啟的設定要有標題"),
         ("設定頁", "設定「number」重複"),
         ("設定頁", "設定「number」的預設值不在可以選的範圍內"),
@@ -143,12 +144,27 @@ async fn 要求改變數值_只降低音量或靜音並恢復原值() {
 }
 
 #[tokio::test]
+async fn 沒有照設定改變又不說原因_列出是哪個項目() {
+    let options = Options {
+        change_values: true,
+        ..options()
+    };
+    let report = check(&plugin_folder("stubborn", "stubborn"), &options).await;
+    let found = problems(&report, "改變並恢復");
+    assert_eq!(found.len(), 2, "{report}");
+    assert!(
+        found.iter().all(|it| it.contains("沒有附上原因")),
+        "{report}"
+    );
+}
+
+#[tokio::test]
 async fn 插件的協定版本不符_說明版本並停止檢查() {
     let dir = plugin_folder("protocol", "recorder");
     let manifest = fs::read_to_string(dir.join("plugin.json")).unwrap();
     fs::write(
         dir.join("plugin.json"),
-        manifest.replace(r#""protocol":"0.1""#, r#""protocol":"0.9""#),
+        manifest.replace(r#""protocol":"0.2""#, r#""protocol":"0.9""#),
     )
     .unwrap();
     let report = check(&dir, &options()).await;

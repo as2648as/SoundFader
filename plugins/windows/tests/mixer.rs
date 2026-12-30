@@ -17,7 +17,7 @@ use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::worker::Signals;
 use sf_protocol::plugin::Notifier;
 use sf_protocol::{
-    Catalog, Choice, Db, Fader, Scope, SetItem, SettingValue, SettingValues, Value, Watch,
+    Catalog, Choice, Db, Fader, Scope, Set, SetItem, SettingValue, SettingValues, Value, Watch,
 };
 
 use fake::{FakeAudio, FakeSession, FakeWindows, HEADPHONES, SONIC, SPEAKERS};
@@ -81,6 +81,8 @@ struct World {
     signals: Arc<Mutex<VecDeque<Event>>>,
     output: Output,
     now: Duration,
+    /// 最後一次設定的編號
+    batch: u64,
 }
 
 impl World {
@@ -101,6 +103,7 @@ impl World {
             signals,
             output,
             now: Duration::ZERO,
+            batch: 0,
         }
     }
 
@@ -193,11 +196,23 @@ impl World {
             value,
             create: false,
         };
-        self.mixer
-            .set(self.now, vec![item])
-            .into_iter()
-            .map(|failure| failure.reason.unwrap().key)
+        self.set_all(vec![item]);
+        // 只看目前的回答，不取出訊息
+        let output = self.output.0.lock().unwrap();
+        let lines = output.split(|byte| *byte == b'\n');
+        let messages = lines.filter_map(|line| serde_json::from_slice::<Json>(line).ok());
+        let items = messages.filter_map(|it| it["params"]["items"].as_array().cloned());
+        items
+            .flatten()
+            .filter(|item| item["batch"] == self.batch)
+            .filter_map(|item| item["reason"]["key"].as_str().map(str::to_owned))
             .collect()
+    }
+
+    fn set_all(&mut self, items: Vec<SetItem>) {
+        self.batch += 1;
+        let batch = self.batch;
+        self.mixer.set(self.now, Set { batch, items });
     }
 
     fn choose(&mut self, id: &str, item: &str) -> Vec<String> {
@@ -442,7 +457,7 @@ fn 設定程式音量_換算成振幅並回報讀回的值() {
     assert!((volume - 0.1).abs() < 1e-6, "{volume}");
     assert_eq!(
         world.reported(),
-        [json!({"id":BROWSER_VOLUME,"value":-20.0,"display":percent(10.0)})]
+        [json!({"batch":1,"id":BROWSER_VOLUME,"value":-20.0,"display":percent(10.0)})]
     );
 
     world.set(BROWSER_VOLUME, Value::Level(Db(6.0)));
@@ -451,9 +466,9 @@ fn 設定程式音量_換算成振幅並回報讀回的值() {
     assert_eq!(
         world.reported(),
         [
-            json!({"id":BROWSER_VOLUME,"value":0.0,"display":percent(100.0)}),
-            json!({"id":BROWSER_MUTE,"value":true}),
-            json!({"id":BROWSER_VOLUME,"value":"-inf","display":percent(0.0)}),
+            json!({"batch":2,"id":BROWSER_VOLUME,"value":0.0,"display":percent(100.0)}),
+            json!({"batch":3,"id":BROWSER_MUTE,"value":true}),
+            json!({"batch":4,"id":BROWSER_VOLUME,"value":"-inf","display":percent(0.0)}),
         ]
     );
 }
@@ -484,8 +499,8 @@ fn 設定裝置音量與靜音_套用裝置的範圍() {
     assert_eq!(
         world.reported(),
         [
-            json!({"id":volume,"value":-65.25,"display":percent(52.0)}),
-            json!({"id":mute,"value":true}),
+            json!({"batch":1,"id":volume,"value":-65.25,"display":percent(52.0)}),
+            json!({"batch":2,"id":mute,"value":true}),
         ]
     );
 }
@@ -775,7 +790,7 @@ fn 移動播放中的程式_確認後推桿換組且沿用代號() {
     );
     assert_eq!(
         world.reported(),
-        [json!({"id":BROWSER_OUTPUT,"value":HEADPHONES})]
+        [json!({"batch":1,"id":BROWSER_OUTPUT,"value":HEADPHONES})]
     );
     // 同一個程式的所有程序一起移動
     assert_eq!(
@@ -796,7 +811,7 @@ fn 程式沒有移動_逾時後還原指定並說明原因() {
     world.run(200);
     assert_eq!(
         world.reported(),
-        [json!({"id":BROWSER_OUTPUT,"value":"default","reason":{"key":"error.move"}})]
+        [json!({"batch":1,"id":BROWSER_OUTPUT,"value":"default","reason":{"key":"error.move"}})]
     );
     assert_eq!(world.windows().assigned[&10], Assigned::Default);
     assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
@@ -824,7 +839,7 @@ fn 移動沒在播放的程式_之後在原處播放才說明失敗() {
     world.choose(CHAT_OUTPUT, HEADPHONES);
     assert_eq!(
         world.reported(),
-        [json!({"id":CHAT_OUTPUT,"value":HEADPHONES})]
+        [json!({"batch":1,"id":CHAT_OUTPUT,"value":HEADPHONES})]
     );
     world.run(5000);
     assert_eq!(world.places()[1], place("app:chat.exe", SPEAKERS));
@@ -849,7 +864,7 @@ fn 改回跟隨Windows預設_推桿回到預設裝置() {
     assert_eq!(world.places()[0], place("app:browser.exe", SPEAKERS));
     assert_eq!(
         world.reported(),
-        [json!({"id":BROWSER_OUTPUT,"value":"default"})]
+        [json!({"batch":2,"id":BROWSER_OUTPUT,"value":"default"})]
     );
 }
 
@@ -913,7 +928,7 @@ fn 指定的裝置被移除_提醒並能改回預設() {
     assert!(messages.contains(&("withdraw".to_owned(), json!({"id":BROWSER_OUTPUT}))));
     assert!(messages.contains(&(
         "state".to_owned(),
-        json!({"items":[{"id":BROWSER_OUTPUT,"value":"default"}]})
+        json!({"items":[{"batch":2,"id":BROWSER_OUTPUT,"value":"default"}]})
     )));
 }
 
@@ -943,13 +958,15 @@ fn 切換預設裝置_以讀回的裝置為準() {
     world.choose("defaultDevice", HEADPHONES);
     assert_eq!(
         world.reported(),
-        [json!({"id":"defaultDevice","value":HEADPHONES})]
+        [json!({"batch":1,"id":"defaultDevice","value":HEADPHONES})]
     );
     world.windows().ignores_default = true;
     world.choose("defaultDevice", SPEAKERS);
     assert_eq!(
         world.reported(),
-        [json!({"id":"defaultDevice","value":HEADPHONES,"reason":{"key":"error.default"}})]
+        [
+            json!({"batch":2,"id":"defaultDevice","value":HEADPHONES,"reason":{"key":"error.default"}})
+        ]
     );
 }
 
@@ -976,7 +993,7 @@ fn 單獨設定通訊裝置_不動預設輸出並回報讀回的裝置() {
     assert_eq!(world.choose(COMMUNICATIONS, HEADPHONES), [""; 0]);
     assert_eq!(
         world.reported(),
-        [json!({"id":COMMUNICATIONS,"value":HEADPHONES})]
+        [json!({"batch":1,"id":COMMUNICATIONS,"value":HEADPHONES})]
     );
     assert_eq!(world.defaults(), both(SPEAKERS, HEADPHONES));
     assert_eq!(
@@ -1057,7 +1074,7 @@ fn 同時指定兩個預設裝置_不論順序都是指定的結果() {
                     value: Value::Choice((*item).to_owned()),
                     create: false,
                 });
-                world.mixer.set(world.now, items.collect());
+                world.set_all(items.collect());
                 assert_eq!(
                     world.defaults(),
                     both(general, communications),
@@ -1101,13 +1118,15 @@ fn Windows沒有更改通訊裝置_以讀回的為準並說明原因() {
     world.choose(COMMUNICATIONS, HEADPHONES);
     assert_eq!(
         world.reported(),
-        [json!({"id":COMMUNICATIONS,"value":SPEAKERS,"reason":{"key":"error.communications"}})]
+        [
+            json!({"batch":1,"id":COMMUNICATIONS,"value":SPEAKERS,"reason":{"key":"error.communications"}})
+        ]
     );
     // 跟著換失敗時，預設輸出仍算成功
     world.choose("defaultDevice", HEADPHONES);
     assert_eq!(
         world.reported(),
-        [json!({"id":"defaultDevice","value":HEADPHONES})]
+        [json!({"batch":2,"id":"defaultDevice","value":HEADPHONES})]
     );
 }
 
@@ -1142,7 +1161,7 @@ fn 切換虛擬音效_完成後回報並補上重新建立的連線() {
     world.run(100);
     assert_eq!(
         world.reported(),
-        [json!({"id":spatial(SPEAKERS),"value":SONIC})]
+        [json!({"batch":1,"id":spatial(SPEAKERS),"value":SONIC})]
     );
     world.set(BROWSER_VOLUME, Value::Level(Db(-20.0)));
     assert!(world.windows().session(10, SPEAKERS).status.volume < 0.2);
@@ -1202,7 +1221,7 @@ fn 裝置重建後_音量靜音音量表與虛擬音效都能用() {
     world.run(50);
     assert_eq!(
         world.reported(),
-        [json!({"id":spatial(SPEAKERS),"value":SONIC})]
+        [json!({"batch":4,"id":spatial(SPEAKERS),"value":SONIC})]
     );
 }
 
@@ -1345,7 +1364,10 @@ fn 重新連線期間解除靜音_程式回來後不會被靜音() {
     world.windows().writes.clear();
     world.messages();
     assert_eq!(world.set(BROWSER_MUTE, Value::Switch(false)), [""; 0]);
-    assert_eq!(world.reported(), [json!({"id":BROWSER_MUTE,"value":false})]);
+    assert_eq!(
+        world.reported(),
+        [json!({"batch":2,"id":BROWSER_MUTE,"value":false})]
+    );
     world.reconnect(SPEAKERS, 10, "browser.exe", false);
     world.run(20_000);
     assert_eq!(world.windows().writes, [""; 0]);
@@ -1367,7 +1389,7 @@ fn 虛擬音效切換失敗_維持原本的格式並說明原因() {
         world.run(3000);
         assert_eq!(
             world.reported(),
-            [json!({"id":spatial(SPEAKERS),"value":"off","reason":{"key":reason}})]
+            [json!({"batch":1,"id":spatial(SPEAKERS),"value":"off","reason":{"key":reason}})]
         );
     }
 }
@@ -1416,7 +1438,7 @@ fn 改選別的才收到前一個格式的結果_只標示前一個且繼續等�
     world.signal(Event::SpatialFinished(SPEAKERS.into(), None, Ok(())));
     assert_eq!(
         world.reported(),
-        [json!({"id":spatial(SPEAKERS),"value":"off"})]
+        [json!({"batch":2,"id":spatial(SPEAKERS),"value":"off"})]
     );
 }
 

@@ -28,7 +28,7 @@ fn folder(test: &str, protocol: &str, run: &str) -> PathBuf {
 
 /// 只有排法的插件；`file` 是 `plugin.json` 寫的檔案，`more` 是其他欄位。
 fn layouts(test: &str, file: &str, more: &str) -> Result<PluginPackage, PackageError> {
-    let dir = folder(test, "0.1", "");
+    let dir = folder(test, "0.2", "");
     fs::write(dir.join("layouts.js"), "").unwrap();
     fs::write(dir.join("../outside.js"), "").unwrap();
     let json =
@@ -53,7 +53,7 @@ fn 只有排法的插件_檔案在資料夾內才能載入() {
 
 #[test]
 fn 執行檔在插件資料夾內_可以載入() {
-    assert!(PluginPackage::load(&folder("inside", "0.1", "bin/own.exe")).is_ok());
+    assert!(PluginPackage::load(&folder("inside", "0.2", "bin/own.exe")).is_ok());
 }
 
 #[test]
@@ -63,21 +63,21 @@ fn 執行檔在插件資料夾外_拒絕() {
         .to_string_lossy()
         .replace('\\', "/");
     for (test, run) in [("parent", "../other.exe"), ("absolute", &absolute)] {
-        let result = PluginPackage::load(&folder(test, "0.1", run));
+        let result = PluginPackage::load(&folder(test, "0.2", run));
         assert!(matches!(result, Err(PackageError::Invalid(_))), "{run}");
     }
 }
 
 #[test]
 fn 找不到執行檔_拒絕() {
-    let result = PluginPackage::load(&folder("missing", "0.1", "none.exe"));
+    let result = PluginPackage::load(&folder("missing", "0.2", "none.exe"));
     assert!(matches!(result, Err(PackageError::Invalid(_))));
 }
 
 #[test]
 fn 沒有執行檔的插件_不看協定版本() {
     for (test, protocol) in [
-        ("layouts-same", r#","protocol":"0.1""#),
+        ("layouts-same", r#","protocol":"0.2""#),
         ("layouts-newer", r#","protocol":"9.0""#),
     ] {
         assert!(layouts(test, "layouts.js", protocol).is_ok(), "{protocol}");
@@ -86,8 +86,8 @@ fn 沒有執行檔的插件_不看協定版本() {
 
 #[test]
 fn 協定版本不相容_說明插件使用的版本() {
-    let result = PluginPackage::load(&folder("protocol", "0.2", "bin/own.exe"));
+    let result = PluginPackage::load(&folder("protocol", "0.9", "bin/own.exe"));
     assert!(
-        matches!(result, Err(PackageError::Incompatible { ref protocol }) if protocol == "0.2")
+        matches!(result, Err(PackageError::Incompatible { ref protocol }) if protocol == "0.9")
     );
 }

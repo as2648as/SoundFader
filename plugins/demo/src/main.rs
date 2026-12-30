@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
 use sf_protocol::{
     Catalog, Changed, Connection, Icon, Level, Meter, MeterItem, Notice, NoticeAction,
-    NoticeButton, NoticeItem, Resolve, Resolved, RpcError, Scope, SetFailure, SetItem,
-    SettingValues, State, StateItem, Status, Text, Watch, Withdraw,
+    NoticeButton, NoticeItem, Resolve, Resolved, RpcError, Scope, Set, SettingValues, State,
+    StateItem, Status, Text, Watch, Withdraw,
 };
 
 use software::{MUSIC_ICON, MUSIC_OUTPUT, SAMPLE_RATE, Software, WINDOW};
@@ -74,9 +74,8 @@ impl Demo {
             .filter_map(|id| {
                 Some(StateItem {
                     id: id.clone(),
-                    value: software.value(id)?.clone(),
-                    display: None,
-                    reason: None,
+                    value: Some(software.value(id)?.clone()),
+                    ..StateItem::default()
                 })
             })
             .collect();
@@ -145,29 +144,39 @@ impl Plugin for Demo {
         self.meters.set_running(!state.watch.meters.is_empty());
     }
 
-    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
+    fn set(&mut self, Set { batch, items }: Set) {
         let mut state = self.shared.lock();
-        let mut done = Vec::new();
-        let mut failed = Vec::new();
-        for item in items {
-            let id = item.id.clone();
-            match state.software.set(item) {
-                Ok(()) => done.push(id),
-                Err(reason) => failed.push(SetFailure {
+        // 每個項目都要回答一次，做不到時附上原因
+        let answers: Vec<StateItem> = items
+            .into_iter()
+            .map(|item| {
+                let id = item.id.clone();
+                let reason = state.software.set(item).err();
+                StateItem {
+                    value: state.software.value(&id).cloned(),
+                    reason,
+                    batch: Some(batch),
                     id,
-                    reason: Some(reason),
-                }),
-            }
-        }
-        self.send_state(&state.software, &done);
+                    ..StateItem::default()
+                }
+            })
+            .collect();
+        let is_set = |id: &str| {
+            let mut answers = answers.iter();
+            answers.any(|item| item.id == id && item.reason.is_none())
+        };
+        let (is_moved, is_new_rate) = (is_set(MUSIC_OUTPUT), is_set(SAMPLE_RATE));
+        self.notifier.send(&State {
+            items: answers,
+            ..State::default()
+        });
         // 推桿換了群組，SoundFader 要重新取得清單
-        if done.iter().any(|id| id == MUSIC_OUTPUT) {
+        if is_moved {
             self.notifier.send(&Changed {});
         }
-        if done.iter().any(|id| id == SAMPLE_RATE) {
+        if is_new_rate {
             self.notifier.send(&state.software.info());
         }
-        failed
     }
 
     fn run(&mut self, command: &str) -> plugin::Result<()> {

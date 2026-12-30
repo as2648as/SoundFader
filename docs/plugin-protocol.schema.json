@@ -1078,7 +1078,7 @@
           "description": "需要翻譯時寫成 `{ \"key\": \"語言檔裡的代號\" }`"
         },
         "protocol": {
-          "description": "使用的協定版本，例如 `0.1`。有 `run` 時必填；沒有 `run` 時不使用協定，不必寫也不檢查",
+          "description": "使用的協定版本，例如 `0.2`。有 `run` 時必填；沒有 `run` 時不使用協定，不必寫也不檢查",
           "type": [
             "string",
             "null"
@@ -1581,8 +1581,14 @@
       ]
     },
     "Set": {
-      "description": "設定一批項目。之後不論值有沒有改變，都要用 `state` 回報實際的值。",
+      "description": "設定一批項目，回覆只代表收到。之後不論值有沒有改變，每個項目都要用 `state` 回答一次，並寫上同一個 `batch`。",
       "properties": {
+        "batch": {
+          "description": "這一次的編號。同一個項目又收到更新的設定時，只需要回答最新的編號",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": "integer"
+        },
         "items": {
           "items": {
             "$ref": "#/definitions/SetItem"
@@ -1591,36 +1597,15 @@
         }
       },
       "required": [
+        "batch",
         "items"
-      ],
-      "type": "object"
-    },
-    "SetFailure": {
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "reason": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/Text"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "顯示給使用者的原因"
-        }
-      },
-      "required": [
-        "id"
       ],
       "type": "object"
     },
     "SetItem": {
       "properties": {
         "create": {
-          "description": "允許建立還不存在的路由。插件必須先靜音再建立；沒寫時不能建立，要列入 `failed`",
+          "description": "允許建立還不存在的路由。插件必須先靜音再建立；沒寫時不能建立，要回答原因",
           "type": "boolean"
         },
         "id": {
@@ -1633,28 +1618,6 @@
       "required": [
         "id",
         "value"
-      ],
-      "type": "object"
-    },
-    "SetResult": {
-      "description": "只代表送出去了，實際結果以 `state` 為準。",
-      "properties": {
-        "failed": {
-          "default": [],
-          "items": {
-            "$ref": "#/definitions/SetFailure"
-          },
-          "type": "array"
-        },
-        "sent": {
-          "description": "送出去的項目數量",
-          "format": "uint",
-          "minimum": 0.0,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "sent"
       ],
       "type": "object"
     },
@@ -1750,6 +1713,15 @@
     },
     "StateItem": {
       "properties": {
+        "batch": {
+          "description": "回答哪一次 `set`；沒寫代表不是 SoundFader 造成的改變",
+          "format": "uint64",
+          "minimum": 0.0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "display": {
           "anyOf": [
             {
@@ -1773,15 +1745,22 @@
               "type": "null"
             }
           ],
-          "description": "值和剛才的設定不同時，顯示給使用者的原因"
+          "description": "設定沒有成功時，顯示給使用者的原因。值不同又沒寫原因，代表軟體的刻度比較粗"
         },
         "value": {
-          "$ref": "#/definitions/Value"
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Value"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "只有回答設定做不到、又讀不到目前的值時可以不寫"
         }
       },
       "required": [
-        "id",
-        "value"
+        "id"
       ],
       "type": "object"
     },
@@ -2332,7 +2311,7 @@
           "const": "2.0"
         },
         "result": {
-          "$ref": "#/definitions/SetResult"
+          "$ref": "#/definitions/Done"
         }
       },
       "required": [
@@ -2501,5 +2480,5 @@
     }
   },
   "description": "由 sf-plugin-check --schema 產生，不要手動修改。一行訊息要符合這份 schema；plugin.json 要符合 #/definitions/Manifest。",
-  "title": "SoundFader 插件協定 0.1"
+  "title": "SoundFader 插件協定 0.2"
 }

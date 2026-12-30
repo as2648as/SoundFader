@@ -937,9 +937,9 @@ fn 插件附上音量的顯示文字_讀到新的音量時更新且離線後清�
     let read = |rig: &mut Rig, db: f64, display: Option<&str>| {
         let item = StateItem {
             id: "browser.volume".to_owned(),
-            value: Value::Level(Db(db)),
+            value: Some(Value::Level(Db(db))),
             display: display.map(Into::into),
-            reason: None,
+            ..StateItem::default()
         };
         let state = State {
             items: vec![item],

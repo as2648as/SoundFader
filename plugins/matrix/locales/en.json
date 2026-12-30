@@ -18,6 +18,7 @@
   "error.device": "This device is not in Matrix right now",
   "error.missing": "This route does not exist in Matrix",
   "error.create": "Matrix did not confirm the mute, so the volume was not set",
+  "error.notApplied": "Matrix did not apply this change",
   "error.value": "This value is not supported",
   "error.unknown": "This item does not exist",
   "settings.restartOnReturn": "Restart Matrix audio when a device returns",

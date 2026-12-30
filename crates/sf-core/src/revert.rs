@@ -183,7 +183,7 @@ impl Core {
             return;
         };
         for (id, item) in &mut plugin.items {
-            let is_known = item.pending.is_none() && item.actual.is_some();
+            let is_known = item.pending.is_none() && item.actual.is_some() && !item.is_rounded;
             if !is_known || !includes(self, item) {
                 continue;
             }

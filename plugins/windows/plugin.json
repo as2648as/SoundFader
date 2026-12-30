@@ -2,7 +2,7 @@
   "id": "soundfader.windows",
   "name": "Windows",
   "version": "0.1.0",
-  "protocol": "0.1",
+  "protocol": "0.2",
   "run": ["soundfader-windows.exe"],
   "locale": "en"
 }

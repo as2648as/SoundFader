@@ -15,10 +15,8 @@ use crate::plugin::{Cause, InFlight, Item, Kind, Outgoing, Pending, Plugin, Queu
 use crate::receipt::{Receipt, Unapplied};
 use crate::revert::Unproven;
 
-/// 音量與靜音送出後，等這麼久仍不相符就以實際狀態為準。
-const SETTLE_MS: u64 = 500;
-/// 選項可能要切換裝置，需要比較久。
-const SETTLE_OPTION_MS: u64 = 3_000;
+/// 插件收到設定後要在這個時間內回答，和其他要求的時限相同；一直不回答就視為沒有成功。
+pub(crate) const ANSWER_MS: u64 = 5_000;
 
 /// 要做的事，必須依序執行。
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +43,6 @@ pub enum Effect {
     },
     Set {
         plugin: String,
-        batch: u64,
         request: Set,
     },
     Run {
@@ -409,12 +406,8 @@ impl Core {
                     if self.stacking || self.restore.contains_key(&key) {
                         self.remember(key, item, &value);
                     }
-                    item.pending = Some(Pending {
-                        value: value.clone(),
-                        batch: None,
-                        deadline: None,
-                        cause: self.cause.clone(),
-                    });
+                    item.pending = Some(Pending::new(value.clone(), self.cause.clone()));
+                    item.is_rounded = false;
                     queue.push(id.clone());
                 }
                 if let Some((op, receipt)) = &mut self.tracked
@@ -494,7 +487,7 @@ impl Core {
                         || item
                             .actual
                             .as_ref()
-                            .is_some_and(|actual| same_value(actual, wrote));
+                            .is_some_and(|actual| item.is_rounded || same_value(actual, wrote));
                     if !ours {
                         continue;
                     }
@@ -509,6 +502,9 @@ impl Core {
                             written.add(item.actual.as_ref());
                         } else {
                             written.wrote.clear();
+                        }
+                        if item.is_rounded {
+                            written.add(item.actual.as_ref());
                         }
                         written.add(Some(wrote));
                     }
@@ -736,8 +732,7 @@ impl Core {
                         });
                         self.effects.push(Effect::Set {
                             plugin: name.clone(),
-                            batch,
-                            request: Set { items },
+                            request: Set { batch, items },
                         });
                     }
                     Outgoing::Run { command, pad, .. } => {
@@ -808,7 +803,7 @@ impl Core {
             }
         }
         for (name, ids) in late {
-            self.give_up(&name, ids.into_iter().map(|id| (id, None)), false);
+            self.give_up(&name, ids);
         }
     }
 
@@ -851,13 +846,6 @@ impl Core {
         }
         if engaged.changes.iter().all(|change| change.detached) {
             self.engaged.remove(at);
-        }
-    }
-
-    pub(crate) fn settle_time(kind: Kind) -> u64 {
-        match kind {
-            Kind::Volume | Kind::Mute => SETTLE_MS,
-            Kind::Free => SETTLE_OPTION_MS,
         }
     }
 

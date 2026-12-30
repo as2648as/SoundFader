@@ -13,9 +13,9 @@ fn main() {
         ["host", plugin, logs] => host(Path::new(plugin), Path::new(logs)),
         ["silent"] => while read_line().is_some() {},
         ["protocol", version] => serve(version, |_| {}),
-        ["normal"] => serve("0.1", |_| {}),
+        ["normal"] => serve("0.2", |_| {}),
         ["refuse"] => {
-            handshake("0.1");
+            handshake("0.2");
             // 編號從 1 開始依序增加
             for id in 1.. {
                 if read_line().is_none_or(|line| line.contains(r#""shutdown""#)) {
@@ -27,36 +27,36 @@ fn main() {
             }
         }
         ["stubborn"] => {
-            serve("0.1", |_| {});
+            serve("0.2", |_| {});
             // 已經收到 shutdown，但不結束
             loop {
                 std::thread::park();
             }
         }
         ["crash"] => {
-            handshake("0.1");
+            handshake("0.2");
             eprintln!("找不到裝置");
             exit(3);
         }
-        ["bad-messages"] => serve("0.1", |_| {
+        ["bad-messages"] => serve("0.2", |_| {
             send("{oops");
             send(r#"{"jsonrpc":"2.0","method":"dance"}"#);
             send(r#"{"jsonrpc":"2.0","method":"status","params":{"connection":"sleeping"}}"#);
             send(r#"{"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}"#);
         }),
-        ["huge-message"] => serve("0.1", |_| {
+        ["huge-message"] => serve("0.2", |_| {
             send(&format!(
                 r#"{{"jsonrpc":"2.0","method":"withdraw","params":{{"id":"{}"}}}}"#,
                 "a".repeat(1024 * 1024)
             ));
             send(r#"{"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}"#);
         }),
-        ["flood"] => serve("0.1", |_| {
+        ["flood"] => serve("0.2", |_| {
             loop {
                 send(r#"{"jsonrpc":"2.0","method":"changed"}"#);
             }
         }),
-        ["with-child"] => serve("0.1", |own_path| {
+        ["with-child"] => serve("0.2", |own_path| {
             let mut child = Command::new(own_path)
                 .arg("stubborn-child")
                 .spawn()

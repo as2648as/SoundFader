@@ -11,8 +11,8 @@ use sf_core::{
 };
 use sf_protocol::{
     Availability, Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group,
-    Master, Range, Resolve, Resolved, SetFailure, SetItem, SetResult, Source, State, StateItem,
-    Status, Switch, Text, UnusableItem, Value,
+    Master, Range, Resolve, Resolved, SetItem, Source, State, StateItem, Status, Switch, Text,
+    UnusableItem, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -48,10 +48,16 @@ pub struct Software {
     pub follows: Option<(&'static str, &'static str)>,
     /// 裝置不在的來源
     pub absent: BTreeSet<String>,
-    /// 收到設定也不會改變的項目
+    /// 收到設定也不會改變，而且一直不回答的項目
     pub stuck: BTreeSet<String>,
-    /// 回覆做不到的項目
+    /// 回答做不到的項目
     pub refused: BTreeSet<String>,
+    /// 軟體的刻度：設定成任何音量都停在這個值
+    pub steps: BTreeMap<String, Value>,
+    /// 音量超過上限時停在上限，並說明原因
+    pub limits: BTreeMap<String, Db>,
+    /// 最後一次設定的編號
+    pub batch: u64,
     /// 選了會說不能用的項目
     pub unusable: BTreeSet<String>,
     /// 收到的設定，依順序
@@ -248,12 +254,34 @@ impl Desk {
     pub fn reads(&mut self, plugin: &str, id: &str, value: Value) {
         let items = vec![StateItem {
             id: id.to_owned(),
-            value,
-            display: None,
-            reason: None,
+            value: Some(value),
+            ..StateItem::default()
         }];
         let state = State {
             items,
+            ..State::default()
+        };
+        self.event(plugin, PluginEvent::State(state));
+    }
+
+    /// 插件回答某一次設定。
+    pub fn answers(
+        &mut self,
+        plugin: &str,
+        batch: u64,
+        id: &str,
+        value: Value,
+        reason: Option<&str>,
+    ) {
+        let item = StateItem {
+            id: id.to_owned(),
+            value: Some(value),
+            reason: reason.map(Text::new),
+            batch: Some(batch),
+            ..StateItem::default()
+        };
+        let state = State {
+            items: vec![item],
             ..State::default()
         };
         self.event(plugin, PluginEvent::State(state));
@@ -421,6 +449,9 @@ impl Software {
             absent: BTreeSet::new(),
             stuck: BTreeSet::new(),
             refused: BTreeSet::new(),
+            steps: BTreeMap::new(),
+            limits: BTreeMap::new(),
+            batch: 0,
             unusable: BTreeSet::new(),
             sent: Vec::new(),
             log: Vec::new(),
@@ -434,12 +465,11 @@ impl Software {
         PluginEvent::State(State {
             items: ids
                 .filter_map(|id| {
-                    let value = self.values.get(&id)?.clone();
+                    let value = self.values.get(&id).cloned()?;
                     Some(StateItem {
                         id,
-                        value,
-                        display: None,
-                        reason: None,
+                        value: Some(value),
+                        ..StateItem::default()
                     })
                 })
                 .collect(),
@@ -455,55 +485,67 @@ impl Software {
                 result: Ok(self.resolve(&request)),
             }],
             Effect::Watch { request, .. } => vec![self.state(request.items.into_iter())],
-            Effect::Set { batch, request, .. } => {
-                let mut result = SetResult::default();
-                let mut ids = Vec::new();
-                let mut unusable = Vec::new();
+            Effect::Set { request, .. } => {
+                let batch = request.batch;
+                self.batch = batch;
+                let mut state = State::default();
                 let own = |id: &str| request.items.iter().find(|item| item.id == id);
                 if let Some((leader, follower)) = self.follows
                     && let (Some(item), None) = (own(leader), own(follower))
                 {
                     self.values.insert(follower.to_owned(), item.value.clone());
-                    ids.push(follower.to_owned());
+                    state.items.push(StateItem {
+                        id: follower.to_owned(),
+                        value: Some(item.value.clone()),
+                        ..StateItem::default()
+                    });
                 }
-                for item in request.items {
-                    self.sent.push(item.clone());
-                    self.log.push(format!("{}={:?}", item.id, item.value));
-                    if self.refused.contains(&item.id)
-                        || !item.create && !self.values.contains_key(&item.id)
-                    {
-                        result.failed.push(SetFailure {
-                            id: item.id,
-                            reason: Some(Text::new("error.refused")),
-                        });
+                for SetItem { id, value, create } in request.items {
+                    self.sent.push(SetItem {
+                        id: id.clone(),
+                        value: value.clone(),
+                        create,
+                    });
+                    self.log.push(format!("{id}={value:?}"));
+                    if self.stuck.contains(&id) {
                         continue;
                     }
-                    if let Value::Choice(choice) = &item.value
-                        && self.unusable.contains(choice)
-                    {
-                        unusable.push(UnusableItem {
-                            option: item.id.clone(),
+                    let is_missing = !create && !self.values.contains_key(&id);
+                    let limit = self.limits.get(&id).copied();
+                    let limit = limit.filter(|max| matches!(value, Value::Level(db) if db > *max));
+                    let unusable = match &value {
+                        Value::Choice(choice) => self.unusable.get(choice),
+                        _ => None,
+                    };
+                    let reason = if self.refused.contains(&id) || is_missing {
+                        Some("error.refused")
+                    } else if let Some(choice) = unusable {
+                        state.unusable.push(UnusableItem {
+                            option: id.clone(),
                             item: choice.clone(),
                         });
-                    } else if !self.stuck.contains(&item.id) {
-                        self.values.insert(item.id.clone(), item.value);
-                    }
-                    ids.push(item.id);
-                }
-                result.sent = ids.len();
-                let mut state = self.state(ids.into_iter());
-                if let PluginEvent::State(state) = &mut state {
-                    for item in &mut state.items {
-                        let is_failed = unusable.iter().any(|other| other.option == item.id);
-                        item.reason = is_failed.then(|| Text::new("error.license"));
-                    }
-                    state.unusable = unusable;
+                        Some("error.license")
+                    } else if let Some(max) = limit {
+                        self.values.insert(id.clone(), Value::Level(max));
+                        Some("error.limited")
+                    } else {
+                        let value = self.steps.get(&id).cloned().unwrap_or(value);
+                        self.values.insert(id.clone(), value);
+                        None
+                    };
+                    state.items.push(StateItem {
+                        value: self.values.get(&id).cloned(),
+                        reason: reason.map(Text::new),
+                        batch: Some(batch),
+                        id,
+                        ..StateItem::default()
+                    });
                 }
                 vec![
-                    state,
+                    PluginEvent::State(state),
                     PluginEvent::SetDone {
                         batch,
-                        result: Ok(result),
+                        result: Ok(()),
                     },
                 ]
             }

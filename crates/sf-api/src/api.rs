@@ -132,10 +132,7 @@ pub enum PluginRequest {
         request: Resolve,
     },
     Watch(Watch),
-    Set {
-        batch: u64,
-        request: Set,
-    },
+    Set(Set),
     Run {
         batch: u64,
         request: Run,
@@ -1210,11 +1207,7 @@ impl Api {
                     request,
                 } => (plugin, PluginRequest::Resolve { tag, request }),
                 Effect::Watch { plugin, request } => (plugin, PluginRequest::Watch(request)),
-                Effect::Set {
-                    plugin,
-                    batch,
-                    request,
-                } => (plugin, PluginRequest::Set { batch, request }),
+                Effect::Set { plugin, request } => (plugin, PluginRequest::Set(request)),
                 Effect::Run {
                     plugin,
                     batch,

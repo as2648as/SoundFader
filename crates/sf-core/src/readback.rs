@@ -2,12 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use sf_protocol::{
-    Connection, Db, Form, Info, Label, SetResult, State, Status, Text, UnusableItem, Value,
-};
+use sf_protocol::{Connection, Db, Form, Info, Label, State, Status, Text, UnusableItem, Value};
 
 use crate::Key;
-use crate::core::{Core, Effect, Event, Failed, Failure, Kept};
+use crate::core::{ANSWER_MS, Core, Effect, Event, Failed, Failure, Kept};
 use crate::items::is_shared;
 use crate::layout::Id;
 use crate::level::{add, same, same_value, subtract};
@@ -15,18 +13,17 @@ use crate::operate::By;
 use crate::pad::{Change, Mode, Prop, PropKind, Shift};
 use crate::plugin::{Cause, Item, Kind, News, NewsFrom, Phase, PluginEvent};
 
-/// 沒有說明原因時，差不到這麼多就視為軟體自己的刻度，不算失敗。
-const STEP_DB: f64 = 1.0;
-
-/// 一筆讀回值；`last` 代表不再等待，直接以它或最後讀到的值為準。
+/// 插件回報的一個項目。
+#[derive(Default)]
 struct Reading {
     id: String,
     value: Option<Value>,
     display: Option<Label>,
     reason: Option<Text>,
-    last: bool,
-    /// 插件回覆做不到
-    refused: bool,
+    /// 回答哪一次設定；沒有時是外部的改變
+    batch: Option<u64>,
+    /// 沒有等到回答，或整批被拒絕：以最後讀到的值為準
+    is_lost: bool,
 }
 
 struct Missed {
@@ -262,11 +259,11 @@ impl Core {
             name,
             state.items.into_iter().map(|item| Reading {
                 id: item.id,
-                value: Some(item.value),
+                value: item.value,
                 display: item.display,
                 reason: item.reason,
-                last: false,
-                refused: false,
+                batch: item.batch,
+                is_lost: false,
             }),
             &state.unusable,
         );
@@ -302,25 +299,14 @@ impl Core {
         true
     }
 
-    /// 不再等待：以最後讀到的值為準。`refused` 是插件回覆做不到，否則是等不到。
-    pub(crate) fn give_up(
-        &mut self,
-        name: &str,
-        ids: impl Iterator<Item = (String, Option<Text>)>,
-        refused: bool,
-    ) {
-        self.read(
-            name,
-            ids.map(|(id, reason)| Reading {
-                id,
-                value: None,
-                display: None,
-                reason,
-                last: true,
-                refused,
-            }),
-            &[],
-        );
+    /// 插件一直沒有回答，視為沒有成功。
+    pub(crate) fn give_up(&mut self, name: &str, ids: Vec<String>) {
+        let lost = ids.into_iter().map(|id| Reading {
+            id,
+            is_lost: true,
+            ..Reading::default()
+        });
+        self.read(name, lost, &[]);
     }
 
     fn read(
@@ -340,7 +326,17 @@ impl Core {
             let Some(item) = plugin.items.get_mut(&reading.id) else {
                 continue;
             };
-            let id = reading.id;
+            let id = reading.id.clone();
+            // 拖曳中斷，沒有經過放開：結果已經收到了
+            let reading = match &item.pending {
+                Some(pending) if reading.is_lost && pending.is_answered => Reading {
+                    value: item.latest.take(),
+                    reason: item.latest_reason.take(),
+                    batch: pending.batch,
+                    ..Reading::default()
+                },
+                _ => reading,
+            };
             if reading
                 .value
                 .as_ref()
@@ -357,20 +353,24 @@ impl Core {
             if let Some(Value::Choice(choice)) = &reading.value {
                 self.show_item(&Key::new(name, &id), choice);
             }
-            if self.is_held(item) && item.actual.is_some() && !reading.last {
-                let arrived = |other: &Option<Value>| {
-                    other
-                        .as_ref()
-                        .zip(reading.value.as_ref())
-                        .is_some_and(|(a, b)| same_value(a, b))
-                };
-                if arrived(&item.target) {
-                    if item
-                        .pending
-                        .as_ref()
-                        .is_some_and(|pending| pending.batch.is_some())
-                    {
-                        item.pending = None;
+            // 只有回答目前這次設定的才算結果；更早的設定或外部的改變先記著，
+            // 剛好相同也不算完成，否則最後會停在前一個設定
+            let is_answer = reading.is_lost
+                || item.pending.as_ref().is_some_and(|pending| {
+                    pending.batch.is_some() && pending.batch == reading.batch
+                });
+            if item.pending.is_some() && !is_answer {
+                item.latest = reading.value.or(item.latest.take());
+                continue;
+            }
+            let arrived = |other: Option<&Value>| {
+                other
+                    .zip(reading.value.as_ref())
+                    .is_some_and(|(a, b)| same_value(a, b))
+            };
+            if self.is_held(item) && item.actual.is_some() && !reading.is_lost {
+                if arrived(item.target.as_ref()) {
+                    if item.pending.take().is_some() {
                         self.note_applied(name, &id, item);
                     }
                     item.actual = reading.value;
@@ -380,33 +380,22 @@ impl Core {
                         self.held_failures.remove(strip);
                     }
                 } else {
-                    item.latest = reading.value;
+                    // 以手的位置為準，放開後才採用
+                    item.latest = reading.value.or(item.latest.take());
                     item.latest_reason = reading.reason;
+                    if let Some(pending) = &mut item.pending {
+                        pending.is_answered = true;
+                    }
                 }
                 continue;
             }
             if let Some(pending) = &item.pending {
-                // 還在排隊、沒有送出：這是更早的設定造成的，剛好相同也不算完成，
-                // 否則不會再送，最後會停在前一個設定
-                if pending.batch.is_none() && !reading.last {
-                    item.latest = reading.value;
-                    continue;
-                }
-                let arrived = reading
-                    .value
-                    .as_ref()
-                    .is_some_and(|value| same_value(value, &pending.value));
-                if arrived {
+                if arrived(Some(&pending.value)) {
                     item.pending = None;
                     item.latest = None;
                     item.create = false;
                     item.actual = reading.value;
                     self.note_applied(name, &id, item);
-                    continue;
-                }
-                // 沒有說明原因時，可能只是送出前的舊值，先記著
-                if !reading.last && reading.reason.is_none() {
-                    item.latest = reading.value;
                     continue;
                 }
                 let hidden = unusable.iter().find(|other| {
@@ -424,32 +413,35 @@ impl Core {
                 let stacked = prop.clone().filter(|prop| self.is_stacked(prop));
                 let cause = pending.cause.clone();
                 let pad = cause.as_ref().and_then(Cause::pad).cloned();
-                let reason = reading.reason.or(item.latest_reason.take());
-                let now = reading.value.as_ref().or(item.latest.as_ref());
-                // 軟體的刻度比較粗時，停在接近的值不算失敗
-                let has_failed = reading.refused
-                    || reason.is_some()
-                    || now.is_none_or(|now| Some(now) == item.actual.as_ref())
-                        && !is_near(item.actual.as_ref(), &pending.value);
+                // 沒有說明原因的不同，是軟體的刻度比較粗，採用它停在的值
+                let has_failed =
+                    reading.is_lost || reading.reason.is_some() || reading.value.is_none();
                 if has_failed {
-                    self.note_refused(name, &id, reason.as_ref());
+                    self.note_refused(name, &id, reading.reason.as_ref());
+                    missed.push(Missed {
+                        cause,
+                        change: prop.zip(shift).map(|(prop, shift)| Change {
+                            prop,
+                            shift,
+                            detached: false,
+                        }),
+                        creating: item.create.then(|| item.strip.clone()).flatten(),
+                        option: (item.kind == Kind::Free).then(|| Key::new(name, &id)),
+                        reason: reading.reason,
+                        hidden,
+                    });
                 } else {
                     self.note_applied(name, &id, item);
                 }
-                missed.push(Missed {
-                    cause: cause.filter(|cause| has_failed || cause.pad().is_some()),
-                    change: prop.zip(shift).map(|(prop, shift)| Change {
-                        prop,
-                        shift,
-                        detached: false,
-                    }),
-                    creating: item.create.then(|| item.strip.clone()).flatten(),
-                    option: (item.kind == Kind::Free).then(|| Key::new(name, &id)),
-                    reason,
-                    hidden,
-                });
                 item.pending = None;
                 item.create = false;
+                if stacked.is_some() && !has_failed && item.kind == Kind::Volume {
+                    // 按鈕仍有效，只是停在接近的值；使用者設定的值不變
+                    item.actual = reading.value;
+                    item.latest = None;
+                    item.is_rounded = true;
+                    continue;
+                }
                 if let Some(prop) = stacked {
                     // 使用者設定的值不變，重算後會送出沒有這個效果的值
                     item.actual = reading.value.or(item.latest.take()).or(item.actual.take());
@@ -466,6 +458,15 @@ impl Core {
                 item.target = None;
                 continue;
             };
+            if item.is_rounded
+                && item
+                    .actual
+                    .as_ref()
+                    .is_some_and(|it| same_value(it, &value))
+            {
+                continue;
+            }
+            item.is_rounded = false;
             let first = item.actual.is_none();
             item.actual = Some(value.clone());
             if item.kind != Kind::Free && item.strip.is_none() {
@@ -754,13 +755,7 @@ impl Core {
         }));
     }
 
-    fn set_done(
-        &mut self,
-        name: &str,
-        batch: u64,
-        result: Result<SetResult, Option<Text>>,
-        now: u64,
-    ) {
+    fn set_done(&mut self, name: &str, batch: u64, result: Result<(), Option<Text>>, now: u64) {
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
@@ -774,27 +769,23 @@ impl Core {
         plugin.in_flight = None;
         let mut failed = Vec::new();
         for (id, item) in &mut plugin.items {
-            let Some(pending) = item
-                .pending
-                .as_mut()
-                .filter(|pending| pending.batch == Some(batch))
-            else {
+            let Some(pending) = &mut item.pending else {
                 continue;
             };
-            let failure = match &result {
-                Ok(result) => result
-                    .failed
-                    .iter()
-                    .find(|failure| failure.id == *id)
-                    .map(|failure| failure.reason.clone()),
-                Err(reason) => Some(reason.clone()),
-            };
-            match failure {
-                Some(reason) => failed.push((id.clone(), reason)),
-                None => pending.deadline = Some(now + Self::settle_time(item.kind)),
+            if pending.batch != Some(batch) {
+                continue;
+            }
+            match &result {
+                Ok(()) => pending.deadline = Some(now + ANSWER_MS),
+                Err(reason) => failed.push(Reading {
+                    id: id.clone(),
+                    reason: reason.clone(),
+                    is_lost: true,
+                    ..Reading::default()
+                }),
             }
         }
-        self.give_up(name, failed.into_iter(), true);
+        self.read(name, failed.into_iter(), &[]);
     }
 
     fn run_done(&mut self, name: &str, batch: u64, result: Result<(), Option<Text>>) {
@@ -856,24 +847,26 @@ impl Core {
             if item.kind != Kind::Volume || item.strip.as_deref() != Some(strip) {
                 continue;
             }
-            match &mut item.pending {
-                Some(pending) => {
+            let batch = match &mut item.pending {
+                Some(pending) if !pending.is_answered => {
                     if let Some(deadline) = &mut pending.deadline {
-                        *deadline = now + Self::settle_time(Kind::Volume);
+                        *deadline = now + ANSWER_MS;
                     }
+                    continue;
                 }
-                None if item.latest.is_some() => settled.push((id.clone(), None)),
-                None => {}
-            }
+                Some(pending) => pending.batch,
+                None if item.latest.is_none() => continue,
+                None => None,
+            };
+            settled.push(Reading {
+                id: id.clone(),
+                value: item.latest.take(),
+                display: item.display.clone(),
+                reason: item.latest_reason.take(),
+                batch,
+                is_lost: false,
+            });
         }
-        self.give_up(&name, settled.into_iter(), false);
-    }
-}
-
-/// 兩個音量差不到 [`STEP_DB`]。
-fn is_near(a: Option<&Value>, b: &Value) -> bool {
-    match (a, b) {
-        (Some(Value::Level(a)), Value::Level(b)) => (a.0 - b.0).abs() < STEP_DB,
-        _ => false,
+        self.read(&name, settled.into_iter(), &[]);
     }
 }

@@ -9,8 +9,8 @@ use std::time::Duration;
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Connection, Db, Fader, Info, Level, Meter,
-    MeterItem, Notice, NoticeAction, NoticeButton, Resolve, Resolved, RpcError, SetFailure,
-    SetItem, State, StateItem, Status, Text, Value, Watch, Withdraw,
+    MeterItem, Notice, NoticeAction, NoticeButton, Resolve, Resolved, RpcError, Set, SetItem,
+    State, StateItem, Status, Text, Value, Watch, Withdraw,
 };
 
 use crate::devices::{ActiveSide, Devices, Features, SILENT_GAIN, slot_names};
@@ -218,6 +218,9 @@ struct PointState {
     /// 不論有沒有改變都要回報
     report_gain: bool,
     report_mute: bool,
+    /// 等著回答的設定編號；又收到新的設定時只回答最新的
+    gain_batch: Option<u64>,
+    mute_batch: Option<u64>,
     creating: Option<Creating>,
 }
 
@@ -251,9 +254,8 @@ struct PendingRoute {
 
 /// 要先確認路由是否存在，才能決定能不能設定。
 struct PendingSet {
+    batch: u64,
     items: Vec<(String, Item, Value, bool)>,
-    failed: Vec<SetFailure>,
-    reply: Reply<Vec<SetFailure>>,
 }
 
 impl<S: System> Engine<S> {
@@ -351,9 +353,8 @@ impl<S: System> Engine<S> {
         }
     }
 
-    pub fn set(&mut self, now: Duration, items: Vec<SetItem>, reply: Reply<Vec<SetFailure>>) {
+    pub fn set(&mut self, now: Duration, Set { batch, items }: Set) {
         let mut accepted = Vec::new();
-        let mut failed = Vec::new();
         let blocked = self.blocked_reason();
         for SetItem { id, value, create } in items {
             let reason = match (Item::parse(&id), &value) {
@@ -369,10 +370,7 @@ impl<S: System> Engine<S> {
                 }
                 _ => Text::new("error.value"),
             };
-            failed.push(SetFailure {
-                id,
-                reason: Some(reason),
-            });
+            self.refuse(batch, id, reason);
         }
         for (_, item, ..) in &accepted {
             let state = self.points.entry(item.point().clone()).or_default();
@@ -380,12 +378,23 @@ impl<S: System> Engine<S> {
                 state.read_now(now);
             }
         }
-        self.pending_sets.push(PendingSet {
-            items: accepted,
-            failed,
-            reply,
+        if !accepted.is_empty() {
+            self.pending_sets.push(PendingSet {
+                batch,
+                items: accepted,
+            });
+            self.finish_sets(now);
+        }
+    }
+
+    /// 回答設定做不到，而且沒有目前的值。
+    fn refuse(&mut self, batch: u64, id: String, reason: Text) {
+        self.state.items.push(StateItem {
+            id,
+            reason: Some(reason),
+            batch: Some(batch),
+            ..StateItem::default()
         });
-        self.finish_sets(now);
     }
 
     pub fn resolve(&mut self, now: Duration, route: &Resolve, reply: Reply<Result<Resolved>>) {
@@ -786,14 +795,7 @@ impl<S: System> Engine<S> {
         for route in self.pending_routes.drain(..) {
             (route.reply)(Err(RpcError::failed("offline", reason.clone())));
         }
-        for mut set in self.pending_sets.drain(..) {
-            set.failed
-                .extend(set.items.into_iter().map(|(id, ..)| SetFailure {
-                    id,
-                    reason: Some(reason.clone()),
-                }));
-            (set.reply)(set.failed);
-        }
+        self.pending_sets.clear();
         self.report_status(now);
     }
 
@@ -1049,8 +1051,10 @@ impl<S: System> Engine<S> {
         state.read_at = Some(now);
         state.read_after = None;
 
+        let is_gone = reading.is_none();
         let mut commands = Vec::new();
         let mut gain_reason = None;
+        let mut mute_reason = None;
         let mut limited = false;
         if let Some(creating) = &state.creating {
             let confirmed = reading.is_some_and(|reading| reading.exists() && reading.muted);
@@ -1072,26 +1076,34 @@ impl<S: System> Engine<S> {
                 // 沒有確認靜音就不能設定音量，否則可能突然出聲
                 state.creating = None;
                 gain_reason = Some(Text::new("error.create"));
+                mute_reason.clone_from(&gain_reason);
             }
-        } else if let Some(reading) = reading {
+        } else {
             let mut retry = false;
             if let Some((target, deadline)) = state.gain_target {
-                let matches = (reading.gain - target).abs() < 0.05;
+                let gain = reading.map(|reading| reading.gain);
+                let matches = gain.is_some_and(|gain| (gain - target).abs() < 0.05);
                 if !matches && now < deadline {
                     retry = true;
                 } else {
                     state.gain_target = None;
-                    if !matches && target > 0.0 && reading.gain.abs() < 0.05 {
-                        limited = true;
-                        gain_reason = Some(Text::new("notice.limited.title"));
+                    if !matches {
+                        limited = target > 0.0 && gain.is_some_and(|gain| gain.abs() < 0.05);
+                        gain_reason = Some(Text::new(if limited {
+                            "notice.limited.title"
+                        } else {
+                            "error.notApplied"
+                        }));
                     }
                 }
             }
             if let Some((target, deadline)) = state.mute_target {
-                if reading.muted != target && now < deadline {
+                let matches = reading.is_some_and(|reading| reading.muted == target);
+                if !matches && now < deadline {
                     retry = true;
                 } else {
                     state.mute_target = None;
+                    mute_reason = (!matches).then(|| Text::new("error.notApplied"));
                 }
             }
             if retry {
@@ -1101,39 +1113,66 @@ impl<S: System> Engine<S> {
 
         // 還沒確認前不回報，SoundFader 的推桿才不會來回跳。
         // 裝置離線時也會讀到沒有接通與沒有靜音，那不是使用者改的值
+        let mut lost = Vec::new();
         if state.creating.is_none()
             && let Some(reading) = reading.filter(|reading| reading.exists())
         {
             let gain = Item::Gain(point.clone());
             if state.gain_target.is_none()
                 && (state.report_gain
+                    || state.gain_batch.is_some()
                     || self.watched.contains(&gain)
                         && previous.map(|previous| previous.gain) != Some(reading.gain))
             {
                 state.report_gain = false;
                 self.state.items.push(StateItem {
                     id: format!("g:{point}"),
-                    value: Value::Level(Db(reading.gain)),
-                    display: None,
+                    value: Some(Value::Level(Db(reading.gain))),
                     reason: gain_reason,
+                    batch: state.gain_batch.take(),
+                    ..StateItem::default()
                 });
             }
             let mute = Item::Mute(point.clone());
             if state.mute_target.is_none()
                 && (state.report_mute
+                    || state.mute_batch.is_some()
                     || self.watched.contains(&mute)
                         && previous.map(|previous| previous.muted) != Some(reading.muted))
             {
                 state.report_mute = false;
                 self.state.items.push(StateItem {
                     id: format!("m:{point}"),
-                    value: Value::Switch(reading.muted),
-                    display: None,
-                    reason: None,
+                    value: Some(Value::Switch(reading.muted)),
+                    reason: mute_reason,
+                    batch: state.mute_batch.take(),
+                    ..StateItem::default()
                 });
+            }
+        } else if state.creating.is_none() {
+            // 裝置或路由不見了，或沒有建立成功：仍要回答，SoundFader 才不必等到逾時
+            let missing = Text::new(if is_gone {
+                "error.device"
+            } else {
+                "error.missing"
+            });
+            let is_create = |reason: &Text| reason.key == "error.create";
+            let reason = gain_reason.filter(is_create).unwrap_or(missing);
+            if state.gain_target.is_none()
+                && let Some(batch) = state.gain_batch.take()
+            {
+                lost.push((batch, format!("g:{point}"), reason.clone()));
+            }
+            if state.mute_target.is_none()
+                && let Some(batch) = state.mute_batch.take()
+            {
+                lost.push((batch, format!("m:{point}"), reason));
             }
         }
         let exists = state.exists();
+        for (batch, id, reason) in lost {
+            self.refuse(batch, id, reason);
+        }
         if !commands.is_empty() {
             self.write(&point, &commands);
         }
@@ -1184,18 +1223,15 @@ impl<S: System> Engine<S> {
             if !ready {
                 return;
             }
-            let mut set = self.pending_sets.remove(0);
+            let PendingSet { batch, items } = self.pending_sets.remove(0);
             let mut commands: Vec<Command> = Vec::new();
             let mut touched = BTreeSet::new();
-            for (id, item, value, create) in set.items {
+            for (id, item, value, create) in items {
                 let point = item.point().clone();
                 let state = self.points.entry(point.clone()).or_default();
                 if !state.exists() && state.creating.is_none() {
                     if !create {
-                        set.failed.push(SetFailure {
-                            id,
-                            reason: Some(Text::new("error.missing")),
-                        });
+                        self.refuse(batch, id, Text::new("error.missing"));
                         continue;
                     }
                     // 先以最小音量建立並靜音，讀回確認後才設定音量
@@ -1211,7 +1247,7 @@ impl<S: System> Engine<S> {
                 match (&item, value) {
                     (Item::Gain(_), Value::Level(Db(gain))) => {
                         let gain = self.features.clamp(gain);
-                        state.report_gain = true;
+                        state.gain_batch = Some(batch);
                         if let Some(creating) = &mut state.creating {
                             creating.gain = Some(gain);
                         } else {
@@ -1220,7 +1256,7 @@ impl<S: System> Engine<S> {
                         }
                     }
                     (Item::Mute(_), Value::Switch(muted)) => {
-                        state.report_mute = true;
+                        state.mute_batch = Some(batch);
                         if let Some(creating) = &mut state.creating {
                             creating.mute = Some(muted);
                         } else {
@@ -1240,7 +1276,6 @@ impl<S: System> Engine<S> {
                 }
             }
             self.send(&commands);
-            (set.reply)(set.failed);
         }
     }
 

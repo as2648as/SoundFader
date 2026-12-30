@@ -205,13 +205,9 @@ impl Rig {
                             request,
                         },
                         PluginRequest::Watch(request) => Effect::Watch { plugin, request },
-                        PluginRequest::Set { batch, request } => {
+                        PluginRequest::Set(request) => {
                             self.undo_before_set.push(self.session.undo.len());
-                            Effect::Set {
-                                plugin,
-                                batch,
-                                request,
-                            }
+                            Effect::Set { plugin, request }
                         }
                         PluginRequest::Run { batch, request } => Effect::Run {
                             plugin,

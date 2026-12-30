@@ -152,7 +152,7 @@ fn 全部沒有生效_下次復原的是先前成功的改動() {
 }
 
 #[test]
-fn 軟體沒有照設定改變_等候後回報沒有生效() {
+fn 插件一直不回答_等候後回報沒有生效() {
     let (mut rig, music, _, ai) = panel();
     let software = rig.software.get_mut(MIXER).unwrap();
     software.stuck = [LEFT, "music>main.right", "music>main.mute"]
@@ -160,7 +160,7 @@ fn 軟體沒有照設定改變_等候後回報沒有生效() {
         .into();
     for op in [level(&music, -20.0), mute(&music)] {
         assert_eq!(apply(&mut rig, ai, json!([op])), None);
-        rig.wait(500);
+        rig.wait(5_000);
         let failed = late(&mut rig).unwrap();
         assert_eq!(failed["failed"][0]["code"], "failed", "{failed}");
         assert_eq!(failed["failed"][0]["reason"], Json::Null);
@@ -311,9 +311,9 @@ fn 訂閱狀態的外部連線調整_先收到變更再收到結果() {
     let set = rig.api.handle(ai, request, rig.time);
     let batch = set.iter().find_map(|output| match output {
         Output::Plugin {
-            request: PluginRequest::Set { batch, .. },
+            request: PluginRequest::Set(set),
             ..
-        } => Some(*batch),
+        } => Some(set.batch),
         _ => None,
     });
     let failed = PluginEvent::SetDone {

@@ -18,6 +18,7 @@
   "error.device": "Matrix 里目前没有这个设备",
   "error.missing": "Matrix 里还没有这条路由",
   "error.create": "Matrix 没有确认静音，所以没有设置音量",
+  "error.notApplied": "Matrix 没有应用这次设置",
   "error.value": "不支持这个值",
   "error.unknown": "没有这个项目",
   "settings.restartOnReturn": "设备恢复时自动重启 Matrix 音频",

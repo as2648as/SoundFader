@@ -89,13 +89,14 @@ async fn 讀音量表比間隔慢_設定與監看仍很快回覆_恢復後音量
         sleep(Duration::from_secs(1)).await;
         let asked = Instant::now();
         let set = Set {
+            batch: 1,
             items: vec![SetItem {
                 id: volume.clone(),
                 value: Value::Level(Db(db)),
                 create: false,
             }],
         };
-        assert_eq!(plugin.request(&set).await.unwrap().sent, 1);
+        plugin.request(&set).await.unwrap();
         plugin.request(&watch).await.unwrap();
         let time = asked.elapsed();
         assert!(time < Duration::from_millis(700), "{db}：{time:?}");

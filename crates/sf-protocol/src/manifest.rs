@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::Label;
 
 /// 目前的協定版本。
-pub const PROTOCOL_VERSION: &str = "0.1";
+pub const PROTOCOL_VERSION: &str = "0.2";
 
 /// 插件提供的能力；一個插件可以同時有好幾種。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -30,7 +30,7 @@ pub struct Manifest {
     /// 需要翻譯時寫成 `{ "key": "語言檔裡的代號" }`
     pub name: Label,
     pub version: String,
-    /// 使用的協定版本，例如 `0.1`。有 `run` 時必填；沒有 `run` 時不使用協定，不必寫也不檢查
+    /// 使用的協定版本，例如 `0.2`。有 `run` 時必填；沒有 `run` 時不使用協定，不必寫也不檢查
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
     /// 裝置：第一個是插件資料夾內的執行檔，其餘是啟動參數
@@ -133,15 +133,15 @@ mod tests {
 
     #[test]
     fn 試行期的次版號不同_不相容() {
-        assert!(is_compatible("0.1"));
-        assert!(!is_compatible("0.2"));
+        assert!(is_compatible("0.2"));
+        assert!(!is_compatible("0.1"));
         assert!(!is_compatible("1.1"));
     }
 
     #[test]
     fn 沒有任何能力_拒絕_只有排法或樣式時可以沒有執行檔() {
         let json = |ability: &str| {
-            format!(r#"{{"id":"a.b","name":"a","version":"1","protocol":"0.1"{ability}}}"#)
+            format!(r#"{{"id":"a.b","name":"a","version":"1","protocol":"0.2"{ability}}}"#)
         };
         let abilities = |ability: &str| {
             let manifest = Manifest::parse(json(ability).as_bytes());
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn 識別碼含有不能當檔名的字元_拒絕() {
         let json = |id: &str| {
-            format!(r#"{{"id":"{id}","name":"a","version":"1","protocol":"0.1","run":["a.exe"]}}"#)
+            format!(r#"{{"id":"{id}","name":"a","version":"1","protocol":"0.2","run":["a.exe"]}}"#)
         };
         assert!(Manifest::parse(json("com.example.a-1").as_bytes()).is_ok());
         assert!(Manifest::parse(json("com.example/../a").as_bytes()).is_err());

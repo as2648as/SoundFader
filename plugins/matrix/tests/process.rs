@@ -92,7 +92,7 @@ async fn reported_gain(events: &mut PluginEvents) -> Value {
             .items
             .into_iter()
             .find(|item| item.id == GAIN)
-            .map(|item| item.value),
+            .and_then(|item| item.value),
         _ => None,
     })
     .await
@@ -100,6 +100,7 @@ async fn reported_gain(events: &mut PluginEvents) -> Value {
 
 fn set_gain(gain: f64) -> Set {
     Set {
+        batch: 1,
         items: vec![SetItem {
             id: GAIN.to_owned(),
             value: Value::Level(Db(gain)),
@@ -130,8 +131,12 @@ async fn 雙向同步_離線與重連_透過真的UDP都正常() {
 
     server.matrix().offline = true;
     wait_for_connection(&mut events, Connection::Offline).await;
-    let refused = plugin.request(&set_gain(0.0)).await.unwrap();
-    assert_eq!((refused.sent, refused.failed.len()), (0, 1));
+    plugin.request(&set_gain(0.0)).await.unwrap();
+    let reason = wait_for(&mut events, |event| match event {
+        PluginMessage::State(state) => state.items.into_iter().next()?.reason,
+        _ => None,
+    });
+    assert_eq!(reason.await.key, "error.offline");
     server.matrix().offline = false;
     wait_for_connection(&mut events, Connection::Connected).await;
     assert_eq!(reported_gain(&mut events).await, Value::Level(Db(-15.0)));

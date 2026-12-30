@@ -1,4 +1,4 @@
-//! 檢查工具的測試對象：`recorder` 正確並記下每次設定，`faulty` 故意做錯每一項。
+//! 檢查工具的測試對象：`recorder` 正確並記下每次設定，`stubborn` 沒有照設定改變又不說原因，`faulty` 故意做錯每一項。
 
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -7,12 +7,13 @@ use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
     Catalog, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup, FieldKind, Form, Group,
     Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope,
-    SetFailure, SetItem, SettingValues, Source, State, StateItem, Status, Text, Value, Watch,
+    Set, SetItem, SettingValues, Source, State, StateItem, Status, Text, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
     match std::env::args().nth(1).as_deref() {
-        Some("recorder") => plugin::serve(Recorder::start),
+        Some("recorder") => plugin::serve(|notifier| Recorder::start(notifier, false)),
+        Some("stubborn") => plugin::serve(|notifier| Recorder::start(notifier, true)),
         Some("faulty") => plugin::serve(Faulty::start),
         mode => panic!("不認得的模式 {mode:?}"),
     }
@@ -26,13 +27,19 @@ fn connected(notifier: &Notifier) {
 }
 
 fn send_state(notifier: &Notifier, id: &str, value: Value) {
-    notifier.send(&State {
-        items: vec![StateItem {
+    send_item(
+        notifier,
+        StateItem {
             id: id.into(),
-            value,
-            display: None,
-            reason: None,
-        }],
+            value: Some(value),
+            ..StateItem::default()
+        },
+    );
+}
+
+fn send_item(notifier: &Notifier, item: StateItem) {
+    notifier.send(&State {
+        items: vec![item],
         ..State::default()
     });
 }
@@ -50,12 +57,14 @@ struct Recorder {
     notifier: Notifier,
     volume: Value,
     mute: Value,
+    is_stubborn: bool,
 }
 
 impl Recorder {
-    fn start(notifier: Notifier) -> Self {
+    fn start(notifier: Notifier, is_stubborn: bool) -> Self {
         connected(&notifier);
         Self {
+            is_stubborn,
             notifier,
             volume: Value::Level(Db(-10.0)),
             mute: Value::Switch(false),
@@ -84,26 +93,39 @@ impl Plugin for Recorder {
         send_state(&self.notifier, "mute", self.mute.clone());
     }
 
-    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
-        let mut failed = Vec::new();
+    fn set(&mut self, Set { batch, items }: Set) {
         for SetItem { id, value, .. } in items {
-            match id.as_str() {
-                "volume" => self.volume = value.clone(),
-                "mute" => self.mute = value.clone(),
+            let current = match id.as_str() {
+                "volume" => &mut self.volume,
+                "mute" => &mut self.mute,
                 _ => {
-                    failed.push(SetFailure { id, reason: None });
+                    let answer = StateItem {
+                        id,
+                        reason: Some(Text::new("unknown")),
+                        batch: Some(batch),
+                        ..StateItem::default()
+                    };
+                    send_item(&self.notifier, answer);
                     continue;
                 }
-            }
+            };
             OpenOptions::new()
                 .create(true)
                 .append(true)
                 .open("sets.txt")
                 .and_then(|mut file| writeln!(file, "{id} {value:?}"))
                 .expect("寫入 sets.txt");
-            send_state(&self.notifier, &id, value);
+            if !self.is_stubborn {
+                *current = value;
+            }
+            let answer = StateItem {
+                id,
+                value: Some(current.clone()),
+                batch: Some(batch),
+                ..StateItem::default()
+            };
+            send_item(&self.notifier, answer);
         }
-        failed
     }
 }
 
@@ -238,9 +260,7 @@ impl Plugin for Faulty {
         send_state(&self.notifier, "wrong-type", Value::Switch(true));
     }
 
-    fn set(&mut self, _: Vec<SetItem>) -> Vec<SetFailure> {
-        Vec::new()
-    }
+    fn set(&mut self, _: Set) {}
 
     fn run(&mut self, _: &str) -> plugin::Result<()> {
         Ok(())

@@ -10,8 +10,8 @@ use sf_host::{
     End, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
 use sf_protocol::{
-    Configure, Db, Label, List, Resolve, Run, Scope, Set, SetItem, SettingValue, State, Value,
-    Watch,
+    Configure, Db, Label, List, Resolve, Run, Scope, Set, SetItem, SettingValue, State, StateItem,
+    Value, Watch,
 };
 
 /// 只用來避免測試卡住，正常情況不會等到。
@@ -97,7 +97,18 @@ async fn reported(events: &mut PluginEvents, id: &str) -> Value {
         PluginEvent::Message(PluginMessage::State(State { items, .. })) => items
             .into_iter()
             .find(|item| item.id == id)
-            .map(|item| item.value),
+            .and_then(|item| item.value),
+        _ => None,
+    })
+    .await
+}
+
+/// 下一個設定的回答。
+async fn answer(events: &mut PluginEvents) -> StateItem {
+    wait_for(events, |event| match event {
+        PluginEvent::Message(PluginMessage::State(State { items, .. })) => {
+            items.into_iter().find(|item| item.batch.is_some())
+        }
         _ => None,
     })
     .await
@@ -105,6 +116,7 @@ async fn reported(events: &mut PluginEvents, id: &str) -> Value {
 
 fn set(id: &str, value: Value, create: bool) -> Set {
     Set {
+        batch: 7,
         items: vec![SetItem {
             id: id.to_owned(),
             value,
@@ -131,12 +143,10 @@ async fn 設定音量_回報實際的值() {
     let mut host = host("set");
     let (plugin, mut events, _) = start(&mut host, "set", "test.demo").await;
     let volume = set("browser.volume", Value::Level(Db(-20.0)), false);
-    let result = plugin.request(&volume).await.unwrap();
-    assert_eq!((result.sent, result.failed), (1, vec![]));
-    assert_eq!(
-        reported(&mut events, "browser.volume").await,
-        Value::Level(Db(-20.0))
-    );
+    plugin.request(&volume).await.unwrap();
+    let answer = answer(&mut events).await;
+    assert_eq!(answer.value, Some(Value::Level(Db(-20.0))));
+    assert_eq!((answer.batch, answer.reason), (Some(7), None));
 }
 
 #[tokio::test]
@@ -163,7 +173,7 @@ async fn 強制結束插件_自動恢復且其他插件不受影響() {
     let mut values = Vec::new();
     let end = wait_for(&mut other_events, |event| match event {
         PluginEvent::Message(PluginMessage::State(state)) => {
-            values.extend(state.items.into_iter().map(|item| item.value));
+            values.extend(state.items.into_iter().filter_map(|item| item.value));
             None
         }
         PluginEvent::Restarting { failure, .. } => panic!("不應該重啟：{failure}"),
@@ -189,15 +199,17 @@ async fn 路由還沒建立_明確要求時才先靜音再建立() {
     assert!(resolved.missing.contains(volume));
 
     let level = Value::Level(Db(-6.0));
-    let refused = plugin.request(&set(volume, level.clone(), false)).await;
-    assert_eq!(refused.unwrap().failed.len(), 1);
+    let set_only = set(volume, level.clone(), false);
+    plugin.request(&set_only).await.unwrap();
+    assert!(answer(&mut events).await.reason.is_some());
     assert_eq!(
         plugin.request(&route).await.unwrap().missing,
         resolved.missing
     );
 
-    let created = plugin.request(&set(volume, level, true)).await;
-    assert_eq!(created.unwrap().sent, 1);
+    let create = set(volume, level, true);
+    plugin.request(&create).await.unwrap();
+    assert_eq!(answer(&mut events).await.reason, None);
     assert_eq!(plugin.request(&route).await.unwrap().missing.len(), 0);
     let mute = &resolved.fader.mutes[0];
     plugin.request(&watch(mute)).await.unwrap();

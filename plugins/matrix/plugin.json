@@ -2,7 +2,7 @@
   "id": "soundfader.matrix",
   "name": "Matrix",
   "version": "0.1.0",
-  "protocol": "0.1",
+  "protocol": "0.2",
   "run": ["soundfader-matrix.exe"],
   "locale": "en"
 }

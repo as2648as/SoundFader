@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sf_protocol::{
-    Catalog, Form, Info, Label, Notice, SetResult, State, Status, Text, Value, Watch, Withdraw,
+    Catalog, Form, Info, Label, Notice, State, Status, Text, Value, Watch, Withdraw,
 };
 
 use crate::Key;
@@ -53,7 +53,7 @@ pub enum PluginEvent {
     /// `set` 的回覆
     SetDone {
         batch: u64,
-        result: Result<SetResult, Option<Text>>,
+        result: Result<(), Option<Text>>,
     },
     /// `run` 的回覆
     RunDone {
@@ -161,6 +161,8 @@ pub(crate) struct Item {
     /// 依規則算出來的值。只有它改變時才送出，所以在軟體裡另外改的不會被搶回去
     pub target: Option<Value>,
     pub pending: Option<Pending>,
+    /// `actual` 是軟體刻度比較粗的結果，和 `target` 不同也算是我們寫的
+    pub is_rounded: bool,
     /// 等待確認時收到的其他值，可能是較舊的讀回值
     pub latest: Option<Value>,
     /// 插件對 `latest` 的說明；拖曳期間先記著，放開後才判斷有沒有失敗
@@ -193,8 +195,10 @@ pub(crate) enum NewsFrom {
 pub(crate) struct Pending {
     pub value: Value,
     pub batch: Option<u64>,
-    /// 過了這個時間還不相符，就以實際狀態為準
+    /// 過了這個時間還沒有回答，就視為沒有成功
     pub deadline: Option<u64>,
+    /// 拖曳期間已經有結果，但和設定不同；放開後才採用
+    pub is_answered: bool,
     /// 失敗時要通知誰；沒有時是獨奏、還原等連帶的改變
     pub cause: Option<Cause>,
 }
@@ -205,6 +209,18 @@ pub(crate) enum Cause {
     Pad(Id),
     /// 直接調整推桿或總推桿；總推桿會連帶改變其他推桿的項目
     Strip(Id),
+}
+
+impl Pending {
+    pub fn new(value: Value, cause: Option<Cause>) -> Self {
+        Self {
+            value,
+            batch: None,
+            deadline: None,
+            is_answered: false,
+            cause,
+        }
+    }
 }
 
 impl Cause {
@@ -225,6 +241,7 @@ impl Item {
             display: None,
             target: None,
             pending: None,
+            is_rounded: false,
             latest: None,
             latest_reason: None,
             base: None,
@@ -239,6 +256,7 @@ impl Item {
         self.display = None;
         self.target = None;
         self.pending = None;
+        self.is_rounded = false;
         self.latest = None;
         self.latest_reason = None;
         self.create = false;

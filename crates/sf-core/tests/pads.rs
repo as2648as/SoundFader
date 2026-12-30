@@ -573,9 +573,8 @@ fn 重試失敗的動作後關閉按鈕_全部恢復原狀() {
 fn limit_mic(desk: &mut Desk) {
     let software = desk.software.get_mut(MIXER).unwrap();
     for side in ["left", "right"] {
-        let id = format!("mic>main.{side}");
-        software.stuck.insert(id.clone());
-        software.values.insert(id, db(0.0));
+        let max = sf_protocol::Db(0.0);
+        software.limits.insert(format!("mic>main.{side}"), max);
     }
 }
 
@@ -589,11 +588,39 @@ fn 按鈕的音量被軟體限制_推桿維持原本的音量() {
         let pad = desk.pad(mode, vec![level_action(&mic, 6.0)]);
         limit_mic(&mut desk);
         desk.press(&pad);
-        desk.software.get_mut(MIXER).unwrap().stuck.clear();
-        desk.wait(500);
         assert_eq!(desk.shown(&mic), Some(-30.0), "{mode:?}");
         assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-30.0), "{mode:?}");
         assert_eq!(lamp(&desk, &pad), Lamp::Off, "{mode:?}");
+    }
+}
+
+#[test]
+fn 按鈕的音量停在軟體的刻度_按鈕仍有效_關閉或異常結束後恢復原本的音量() {
+    for mode in [Mode::Hold, Mode::Toggle] {
+        for is_killed in [false, true] {
+            let mut desk = Desk::new();
+            desk.connect(APPS);
+            let browser = desk.listed("browser");
+            let pad = desk.pad(mode, vec![level_action(&browser, -20.0)]);
+            let steps = &mut desk.software.get_mut(APPS).unwrap().steps;
+            steps.insert("browser.volume".to_owned(), db(-21.0));
+            desk.press(&pad);
+            assert_eq!(lamp(&desk, &pad), Lamp::On, "{mode:?}");
+            assert!(desk.events.is_empty(), "{:?}", desk.events);
+            // 插件再回報一次同一個值，不是使用者另外改的
+            desk.change(APPS, "browser.volume", db(-21.0));
+            desk.software.get_mut(APPS).unwrap().steps.clear();
+            if is_killed && mode == Mode::Hold {
+                desk = desk.reopen();
+                desk.connect(APPS);
+            } else if mode == Mode::Hold {
+                desk.release(&pad);
+            } else {
+                desk.press(&pad);
+            }
+            assert_eq!(*desk.value(APPS, "browser.volume"), db(-3.0), "{mode:?}");
+            assert_eq!(desk.shown(&browser), Some(-3.0), "{mode:?}");
+        }
     }
 }
 
@@ -607,8 +634,6 @@ fn 疊加的按鈕做不到_另一顆按鈕的效果照舊() {
     desk.press(&quiet);
     limit_mic(&mut desk);
     desk.press(&loud);
-    desk.software.get_mut(MIXER).unwrap().stuck.clear();
-    desk.wait(500);
     assert_eq!(desk.shown(&mic), Some(-20.0));
     assert_eq!(lamp(&desk, &quiet), Lamp::On);
 
@@ -1025,9 +1050,8 @@ fn 隱藏的項目仍可嘗試_成功或在別處選用就取消隱藏() {
     let state = State {
         items: vec![StateItem {
             id: "effect".into(),
-            value: Value::Choice("hall".into()),
-            display: None,
-            reason: None,
+            value: Some(Value::Choice("hall".into())),
+            ..StateItem::default()
         }],
         ..State::default()
     };

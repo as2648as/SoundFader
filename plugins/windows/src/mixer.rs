@@ -7,7 +7,7 @@ use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
     DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master, Meter,
-    MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, SetFailure, SetItem,
+    MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, Set, SetItem,
     SettingValues, State, StateItem, Status, Text, UnusableItem, Value, Watch, WhenAbsent,
     Withdraw,
 };
@@ -131,9 +131,19 @@ struct Move {
     /// 確認前不顯示新裝置上的連線，推桿才不會出現兩支
     hidden_device: Option<String>,
     was_playing: bool,
+    /// 等著回答的設定編號
+    batch: Option<u64>,
     /// 已經回報成功，但程式還沒播放過，不確定實際在哪裡
     accepted: bool,
     deadline: Duration,
+}
+
+/// 不論有沒有改變都要回報的項目。
+struct Answer {
+    id: String,
+    reason: Option<Text>,
+    /// 回答哪一次設定
+    batch: Option<u64>,
 }
 
 struct Stranded {
@@ -247,32 +257,28 @@ impl<A: Audio> Mixer<A> {
         Ok(())
     }
 
-    pub fn set(&mut self, now: Duration, items: Vec<SetItem>) -> Vec<SetFailure> {
+    pub fn set(&mut self, now: Duration, Set { batch, items }: Set) {
         self.now = now;
-        let mut failed = Vec::new();
-        let mut done = Vec::new();
+        let batch = Some(batch);
+        let mut answers = Vec::new();
         // 一起指定時各自照指定的，和先後無關
         let has_own = items.iter().any(|item| item.id == COMMUNICATIONS_DEVICE);
         let follows = self.follows_default && !has_own;
         for SetItem { id, value, .. } in items {
             let result = match self.view.items.get(&id).cloned() {
                 Some(Target::DefaultDevice) => self.set_default(value, follows),
-                Some(target) => self.apply(now, &target, value),
+                Some(target) => self.apply(now, &target, value, batch),
                 None => Err(Text::new("error.unknown")),
             };
-            match result {
-                Ok(Applied::Done) => done.push((id, None)),
-                Ok(Applied::Refused(reason)) => done.push((id, Some(reason))),
-                Ok(Applied::Pending) => {}
-                Err(reason) => failed.push(SetFailure {
-                    id,
-                    reason: Some(reason),
-                }),
-            }
+            let reason = match result {
+                Ok(Applied::Done) => None,
+                Ok(Applied::Pending) => continue,
+                Err(reason) => Some(reason),
+            };
+            answers.push(Answer { id, reason, batch });
         }
         self.check_stranded(now);
-        self.publish(done);
-        failed
+        self.publish(answers);
     }
 
     pub fn icon(&self, id: &str) -> Result<Icon> {
@@ -336,12 +342,18 @@ impl<A: Audio> Mixer<A> {
         }
         self.refresh_defaults();
         if self.default_device.as_ref() != Some(&device) {
-            return Ok(Applied::Refused(Text::new("error.default")));
+            return Err(Text::new("error.default"));
         }
         Ok(Applied::Done)
     }
 
-    fn apply(&mut self, now: Duration, target: &Target, value: Value) -> Result<Applied, Text> {
+    fn apply(
+        &mut self,
+        now: Duration,
+        target: &Target,
+        value: Value,
+        batch: Option<u64>,
+    ) -> Result<Applied, Text> {
         let failed = |error: String| failed(target, &error);
         match (target, value) {
             (Target::DeviceVolume(id), Value::Level(Db(volume))) => {
@@ -380,12 +392,16 @@ impl<A: Audio> Mixer<A> {
                 } else {
                     return Err(gone());
                 };
-                self.start_move(now, program, assigned).map_err(failed)?;
-                return Ok(match self.check_move(now, program) {
-                    None => Applied::Pending,
-                    Some(None) => Applied::Done,
-                    Some(Some(reason)) => Applied::Refused(reason),
-                });
+                self.start_move(now, program, assigned, batch)
+                    .map_err(failed)?;
+                return match self.check_move(now, program) {
+                    None => Ok(Applied::Pending),
+                    Some(Answer { reason: None, .. }) => Ok(Applied::Done),
+                    Some(Answer {
+                        reason: Some(reason),
+                        ..
+                    }) => Err(reason),
+                };
             }
             (Target::CommunicationsDevice, Value::Choice(device)) => {
                 self.device(&device).ok_or_else(gone)?;
@@ -394,7 +410,7 @@ impl<A: Audio> Mixer<A> {
                     .map_err(failed)?;
                 self.refresh_defaults();
                 if self.communications_device.as_ref() != Some(&device) {
-                    return Ok(Applied::Refused(Text::new("error.communications")));
+                    return Err(Text::new("error.communications"));
                 }
             }
             (Target::Spatial(device), Value::Choice(item)) => {
@@ -416,6 +432,7 @@ impl<A: Audio> Mixer<A> {
                 let change = SpatialChange {
                     deadline: now + SPATIAL_TIMEOUT,
                     item,
+                    batch,
                 };
                 self.spatial_changes.insert(device.clone(), change);
                 return Ok(Applied::Pending);
@@ -489,10 +506,13 @@ impl<A: Audio> Mixer<A> {
                 // 已經改選別的格式時，這個結果不代表後來選的
                 let is_current = |change: &SpatialChange| change.item == item;
                 if self.spatial_changes.get(&id).is_some_and(is_current) {
-                    self.spatial_changes.remove(&id);
+                    let change = self.spatial_changes.remove(&id);
                     let kind = self.format_kind(&id, &item);
-                    let reason = result.err().map(|error| spatial_reason(error, kind));
-                    reports.push((spatial_id(&id), reason));
+                    reports.push(Answer {
+                        id: spatial_id(&id),
+                        reason: result.err().map(|error| spatial_reason(error, kind)),
+                        batch: change.and_then(|change| change.batch),
+                    });
                 }
                 match result {
                     Ok(()) => self.mark(&id, &item, false),
@@ -542,22 +562,23 @@ impl<A: Audio> Mixer<A> {
             .min()
     }
 
-    fn check_time(&mut self, now: Duration) -> Vec<(String, Option<Text>)> {
+    fn check_time(&mut self, now: Duration) -> Vec<Answer> {
         self.now = now;
         let mut reports = Vec::new();
         for program in self.moves.keys().cloned().collect::<Vec<_>>() {
-            if let Some(reason) = self.check_move(now, &program) {
-                reports.push((output_id(&program), reason));
-            }
+            reports.extend(self.check_move(now, &program));
         }
-        let expired: Vec<String> = self
+        let expired: Vec<_> = self
             .spatial_changes
             .extract_if(.., |_, change| now >= change.deadline)
-            .map(|(device, _)| device)
             .collect();
-        for device in expired {
+        for (device, change) in expired {
             self.start_rebuild(now, &device);
-            reports.push((spatial_id(&device), Some(Text::new("error.spatial"))));
+            reports.push(Answer {
+                id: spatial_id(&device),
+                reason: Some(Text::new("error.spatial")),
+                batch: change.batch,
+            });
         }
         self.continue_rebuilds(now);
         self.remove_lost(now);
@@ -957,6 +978,7 @@ impl<A: Audio> Mixer<A> {
         now: Duration,
         program: &str,
         target: Assigned,
+        batch: Option<u64>,
     ) -> std::result::Result<(), String> {
         // 上一次移動還沒確認又改選時，失敗要回到最早的位置
         let previous = match self.moves.remove(program) {
@@ -987,6 +1009,7 @@ impl<A: Audio> Mixer<A> {
                 previous,
                 hidden_device: expected.filter(|_| !is_there),
                 was_playing: !self.playing_devices(program).is_empty(),
+                batch,
                 accepted: false,
                 deadline: now + MOVE_TIMEOUT,
             },
@@ -1003,10 +1026,15 @@ impl<A: Audio> Mixer<A> {
             .collect()
     }
 
-    /// 移動有結果時回傳 `Some`，內容是失敗的原因。
+    /// 移動有結果時回傳回答。
     ///
     /// Windows 會回報成功但程式不一定移動，所以要看它實際在哪裡播放。
-    fn check_move(&mut self, now: Duration, program: &str) -> Option<Option<Text>> {
+    fn check_move(&mut self, now: Duration, program: &str) -> Option<Answer> {
+        let answer = |reason, batch| Answer {
+            id: output_id(program),
+            reason,
+            batch,
+        };
         let pending = self.moves.get(program)?;
         let expected = self.expected_device(&pending.target);
         let playing = self.playing_devices(program);
@@ -1026,7 +1054,7 @@ impl<A: Audio> Mixer<A> {
             let pending = self.moves.remove(program)?;
             self.assigned.insert(program.to_owned(), pending.target);
             self.hide_ghosts(now, program, expected.as_deref());
-            return (!pending.accepted).then_some(None);
+            return (!pending.accepted).then(|| answer(None, pending.batch));
         }
         if pending.accepted && !(is_elsewhere && timed_out) {
             return None;
@@ -1040,16 +1068,17 @@ impl<A: Audio> Mixer<A> {
             let pending = self.moves.get_mut(program)?;
             pending.accepted = true;
             pending.deadline = now + MOVE_SETTLE;
+            let batch = pending.batch.take();
             self.assigned
                 .insert(program.to_owned(), pending.target.clone());
-            return Some(None);
+            return Some(answer(None, batch));
         }
         let pending = self.moves.remove(program)?;
         self.restore(&pending.previous);
         if let Some((_, assigned)) = pending.previous.into_iter().next() {
             self.assigned.insert(program.to_owned(), assigned);
         }
-        Some(Some(Text::new("error.move")))
+        Some(answer(Some(Text::new("error.move")), pending.batch))
     }
 
     /// 程式移走後，舊裝置會留下沒有聲音的連線，先隱藏起來。
@@ -1132,7 +1161,7 @@ impl<A: Audio> Mixer<A> {
     // ---- 回報 ----
 
     /// 清單、狀態或值有改變時通知 SoundFader。`forced` 的項目不論有沒有改變都要回報。
-    fn publish(&mut self, forced: impl IntoIterator<Item = (String, Option<Text>)>) {
+    fn publish(&mut self, forced: impl IntoIterator<Item = Answer>) {
         let view = self.build_view();
         let old = std::mem::replace(&mut self.view, view);
         let new = &self.view;
@@ -1166,28 +1195,32 @@ impl<A: Audio> Mixer<A> {
         // 項目可能因為這次設定而從清單消失，仍要回報結果
         let forced: Vec<_> = forced
             .into_iter()
-            .filter_map(|(id, reason)| {
-                let target = self.view.items.get(&id).or(old.items.get(&id))?;
-                Some((id, target.clone(), reason))
+            .map(|answer| {
+                let target = self.view.items.get(&answer.id);
+                (target.or(old.items.get(&answer.id)).cloned(), answer)
             })
             .collect();
         self.report(forced);
     }
 
-    fn report(&mut self, forced: impl IntoIterator<Item = (String, Target, Option<Text>)>) {
+    fn report(&mut self, forced: impl IntoIterator<Item = (Option<Target>, Answer)>) {
         let mut items = Vec::new();
         let mut done = BTreeSet::new();
-        for (id, target, reason) in forced {
-            if let Some(value) = self.value(&target) {
+        for (target, Answer { id, reason, batch }) in forced {
+            let value = target.as_ref().and_then(|target| self.value(target));
+            if let Some(value) = &value {
                 done.insert(id.clone());
                 self.reported.insert(id.clone(), value.clone());
-                items.push(StateItem {
-                    id,
-                    value,
-                    display: self.display(&target),
-                    reason,
-                });
             }
+            // 設定期間消失的項目沒有值，仍要說明原因
+            let reason = reason.or_else(|| value.is_none().then(|| Text::new("error.unknown")));
+            items.push(StateItem {
+                id,
+                display: target.and_then(|target| self.display(&target)),
+                value,
+                reason,
+                batch,
+            });
         }
         for id in self.watched.difference(&done) {
             if let Some(target) = self.view.items.get(id)
@@ -1197,9 +1230,9 @@ impl<A: Audio> Mixer<A> {
                 self.reported.insert(id.clone(), value.clone());
                 items.push(StateItem {
                     id: id.clone(),
-                    value,
+                    value: Some(value),
                     display: self.display(target),
-                    reason: None,
+                    ..StateItem::default()
                 });
             }
         }
@@ -1673,14 +1706,13 @@ impl<A: Audio> Mixer<A> {
 
 struct SpatialChange {
     item: String,
+    batch: Option<u64>,
     deadline: Duration,
 }
 
 enum Applied {
     /// 已經讀回，要回報目前的值
     Done,
-    /// 已經讀回，但不是要求的值
-    Refused(Text),
     /// 還要等一段時間才知道結果
     Pending,
 }

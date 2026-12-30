@@ -43,8 +43,7 @@
 ```rust,no_run
 use sf_protocol::plugin::{Notifier, Plugin, serve};
 use sf_protocol::{
-    Catalog, Connection, Db, Fader, Group, SetFailure, SetItem, State, StateItem, Status, Value,
-    Watch,
+    Catalog, Connection, Db, Fader, Group, Set, State, StateItem, Status, Text, Value, Watch,
 };
 
 struct MyPlugin {
@@ -53,14 +52,19 @@ struct MyPlugin {
 }
 
 impl MyPlugin {
-    fn report_volume(&self) {
+    /// `batch` 是回答哪一次設定，不是設定造成的改變就不寫。
+    fn report_volume(&self, batch: Option<u64>) {
+        self.report(StateItem {
+            id: "volume".into(),
+            value: Some(Value::Level(self.volume)),
+            batch,
+            ..StateItem::default()
+        });
+    }
+
+    fn report(&self, item: StateItem) {
         self.notifier.send(&State {
-            items: vec![StateItem {
-                id: "volume".into(),
-                value: Value::Level(self.volume),
-                display: None,
-                reason: None,
-            }],
+            items: vec![item],
             ..State::default()
         });
     }
@@ -87,26 +91,27 @@ impl Plugin for MyPlugin {
 
     fn watch(&mut self, watch: Watch) {
         if watch.items.iter().any(|id| id == "volume") {
-            self.report_volume();
+            self.report_volume(None);
         }
     }
 
-    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
-        let mut failed = Vec::new();
+    fn set(&mut self, Set { batch, items }: Set) {
         for item in items {
             match (item.id.as_str(), item.value) {
                 ("volume", Value::Level(volume)) => {
                     // 在這裡把音量送給真的軟體，再回報讀回來的值
                     self.volume = volume;
-                    self.report_volume();
+                    self.report_volume(Some(batch));
                 }
-                _ => failed.push(SetFailure {
+                // 做不到的也要回答，原因的文字寫在 locales
+                _ => self.report(StateItem {
                     id: item.id,
-                    reason: None,
+                    reason: Some(Text::new("error.unknown")),
+                    batch: Some(batch),
+                    ..StateItem::default()
                 }),
             }
         }
-        failed
     }
 }
 
@@ -154,7 +159,7 @@ my-plugin/
   "id": "com.example.my-plugin",
   "name": "My plugin",
   "version": "0.1.0",
-  "protocol": "0.1",
+  "protocol": "0.2",
   "run": ["my-plugin.exe"],
   "layouts": "layouts.js",
   "styles": "styles.js",

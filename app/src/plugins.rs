@@ -272,9 +272,9 @@ pub async fn ask(plugin: Plugin, request: PluginRequest) -> Option<PluginEvent> 
             tag,
             result: settle(plugin.request(&request).await)?,
         },
-        PluginRequest::Set { batch, request } => PluginEvent::SetDone {
-            batch,
-            result: settle(plugin.request(&request).await)?,
+        PluginRequest::Set(request) => PluginEvent::SetDone {
+            batch: request.batch,
+            result: settle(plugin.request(&request).await)?.map(|_| ()),
         },
         PluginRequest::Run { batch, request } => {
             allow_foreground();

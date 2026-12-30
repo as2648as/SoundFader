@@ -10,7 +10,7 @@ use sf_plugin_matrix::page::Settings;
 use sf_plugin_matrix::system::Windows;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::{self, Beat, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Resolve, Resolved, SetFailure, SetItem, SettingValues, Watch};
+use sf_protocol::{Catalog, Resolve, Resolved, Set, SettingValues, Watch};
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 
@@ -97,8 +97,11 @@ impl Plugin for MatrixPlugin {
         self.meters.set_running(has_meters);
     }
 
-    fn set(&mut self, items: Vec<SetItem>) -> Vec<SetFailure> {
-        self.call(move |engine, now, reply| engine.set(now, items, reply))
+    fn set(&mut self, set: Set) {
+        self.call(move |engine, now, reply| {
+            engine.set(now, set);
+            reply(());
+        });
     }
 
     fn run(&mut self, command: &str) -> plugin::Result<()> {

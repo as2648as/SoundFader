@@ -44,7 +44,7 @@ requests! {
     List => "list", Catalog;
     Resolve => "resolve", Resolved;
     Watch => "watch", Done;
-    Set => "set", SetResult;
+    Set => "set", Done;
     Run => "run", Done;
     Configure => "configure", Done;
     GetIcon => "icon", Icon;
@@ -130,10 +130,12 @@ pub struct Watch {
     pub meters: Vec<String>,
 }
 
-/// 設定一批項目。之後不論值有沒有改變，都要用 `state` 回報實際的值。
+/// 設定一批項目，回覆只代表收到。之後不論值有沒有改變，每個項目都要用 `state` 回答一次，並寫上同一個 `batch`。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Set {
+    /// 這一次的編號。同一個項目又收到更新的設定時，只需要回答最新的編號
+    pub batch: u64,
     pub items: Vec<SetItem>,
 }
 
@@ -142,28 +144,9 @@ pub struct Set {
 pub struct SetItem {
     pub id: String,
     pub value: Value,
-    /// 允許建立還不存在的路由。插件必須先靜音再建立；沒寫時不能建立，要列入 `failed`
+    /// 允許建立還不存在的路由。插件必須先靜音再建立；沒寫時不能建立，要回答原因
     #[serde(default, skip_serializing_if = "is_default")]
     pub create: bool,
-}
-
-/// 只代表送出去了，實際結果以 `state` 為準。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SetResult {
-    /// 送出去的項目數量
-    pub sent: usize,
-    #[serde(default)]
-    pub failed: Vec<SetFailure>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct SetFailure {
-    pub id: String,
-    /// 顯示給使用者的原因
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub reason: Option<Text>,
 }
 
 /// 執行指令。
@@ -296,17 +279,22 @@ pub struct UnusableItem {
     pub item: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StateItem {
     pub id: String,
-    pub value: Value,
+    /// 只有回答設定做不到、又讀不到目前的值時可以不寫
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub value: Option<Value>,
     /// 軟體自己怎麼顯示這個音量，例如百分比；滑鼠移到推桿的音量時顯示
     #[serde(default, skip_serializing_if = "is_default")]
     pub display: Option<Label>,
-    /// 值和剛才的設定不同時，顯示給使用者的原因
+    /// 設定沒有成功時，顯示給使用者的原因。值不同又沒寫原因，代表軟體的刻度比較粗
     #[serde(default, skip_serializing_if = "is_default")]
     pub reason: Option<Text>,
+    /// 回答哪一次 `set`；沒寫代表不是 SoundFader 造成的改變
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub batch: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

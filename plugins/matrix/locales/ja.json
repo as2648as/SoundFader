@@ -18,6 +18,7 @@
   "error.device": "このデバイスは現在 Matrix にありません",
   "error.missing": "このルートは Matrix にありません",
   "error.create": "ミュートを確認できないため、音量を設定しませんでした",
+  "error.notApplied": "Matrix にこの変更が反映されませんでした",
   "error.value": "この値には対応していません",
   "error.unknown": "この項目はありません",
   "settings.restartOnReturn": "デバイスの復帰時に Matrix のオーディオを自動で再起動",
