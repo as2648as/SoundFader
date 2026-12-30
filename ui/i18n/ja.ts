@@ -289,7 +289,6 @@ export const ja: Messages = {
   'update.failed': '{version} に更新できませんでした',
   'update.failed.body': '現在は {version} のままで、引き続き使えます。もう一度試すか、ダウンロードページから手動でインストールしてください。',
   'update.unreachable': '更新情報を取得できません。ネットワークを確認して、もう一度お試しください。',
-  'update.noRelease': 'ダウンロードできるバージョンはまだありません。',
   'update.interrupted': 'ダウンロードが完了しませんでした。もう一度お試しください。現在のバージョンは引き続き使えます。',
   'update.invalid': 'ダウンロードしたファイルの署名を確認できないため、インストールしませんでした。現在のバージョンは引き続き使えます。',
   'client.window': 'このウィンドウ',

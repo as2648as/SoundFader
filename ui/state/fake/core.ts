@@ -201,7 +201,7 @@ export class FakeCore implements Connection {
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
       access: { ai: 'off' },
       update: {
-        ...{ mode: 'ask', current: '0.1.0', canInstall: true, state: 'idle' },
+        ...{ current: '0.1.0', canInstall: true, state: 'idle' },
         ...{ version: null, beta: false, notes: null, percent: null, problem: null },
       },
       undoSteps: 0,
@@ -1435,11 +1435,6 @@ export class FakeCore implements Connection {
       else this.openedDownloads++
       return {}
     },
-    'update.mode': ({ mode }) => {
-      this.#state.update.mode = mode
-      this.#state.settings.updateMode = mode
-      return {}
-    },
     'setup.finish': ({ plugins: chosen, faders: kept = {}, names = {} }) => {
       const { settings, plugins, faders, groups } = this.#state
       if (this.setupFails) throw new ApiError('failed', '')
@@ -1481,7 +1476,6 @@ export class FakeCore implements Connection {
       }
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()
-      if (change.updateMode) this.#state.update.mode = change.updateMode
       if (change.betaUpdates === false && this.#state.update.beta) {
         Object.assign(this.#state.update, { state: 'idle', version: null, beta: false, notes: null, percent: null })
         this.#withdraw('update.available')

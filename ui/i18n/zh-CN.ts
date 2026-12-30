@@ -289,7 +289,6 @@ export const zhCN: Messages = {
   'update.failed': '没有更新到 {version}',
   'update.failed.body': '目前仍是 {version}，可以继续使用。请再试一次，或到下载页手动安装。',
   'update.unreachable': '无法获取更新信息，请确认网络后再试一次。',
-  'update.noRelease': '目前没有可以下载的版本。',
   'update.interrupted': '下载没有完成，请再试一次。当前版本可以继续使用。',
   'update.invalid': '下载的文件没有通过签名检查，所以没有安装。当前版本可以继续使用。',
   'client.window': '这个窗口',

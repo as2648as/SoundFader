@@ -32,12 +32,31 @@ const BARS: [&str; 3] = [
 
 /// 整份檔案由第 1 版轉成目前的版本。
 pub(crate) fn upgrade(file: &mut Json) {
+    convert_updates(file);
     if let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) {
         convert_seen(settings);
         convert_side(settings);
         convert_view(settings);
         convert_style(settings);
         convert_summaries(settings);
+    }
+}
+
+/// 更新方式以前存在更新紀錄裡；紀錄則是每種結果各記一個版本，最近找到的是提示過的那一版。
+fn convert_updates(file: &mut Json) {
+    let updates = file.get_mut("updates").map(Json::take).unwrap_or_default();
+    if updates["mode"].is_string()
+        && let Some(file) = file.as_object_mut()
+        && let Some(settings) = object(file, "settings")
+    {
+        settings.insert("updateMode".to_owned(), updates["mode"].clone());
+    }
+    // 正要安裝的還沒說明結果，所以最優先；其他的只看最近找到的那一版
+    let versions = [&updates["installing"], &updates["announced"]];
+    if let Some(version) = versions.into_iter().find(|version| version.is_string()) {
+        let mut steps = ["installing", "skipped", "failed", "announced"].into_iter();
+        let step = steps.find(|step| updates[step] == *version);
+        file["updates"] = json!({ "version": version, "step": step });
     }
 }
 

@@ -112,7 +112,7 @@
   - `get_state` 帶 `settings: true` 時，`update` 是上次檢查更新的結果，只能讀取。檢查、下載與安裝由使用者操作，或依 `updateMode` 進行。
     - `current` 是執行中的版本。`version` 是找到的新版，`beta` 代表它是不是測試版；沒有新版時都不列出。
     - `state` 是 `idle` (還沒有結果)、`checking`、`latest` (已經是最新)、`available`、`downloading`、`ready` (已下載，等著安裝)、`installing` 或 `failed`。
-    - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂，`update.noRelease` 是沒有可以下載的版本。
+    - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂。
     - `can_install` 是 `false` 時是免安裝版，要請使用者自己下載。
 
 ## 動作

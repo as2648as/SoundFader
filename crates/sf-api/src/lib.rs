@@ -32,7 +32,8 @@ pub use say::{Say, SayArg};
 pub use settings::{AccessLevel, Background, Language, Settings};
 pub use undo::UndoRecord;
 pub use update::{
-    Release, UpdateAction, UpdateEvent, UpdateFile, UpdateMode, UpdateProblem, UpdateSetup,
+    Release, UpdateAction, UpdateEvent, UpdateMode, UpdateProblem, UpdateRecord, UpdateSetup,
+    UpdateStep,
 };
 pub use view::Snapshot;
 

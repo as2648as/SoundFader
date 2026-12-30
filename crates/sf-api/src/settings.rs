@@ -74,7 +74,6 @@ pub struct Settings {
     pub always_on_top: bool,
     pub popup: Popup,
     pub ai_mark: AiMark,
-    /// 存檔裡以 [`crate::UpdateFile::mode`] 為準，0.1.0 才讀得到
     pub update_mode: UpdateMode,
     /// 也接收 GitHub 上標成 Pre-release 的版本
     pub beta_updates: bool,

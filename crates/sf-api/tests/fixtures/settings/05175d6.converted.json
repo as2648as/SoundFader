@@ -62,10 +62,7 @@
     "ai": "view"
   },
   "updates": {
-    "mode": "auto",
-    "skipped": null,
-    "announced": "0.3.0",
-    "installing": null,
-    "failed": "0.3.0"
+    "version": "0.3.0",
+    "step": "failed"
   }
 }

@@ -10,7 +10,6 @@ use sf_protocol::{Ability, Db, SettingValues};
 use crate::meters::MeterFormat;
 use crate::module::ModuleItem;
 use crate::settings::AccessLevel;
-use crate::update::UpdateMode;
 use crate::{ApiError, ErrorCode};
 
 /// 執行一個操作最低需要的權限。
@@ -168,7 +167,6 @@ operations! {
     // 安裝更新會執行下載的程式並重新啟動，只能由使用者決定
     "update.check" Window UpdateCheck {}
     "update.install" Window UpdateInstall {}
-    "update.mode" Window UpdateMode { mode: UpdateMode }
     // 編輯版面期間可以逐步復原。`edit.step` 之後的修改算新的一步，在那之前的合併成同一步
     "edit.begin" Window EditBegin {}
     "edit.end" Window EditEnd {}

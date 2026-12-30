@@ -289,7 +289,6 @@ export const zhTW = {
   'update.failed': '沒有更新到 {version}',
   'update.failed.body': '目前仍是 {version}，可以繼續使用。請再試一次，或到下載頁手動安裝。',
   'update.unreachable': '無法取得更新資訊，請確認網路後再試一次。',
-  'update.noRelease': '目前沒有可以下載的版本。',
   'update.interrupted': '下載沒有完成，請再試一次。目前的版本可以繼續使用。',
   'update.invalid': '下載的檔案沒有通過簽章檢查，所以沒有安裝。目前的版本可以繼續使用。',
   'client.window': '這個視窗',

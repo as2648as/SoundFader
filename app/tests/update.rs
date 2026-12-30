@@ -48,7 +48,8 @@ fn 更新_還原獨奏並存檔後才安裝_重開後版面與音量不變() {
     assert!(!is_muted(&world, "VAIO2"));
     let settings = fs::read(world.dir.join("data/settings.json")).unwrap();
     let settings: Json = serde_json::from_slice(&settings).unwrap();
-    assert_eq!(settings["updates"]["installing"], "1.1.0");
+    let installing = json!({ "version": "1.1.0", "step": "installing" });
+    assert_eq!(settings["updates"], installing);
     world.matrix_writes();
 
     world.updater = Some(FakeUpdater::new("1.1.0", None));
@@ -91,7 +92,7 @@ fn 下載到一半時結束_直接結束不安裝() {
     let mut world = World::new("update-quit");
     world.updater = Some(FakeUpdater::new("1.0.0", None));
     let mut app = world.open();
-    app.run("update.mode", json!({ "mode": "onQuit" }));
+    app.run("settings.update", json!({ "updateMode": "onQuit" }));
     app.run("update.check", json!({}));
     app.until(|state| state["update"]["state"] == "available");
     app.run("update.install", json!({}));

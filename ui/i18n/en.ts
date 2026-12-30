@@ -289,7 +289,6 @@ export const en: Messages = {
   'update.failed': 'Could not update to {version}',
   'update.failed.body': 'You still have {version} and can keep using it. Try again, or install it yourself from the download page.',
   'update.unreachable': 'Could not get update information. Check your connection and try again.',
-  'update.noRelease': 'There is no version to download yet.',
   'update.interrupted': 'The download did not finish. Try again. You can keep using this version.',
   'update.invalid': 'The downloaded file did not pass the signature check, so it was not installed. You can keep using this version.',
   'client.window': 'This window',

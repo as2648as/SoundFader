@@ -18,7 +18,7 @@ use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
 use crate::settings::{AccessLevel, Image, Settings, upgrade};
 use crate::undo::UndoRecord;
-use crate::update::{UpdateAction, UpdateFile};
+use crate::update::{UpdateAction, UpdateRecord};
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
 use configure::Asked;
@@ -219,7 +219,7 @@ pub struct SettingsFile {
     /// 使用者改過的插件設定
     pub configured: BTreeMap<String, SettingValues>,
     pub access: BTreeMap<String, AccessLevel>,
-    pub updates: UpdateFile,
+    pub updates: Option<UpdateRecord>,
 }
 
 impl SettingsFile {
@@ -361,11 +361,10 @@ enum Answer {
 }
 
 impl Api {
-    pub fn new(mut files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
+    pub fn new(files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
-        files.settings.settings.update_mode = files.settings.updates.mode;
-        let updates = Updates::new(files.settings.updates, files.settings.settings.beta_updates);
+        let updates = Updates::new(files.settings.updates);
         let enabled = files.settings.plugins;
         for plugin in &plugins {
             if plugin.has_device() && enabled.contains(&plugin.id) {
@@ -442,7 +441,7 @@ impl Api {
             approved: self.approved.clone(),
             configured: self.configured.clone(),
             access: self.access.clone(),
-            updates: self.updates.file.clone(),
+            updates: self.updates.record(),
         }
     }
 
@@ -1042,11 +1041,6 @@ impl Api {
             }
             Operation::UpdateCheck {} => self.request_check()?,
             Operation::UpdateInstall {} => self.request_install()?,
-            Operation::UpdateMode { mode } => {
-                self.state.settings.update_mode = mode;
-                self.settings_changed = true;
-                json!({})
-            }
             Operation::EditBegin {} => {
                 self.begin_editing(connection);
                 json!({})
@@ -1179,7 +1173,7 @@ impl Api {
 
     /// 每次操作或收到訊息後，把結果依序交給主程式。
     fn flush(&mut self, time: Time) -> Vec<Output> {
-        self.sync_update_settings();
+        self.advance_update();
         for (connection, table) in self.meters.rebuild(&mut self.state.core) {
             self.notify_table(connection, &table);
         }
@@ -1297,7 +1291,7 @@ impl Api {
             messages: self.messages.entries(),
             settings: &self.state.settings,
             access: &self.access,
-            update: self.updates.view(),
+            update: self.updates.view(&self.state.settings),
             undo_steps: self.editing.len(),
             clients: &|connection| {
                 let connection = self.connections.get(&connection)?;

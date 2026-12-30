@@ -360,7 +360,6 @@ export type SettingsChange = {
 export type UpdateMode = 'ask' | 'onQuit' | 'auto' | 'off'
 
 export interface Update {
-  mode: UpdateMode
   /** 執行中的版本。 */
   current: string | null
   /** 免安裝版不能，只能開啟下載頁。 */
@@ -537,7 +536,6 @@ export interface Methods {
   'update.check': [params: Nothing, result: Nothing]
   /** 需要時先下載，完成後重新啟動；免安裝版是開啟下載頁。 */
   'update.install': [params: Nothing, result: Nothing]
-  'update.mode': [params: { mode: UpdateMode }, result: Nothing]
   /** 編輯版面期間可以逐步復原；離開就清空。 */
   'edit.begin': [params: Nothing, result: Nothing]
   'edit.end': [params: Nothing, result: Nothing]

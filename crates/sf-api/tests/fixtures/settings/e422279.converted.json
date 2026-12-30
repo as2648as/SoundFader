@@ -68,10 +68,7 @@
     "ai": "off"
   },
   "updates": {
-    "mode": "ask",
-    "skipped": null,
-    "announced": "0.2.0",
-    "installing": "0.2.0",
-    "failed": null
+    "version": "0.2.0",
+    "step": "installing"
   }
 }
