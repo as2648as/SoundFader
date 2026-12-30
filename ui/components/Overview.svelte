@@ -120,7 +120,7 @@
       hasIcon: titleStyle !== 'text',
       textWidth: titleStyle === 'icon' ? 0 : textWidth(title, isMaster ? 700 : 600),
     }))
-    return titleColumnWidth(sizes, false) + SPARE
+    return titleColumnWidth(sizes, false) + (sizes.some((size) => size.textWidth > 0) ? SPARE : 0)
   })
 
   const contentOf: ContentOf = (id, picked, folded) => {
