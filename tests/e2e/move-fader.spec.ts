@@ -67,8 +67,11 @@ const MARKS = { dac: 'here', win: 'yes', vmic: 'yes', phone: 'no' }
 
 /** 換輸出與調整音量的要求。 */
 const changes = async (sent: Awaited<ReturnType<typeof recordRequests>>) =>
-  (await sent.jsonValue()).filter(({ method }) => ['option.set', 'action.run', 'fader.set', 'fader.hold', 'fader.mute', 'fader.solo', 'fader.order'].includes(method))
-const SET = (item: string) => ({ method: 'option.set', params: { id: 'matrix/through', item } })
+  (await sent.jsonValue()).filter(({ method }) => ['function.run', 'fader.set', 'fader.hold', 'fader.mute', 'fader.solo', 'fader.order'].includes(method))
+const SET = (item: string) => ({
+  method: 'function.run',
+  params: { function: { type: 'set', until: 'stay', items: [{ option: 'matrix/through', item }] } },
+})
 
 /** 放下或取消後，畫面上不留下任何東西。 */
 async function expectClean(page: Page) {

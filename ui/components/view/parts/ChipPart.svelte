@@ -18,7 +18,7 @@
   })
 
   function onclick() {
-    if (action && !panel.editor.active) void panel.runAction(action)
+    if (action && !panel.editor.active) void panel.runFunction(action)
     if (popup) popups.togglePanel(button!, tip || text, draw)
   }
 

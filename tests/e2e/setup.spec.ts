@@ -96,7 +96,7 @@ test('改名與取消勾選_來源改一次套用到所有輸出，只送出改�
     { plugins: ['matrix'], faders: { matrix: ['f2', 'f3', 'f4'] }, names: { dac: '耳機', f2: '系統' } },
   ])
   const methods = (await sent.jsonValue()).map(({ method }) => method)
-  expect(methods.filter((method) => /^(fader|option|switch|command|scene)\./.test(method))).toEqual([])
+  expect(methods.filter((method) => /^(fader|option|function|pad)\./.test(method))).toEqual([])
 })
 
 test('先不建立_只隱藏需要挑選的推桿；全部取消勾選時不能建立', async ({ page, panel }) => {

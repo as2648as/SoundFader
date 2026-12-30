@@ -5,14 +5,15 @@
     label: string
     note?: string
     checked: boolean
+    disabled?: boolean
     onchange: (checked: boolean) => void
   }
 
-  let { label, note, checked, onchange }: Props = $props()
+  let { label, note, checked, disabled = false, onchange }: Props = $props()
 </script>
 
 <Field {label} {note}>
-  <input type="checkbox" {checked} onchange={(event) => onchange(event.currentTarget.checked)} />
+  <input type="checkbox" {checked} {disabled} onchange={(event) => onchange(event.currentTarget.checked)} />
 </Field>
 
 <style>

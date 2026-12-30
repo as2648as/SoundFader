@@ -43,7 +43,7 @@
       const place = preview.find(({ id }) => id === pad.id)
       const area: Area = place ? { x: place.x, y: place.y, w: place.w, h: place.h } : pad
       // 編輯時不顯示燈號，才看得出自訂的顏色；離線時也能編輯
-      return { ...pad, ...area, lamp: 'none' as const, armed: false, enabled: true, failures: 0 }
+      return { ...pad, ...area, lamp: 'none' as const, armed: null, wait: null, enabled: true, failures: 0 }
     }),
   )
   /** 多留一列空格，才有地方放新的按鈕；視窗太矮時由主畫面捲動。 */
@@ -130,7 +130,6 @@
       menuOpen={false}
       onpress={() => {}}
       onrelease={() => {}}
-      onmenu={() => {}}
       edit={{
         selected: selectedPad === pad.id,
         dragging: drag?.resizing === false && drag.pad.id === pad.id,
