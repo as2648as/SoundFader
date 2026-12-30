@@ -99,8 +99,12 @@ pub struct Matrix {
     pub delay: Duration,
     /// 接下來幾個回覆封包會遺失
     pub lose_replies: usize,
+    /// 每幾個回覆封包遺失一個；0 是不遺失
+    pub lose_every: usize,
     /// 回覆超過這個長度就拆成多個封包
     pub max_reply_bytes: usize,
+    /// 記下收到的每個封包，用來量測；沒有取出時會一直增加
+    pub records_requests: bool,
     /// 只能用方法改變的部分。公開是為了能寫 `..Matrix::default()`
     pub inner: Inner,
 }
@@ -110,6 +114,8 @@ pub struct Inner {
     points: BTreeMap<(String, String), Point>,
     received: Vec<String>,
     level_queries: usize,
+    requests: Vec<(Duration, String)>,
+    reply_count: usize,
     replies: VecDeque<(Duration, Vec<u8>)>,
     restarting_until: Option<Duration>,
 }
@@ -155,6 +161,8 @@ impl Default for Matrix {
             offline: false,
             delay: Duration::ZERO,
             lose_replies: 0,
+            lose_every: 0,
+            records_requests: false,
             max_reply_bytes: MAX_TEXT_BYTES,
             inner: Inner::default(),
         };
@@ -171,6 +179,34 @@ impl Default for Matrix {
 }
 
 impl Matrix {
+    /// 34 個輸入聲道與 46 個輸出聲道，共 1,564 個交叉點；接通 24 組左右聲道。
+    pub fn large() -> Self {
+        let mut matrix = Self::default();
+        matrix.inner.points.clear();
+        for (id, slot) in [
+            (
+                "WIN1.OUT",
+                Slot::windows_output(8, "Monitor (Display Audio)"),
+            ),
+            ("WIN2.OUT", Slot::windows_output(2, "Speakers (USB Audio)")),
+        ] {
+            matrix.slots.insert(id.to_owned(), slot);
+        }
+        for input in ["VAIO1", "VAIO2", "VAIO3", "VBAN1"] {
+            for output in ["ASIO32", "WIN1", "WIN2", "ASIO64A", "VAIO1", "VBAN1"] {
+                for channel in 1..=2 {
+                    matrix.set_point(
+                        &format!("{input}.IN[{channel}]"),
+                        &format!("{output}.OUT[{channel}]"),
+                        -6.0,
+                        false,
+                    );
+                }
+            }
+        }
+        matrix
+    }
+
     /// 模擬使用者直接在 Matrix 改路由。
     pub fn set_point(&mut self, input: &str, output: &str, gain: f64, muted: bool) {
         self.inner
@@ -198,6 +234,11 @@ impl Matrix {
         std::mem::take(&mut self.inner.level_queries)
     }
 
+    /// 取出 [`Matrix::records_requests`] 記下的封包，內容是收到的時間與文字。
+    pub fn take_requests(&mut self) -> Vec<(Duration, String)> {
+        std::mem::take(&mut self.inner.requests)
+    }
+
     /// 收到一個封包。
     pub fn receive(&mut self, now: Duration, datagram: &[u8]) {
         if self.offline || datagram.len() < HEADER_BYTES || !datagram.starts_with(b"VBAN") {
@@ -213,6 +254,9 @@ impl Matrix {
         }
         let mut reply = String::new();
         let text = String::from_utf8_lossy(&datagram[HEADER_BYTES..]).into_owned();
+        if self.records_requests {
+            self.inner.requests.push((now, text.clone()));
+        }
         for statement in text.split([';', '\n']).map(str::trim) {
             let Some((target, value)) = statement.split_once('=') else {
                 continue;
@@ -229,6 +273,10 @@ impl Matrix {
         for part in reply.as_bytes().chunks(self.max_reply_bytes) {
             if self.lose_replies > 0 {
                 self.lose_replies -= 1;
+                continue;
+            }
+            self.inner.reply_count += 1;
+            if self.lose_every > 0 && self.inner.reply_count.is_multiple_of(self.lose_every) {
                 continue;
             }
             let mut packet = b"VBAN\x60\x80\x02\x10Request Reply\0\0\0".to_vec();
@@ -324,6 +372,9 @@ impl Matrix {
                 "0 (Stopped)".to_owned()
             };
         }
+        if let Some(values) = self.query_range(target) {
+            return values;
+        }
         if let Some((input, output, property)) = parse_point(target) {
             return match (self.channel_state(&input), self.channel_state(&output)) {
                 (Channel::Active, Channel::Active) => {
@@ -400,6 +451,40 @@ impl Matrix {
             }
             _ => ERROR.to_owned(),
         }
+    }
+
+    /// 範圍查詢，格式抄自真機：路由只回覆對角線，也就是第一個接第一個、第二個接第二個。
+    /// 還沒有確認兩邊長度不同時怎麼回覆，先當成錯誤，才不會不小心用到。
+    fn query_range(&self, target: &str) -> Option<String> {
+        let (kind, inner, property) = parse_target(target)?;
+        let each = |side: &str| -> Option<Vec<String>> {
+            let (slot, channels) = parse_range(side.trim())?;
+            Some(
+                channels
+                    .map(|channel| format!("{slot}[{channel}]"))
+                    .collect(),
+            )
+        };
+        let targets: Vec<String> = match (kind, property) {
+            ("Point", "dBGain" | "Mute") if inner.contains("..") => {
+                let (input, output) = inner.split_once(',')?;
+                let (inputs, outputs) = (each(input)?, each(output)?);
+                if inputs.len() != outputs.len() {
+                    return Some(" Err".to_owned());
+                }
+                let points = inputs.iter().zip(&outputs);
+                points
+                    .map(|(input, output)| format!("Point({input},{output}).{property}"))
+                    .collect()
+            }
+            ("Input" | "Output", "Name") if inner.contains("..") => each(inner)?
+                .iter()
+                .map(|channel| format!("{kind}({channel}).Name"))
+                .collect(),
+            _ => return None,
+        };
+        let values: Vec<String> = targets.iter().map(|target| self.query(target)).collect();
+        Some(values.join(" ,"))
     }
 
     /// `WIN1.OUT[1]` 這個聲道的裝置是不是停止。
@@ -672,6 +757,68 @@ mod tests {
             ask(&mut matrix, "Output(ASIO32.OUT[1..2]).Level = ?;"),
             ["Output(ASIO32.OUT[1..2]).Level  =  Err;"]
         );
+    }
+
+    #[test]
+    fn 大的配置_共1564個交叉點都能查詢() {
+        let mut matrix = Matrix::large();
+        let channels = |matrix: &Matrix, direction: &str| -> Vec<String> {
+            let sides = matrix.slots.iter().flat_map(|(id, slot)| {
+                let count = if direction == "IN" {
+                    slot.inputs
+                } else {
+                    slot.outputs
+                };
+                let slot = id.split('.').next().unwrap();
+                (1..=count).map(move |number| format!("{slot}.{direction}[{number}]"))
+            });
+            sides.collect()
+        };
+        let (inputs, outputs) = (channels(&matrix, "IN"), channels(&matrix, "OUT"));
+        assert_eq!((inputs.len(), outputs.len()), (34, 46));
+        let linked = inputs
+            .iter()
+            .flat_map(|input| outputs.iter().map(move |output| (input, output)))
+            .filter(|(input, output)| {
+                let query = format!("Point({input},{output}).dBGain = ?;");
+                let [reply] = &ask(&mut matrix, &query)[..] else {
+                    panic!("沒有回覆");
+                };
+                assert!(!reply.contains("Err") && !reply.ends_with("= ;"), "{reply}");
+                !reply.ends_with("-inf;")
+            });
+        assert_eq!(linked.count(), 48);
+    }
+
+    /// 路由的格式抄自真的 Matrix 2.0.3.0。
+    #[test]
+    fn 範圍查詢_路由只回覆對角線() {
+        let mut matrix = Matrix::default();
+        matrix.names.insert("VAIO1.IN[2]".into(), "音樂".into());
+        matrix.set_point("VAIO1.IN[1]", "ASIO32.OUT[2]", -3.0, false);
+        matrix.set_point("VAIO1.IN[2]", "ASIO32.OUT[2]", -8.0, true);
+        for (query, value) in [
+            ("Point(VAIO1.IN[1..2],ASIO32.OUT[1..2]).dBGain", "0.0 ,-8.0"),
+            ("Point(VAIO1.IN[1..2],ASIO32.OUT[1..2]).Mute", "0 ,1"),
+            (
+                "Point(VAIO2.IN[2..4],VAIO1.OUT[1..3]).dBGain",
+                "-inf ,-inf ,-inf",
+            ),
+            ("Input(VAIO1.IN[1..3]).Name", "\"\" ,\"音樂\" ,\"\""),
+        ] {
+            let reply = ask(&mut matrix, &format!("{query} = ?;"));
+            assert_eq!(reply, [format!("{query}  = {value};")]);
+        }
+    }
+
+    #[test]
+    fn 每三個回覆遺失一個_其他照常回覆() {
+        let mut matrix = Matrix {
+            lose_every: 3,
+            ..Matrix::default()
+        };
+        let replies = [(); 7].map(|()| ask(&mut matrix, "Command.Engine = ?;").len());
+        assert_eq!(replies, [1, 1, 0, 1, 1, 0, 1]);
     }
 
     #[test]

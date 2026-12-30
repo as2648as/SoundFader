@@ -27,3 +27,4 @@ sf-host = { path = "../../crates/sf-host" }
 sf-matrix-sim = { path = "../../tools/matrix-sim" }
 sf-plugin-check = { path = "../../tools/plugin-check" }
 tokio = { version = "1.55.0", features = ["macros", "rt", "time"] }
+windows = { version = "0.62.2", features = ["Win32_System_Threading"] }
