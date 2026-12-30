@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde::Serialize;
-use soundfader_app::backdrop::{Desktop as Wallpaper, Screen, UserImage};
+use soundfader_app::backdrop::{Desktop as Wallpaper, Look, Screen, UserImage};
 use tauri::async_runtime::spawn_blocking;
 use tauri::ipc::Response;
 use tauri::{State, WebviewWindow};
@@ -53,15 +53,27 @@ pub async fn wallpaper_screens(
     })
 }
 
-/// 一個螢幕模糊後的桌布；`blur` 的單位是實際像素。
+/// 模糊度是 px，飽和度與壓暗是百分比，和設定相同。
+fn look(blur: f32, saturation: f32, dim: f32) -> Look {
+    Look {
+        blur,
+        saturation: saturation / 100.0,
+        dim: dim / 100.0,
+    }
+}
+
+/// 一個螢幕調整後的桌布；`blur` 的單位是實際像素。
 #[tauri::command]
 pub async fn wallpaper_frame(
     scenery: State<'_, Scenery>,
     screen: usize,
     blur: f32,
+    saturation: f32,
+    dim: f32,
 ) -> Result<Response, String> {
     let frame = work(&scenery.wallpaper, move |wallpaper| {
-        wallpaper.render(screen, blur).ok_or("沒有這個螢幕".into())
+        let look = look(blur, saturation, dim);
+        wallpaper.render(screen, &look).ok_or("沒有這個螢幕".into())
     });
     frame.await.map(Response::new)
 }
@@ -76,7 +88,7 @@ pub async fn image_frame(
 ) -> Result<Response, String> {
     let frame = work(&scenery.image, move |image| {
         image
-            .render(blur, saturation, dim)
+            .render(look(blur, saturation, dim))
             .map_err(|error| error.to_string())
     });
     frame.await.map(Response::new)

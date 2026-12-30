@@ -1,4 +1,4 @@
-import type { Settings } from './api.ts'
+import type { Look } from './api.ts'
 
 /** 一個螢幕在桌面上的範圍，單位是實際像素。 */
 export interface Screen {
@@ -16,10 +16,10 @@ export interface Point {
 /** 圖片由主程式算好；預覽與測試用假的圖。 */
 export interface ScenerySource {
   screens(): Promise<{ screens: Screen[]; hasWallpaper: boolean; origin: Point }>
-  /** 模糊後的桌布；`blur` 是實際像素。 */
-  wallpaper(screen: number, blur: number): Promise<ImageData>
+  /** 調整後的桌布；`blur` 是實際像素。 */
+  wallpaper(screen: number, look: Look): Promise<ImageData>
   /** 使用者的圖片，參數和設定相同。 */
-  image(look: Pick<Settings['image'], 'blur' | 'saturation' | 'dim'>): Promise<ImageData>
+  image(look: Look): Promise<ImageData>
 }
 
 /** 一次只算一張，拖動滑桿時略過中間的值，只算最新的。 */
@@ -71,15 +71,15 @@ export class Scenery {
   #source: ScenerySource
   #wallpaperWork = new Latest()
   #imageWork = new Latest()
-  #blur = 0
+  #look: Look = { blur: 0, dim: 0, saturation: 100 }
 
   constructor(source: ScenerySource) {
     this.#source = source
   }
 
-  /** 重新讀取桌布並模糊。換桌布、換螢幕與調整模糊度都用這個。 */
-  showWallpaper(blur: number): Promise<void> {
-    this.#blur = blur
+  /** 重新讀取桌布並調整。換桌布、換螢幕與調整都用這個。 */
+  showWallpaper(look: Look): Promise<void> {
+    this.#look = look
     return this.#wallpaperWork.run(async () => {
       const { screens, hasWallpaper, origin } = await this.#source.screens()
       this.hasWallpaper = hasWallpaper
@@ -95,7 +95,7 @@ export class Scenery {
   async #drawPanes() {
     for (const [index, pane] of this.panes.entries()) {
       if (!pane.stale || !this.#touches(pane)) continue
-      const frame = await this.#source.wallpaper(index, this.#blur * devicePixelRatio)
+      const frame = await this.#source.wallpaper(index, { ...this.#look, blur: this.#look.blur * devicePixelRatio })
       pane.stale = false
       paint(pane.canvas, frame)
     }
@@ -115,9 +115,9 @@ export class Scenery {
     }
   }
 
-  showImage({ blur, saturation, dim }: Settings['image']): Promise<void> {
+  showImage(look: Look): Promise<void> {
     return this.#imageWork.run(async () => {
-      const frame = await this.#source.image({ blur, saturation, dim })
+      const frame = await this.#source.image(look)
       const canvas = this.image?.canvas ?? document.createElement('canvas')
       paint(canvas, frame)
       this.image = { canvas }

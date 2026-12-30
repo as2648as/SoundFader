@@ -35,6 +35,7 @@ pub(crate) fn upgrade(file: &mut Json) {
     convert_remembered(file);
     convert_updates(file);
     if let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) {
+        convert_background(settings);
         convert_side(settings);
         convert_view(settings);
         convert_style(settings);
@@ -91,6 +92,48 @@ fn convert_remembered(file: &mut Json) {
         "folded": chosen(&folded),
         "image": image.map(|name| json!({ "name": name })),
     });
+}
+
+/// 三種背景各有一套說法，改成相同的欄位。只搬有寫的欄位，所以復原紀錄裡的一部分設定也能轉換。
+pub(crate) fn convert_background(settings: &mut Fields) {
+    let source = settings.remove("background");
+    if source.as_ref().is_some_and(Json::is_object) {
+        // 已經是目前的格式
+        settings.insert("background".to_owned(), source.unwrap_or_default());
+        return;
+    }
+    let mut background = Fields::new();
+    if let Some(source) = source {
+        background.insert("source".to_owned(), source);
+    }
+    // 以前固定壓暗 80%，模糊度的單位相同
+    if let Some(blur) = settings.remove("micaBlur") {
+        let look = json!({ "blur": blur.as_f64(), "dim": 80, "saturation": 100 });
+        background.insert("mica".to_owned(), look);
+    }
+    // 以前寫的是透出多少
+    if let Some(shown) = settings.remove("acrylicTransparency") {
+        let dim = shown.as_u64().map(|shown| 100 - shown.min(100));
+        let look = json!({ "blur": 0.0, "dim": dim, "saturation": 100 });
+        background.insert("acrylic".to_owned(), look);
+    }
+    if let Some(Json::Object(mut image)) = settings.remove("image") {
+        // 以前 100 是 60px；先乘再除，結果才是剛好的一位小數
+        if let Some(blur) = image.get_mut("blur")
+            && let Some(old) = blur.as_f64()
+        {
+            *blur = (old * 6.0 / 10.0).into();
+        }
+        let mut place = Fields::new();
+        for name in ["fit", "zoom", "x", "y"] {
+            place.extend(image.remove_entry(name));
+        }
+        background.insert("image".to_owned(), image.into());
+        background.insert("place".to_owned(), place.into());
+    }
+    if !background.is_empty() {
+        settings.insert("background".to_owned(), background.into());
+    }
 }
 
 /// 兩種側欄的排法合併成一種。正在用舊的那一種時採用它的選項，否則只在另一種沒有選項時沿用。

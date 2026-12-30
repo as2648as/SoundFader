@@ -14,7 +14,7 @@ use crate::ApiError;
 use crate::module::Declared;
 use crate::update::UpdateMode;
 
-pub(crate) use old::upgrade;
+pub(crate) use old::{convert_background, upgrade};
 
 macro_rules! choices {
     ($($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $variant:ident),* $(,)? })*) => {
@@ -36,7 +36,8 @@ choices! {
     /// 哪些訊息會主動跳出
     Popup { Needed, All, None }
     AiMark { Flash, Tag, None }
-    Background { Solid, Mica, Acrylic, Image }
+    /// 疊在底色上的圖從哪裡來：沒有、桌布、視窗後面，或自己的圖片
+    BackgroundSource { Solid, Mica, Acrylic, Image }
     Fit { Fill, Contain }
     /// 外部連線能做什麼，由少到多。沒有「自動套用」：改版面一律由使用者同意
     AccessLevel { Off, View, Control, Ask }
@@ -84,9 +85,6 @@ pub struct Settings {
     pub widget_options: Options,
 
     pub background: Background,
-    pub mica_blur: u8,
-    pub acrylic_transparency: u8,
-    pub image: Image,
     pub accent: String,
     pub title: Option<Title>,
     /// 推桿的樣式，以及使用者改過的選項；和排法一樣，不認得的原樣保留
@@ -98,16 +96,38 @@ pub struct Settings {
     pub fine_step: f64,
 }
 
+/// 背景是底色，上面可以疊一張圖。每種來源各記一份調整，切換後才不會弄亂。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Image {
+pub struct Background {
+    pub source: BackgroundSource,
+    pub mica: Look,
+    /// Windows 負責模糊與上色，所以只有壓暗有作用
+    pub acrylic: Look,
+    pub image: Look,
+    /// 自己的圖片放在哪裡，換圖片時重設
+    pub place: Place,
+}
+
+/// 疊上去的圖怎麼調整。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    /// 以寬 1180 的視窗來看是幾個 px
+    pub blur: f64,
+    /// 混入多少底色，百分比
+    pub dim: u8,
+    /// 100 是原本的顏色
+    pub saturation: u8,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Place {
     pub fit: Fit,
     pub zoom: u16,
     pub x: f64,
     pub y: f64,
-    pub blur: u8,
-    pub dim: u8,
-    pub saturation: u8,
 }
 
 impl Default for Settings {
@@ -127,10 +147,7 @@ impl Default for Settings {
             pinned_layouts: vec![SINGLE_LAYOUT.to_owned(), FILL_LAYOUT.to_owned()],
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
-            background: Background::Mica,
-            mica_blur: 60,
-            acrylic_transparency: 35,
-            image: Image::default(),
+            background: Background::default(),
             accent: "#35e0c2".to_owned(),
             title: None,
             style: INSIDE_STYLE.to_owned(),
@@ -142,16 +159,40 @@ impl Default for Settings {
     }
 }
 
-impl Default for Image {
+impl Default for Background {
+    fn default() -> Self {
+        let look = |blur, dim| Look {
+            blur,
+            dim,
+            ..Look::default()
+        };
+        Self {
+            source: BackgroundSource::Mica,
+            mica: look(60.0, 80),
+            acrylic: look(0.0, 65),
+            image: Look::default(),
+            place: Place::default(),
+        }
+    }
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            blur: 0.0,
+            dim: 60,
+            saturation: 100,
+        }
+    }
+}
+
+impl Default for Place {
     fn default() -> Self {
         Self {
             fit: Fit::Fill,
             zoom: 100,
             x: 50.0,
             y: 50.0,
-            blur: 0,
-            dim: 60,
-            saturation: 100,
         }
     }
 }
@@ -238,14 +279,22 @@ impl Settings {
         }
         within("step", self.step, 0.1, 6.0)?;
         within("fineStep", self.fine_step, 0.1, 6.0)?;
-        within("micaBlur", self.mica_blur, 0, 100)?;
-        within("acrylicTransparency", self.acrylic_transparency, 0, 75)?;
-        within("image.zoom", self.image.zoom, 100, 300)?;
-        within("image.x", self.image.x, 0.0, 100.0)?;
-        within("image.y", self.image.y, 0.0, 100.0)?;
-        within("image.blur", self.image.blur, 0, 100)?;
-        within("image.dim", self.image.dim, 20, 90)?;
-        within("image.saturation", self.image.saturation, 0, 200)?;
+        let Background {
+            mica,
+            acrylic,
+            image,
+            place,
+            ..
+        } = &self.background;
+        for (name, look) in [("mica", mica), ("acrylic", acrylic), ("image", image)] {
+            let name = |field: &str| format!("background.{name}.{field}");
+            within(&name("blur"), look.blur, 0.0, 100.0)?;
+            within(&name("dim"), look.dim, 20, 100)?;
+            within(&name("saturation"), look.saturation, 0, 200)?;
+        }
+        within("background.place.zoom", place.zoom, 100, 300)?;
+        within("background.place.x", place.x, 0.0, 100.0)?;
+        within("background.place.y", place.y, 0.0, 100.0)?;
         let hex = self.accent.strip_prefix('#').unwrap_or_default();
         if hex.len() != 6 || !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(ApiError::invalid("accent 要寫成 #rrggbb"));

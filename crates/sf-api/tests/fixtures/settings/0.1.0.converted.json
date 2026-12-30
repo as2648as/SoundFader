@@ -48,17 +48,29 @@
       "soundfader.matrix/summary": true
     },
     "widgetOptions": {},
-    "background": "image",
-    "micaBlur": 45,
-    "acrylicTransparency": 50,
-    "image": {
-      "fit": "contain",
-      "zoom": 150,
-      "x": 20.5,
-      "y": 80.0,
-      "blur": 33,
-      "dim": 45,
-      "saturation": 120
+    "background": {
+      "source": "image",
+      "mica": {
+        "blur": 45.0,
+        "dim": 80,
+        "saturation": 100
+      },
+      "acrylic": {
+        "blur": 0.0,
+        "dim": 50,
+        "saturation": 100
+      },
+      "image": {
+        "blur": 19.8,
+        "dim": 45,
+        "saturation": 120
+      },
+      "place": {
+        "fit": "contain",
+        "zoom": 150,
+        "x": 20.5,
+        "y": 80.0
+      }
     },
     "accent": "#58a6ff",
     "title": "both",

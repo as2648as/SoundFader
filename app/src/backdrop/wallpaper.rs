@@ -21,9 +21,6 @@ use super::picture::{Com, Picture, Source};
 
 /// 更換桌布時會連續寫入好幾次，等它寫完。
 const SETTLE: Duration = Duration::from_millis(400);
-/// 和模擬頁相同的底色與壓暗比例。
-const SHADE: [f32; 3] = [16.0, 19.0, 28.0];
-const DIM: f32 = 0.8;
 
 /// 一個螢幕在桌面上的範圍，單位是實際像素。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -84,18 +81,12 @@ impl Desktop {
         setup.any(|setup| setup.screens.iter().any(|(_, paper)| paper.is_some()))
     }
 
-    /// `blur` 是螢幕上的實際像素。沒有這個螢幕時是 `None`。
-    pub fn render(&mut self, index: usize, blur: f32) -> Option<Frame> {
+    /// `look` 的模糊度是螢幕上的實際像素。沒有這個螢幕時是 `None`。
+    pub fn render(&mut self, index: usize, look: &Look) -> Option<Frame> {
         let setup = self.setup.as_ref()?;
         let picture = self.pictures.get_mut(index)?;
         let picture = picture.get_or_insert_with(|| compose(setup, index));
-        let look = Look {
-            blur,
-            saturation: 1.0,
-            dim: DIM,
-            shade: SHADE,
-        };
-        Some(render(picture, &look))
+        Some(render(picture, look))
     }
 }
 

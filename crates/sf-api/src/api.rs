@@ -17,7 +17,7 @@ use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
 use crate::remembered::{BackgroundImage, Remembered};
-use crate::settings::{AccessLevel, Image, Settings, upgrade};
+use crate::settings::{AccessLevel, Place, Settings, convert_background, upgrade};
 use crate::undo::UndoRecord;
 use crate::update::{UpdateAction, UpdateRecord};
 use crate::view::{Inputs, Snapshot};
@@ -364,7 +364,15 @@ enum Answer {
 }
 
 impl Api {
-    pub fn new(files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
+    pub fn new(mut files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
+        // 更新前還沒決定的改動，仍要能復原背景
+        for undo in &mut files.session.undo {
+            for side in [&mut undo.settings.before, &mut undo.settings.after] {
+                if let Json::Object(settings) = side {
+                    convert_background(settings);
+                }
+            }
+        }
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
         let updates = Updates::new(files.settings.updates);
@@ -737,9 +745,9 @@ impl Api {
         self.state.core.is_waiting_for_save(plugin)
     }
 
-    /// 換成新的背景圖片，調整回到預設值。
+    /// 換成新的背景圖片。位置與縮放屬於原本那一張，所以重設；其他調整保留。
     pub fn set_image(&mut self, name: String, time: Time) -> Vec<Output> {
-        self.state.settings.image = Image::default();
+        self.state.settings.background.place = Place::default();
         self.remembered.image = Some(BackgroundImage { name });
         self.settings_changed = true;
         self.flush(time)

@@ -104,6 +104,12 @@
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。
     - `widgetOptions` 是各個小工具的選項，格式和排法相同。
     - `get_state` 帶 `settings: true` 時，插件自己畫的小工具列在 `widgets`。
+  - `background` 是視窗背景：底色上面可以疊一張圖。`source` 是圖從哪裡來：`solid` 沒有、`mica` 桌布、`acrylic` 視窗後面、`image` 使用者選的圖片。
+    - `mica`、`acrylic` 與 `image` 各記一份調整，欄位相同：`blur` 是模糊度 (0 到 100 px)、`dim` 是壓暗 (20 到 100%)、`saturation` 是飽和度 (0 到 200，100 是原本的顏色)。只寫要改的即可。
+    - 壓克力由 Windows 負責模糊與上色，只有 `dim` 有作用。
+    - `place` 是使用者的圖片放在哪裡：`fit` 是 `fill` 或 `contain`，`zoom` 是 100 到 300，`x` 與 `y` 是 0 到 100，50 是置中。
+    - 圖片要請使用者在「設定 → 外觀」選擇；還沒選擇時，`image` 只有底色。
+    - 改用桌布並調暗：`{"background": {"source": "mica", "mica": {"dim": 90}}}`。
   - `updateMode` 是更新方式：`ask` 僅通知、`onQuit` 結束時更新、`auto` 閒置時自動更新、`off` 不自動檢查。
     - 免安裝版不能自動更新，`onQuit` 與 `auto` 的作用和 `ask` 相同。
   - `betaUpdates` 是 `true` 時也接收測試版，取版本號最大的一版，不分測試版或正式版。測試版可能不穩定，提出前先告訴使用者。

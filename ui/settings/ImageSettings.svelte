@@ -4,20 +4,25 @@
   import Segmented from '../components/base/Segmented.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import { moveImage, placeImage } from '../layout/backdrop.ts'
-  import type { Settings } from '../state/api.ts'
+  import type { BackgroundChange } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
+  import LookFields from './LookFields.svelte'
 
   let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
-  const DEFAULT = { fit: 'fill', zoom: 100, x: 50, y: 50, blur: 0, dim: 60, saturation: 100 } as const
+  const DEFAULT = {
+    image: { blur: 0, dim: 60, saturation: 100 },
+    place: { fit: 'fill', zoom: 100, x: 50, y: 50 },
+  } as const
   /** 方向鍵每次移動的距離，單位是視窗上的 px；加按 Shift 微調。 */
   const STEP = 20
   const FINE_STEP = 4
 
-  const look = $derived(panel.settings.image)
+  const { image: look, place } = $derived(panel.settings.background)
   const chosen = $derived(panel.remembered.image)
-  const update = (image: Partial<Settings['image']>) => panel.updateSettings({ image })
+  const update = (background: BackgroundChange) => panel.updateSettings({ background })
+  const move = (to: BackgroundChange['place']) => update({ place: to })
 
   let failed = $state(false)
   let choosing = $state(false)
@@ -33,15 +38,15 @@
     try {
       const { name } = await panel.request('image.choose', {})
       // 檔名相同時設定沒有改變，但內容可能不同
-      if (name !== null) await scenery.showImage(panel.settings.image)
+      if (name !== null) await scenery.showImage(panel.settings.background.image)
     } catch {
       failed = true
     }
     choosing = false
   }
 
-  function move(dx: number, dy: number) {
-    if (image) update(moveImage(view, image.canvas, look, dx, dy))
+  function moveBy(dx: number, dy: number) {
+    if (image) move(moveImage(view, image.canvas, place, dx, dy))
   }
 
   /** 上一次的滑鼠位置；沒有在拖曳時是 null。 */
@@ -55,7 +60,7 @@
 
   function onpointermove({ clientX: x, clientY: y }: PointerEvent) {
     if (!last) return
-    move((x - last.x) / ratio, (y - last.y) / ratio)
+    moveBy((x - last.x) / ratio, (y - last.y) / ratio)
     last = { x, y }
   }
 
@@ -64,7 +69,7 @@
     if (!direction) return
     event.preventDefault()
     const step = event.shiftKey ? FINE_STEP : STEP
-    move(direction[0] * step, direction[1] * step)
+    moveBy(direction[0] * step, direction[1] * step)
   }
 
   /** 縮小的副本；和視窗用同一張算好的圖。 */
@@ -73,7 +78,7 @@
     const size = { width: shown, height: view.height * ratio }
     canvas.width = Math.round(size.width * devicePixelRatio)
     canvas.height = Math.round(size.height * devicePixelRatio)
-    const { left, top, scale } = placeImage(size, image.canvas, look)
+    const { left, top, scale } = placeImage(size, image.canvas, place)
     const context = canvas.getContext('2d')!
     context.scale(devicePixelRatio, devicePixelRatio)
     context.drawImage(image.canvas, left, top, image.canvas.width * scale, image.canvas.height * scale)
@@ -113,21 +118,12 @@
         { value: 'fill', label: t('fitFill') },
         { value: 'contain', label: t('fitContain') },
       ]}
-      value={look.fit}
-      onchange={(fit) => update({ fit })}
+      value={place.fit}
+      onchange={(fit) => move({ fit })}
     />
   </Field>
-  <RangeField label={t('zoom')} min={100} max={300} unit="%" value={look.zoom} onchange={(zoom) => update({ zoom })} />
-  <RangeField label={t('blur')} min={0} max={100} unit="%" value={look.blur} onchange={(blur) => update({ blur })} />
-  <RangeField label={t('dim')} min={20} max={90} unit="%" value={look.dim} onchange={(dim) => update({ dim })} />
-  <RangeField
-    label={t('saturation')}
-    min={0}
-    max={200}
-    unit="%"
-    value={look.saturation}
-    onchange={(saturation) => update({ saturation })}
-  />
+  <RangeField label={t('zoom')} min={100} max={300} unit="%" value={place.zoom} onchange={(zoom) => move({ zoom })} />
+  <LookFields {look} onchange={(image) => update({ image })} />
   <button type="button" class="reset" onclick={() => update(DEFAULT)}>{t('resetImage')}</button>
 {/if}
 

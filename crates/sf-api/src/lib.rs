@@ -31,7 +31,7 @@ pub use module::{ModuleFile, ModuleItem, ModuleProblem};
 pub use operation::Level;
 pub use remembered::{BackgroundImage, Remembered};
 pub use say::{Say, SayArg};
-pub use settings::{AccessLevel, Background, Language, Settings};
+pub use settings::{AccessLevel, Background, BackgroundSource, Language, Settings};
 pub use undo::UndoRecord;
 pub use update::{
     Release, UpdateAction, UpdateEvent, UpdateMode, UpdateProblem, UpdateRecord, UpdateSetup,

@@ -14,6 +14,7 @@ import type { ReadyStyle } from '../style-plugins/api.ts'
 import type { Widget } from '../widget-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
 import {
+  changeBackground,
   EDITS,
   hasDevice,
   type Action as PadAction,
@@ -732,7 +733,7 @@ export class Panel {
       settings: {
         ...settings,
         ...change,
-        image: { ...settings.image, ...change.image },
+        background: changeBackground(settings.background, change.background),
         layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
         styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
         widgets: { ...settings.widgets, ...change.widgets } as Settings['widgets'],

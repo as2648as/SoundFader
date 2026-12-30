@@ -98,7 +98,7 @@
 
   // 面板的顏色在根元素計算，所以不透明度也要設在那裡
   $effect(() => {
-    const alpha = settings && settings.background !== 'solid' ? '0.7' : '1'
+    const alpha = settings && settings.background.source !== 'solid' ? '0.7' : '1'
     document.documentElement.style.setProperty('--panel-alpha', alpha)
   })
 
@@ -352,7 +352,7 @@
   bind:this={root}
   {@attach highlightScrollbars}
 >
-  {#if panel && settings}<Backdrop {scenery} {settings} hasImage={panel.remembered.image !== null} />{/if}
+  {#if panel && settings}<Backdrop {scenery} background={settings.background} hasImage={panel.remembered.image !== null} />{/if}
   <TitleBar
     maximized={controls.maximized}
     onminimize={controls.minimize}

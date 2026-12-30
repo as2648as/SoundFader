@@ -5,6 +5,7 @@ import { isFree } from '../../layout/pads.ts'
 import { allPairs, overlap } from '../../layout/routes.ts'
 import {
   ApiError,
+  changeBackground,
   EDITS,
   MODULES,
   type Ability,
@@ -1359,7 +1360,7 @@ export class FakeCore implements Connection {
       const { chosenImage: name } = this
       if (name instanceof Error) throw new ApiError('failed', name.message)
       if (name !== null) {
-        this.#state.settings.image = structuredClone(DEFAULT_SETTINGS.image)
+        this.#state.settings.background.place = { ...DEFAULT_SETTINGS.background.place }
         this.#state.remembered.image = { name }
       }
       return { name }
@@ -1478,9 +1479,9 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { image, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
+      const { background, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
       Object.assign(settings, rest)
-      Object.assign(settings.image, image)
+      settings.background = changeBackground(settings.background, background)
       Object.assign(settings.widgets, widgets)
       for (const [saved, changed] of [
         [settings.layoutOptions, layoutOptions],

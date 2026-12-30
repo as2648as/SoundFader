@@ -361,18 +361,25 @@ fn 操作紀錄_記下是誰並合併連續的調整() {
 fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
     let mut rig = Rig::new();
     let window = rig.window;
-    rig.run("settings.update", json!({ "image": { "zoom": 150 } }));
     rig.run(
         "settings.update",
-        json!({ "image": { "dim": 40 }, "language": "zh-TW" }),
+        json!({ "background": { "image": { "blur": 12.5 } } }),
+    );
+    rig.run(
+        "settings.update",
+        json!({ "background": { "image": { "dim": 40 } }, "language": "zh-TW" }),
     );
     let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["image"]["dim"], 40);
-    assert_eq!(settings["image"]["zoom"], 150);
+    assert_eq!(
+        settings["background"]["image"],
+        json!({ "blur": 12.5, "dim": 40, "saturation": 100 })
+    );
     assert_eq!(settings["language"], "zh-TW");
 
     for patch in [
-        json!({ "step": 2, "image": { "dim": 10 } }),
+        json!({ "step": 2, "background": { "image": { "dim": 10 } } }),
+        json!({ "background": { "mica": { "blur": 101 } } }),
+        json!({ "background": "mica" }),
         json!({ "accent": "red" }),
         json!({ "view": "single" }),
         json!({ "pinnedLayouts": null }),

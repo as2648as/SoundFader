@@ -17,7 +17,7 @@ pub use wallpaper::{Desktop, Screen, watch};
 const IMAGE: &str = "background";
 /// 圖片長邊的上限。再大在視窗裡也看不出差別，只會讓調整變慢。
 const MAX_SIDE: u32 = 2560;
-/// 模糊度 100 時，以這個寬度的視窗來看約是 60px。
+/// 模糊度是以這個寬度的視窗來看的 px；圖片會跟著視窗縮放。
 const REFERENCE_WIDTH: f32 = 1180.0;
 
 /// 確認圖片打得開才取代目前的背景，失敗時原本的背景不變。回傳檔名。
@@ -58,8 +58,8 @@ impl UserImage {
         }
     }
 
-    /// 參數和設定相同：模糊度 0 到 100、飽和度 0 到 200、壓暗 20 到 90。
-    pub fn render(&mut self, blur: f32, saturation: f32, dim: f32) -> io::Result<Frame> {
+    /// `blur` 以寬 [`REFERENCE_WIDTH`] 的視窗為準。
+    pub fn render(&mut self, look: Look) -> io::Result<Frame> {
         let modified = std::fs::metadata(&self.path)?.modified()?;
         let picture = match &mut self.loaded {
             Some((time, picture)) if *time == modified => picture,
@@ -70,11 +70,8 @@ impl UserImage {
         };
         let scale = picture.width.max(picture.height) as f32 / REFERENCE_WIDTH;
         let look = Look {
-            blur: blur * 0.6 * scale,
-            saturation: saturation / 100.0,
-            dim: dim / 100.0,
-            // 和 tokens.css 的 --bg 相同，「完整顯示」時圖片外的部分才接得起來
-            shade: [13.0, 16.0, 23.0],
+            blur: look.blur * scale,
+            ..look
         };
         Ok(render(picture, &look))
     }
