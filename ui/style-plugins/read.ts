@@ -10,7 +10,15 @@ export const SHAPES: Shape[] = [true, false].flatMap((horizontal) =>
   (['single', 'group', 'folded', ...(horizontal ? ['line'] : [])] as Place[]).flatMap((place) =>
     [true, false].flatMap((master) =>
       [true, false].flatMap((iconOnly) =>
-        (place === 'group' ? [null, ...(horizontal ? [46, 110] : [80, 600])] : [null]).map((fixed) => ({ horizontal, place, master, iconOnly, fixed })),
+        (place === 'group' ? [null, ...(horizontal ? [46, 110] : [80, 600])] : [null]).map((fixed) => ({
+          horizontal,
+          place,
+          master,
+          iconOnly,
+          fixed,
+          titleWidth: horizontal ? 70 : 0,
+          soloSpace: true,
+        })),
       ),
     ),
   ),

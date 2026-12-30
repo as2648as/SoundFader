@@ -7,7 +7,6 @@ import { clampDb, dbAt, formatDb, MIN_DB, parseDb, positionOf } from '../../layo
 import type { ChannelEvents, ChannelView } from '../../state/view.ts'
 import type { Controls } from '../../style-plugins/api.ts'
 import { arrowStep } from '../edit/drag.ts'
-import { isPanning } from '../panning.ts'
 import { canSetLevel, isLocked } from './channel.ts'
 
 export type ControlName = keyof Controls
@@ -185,11 +184,11 @@ export class StyleControls {
 
   #fader: Setup = (element, on, signal) => {
     /** 移除時不能再讀取狀態，而且結束的要是同一支推桿，所以開始時就記下來。 */
-    let drag: { id: string; events: ChannelEvents; last: number; position: number; length: number } | null = null
+    let drag: { id: string; events: ChannelEvents; last: number; position: number; travel: Travel } | null = null
     const fromWheel = new FaderWheel()
     const stepOf = ({ shiftKey }: { shiftKey: boolean }) => (shiftKey ? this.#state().fineStep : this.#state().step)
     const nudge = (db: number) => this.#set(Math.max(MIN_DB, this.#db) + db)
-    const along = ({ clientX, clientY }: PointerEvent) => (this.#state().horizontal ? clientX : -clientY)
+    const along = ({ clientX, clientY }: PointerEvent, { axis }: Travel) => (axis === 'both' ? clientX - clientY : axis === 'x' ? clientX : -clientY)
     const isDisabled = () => !canSetLevel(this.#state().channel)
 
     element.tabIndex = 0
@@ -202,7 +201,8 @@ export class StyleControls {
     on('pointerdown', (event) => {
       if (event.button !== 0 || isDisabled()) return
       const { channel, events, horizontal } = this.#state()
-      drag = { id: channel.id, events, last: along(event), position: positionOf(this.#db), length: travelOf(element, horizontal) }
+      const travel = travelOf(element, horizontal)
+      drag = { id: channel.id, events, last: along(event, travel), position: positionOf(this.#db), travel }
       element.setPointerCapture(event.pointerId)
       element.focus({ preventScroll: true })
       event.preventDefault()
@@ -211,8 +211,8 @@ export class StyleControls {
     })
     on('pointermove', (event) => {
       if (!drag) return
-      const at = along(event)
-      const moved = ((at - drag.last) / drag.length) * (event.shiftKey ? FINE_DRAG : 1)
+      const at = along(event, drag.travel)
+      const moved = ((at - drag.last) / drag.travel.length) * (event.shiftKey ? FINE_DRAG : 1)
       drag.last = at
       if (moved === 0 || isDisabled()) return
       drag.position = Math.min(1, Math.max(0, drag.position + moved))
@@ -251,7 +251,8 @@ export class StyleControls {
     })
     // 滾輪要能阻止畫面捲動，所以監聽時不能是 passive
     on('wheel', (event) => {
-      if (isPanning(event as WheelEvent & { currentTarget: HTMLElement })) return
+      // 瀏覽器已經開始捲動，這次的事件取消不了；畫面正在捲動時不能同時調整音量
+      if (!event.cancelable) return
       event.preventDefault()
       const delta = event.deltaY || event.deltaX
       if (delta === 0 || isDisabled()) return
@@ -341,13 +342,19 @@ function asButton(element: HTMLElement, on: Listen) {
   })
 }
 
-/** 拖曳多遠是整段行程。 */
-function travelOf(element: HTMLElement, horizontal: boolean): number {
+/** 拖曳多遠是整段行程，以及往哪個方向拖。 */
+interface Travel {
+  length: number
+  axis: 'x' | 'y' | 'both'
+}
+
+/** 自己指定行程的不是一條直的滑軌，例如旋鈕，所以往上或往右都是變大。 */
+function travelOf(element: HTMLElement, horizontal: boolean): Travel {
   const style = getComputedStyle(element)
   const own = parseFloat(style.getPropertyValue('--drag-length'))
-  if (own > 0) return own
+  if (own > 0) return { length: own, axis: 'both' }
   const length = horizontal
     ? element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
     : element.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)
-  return Math.max(1, length)
+  return { length: Math.max(1, length), axis: horizontal ? 'x' : 'y' }
 }

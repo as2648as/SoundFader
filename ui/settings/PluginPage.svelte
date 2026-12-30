@@ -128,9 +128,7 @@
         {layout}
         options={panel.layoutOptions}
         {say}
-        pinned={panel.settings.pinnedLayouts}
         onlayout={panel.chooseLayout}
-        onpin={panel.togglePinned}
         onoption={panel.setLayoutOption}
       />
     {/if}

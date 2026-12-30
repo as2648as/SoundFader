@@ -115,7 +115,7 @@ fn 使用者拒絕提案_不套用並通知對方() {
 fn 復原AI改的排法與樣式選項_只還原AI改過而且之後沒有再改的() {
     let mut rig = Rig::new();
     let ai = rig.ai();
-    let (layout, style) = ("soundfader.layouts/pack", "soundfader.styles/knob");
+    let (layout, style) = ("soundfader.layouts/flow", "soundfader.styles/knob");
     let change = json!({
         "layoutOptions": { (layout): { "direction": "horizontal", "columns": "3" } },
         "styleOptions": { (style): { "ticks": true } },
@@ -657,4 +657,30 @@ fn 清除訊息_留下還成立的狀況與還沒決定的提案() {
     assert_eq!(kinds, ["change.proposal", "plugin.failed"]);
     assert_eq!(state["faders"][&music]["name"], "音樂");
     assert!(rig.session.undo.is_empty());
+}
+
+/// 更新前還沒決定的改動，記的是舊的排法。
+#[test]
+fn 更新前AI換過排法_更新後復原_回到對應的新排法與選項() {
+    let mut rig = Rig::new();
+    let ai = rig.ai();
+    let list = "soundfader.layouts/list";
+    let flow = "soundfader.layouts/flow";
+    let change = json!({ "layout": flow, "layoutOptions": { (list): { "side": "right" } } });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+    let applied = accept(&mut rig, ai, ops);
+    let undo = &mut rig.session.undo[0].settings;
+    undo.before = json!({ "layout": "soundfader.layouts/single", "layoutOptions": {} });
+    undo.after = json!({
+        "layout": "soundfader.layouts/fill",
+        "layoutOptions": { "soundfader.layouts/single": { "outputs": "right" } },
+    });
+    let mut rig = rig.reopen();
+    rig.run(
+        "message.act",
+        json!({ "id": applied["id"], "button": "undo" }),
+    );
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(settings["layout"], list);
+    assert_eq!(settings["layoutOptions"], json!({}));
 }

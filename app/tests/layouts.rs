@@ -49,16 +49,13 @@ fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_停用
     let mut app = world.open();
     app.until_ready(ROUTES);
     let settings = &app.state["settings"];
-    assert_eq!(settings["layout"], "soundfader.layouts/pack");
+    assert_eq!(settings["layout"], "soundfader.layouts/flow");
     let options = settings["layoutOptions"].clone();
     assert_eq!(
-        options["soundfader.layouts/pack"],
+        options["soundfader.layouts/flow"],
         json!({ "columns": "3", "direction": "horizontal", "faderAlign": "left", "verticalHeight": 240 })
     );
-    assert_eq!(
-        options["soundfader.layouts/single"]["direction"],
-        "vertical"
-    );
+    assert_eq!(options["soundfader.layouts/list"]["direction"], "vertical");
     assert_eq!(settings["style"], "soundfader.styles/beside");
     assert_eq!(
         settings["styleOptions"]["soundfader.styles/beside"],
@@ -77,7 +74,7 @@ fn 更新前的設定檔_啟用內建排法並轉換檢視與每列幾組_停用
 
     write(Json::Null);
     let app = world.open();
-    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/fill");
+    assert_eq!(app.state["settings"]["layout"], "soundfader.layouts/flow");
     app.close();
     world.assert_no_writes();
 }
@@ -93,10 +90,10 @@ fn 設定檔壞掉而備份是舊格式_用備份轉換_原檔都還在() {
     fs::write(data.join("settings.json"), &old[..old.len() / 2]).unwrap();
     let app = world.open();
     let settings = &app.state["settings"];
-    assert_eq!(settings["layout"], "soundfader.layouts/pack");
-    let pack = &settings["layoutOptions"]["soundfader.layouts/pack"];
-    assert_eq!(pack["columns"], "2");
-    assert_eq!(pack["verticalHeight"], 240);
+    assert_eq!(settings["layout"], "soundfader.layouts/flow");
+    let flow = &settings["layoutOptions"]["soundfader.layouts/flow"];
+    assert_eq!(flow["columns"], "2");
+    assert_eq!(flow["verticalHeight"], 240);
     app.close();
     // 轉換前的內容留在備份，壞掉的檔案也留著
     let kept = |name: &str| {

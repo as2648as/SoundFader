@@ -23,8 +23,6 @@
     fixed?: number | null
     /** 同一組有推桿同時顯示圖示與名稱。 */
     twoLines?: boolean
-    /** 同一支推桿在別的地方也有；從別處找它時不會找到這一份。 */
-    isCopy?: boolean
   }
 
   let {
@@ -35,7 +33,6 @@
     place,
     fixed = null,
     twoLines = false,
-    isCopy = false,
   }: Props = $props()
 
   const board = useMeters()
@@ -49,7 +46,7 @@
   const shown: Channel = $derived(
     channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, overload, hovered, dragging }),
   )
-  const sizeWhen = (fixed: number | null) => style.size(shapeOf(channel, { horizontal, place, fixed }))
+  const sizeWhen = (fixed: number | null) => style.size(shapeOf(channel, { horizontal, place, fixed, titleWidth: 0, soloSpace: look.soloButton }))
   const size = $derived(sizeWhen(fixed))
   /** 高度固定的樣式不拉高。 */
   const isRigid = $derived.by(() => {
@@ -149,7 +146,7 @@
       moved: events.move?.id === id,
     },
   ]}
-  data-channel={isCopy ? undefined : id}
+  data-channel={id}
   data-strip={horizontal ? undefined : ''}
   data-row={isRow ? '' : undefined}
   data-master={isRow && channel.isMaster ? '' : undefined}

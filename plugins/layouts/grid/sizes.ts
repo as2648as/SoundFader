@@ -1,4 +1,4 @@
-/** 自由網格的外框大小：依內容決定，使用者拉過時改用拉的，兩者都對齊格線並有上下限。 */
+/** 自由擺放的外框大小：依內容決定，使用者拉過時改用拉的，兩者都對齊格線並有上下限。 */
 import type { Form, Group, Input, Size, Sizes } from '../../../ui/layout-plugins/api.ts'
 import { directionOf } from '../../../ui/layout-plugins/kit/options.ts'
 import { formFor } from '../shared/flow.ts'

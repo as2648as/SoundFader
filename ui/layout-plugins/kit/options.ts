@@ -9,7 +9,7 @@ const HEIGHTS = { vertical: { min: 80, max: 600 }, horizontal: { min: 46, max: 1
 /** 直向或橫向，也放在工具列。 */
 export const direction = (initial: Direction): Option => ({
   id: 'direction',
-  name: { en: 'Direction', 'zh-TW': '方向', 'zh-CN': '方向', ja: '向き' },
+  name: { en: 'Fader direction', 'zh-TW': '推桿方向', 'zh-CN': '推子方向', ja: 'フェーダーの向き' },
   type: 'choice',
   bar: true,
   items: [
@@ -37,7 +37,7 @@ export const faderHeight = (): Option[] =>
     step: 1,
     unit: 'px',
     default: 'auto',
-    auto: { en: 'Fill the window automatically', 'zh-TW': '自動填滿視窗', 'zh-CN': '自动填满窗口', ja: 'ウィンドウに合わせる' },
+    auto: { en: 'Fit to the window', 'zh-TW': '配合視窗自動調整', 'zh-CN': '配合窗口自动调整', ja: 'ウィンドウに合わせて自動調整' },
     measure: 'faderHeight',
     when: { direction },
   }))

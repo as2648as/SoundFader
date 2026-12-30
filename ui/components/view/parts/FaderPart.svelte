@@ -17,7 +17,7 @@
   <!-- 鍵盤可以從名稱開啟同一個選單 -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class={['one', { horizontal }]} oncontextmenu={menuFromEvent(popups.openChannelMenu)}>
-    <Slot {channel} look={panel.settings} events={ui.channels} {horizontal} place={part.place ?? 'group'} />
+    <Slot {channel} look={panel.settings} events={ui.channels} {horizontal} place={part.place === 'compact' ? 'line' : (part.place ?? 'group')} />
   </div>
 {/if}
 

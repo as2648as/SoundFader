@@ -69,11 +69,11 @@ function layOut(input: Input): Board {
   return { scale, items, pieces, shown, isNarrow: false }
 }
 
-/** 自由網格：群組可以放在任何一格並調整大小，位置只在使用者調整時改變。 */
+/** 自由擺放：群組可以放在任何一格並調整大小，位置只在使用者調整時改變。 */
 export const grid: LayoutPlugin = {
   api: 1,
   id: 'grid',
-  name: { en: 'Free grid', 'zh-TW': '自由網格', 'zh-CN': '自由网格', ja: '自由グリッド' },
+  name: { en: 'Free placement', 'zh-TW': '自由擺放', 'zh-CN': '自由摆放', ja: '自由配置' },
   icon: 'M1 1h12v8H1zM16 1h17v8H16zM1 12h20v9H1zM24 12h9v9h-9z',
   options: [direction('horizontal'), faderAlign()],
   edit: { move: 'free', resize: true, direction: true },

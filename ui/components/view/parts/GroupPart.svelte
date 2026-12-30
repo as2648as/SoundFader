@@ -42,7 +42,7 @@
   $effect(() => {
     void [shape, locale.current]
     if (!group || panel.stylePending) return
-    const update = () => element.firstElementChild && layOutGroup(element, place === 'single')
+    const update = () => element.firstElementChild && layOutGroup(element, place === 'single', height === null)
     const observer = new ResizeObserver(update)
     observer.observe(element)
     void tick().then(update)

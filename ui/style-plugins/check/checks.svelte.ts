@@ -7,6 +7,8 @@ import type { ChannelView } from '../../state/view.ts'
 import type { FaderStyleProps, Option, OptionValue, Place, ReadyStyle } from '../api.ts'
 import type { Scene } from './page.ts'
 
+/** 和 Stage.svelte 的 --title-column 相同。 */
+const TITLE_WIDTH = 70
 const USUAL_DB = -20
 const OVERLOAD_DB = 3
 const FRAME_MS = 33
@@ -133,7 +135,7 @@ export class StyleChecks {
       // 折疊的群組只剩總輸出
       const isMaster = place === 'folded' || place === 'line'
       const channel = { ...CHANNEL, isMaster, ...change, id: key, style, styleOptions: options }
-      const [width, height] = style.size(shapeOf(channel, { horizontal, place, fixed: null }))[size]
+      const [width, height] = style.size(shapeOf(channel, { horizontal, place, fixed: null, titleWidth: horizontal ? TITLE_WIDTH : 0, soloSpace: true }))[size]
       return { width, height, ...rest, name: key, channel, horizontal, place }
     })
     this.#levels = Object.fromEntries(wanted.map(({ name }) => [`${this.#round} ${name}`, levels[name] ?? USUAL_DB]))
@@ -265,7 +267,7 @@ export class StyleChecks {
     await this.#show(style, [{ name: '換方向', change: { isMaster: true } }])
     const [scene] = this.scenes
     for (const horizontal of [true, false]) {
-      const [width, height] = style.size(shapeOf(scene.channel, { horizontal, place: 'group', fixed: null })).natural
+      const [width, height] = style.size(shapeOf(scene.channel, { horizontal, place: 'group', fixed: null, titleWidth: horizontal ? TITLE_WIDTH : 0, soloSpace: true })).natural
       this.scenes = [{ ...scene, horizontal, width, height }]
       flushSync()
       this.move(0)

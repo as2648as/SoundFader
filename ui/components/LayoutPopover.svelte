@@ -1,4 +1,4 @@
-<!-- 狀態列打開的面板：選排法、釘選、改選項與執行動作，以及選推桿樣式 -->
+<!-- 狀態列打開的面板：選排法、改選項與執行動作，以及選推桿樣式 -->
 <script lang="ts">
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
@@ -17,13 +17,11 @@
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
     say: (say: Say) => string
-    pinned: readonly string[]
     /** 提供目前的排法的插件。 */
     source: string | null
     /** 量出畫面上推桿的高度。 */
     measure: () => number
     onlayout: (id: string) => void
-    onpin: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
     /** 執行排法的動作。 */
     onaction: (action: Action) => void
@@ -43,11 +41,9 @@
     layout,
     options,
     say,
-    pinned,
     source,
     measure,
     onlayout,
-    onpin,
     onoption,
     onaction,
     editing,
@@ -72,13 +68,12 @@
 <div class="popup scroll" data-popup role="group" aria-label={t('layoutsAndStyles')}>
   <div class="header">
     <span>{t('ability.layouts')}</span>
-    {#if layouts.length > 0}<small>{t('pinHint')}</small>{/if}
   </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
     <div class="options"><SettingFields fields={layout.options} values={options} {say} live {faderHeight} onchange={onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {options} {say} {pinned} {faderHeight} {onlayout} {onpin} {onoption} />
+    <LayoutChoices {layouts} {layout} {options} {say} {faderHeight} {onlayout} {onoption} />
   {/if}
   {#if actions.length > 0}
     <div class="actions">

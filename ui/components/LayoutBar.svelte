@@ -12,8 +12,8 @@
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
     say: (say: Say) => string
-    /** 一按就切換的排法。 */
-    pinned: readonly Layout[]
+    /** 可以選的排法，一按就切換。 */
+    layouts: readonly Layout[]
     editing: boolean
     /** 排法面板開著。 */
     open: boolean
@@ -23,7 +23,7 @@
     onopen: () => void
   }
 
-  let { layout, options, say, pinned, editing, open, onoption, onlayout, onaction, onopen }: Props = $props()
+  let { layout, options, say, layouts, editing, open, onoption, onlayout, onaction, onopen }: Props = $props()
 
   const shown = $derived(shownOptions(layout.options, options))
   const usual = $derived(shown.filter(({ bar }) => bar === true))
@@ -74,8 +74,8 @@
       <button type="button" class="text" title={say(label)} onclick={() => onaction({ kind: 'action', key })}>{say(label)}</button>
     </span>
   {/each}
-  <div class="pins" data-tour="view" role="group" aria-label={t('switchLayout')}>
-    {#each pinned as { id, name, icon } (id)}
+  <div class="layouts" data-tour="view" role="group" aria-label={t('switchLayout')}>
+    {#each layouts as { id, name, icon } (id)}
       <button
         type="button"
         aria-pressed={id === layout.id}
@@ -106,7 +106,7 @@
 
 <style>
   .bar,
-  .pins {
+  .layouts {
     display: flex;
     align-items: center;
   }
@@ -129,14 +129,14 @@
     background: var(--line);
   }
 
-  .pins,
+  .layouts,
   .option :global(.segmented) {
     gap: 1px;
     border: 0;
     overflow: visible;
   }
 
-  .pins button,
+  .layouts button,
   .option :global(.segmented button) {
     display: grid;
     place-items: center;
@@ -154,7 +154,7 @@
     }
   }
 
-  .pins svg {
+  .layouts svg {
     fill: currentColor;
     stroke: none;
   }

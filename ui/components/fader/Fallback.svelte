@@ -62,11 +62,11 @@
   }
 
   .well {
-    flex: var(--fader-flex, 1 1 100px);
+    flex: var(--fader-flex, 1 1 110px);
     width: 100%;
     max-width: 44px;
     height: var(--fader-height, auto);
-    min-height: var(--fader-min, 100px);
+    min-height: var(--fader-min, 110px);
     padding: 12px 0;
     border: 1px solid var(--line);
     border-radius: 6px;

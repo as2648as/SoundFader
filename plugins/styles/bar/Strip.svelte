@@ -79,10 +79,10 @@
   }
 
   .fader {
-    flex: var(--fader-flex, 1 1 100px);
+    flex: var(--fader-flex, 1 1 110px);
     width: 100%;
     height: var(--fader-height, auto);
-    min-height: var(--fader-min, 100px);
+    min-height: var(--fader-min, 110px);
   }
 
   @container content (max-width: 500px) {

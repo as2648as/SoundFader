@@ -118,6 +118,8 @@ export class Panel {
   picked = $state.raw<Picked>({})
   /** 由主畫面執行排法的動作；排法不處理時回傳 false。沒有顯示主畫面時是 null。 */
   actOnLayout: ((action: Action) => boolean) | null = null
+  /** 自己畫的排法宣告的動作現在有沒有作用；沒有顯示這種排法時是 null。 */
+  canActOnLayout: ((key: string, id: string) => boolean) | null = null
   /** 請自己畫的排法讓這支推桿出現在畫面上；做不到時回傳 false。沒有顯示這種排法時是 null。 */
   revealOnLayout: ((id: string) => boolean) | null = null
   /** 選的排法出錯，或顯示不了要跳到的推桿，先用備用的代替；再選一次排法時重試。 */
@@ -317,12 +319,6 @@ export class Panel {
     const replaced = this.#chosen && fallbackOptions(runLook(this.#chosen, optionsOf(this.#chosen, saved[this.#chosen.id])).look)
     return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
   })
-
-  /** 工具列上一按就切換的排法：釘選的、目前的，以及使用者選的；暫時改用別種時才換得回來。 */
-  get pinnedLayouts(): Layout[] {
-    const { pinnedLayouts: pinned, layout: chosen } = this.settings
-    return this.layouts.filter((layout) => layout === this.layout || layout.id === chosen || pinned.includes(layout.id))
-  }
 
   /** 提供目前的排法的插件名稱；備用的排法沒有。 */
   get layoutSource(): string | null {
@@ -785,13 +781,6 @@ export class Panel {
     return true
   }
 
-  /** 釘選到工具列，或取消。 */
-  togglePinned = (layout: string) => {
-    const { pinnedLayouts } = this.settings
-    const others = pinnedLayouts.filter((id) => id !== layout)
-    this.updateSettings({ pinnedLayouts: others.length < pinnedLayouts.length ? others : [...pinnedLayouts, layout] })
-  }
-
   /** 改目前這種排法的選項，每種排法各記一份；沒有宣告或值不對時不改。 */
   setLayoutOption = (key: string, value: OptionValue) => this.#setOption('layoutOptions', this.layout, key, value)
 
@@ -1046,7 +1035,7 @@ export class Panel {
       if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup) {
-      const actions = group.hidden ? [] : shownActions(this.layout, 'group', this.editor.active)
+      const actions = group.hidden ? [] : shownActions(this.layout, 'group', this.editor.active).filter(({ key }) => this.canActOnLayout?.(key, group.id) ?? true)
       if (actions.length > 0) {
         const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
         sections.push({ heading: null, items: own })

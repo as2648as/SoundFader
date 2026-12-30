@@ -69,5 +69,5 @@ export function isSameChannel(a: Channel, b: Channel): boolean {
 
 export const shapeOf = (
   { isMaster, titleStyle }: Pick<ChannelView, 'isMaster' | 'titleStyle'>,
-  situation: Pick<Shape, 'horizontal' | 'place' | 'fixed'>,
+  situation: Omit<Shape, 'master' | 'iconOnly'>,
 ): Shape => ({ ...situation, master: isMaster, iconOnly: titleStyle === 'icon' })
