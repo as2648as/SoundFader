@@ -490,10 +490,19 @@ pub fn software_name(value: &str) -> Option<String> {
 
 /// 電平查詢從 x.0.2.7 開始提供；第一碼是產品，不代表新舊。
 pub fn supports_levels(version: &str) -> bool {
+    is_since(version, [0, 2, 7])
+}
+
+/// 一次查一條對角線從 x.0.1.2 開始提供；沒有它就不能找出接通的路由。
+pub fn supports_ranges(version: &str) -> bool {
+    is_since(version, [0, 1, 2])
+}
+
+fn is_since(version: &str, first: [u32; 3]) -> bool {
     let parts: Vec<u32> = version
         .split('.')
         .skip(1)
         .map_while(|part| part.parse().ok())
         .collect();
-    parts.as_slice() >= [0, 2, 7].as_slice()
+    parts.as_slice() >= first.as_slice()
 }

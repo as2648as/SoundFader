@@ -5,6 +5,8 @@
   "notice.limited.body": "“Limit Remote Gain to 0dBfs” is on in Matrix, so faders cannot go above 0 dB. Turn it off in the Matrix menu, then check again.",
   "notice.oldVersion.title": "Level meters need a newer Matrix",
   "notice.oldVersion.body": "Matrix {version} cannot report levels. Update to version 1.0.2.7 or 2.0.2.7 to see the meters. Faders and mutes work as usual.",
+  "notice.tooOld.title": "Matrix needs an update",
+  "notice.tooOld.body": "Matrix {version} cannot report its routes, so SoundFader cannot show the faders. Update to version 1.0.1.2 or 2.0.1.2 or later.",
   "notice.notRecovered.title": "“{device}” is still not running after the restart",
   "notice.notRecovered.body": "SoundFader restarted the Matrix audio engine once after the device returned, but the device is still unavailable, so it will not try again. Check the device in Matrix, or restart the audio engine.",
   "offline.notRunning": "VB-Audio Matrix is not open. Start it and SoundFader reconnects by itself.",

@@ -1214,6 +1214,49 @@ fn 沒有電平查詢的舊版本_停用音量表並說明原因() {
     assert_eq!(fader.meters, Vec::<String>::new());
 }
 
+#[test]
+fn 不能查出路由的舊版本_提示更新且不說成未接通() {
+    let mut world = World::new(Matrix {
+        version: [1, 0, 1, 1],
+        ..Matrix::default()
+    });
+    world.run(3000);
+    let notices = world.notifications("notice");
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0]["title"]["key"], "notice.tooOld.title");
+    assert_eq!(notices[0]["body"]["args"]["version"], "1.0.1.1");
+    let catalog = world.list_known(&[("VAIO3.IN", "WIN1.OUT")]);
+    assert!(!catalog.searching);
+    assert_eq!(
+        faders(&catalog),
+        [("VAIO3.IN>WIN1.OUT", Availability::Absent, 2)]
+    );
+
+    // 更新後重新連線
+    world.matrix.offline = true;
+    world.run(2000);
+    world.matrix.offline = false;
+    world.matrix.version = [1, 0, 1, 2];
+    world.run(3000);
+    assert_eq!(world.notifications("withdraw"), [json!({"id":"tooOld"})]);
+    assert_eq!(world.list().faders.len(), 2);
+}
+
+#[test]
+fn 改連到另一個Matrix_不留下原本的路由() {
+    let mut world = World::connected(Matrix::default());
+    world.run(3000);
+    world.connect("VAIO1.IN", "ASIO32.OUT", "1>1 2>2", f64::NEG_INFINITY);
+    world.engine.reconnect(world.now);
+    world.run(100);
+    let catalog = world.list();
+    assert!(
+        !faders(&catalog)
+            .iter()
+            .any(|(id, ..)| id.starts_with("VAIO1"))
+    );
+}
+
 // ---- 電平 ----
 
 #[test]

@@ -5,6 +5,8 @@
   "notice.limited.body": "Matrix の「Limit Remote Gain to 0dBfs」が有効なため、0 dB を超えられません。Matrix のメニューでオフにしてから再確認してください。",
   "notice.oldVersion.title": "レベルメーターには新しい Matrix が必要です",
   "notice.oldVersion.body": "Matrix {version} はレベルを取得できません。1.0.2.7 または 2.0.2.7 以降に更新するとメーターが表示されます。フェーダーとミュートは通常どおり使えます。",
+  "notice.tooOld.title": "Matrix の更新が必要です",
+  "notice.tooOld.body": "Matrix {version} はルートを取得できないため、SoundFader はフェーダーを表示できません。1.0.1.2 または 2.0.1.2 以降に更新してください。",
   "notice.notRecovered.title": "再起動後も「{device}」が動作していません",
   "notice.notRecovered.body": "デバイスの復帰後に Matrix のオーディオを 1 回自動で再起動しましたが、このデバイスはまだ使用できないため、再試行しません。Matrix でデバイスを確認するか、オーディオエンジンを再起動してください。",
   "offline.notRunning": "VB-Audio Matrix が起動していません。起動すると自動で接続します。",

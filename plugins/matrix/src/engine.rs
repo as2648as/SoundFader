@@ -44,7 +44,10 @@ const RESTART_MAX: Duration = Duration::from_secs(10);
 const SCAN_ATTEMPTS: u32 = 3;
 
 const LIMITED: &str = "limited";
+/// 沒有電平
 const OLD_VERSION: &str = "oldVersion";
+/// 不能找出接通的路由
+const TOO_OLD: &str = "tooOld";
 
 type Reply<T> = Box<dyn FnOnce(T) + Send>;
 
@@ -82,7 +85,9 @@ pub struct Engine<S> {
     name_cursor: usize,
     devices: Devices,
     features: Features,
-    old_version: bool,
+    supports_ranges: bool,
+    /// 目前顯示的版本提醒
+    version_notice: Option<&'static str>,
 
     points: BTreeMap<Point, PointState>,
     /// `watch` 指定的項目
@@ -321,7 +326,8 @@ impl<S: System> Engine<S> {
                 meters: true,
                 limited: false,
             },
-            old_version: false,
+            supports_ranges: true,
+            version_notice: None,
             points: BTreeMap::new(),
             watched: BTreeSet::new(),
             meters: Vec::new(),
@@ -367,7 +373,7 @@ impl<S: System> Engine<S> {
             let mut catalog = self
                 .devices
                 .catalog(&sounds, &list.known, is_read, self.features);
-            catalog.searching = self.finder.is_searching();
+            catalog.searching = self.supports_ranges && self.finder.is_searching();
             (list.reply)(catalog);
         }
     }
@@ -657,7 +663,10 @@ impl<S: System> Engine<S> {
 
     /// 引擎停止時，路由讀起來都像沒有接通。
     fn can_find(&self) -> bool {
-        self.link == Link::Up && self.engine.running && self.restart.is_none()
+        self.supports_ranges
+            && self.link == Link::Up
+            && self.engine.running
+            && self.restart.is_none()
     }
 
     /// 尋找新的路由；其他查詢有要送的時候，只有太久沒輪到才會送。
@@ -909,31 +918,36 @@ impl<S: System> Engine<S> {
         // 看不懂版本時當成新版本；真的不支援時電平會是空的
         self.features.meters = version.is_none_or(vban::supports_levels);
         self.set_limited(false);
-        match (self.features.meters, self.old_version) {
-            (false, _) => {
-                self.old_version = true;
-                self.notifier.send(&Notice {
-                    id: OLD_VERSION.into(),
-                    level: Level::Info,
-                    title: Text::new("notice.oldVersion.title"),
-                    body: Some(
-                        Text::new("notice.oldVersion.body")
-                            .arg("version", version.unwrap_or_default()),
-                    ),
-                    ..Notice::default()
-                });
-            }
-            (true, true) => {
-                self.old_version = false;
-                self.notifier.send(&Withdraw {
-                    id: OLD_VERSION.into(),
-                });
-            }
-            (true, false) => {}
-        }
+        self.supports_ranges = version.is_none_or(vban::supports_ranges);
+        self.report_version(version);
         self.scan.clear();
         self.scanned = Scanned::default();
         self.start_scan(now);
+    }
+
+    fn report_version(&mut self, version: Option<&str>) {
+        let notice = if !self.supports_ranges {
+            Some((TOO_OLD, Level::Warning))
+        } else if !self.features.meters {
+            Some((OLD_VERSION, Level::Info))
+        } else {
+            None
+        };
+        let id = notice.map(|(id, _)| id);
+        if let Some(shown) = self.version_notice.filter(|shown| Some(*shown) != id) {
+            self.notifier.send(&Withdraw { id: shown.into() });
+        }
+        self.version_notice = id;
+        if let Some((id, level)) = notice {
+            let text = |part| Text::new(format!("notice.{id}.{part}"));
+            self.notifier.send(&Notice {
+                id: id.into(),
+                level,
+                title: text("title"),
+                body: Some(text("body").arg("version", version.unwrap_or_default())),
+                ..Notice::default()
+            });
+        }
     }
 
     /// 改連到另一個連接埠：先當成離線，再馬上重新連線。
@@ -942,6 +956,8 @@ impl<S: System> Engine<S> {
         self.misses = 0;
         self.restart = None;
         self.go_down(now);
+        // 可能是另一個 Matrix，原本找到的路由不能留著
+        self.finder = Finder::default();
         self.next_probe = now;
     }
 

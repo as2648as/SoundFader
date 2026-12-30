@@ -5,6 +5,8 @@
   "notice.limited.body": "Matrix 开启了「Limit Remote Gain to 0dBfs」，所以推子无法超过 0 dB。请到 Matrix 的菜单关闭，再重新检查。",
   "notice.oldVersion.title": "音量表需要较新的 Matrix",
   "notice.oldVersion.body": "Matrix {version} 无法提供电平，更新到 1.0.2.7 或 2.0.2.7 以上才会显示音量表。推子与静音可照常使用。",
+  "notice.tooOld.title": "需要更新 Matrix",
+  "notice.tooOld.body": "Matrix {version} 无法提供路由，所以 SoundFader 无法显示推子。请更新到 1.0.1.2 或 2.0.1.2 以上。",
   "notice.notRecovered.title": "重启后「{device}」仍未运行",
   "notice.notRecovered.body": "设备恢复后，SoundFader 已自动重启 Matrix 音频一次，但这个设备仍无法使用，因此不再重试。请在 Matrix 检查这个设备，或重新启动音频引擎。",
   "offline.notRunning": "没有打开 VB-Audio Matrix。打开后会自动连接。",
