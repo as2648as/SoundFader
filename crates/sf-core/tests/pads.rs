@@ -7,7 +7,9 @@ use sf_core::{
     Action, Error, Event, Failed, Key, Lamp, Layout, Mode, Pad, PadChoice, Pick, PluginEvent,
     Pressed, Switching, Target,
 };
-use sf_protocol::{Choice, Connection, State, StateItem, Text, UnusableItem, Value};
+use sf_protocol::{
+    Choice, ChoiceItem, Connection, Scope, State, StateItem, Text, UnusableItem, Value,
+};
 use support::*;
 
 fn lamp(desk: &Desk, pad: &str) -> Lamp {
@@ -755,25 +757,90 @@ fn 套用場景_選項回到存檔時的項目() {
     assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
 }
 
-#[test]
-fn 套用場景後程式換到別的裝置_音量仍和存檔時一致() {
+/// 瀏覽器可以移到耳機的軟體，以及「在耳機、-3 dB」的場景；目前在喇叭。
+fn movable_browser() -> (Desk, String) {
     let mut desk = Desk::new();
+    let software = desk.software.get_mut(APPS).unwrap();
+    software.catalog.options.push(Choice {
+        id: "browser.output".to_owned(),
+        scope: Scope::Fader {
+            id: "browser".to_owned(),
+        },
+        items: ["speakers", "headset"]
+            .map(|id| ChoiceItem {
+                id: id.to_owned(),
+                ..ChoiceItem::default()
+            })
+            .to_vec(),
+        moves: true,
+        ..Choice::default()
+    });
+    software
+        .values
+        .insert("browser.output".to_owned(), choice("headset"));
     desk.connect(APPS);
-    let browser = desk.listed("browser");
-    desk.option("effect", "hall");
     let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
-    desk.option("effect", "off");
-    desk.apply_scene(&scene);
+    desk.option("browser.output", "speakers");
+    (desk, scene)
+}
 
-    // 換裝置後，插件回報它在新裝置上的音量
-    desk.change(APPS, "browser.volume", db(-20.0));
+const ON_HEADSET: &str = "browser@headset.volume";
 
-    assert_eq!(*desk.value(APPS, "browser.volume"), db(-3.0));
-    assert_eq!(desk.shown(&browser), Some(-3.0));
+/// 程式真的換到耳機了；音量是它在耳機上的值。
+fn arrive_at_headset(desk: &mut Desk, volume: f64) {
+    let software = desk.software.get_mut(APPS).unwrap();
+    let mut faders = software.catalog.faders.iter_mut();
+    let browser = faders.find(|fader| fader.id == "browser").unwrap();
+    browser.group = "headset".to_owned();
+    browser.volumes = vec![ON_HEADSET.to_owned()];
+    software.values.insert(ON_HEADSET.to_owned(), db(volume));
+    desk.relist(APPS);
 }
 
 #[test]
-fn 套用場景一段時間後在軟體裡改音量_採用新的音量() {
+fn 場景把程式移到別的裝置_很久才移動完成也補上場景的音量一次() {
+    let (mut desk, scene) = movable_browser();
+    let browser = desk.listed("browser");
+    desk.volume(&browser, -12.0);
+    desk.apply_scene(&scene);
+    desk.wait(60_000);
+
+    arrive_at_headset(&mut desk, -20.0);
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-3.0));
+    assert_eq!(desk.shown(&browser), Some(-3.0));
+
+    desk.change(APPS, ON_HEADSET, db(-30.0));
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-30.0));
+    assert_eq!(desk.shown(&browser), Some(-30.0));
+}
+
+#[test]
+fn 套用場景後在軟體裡改音量_還沒移動也不改回場景的音量() {
+    let (mut desk, scene) = movable_browser();
+    let browser = desk.listed("browser");
+    desk.apply_scene(&scene);
+
+    desk.change(APPS, "browser.volume", db(-20.0));
+    assert_eq!(*desk.value(APPS, "browser.volume"), db(-20.0));
+    assert_eq!(desk.shown(&browser), Some(-20.0));
+
+    arrive_at_headset(&mut desk, -25.0);
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-25.0));
+}
+
+#[test]
+fn 套用場景後自己又換過輸出_之後移動時採用那個裝置的音量() {
+    let (mut desk, scene) = movable_browser();
+    desk.apply_scene(&scene);
+    desk.option("browser.output", "speakers");
+
+    desk.option("browser.output", "headset");
+    arrive_at_headset(&mut desk, -20.0);
+    assert_eq!(*desk.value(APPS, ON_HEADSET), db(-20.0));
+}
+
+#[test]
+fn 場景改了不會移動推桿的選項_馬上在軟體裡改音量_採用新的音量() {
     let mut desk = Desk::new();
     desk.connect(APPS);
     let browser = desk.listed("browser");
@@ -781,7 +848,6 @@ fn 套用場景一段時間後在軟體裡改音量_採用新的音量() {
     let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
     desk.option("effect", "off");
     desk.apply_scene(&scene);
-    desk.wait(3_000);
 
     desk.change(APPS, "browser.volume", db(-20.0));
 

@@ -353,7 +353,7 @@ impl Desk {
     }
 
     pub fn apply_scene(&mut self, id: &str) {
-        self.core.apply_scene(ME, id, self.now).unwrap();
+        self.core.apply_scene(ME, id).unwrap();
         self.run();
     }
 

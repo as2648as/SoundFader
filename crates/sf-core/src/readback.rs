@@ -7,7 +7,7 @@ use sf_protocol::{
 };
 
 use crate::Key;
-use crate::core::{Core, Effect, Event, Failed, Failure};
+use crate::core::{Core, Effect, Event, Failed, Failure, Kept};
 use crate::items::is_shared;
 use crate::layout::Id;
 use crate::level::{add, same, same_value, subtract};
@@ -77,7 +77,6 @@ impl Core {
     }
 
     pub fn plugin_event(&mut self, name: &str, event: PluginEvent, now: u64) {
-        self.kept.retain(|kept| kept.until > now);
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
@@ -336,6 +335,7 @@ impl Core {
         let mut changed: Vec<Prop> = Vec::new();
         let mut missed = Vec::new();
         let mut undone: Vec<(Option<Id>, Prop)> = Vec::new();
+        let mut seen: Vec<Prop> = Vec::new();
         for reading in readings {
             let Some(item) = plugin.items.get_mut(&reading.id) else {
                 continue;
@@ -350,6 +350,9 @@ impl Core {
             }
             if reading.value.is_some() {
                 item.display = reading.display;
+                if !self.kept.is_empty() {
+                    seen.extend(item.prop(name, &id));
+                }
             }
             if let Some(Value::Choice(choice)) = &reading.value {
                 self.show_item(&Key::new(name, &id), choice);
@@ -548,15 +551,29 @@ impl Core {
         }
         for prop in changed {
             self.adopt(name, &prop);
-            // 套用時會移除這筆紀錄，所以只改回一次，不會和軟體互相覆蓋
-            let kept = self.kept.iter().find(|kept| kept.prop == prop);
-            if let Some(shift) = kept.map(|kept| kept.shift.clone())
-                && self.ready_prop(&prop)
-            {
+            // 還沒換到另一組就在別處改過時，以改過的為準
+            let is_moved = self.kept.iter().any(|kept| kept.moved && kept.prop == prop);
+            if !is_moved {
+                self.forget_kept(&prop);
+            }
+        }
+        self.restore_moved(&seen);
+        self.report(name, missed);
+    }
+
+    /// 推桿換到另一組，而且讀到那裡的值了：補上一起指定的音量與靜音。只補一次，之後以軟體的值為準。
+    fn restore_moved(&mut self, seen: &[Prop]) {
+        let mut kept = std::mem::take(&mut self.kept);
+        let is_there = |kept: &mut Kept| {
+            kept.moved && seen.contains(&kept.prop) && self.ready_prop(&kept.prop)
+        };
+        let arrived: Vec<Kept> = kept.extract_if(.., is_there).collect();
+        self.kept = kept;
+        for Kept { prop, shift, .. } in arrived {
+            if !self.matches(&prop, &shift) {
                 self.apply(&prop, &shift);
             }
         }
-        self.report(name, missed);
     }
 
     /// 把和預期不同的值算到推桿上，總推桿不動。

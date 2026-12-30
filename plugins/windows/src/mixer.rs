@@ -1397,6 +1397,8 @@ impl<A: Audio> Mixer<A> {
                     id: DEFAULT_DEVICE.into(),
                     name: Text::new("option.default").into(),
                     short_name: Some(Text::new("option.default.short").into()),
+                    // 沒有另外指定輸出的程式跟著換過去
+                    moves: true,
                     symbol: Some("check".to_owned()),
                     items: self.default_items(),
                     ..Choice::default()

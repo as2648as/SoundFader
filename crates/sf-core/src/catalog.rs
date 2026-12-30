@@ -181,6 +181,9 @@ impl Core {
                 {
                     // 換到別的群組時，獨奏不能帶過去，否則那一組會突然沒有聲音
                     self.release_strip(&id);
+                    for kept in self.kept.iter_mut().filter(|kept| kept.prop.id == id) {
+                        kept.moved = true;
+                    }
                 }
                 self.missing.remove(&id);
                 if let Some(layout) = self.layout.faders.get_mut(&id) {
@@ -217,6 +220,7 @@ impl Core {
             .collect();
         for id in gone {
             self.release_strip(&id);
+            self.kept.retain(|kept| kept.prop.id != id);
             self.missing.insert(id);
         }
     }

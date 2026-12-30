@@ -1,8 +1,8 @@
 //! 控制操作：推桿、靜音、獨奏、按鈕、場景、選項與指令。
 
-use sf_protocol::{Availability, Db, Value};
+use sf_protocol::{Availability, Choice, Db, Scope, Value};
 
-use crate::core::{Arm, Core, Engaged, Kept, SETTLE_OPTION_MS};
+use crate::core::{Arm, Core, Engaged, Kept};
 use crate::level::{add, from_user};
 use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, check_step};
 use crate::plugin::Cause;
@@ -147,7 +147,7 @@ impl Core {
                     self.engage(by, id, &pad, true)?;
                 }
             }
-            Mode::Tap | Mode::Multi => self.run_actions(by, id, &pad.actions, now)?,
+            Mode::Tap | Mode::Multi => self.run_actions(by, id, &pad.actions)?,
         }
         Ok(Pressed::Done)
     }
@@ -177,12 +177,12 @@ impl Core {
         if risky && !self.confirm(by, &format!("{id}#{index}"), now) {
             return Ok(Pressed::Confirm);
         }
-        self.run_actions(by, id, &option.actions, now)?;
+        self.run_actions(by, id, &option.actions)?;
         self.chosen.insert(id.to_owned(), index);
         Ok(Pressed::Done)
     }
 
-    pub fn apply_scene(&mut self, by: By, id: &str, now: u64) -> Result<(), Error> {
+    pub fn apply_scene(&mut self, by: By, id: &str) -> Result<(), Error> {
         if !self.layout.scenes.contains_key(id) {
             return Err(Error::NotFound(id.to_owned()));
         }
@@ -190,7 +190,7 @@ impl Core {
             scene: id.to_owned(),
         }]);
         self.guard(by, &hits)?;
-        self.apply_all(by, hits, now);
+        self.apply_all(by, hits);
         Ok(())
     }
 
@@ -258,7 +258,7 @@ impl Core {
     /// 選項、開關、指令與場景走各自的操作，權限與再按一次確認才會相同。
     pub fn run_action(&mut self, by: By, action: &Action, now: u64) -> Result<Pressed, Error> {
         match action {
-            Action::Scene { scene } => self.apply_scene(by, scene, now)?,
+            Action::Scene { scene } => self.apply_scene(by, scene)?,
             Action::Option { option, item } => return self.set_option(by, option, item, now),
             Action::Switch { switch, value } => {
                 let is_on = self.tuning(switch).value == Some(Value::Switch(true));
@@ -511,7 +511,7 @@ impl Core {
     }
 
     /// 套用所有能操作的項目，其他人正在拖曳的除外。
-    fn apply_all(&mut self, by: By, mut hits: Vec<Hit>, now: u64) {
+    fn apply_all(&mut self, by: By, mut hits: Vec<Hit>) {
         hits.retain(|hit| {
             let is_free = !self.held_by_other(&hit.prop, by);
             if !is_free {
@@ -519,7 +519,7 @@ impl Core {
             }
             is_free
         });
-        let kept = self.levels_to_keep(&hits, now);
+        let kept = self.levels_to_keep(&hits);
         for hit in hits {
             if self.ready_prop(&hit.prop) {
                 self.apply(&hit.prop, &hit.shift);
@@ -537,31 +537,71 @@ impl Core {
             && self.availability(&prop.id) == Availability::Absent
     }
 
-    /// 選項會改變時，同一個插件的推桿可能換到別的裝置，要記住一起指定的音量與靜音。
-    fn levels_to_keep(&self, hits: &[Hit], now: u64) -> Vec<Kept> {
-        let plugins: Vec<String> = hits
+    /// 選項會移動推桿時，記住一起指定的音量與靜音。
+    fn levels_to_keep(&self, hits: &[Hit]) -> Vec<Kept> {
+        let changing: Vec<(Key, &Choice)> = hits
             .iter()
-            .filter(|hit| hit.prop.kind == PropKind::Value)
             .filter(|hit| !self.matches(&hit.prop, &hit.shift))
-            .filter_map(|hit| Some(Key::parse(&hit.prop.id)?.plugin))
+            .filter_map(|hit| self.moving_option(&hit.prop))
             .collect();
         hits.iter()
             .filter(|hit| matches!(hit.shift, Shift::Level(_) | Shift::Mute(_)))
-            .filter(|hit| {
-                self.plugin_of(&hit.prop.id)
-                    .is_some_and(|owner| plugins.iter().any(|plugin| plugin == owner))
-            })
-            .map(|hit| Kept {
-                prop: hit.prop.clone(),
-                shift: hit.shift.clone(),
-                until: now + SETTLE_OPTION_MS,
+            .filter(|hit| self.ready_prop(&hit.prop))
+            .filter_map(|hit| {
+                let fader = self.layout.faders.get(&hit.prop.id)?;
+                let reaches = |(key, option): &&(Key, &Choice)| {
+                    key.plugin == fader.plugin
+                        && match &option.scope {
+                            Scope::Plugin => true,
+                            Scope::Group { id } => {
+                                self.group_id(&key.plugin, id).as_ref() == Some(&fader.group)
+                            }
+                            Scope::Fader { .. } => self
+                                .scope_strips(&key.plugin, &option.scope)
+                                .contains(&hit.prop.id),
+                        }
+                };
+                // 推桿自己的選項優先，例如指定了輸出裝置的程式不跟著預設裝置移動
+                let is_own =
+                    |(_, option): &&(Key, &Choice)| matches!(option.scope, Scope::Fader { .. });
+                let (option, _) = changing.iter().filter(reaches).max_by_key(is_own)?;
+                Some(Kept {
+                    prop: hit.prop.clone(),
+                    shift: hit.shift.clone(),
+                    option: option.clone(),
+                    moved: false,
+                })
             })
             .collect()
     }
 
+    /// 改變後推桿會換到另一組的選項。
+    fn moving_option(&self, prop: &Prop) -> Option<(Key, &Choice)> {
+        let key = Key::parse(&prop.id).filter(|_| prop.kind == PropKind::Value)?;
+        let mut options = self.catalog(&key.plugin)?.options.iter();
+        let option = options.find(|option| option.id == key.id && option.moves)?;
+        Some((key, option))
+    }
+
+    /// 又指定過同一個音量，或又改了會移動它的選項，先前記住的就不算。
+    pub(crate) fn forget_kept(&mut self, prop: &Prop) {
+        if self.kept.is_empty() {
+            return;
+        }
+        let moving = self.moving_option(prop);
+        let moving =
+            moving.map(|(key, option)| (self.scope_strips(&key.plugin, &option.scope), key));
+        self.kept.retain(|kept| {
+            kept.prop != *prop
+                && moving.as_ref().is_none_or(|(strips, key)| {
+                    kept.option != *key && !strips.contains(&kept.prop.id)
+                })
+        });
+    }
+
     /// 使用者直接設定的值：成為新的基本值，並脫離所有按鈕。
     pub(crate) fn apply(&mut self, prop: &Prop, shift: &Shift) {
-        self.kept.retain(|kept| kept.prop != *prop);
+        self.forget_kept(prop);
         self.note_change(prop);
         match shift {
             Shift::Level(_) | Shift::Adjust(_) => {
@@ -611,12 +651,12 @@ impl Core {
     }
 
     /// 由上到下執行；指令前的設定先排入，順序才不會顛倒。
-    fn run_actions(&mut self, by: By, id: &str, actions: &[Action], now: u64) -> Result<(), Error> {
+    fn run_actions(&mut self, by: By, id: &str, actions: &[Action]) -> Result<(), Error> {
         self.guard(by, &self.hits(actions))?;
         self.cause = Some(Cause::Pad(id.to_owned()));
         let is_command = |action: &Action| matches!(action, Action::Command { .. });
         for part in actions.split_inclusive(is_command) {
-            self.apply_all(by, self.hits(part), now);
+            self.apply_all(by, self.hits(part));
             match part.last() {
                 Some(Action::Command { command }) => self.push_command(command, Some(id)),
                 _ => self.refresh(),
@@ -689,6 +729,7 @@ impl Core {
         self.touched.extend(hits.iter().map(|hit| hit.prop.clone()));
         for hit in &hits {
             self.note_stacked(&hit.prop, id);
+            self.forget_kept(&hit.prop);
         }
         self.engaged.push(Engaged {
             pad: id.to_owned(),
@@ -757,8 +798,11 @@ impl Core {
         let mut engaged = self.engaged.remove(at);
         let restored = engaged.changes.iter().filter(|change| !change.detached);
         let restored = restored.filter(|change| change.prop.kind == PropKind::Value);
-        self.touched
-            .extend(restored.map(|change| change.prop.clone()));
+        let restored: Vec<Prop> = restored.map(|change| change.prop.clone()).collect();
+        for prop in &restored {
+            self.forget_kept(prop);
+        }
+        self.touched.extend(restored);
         engaged.changes.retain(|change| {
             !change.detached && !engaged.temporary && !self.ready_prop(&change.prop)
         });

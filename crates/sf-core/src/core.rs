@@ -18,7 +18,7 @@ use crate::revert::Unproven;
 /// 音量與靜音送出後，等這麼久仍不相符就以實際狀態為準。
 const SETTLE_MS: u64 = 500;
 /// 選項可能要切換裝置，需要比較久。
-pub(crate) const SETTLE_OPTION_MS: u64 = 3_000;
+const SETTLE_OPTION_MS: u64 = 3_000;
 
 /// 要做的事，必須依序執行。
 #[derive(Clone, Debug, PartialEq)]
@@ -188,12 +188,17 @@ impl Engaged {
     }
 }
 
-/// 切換選項後，這段時間內仍要維持的音量或靜音。
+/// 和會移動推桿的選項一起指定的音量或靜音。
+///
+/// 推桿換到另一組後，音量是它在那裡的值，所以換過去時補一次；沒有換過去就不動。
 #[derive(Clone, Debug)]
 pub(crate) struct Kept {
     pub prop: Prop,
     pub shift: Shift,
-    pub until: u64,
+    /// 哪個選項會移動它
+    pub option: Key,
+    /// 已經換到另一組，等讀到那裡的值
+    pub moved: bool,
 }
 
 /// 等待再按一次確認。
@@ -218,7 +223,7 @@ pub struct Core {
     pub(crate) engaged: Vec<Engaged>,
     pub(crate) held: BTreeMap<Id, u64>,
     pub(crate) arms: Vec<Arm>,
-    /// 程式換到別的裝置時，音量會變成它在那個裝置上的值，要改回一起指定的值
+    /// 等推桿換到另一組後要補上的音量與靜音
     pub(crate) kept: Vec<Kept>,
     /// 多選項按鈕剛選的項目
     pub(crate) chosen: BTreeMap<Id, usize>,
