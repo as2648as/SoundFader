@@ -45,7 +45,7 @@
     ],
     "widgets": {
       "com.example.studio/summary": false,
-      "soundfader.matrix/summary": true
+      "soundfader.mixer/summary": true
     },
     "widgetOptions": {},
     "background": {
@@ -100,15 +100,15 @@
     "fineStep": 0.2
   },
   "plugins": [
-    "soundfader.matrix",
+    "soundfader.mixer",
     "soundfader.windows"
   ],
   "approved": {
     "com.example.studio": "abc"
   },
   "configured": {
-    "soundfader.matrix": {
-      "port": 6980.0
+    "soundfader.mixer": {
+      "port": 5000.0
     }
   },
   "access": {

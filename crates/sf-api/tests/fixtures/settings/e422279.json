@@ -6,7 +6,7 @@
     "layout": "soundfader.layouts/rail",
     "layoutOptions": { "soundfader.layouts/rail": { "direction": "vertical" }, "com.example.gone/stage": { "size": 4 } },
     "pinnedLayouts": ["soundfader.layouts/single", "soundfader.layouts/rail"],
-    "padsOpen": true, "summaries": { "soundfader.matrix": "group" },
+    "padsOpen": true, "summaries": { "soundfader.mixer": "group" },
     "background": "acrylic", "micaBlur": 60, "acrylicTransparency": 75,
     "image": { "name": null, "fit": "fill", "zoom": 100, "x": 50.0, "y": 50.0, "blur": 0, "dim": 60, "saturation": 100 },
     "accent": "#35e0c2", "title": null, "style": "soundfader.styles/knob",
@@ -14,7 +14,7 @@
     "soloButton": true, "previewOpen": false, "step": 1.0, "fineStep": 0.5
   },
   "plugins": ["soundfader.layouts", "soundfader.styles", "soundfader.windows"],
-  "known": ["soundfader.layouts", "soundfader.matrix", "soundfader.styles", "soundfader.windows"],
+  "known": ["soundfader.layouts", "soundfader.mixer", "soundfader.styles", "soundfader.windows"],
   "approved": {}, "configured": {}, "access": { "ai": "off" },
   "updates": { "mode": "ask", "skipped": null, "announced": "0.2.0", "installing": "0.2.0", "failed": null }
 }

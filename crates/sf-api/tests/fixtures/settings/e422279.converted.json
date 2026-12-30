@@ -24,7 +24,7 @@
       "soundfader.layouts/side"
     ],
     "widgets": {
-      "soundfader.matrix/summary": true
+      "soundfader.mixer/summary": true
     },
     "widgetOptions": {},
     "background": {

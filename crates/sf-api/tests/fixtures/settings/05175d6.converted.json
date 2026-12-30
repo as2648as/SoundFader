@@ -20,7 +20,7 @@
       "soundfader.layouts/fill"
     ],
     "widgets": {
-      "soundfader.matrix/summary": false
+      "soundfader.mixer/summary": false
     },
     "widgetOptions": {
       "com.example.clock/clock": {
