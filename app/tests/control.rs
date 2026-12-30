@@ -328,22 +328,27 @@ const BITMAP: &[u8] = b"BM\x3e\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x02\0\0\0\x01\0
 \0\0\0\0\x08\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x10\x20\x30\x10\x20\x30\0\0";
 
 #[test]
-fn 選擇背景圖片_複製一份並還原調整() {
+fn 選擇背景圖片_複製一份_只重設位置並保留其他調整() {
     let world = World::new("image");
     let mut app = world.open();
     let picture = world.dir.join("海邊.bmp");
     fs::write(&picture, BITMAP).unwrap();
-    app.run("settings.update", json!({ "image": { "zoom": 200 } }));
+    let look = json!({ "blur": 12.5, "dim": 40, "saturation": 150 });
+    let change = json!({ "image": look, "place": { "zoom": 200, "x": 10.0, "fit": "contain" } });
+    app.run("settings.update", json!({ "background": change }));
 
     // 取消時不變
     let cancelled = app.run("image.choose", json!({}));
     assert_eq!(cancelled["name"], Json::Null);
-    assert_eq!(app.state["settings"]["image"]["zoom"], 200);
+    assert_eq!(app.state["settings"]["background"]["place"]["zoom"], 200);
 
     *world.chosen.0.lock().unwrap() = Some(picture.clone());
     app.run("image.choose", json!({}));
-    assert_eq!(app.state["settings"]["image"]["name"], "海邊.bmp");
-    assert_eq!(app.state["settings"]["image"]["zoom"], 100);
+    assert_eq!(app.state["remembered"]["image"]["name"], "海邊.bmp");
+    let background = &app.state["settings"]["background"];
+    let centered = json!({ "fit": "fill", "zoom": 100, "x": 50.0, "y": 50.0 });
+    assert_eq!(background["place"], centered);
+    assert_eq!(background["image"], look);
     // 原檔移走也不受影響
     fs::remove_file(&picture).unwrap();
     let copy = world.dir.join("data/background");
@@ -355,8 +360,17 @@ fn 選擇背景圖片_複製一份並還原調整() {
     *world.chosen.0.lock().unwrap() = Some(broken);
     let refused = app.call("image.choose", json!({}));
     assert_eq!(refused.unwrap_err().code, ErrorCode::Failed);
-    assert_eq!(app.state["settings"]["image"]["name"], "海邊.bmp");
+    assert_eq!(app.state["remembered"]["image"]["name"], "海邊.bmp");
     assert_eq!(fs::read(&copy).unwrap(), BITMAP);
+    app.close();
+
+    // 檔案還在才算有圖片
+    let app = world.open();
+    assert_eq!(app.state["remembered"]["image"]["name"], "海邊.bmp");
+    app.close();
+    fs::remove_file(&copy).unwrap();
+    let app = world.open();
+    assert_eq!(app.state["remembered"]["image"], Json::Null);
     app.close();
 }
 

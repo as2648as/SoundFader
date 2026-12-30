@@ -14,9 +14,10 @@ use crate::message::{Messages, MessagesFile};
 use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
-use crate::settings::{AccessLevel, Image, Settings};
+use crate::remembered::{BackgroundImage, Remembered};
+use crate::settings::{AccessLevel, Place, Settings, convert_background, upgrade};
 use crate::undo::UndoRecord;
-use crate::update::{UpdateAction, UpdateFile};
+use crate::update::{UpdateAction, UpdateRecord};
 use crate::view::{Inputs, Snapshot};
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
 use configure::Asked;
@@ -195,12 +196,14 @@ impl PluginInfo {
     }
 }
 
-/// `settings.json` 的內容。
+/// `settings.json` 的內容。讀取用 [`SettingsFile::read`]，舊版的格式才會轉換。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SettingsFile {
+    /// 讀到的檔案是第幾版的格式；存檔時一律是 [`SettingsFile::VERSION`]
     pub version: u32,
     pub settings: Settings,
+    pub remembered: Remembered,
     pub plugins: BTreeSet<String>,
     /// 存檔時有哪些內建插件；之後的版本新增的要自動啟用一次。0.1.0 沒有這個欄位
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -213,7 +216,30 @@ pub struct SettingsFile {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub learned: BTreeMap<String, BTreeMap<String, String>>,
     pub access: BTreeMap<String, AccessLevel>,
-    pub updates: UpdateFile,
+    pub updates: Option<UpdateRecord>,
+}
+
+impl SettingsFile {
+    /// 目前的格式。改變格式時加一，並在 `settings/old.rs` 轉換舊版。
+    pub const VERSION: u32 = 2;
+
+    /// 內容不正確，或由更新的版本寫入時是 `None`。
+    pub fn read(json: &[u8]) -> Option<Self> {
+        let mut file: Json = serde_json::from_slice(json).ok()?;
+        let version = file.get("version")?.as_u64()?;
+        if version > Self::VERSION.into() {
+            return None;
+        }
+        if version < Self::VERSION.into() {
+            upgrade(&mut file);
+        }
+        serde_json::from_value(file).ok()
+    }
+
+    /// 由舊版的格式轉換而來，還沒存成目前的格式。
+    pub fn is_converted(&self) -> bool {
+        self.version < Self::VERSION
+    }
 }
 
 /// `session.json` 裡和控制接口有關的內容。
@@ -273,6 +299,7 @@ struct Ticket {
 
 pub struct Api {
     state: State,
+    remembered: Remembered,
     plugins: BTreeMap<String, PluginInfo>,
     enabled: BTreeSet<String>,
     /// 啟用中的插件在畫面裡執行的檔案
@@ -332,11 +359,17 @@ enum Answer {
 
 impl Api {
     pub fn new(mut files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
+        // 更新前還沒決定的改動，仍要能復原背景
+        for undo in &mut files.session.undo {
+            for side in [&mut undo.settings.before, &mut undo.settings.after] {
+                if let Json::Object(settings) = side {
+                    convert_background(settings);
+                }
+            }
+        }
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
-        files.settings.settings.convert();
-        files.settings.settings.update_mode = files.settings.updates.mode;
-        let updates = Updates::new(files.settings.updates, files.settings.settings.beta_updates);
+        let updates = Updates::new(files.settings.updates);
         let enabled = files.settings.plugins;
         for plugin in &plugins {
             if plugin.has_device() && enabled.contains(&plugin.id) {
@@ -363,6 +396,7 @@ impl Api {
                 editing: false,
                 skipped: false,
             },
+            remembered: files.settings.remembered,
             plugins: plugins
                 .into_iter()
                 .map(|plugin| (plugin.id.clone(), plugin))
@@ -406,15 +440,16 @@ impl Api {
 
     pub fn settings_file(&self) -> SettingsFile {
         SettingsFile {
-            version: FILE_VERSION,
+            version: SettingsFile::VERSION,
             settings: self.state.settings.clone(),
+            remembered: self.remembered.clone(),
             plugins: self.enabled.clone(),
             known: Some(self.builtin_ids().cloned().collect()),
             approved: self.approved.clone(),
             configured: self.configured.clone(),
             learned: self.learned.clone(),
             access: self.access.clone(),
-            updates: self.updates.file.clone(),
+            updates: self.updates.record(),
         }
     }
 
@@ -682,12 +717,10 @@ impl Api {
         self.state.core.is_waiting_for_save(plugin)
     }
 
-    /// 換成新的背景圖片，調整回到預設值。
+    /// 換成新的背景圖片。位置與縮放屬於原本那一張，所以重設；其他調整保留。
     pub fn set_image(&mut self, name: String, time: Time) -> Vec<Output> {
-        self.state.settings.image = Image {
-            name: Some(name),
-            ..Image::default()
-        };
+        self.state.settings.background.place = Place::default();
+        self.remembered.image = Some(BackgroundImage { name });
         self.settings_changed = true;
         self.flush(time)
     }
@@ -983,11 +1016,6 @@ impl Api {
             }
             Operation::UpdateCheck {} => self.request_check()?,
             Operation::UpdateInstall {} => self.request_install()?,
-            Operation::UpdateMode { mode } => {
-                self.state.settings.update_mode = mode;
-                self.settings_changed = true;
-                json!({})
-            }
             Operation::EditBegin {} => {
                 self.begin_editing(connection);
                 json!({})
@@ -1008,6 +1036,19 @@ impl Api {
             } => return self.finish_setup(caller, &plugins, &faders, names, time),
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
+                json!({})
+            }
+            Operation::PageSeen { guide } => {
+                self.settings_changed |= self.remembered.seen.insert(guide);
+                json!({})
+            }
+            Operation::PageFold { section, folded } => {
+                let all = &mut self.remembered.folded;
+                self.settings_changed |= if folded {
+                    all.insert(section)
+                } else {
+                    all.remove(&section)
+                };
                 json!({})
             }
             Operation::PageModule {
@@ -1120,7 +1161,7 @@ impl Api {
 
     /// 每次操作或收到訊息後，把結果依序交給主程式。
     fn flush(&mut self, time: Time) -> Vec<Output> {
-        self.sync_update_settings();
+        self.advance_update();
         for (connection, table) in self.meters.rebuild(&mut self.state.core) {
             self.notify_table(connection, &table);
         }
@@ -1230,8 +1271,9 @@ impl Api {
             refused: &self.refused,
             messages: self.messages.entries(),
             settings: &self.state.settings,
+            remembered: &self.remembered,
             access: &self.access,
-            update: self.updates.view(),
+            update: self.updates.view(&self.state.settings),
             undo_steps: self.editing.len(),
             clients: &|connection| {
                 let connection = self.connections.get(&connection)?;

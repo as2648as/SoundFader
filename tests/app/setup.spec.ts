@@ -13,7 +13,7 @@ async function showOutput(page: Page) {
   await page.getByRole('tab', { name: 'Studio DAC ASIO' }).click()
   await expect(page.locator('[data-channel]', { hasText: '系統' })).toBeVisible()
 }
-const settings = () => JSON.parse(readFileSync(path.join(world.data, 'settings.json'), 'utf8')).settings
+const seen = () => JSON.parse(readFileSync(path.join(world.data, 'settings.json'), 'utf8')).remembered.seen
 
 test('第一次開啟與教學_中途關閉後再出現，完成後不再出現；視窗都留在系統匣', async () => {
   world = new World('setup', true)
@@ -21,7 +21,7 @@ test('第一次開啟與教學_中途關閉後再出現，完成後不再出現�
   await expect(setup(app.page, 'plugins').locator('[data-plugin="soundfader.matrix"] input')).toBeChecked()
   await setup(app.page, 'plugins').locator('.primary').click()
   await expect(setup(app.page, 'faders')).toBeVisible()
-  await world.saved('settings.json', 'firstRun')
+  await world.saved('settings.json', 'remembered')
   await app.kill()
 
   const again = await world.open()
@@ -36,7 +36,7 @@ test('第一次開啟與教學_中途關閉後再出現，完成後不再出現�
   // 第一個輸出沒有路由，教學先切到有推桿的
   await expect(tour(again.page).locator('kbd')).toHaveText(['M', 'S'])
   expect(again.errors).toEqual([])
-  await expect.poll(() => settings().firstRun).toBe(false)
+  await expect.poll(seen).toEqual(['setup'])
   await again.kill()
 
   // 教學還沒看完，只有它再出現一次
@@ -45,7 +45,7 @@ test('第一次開啟與教學_中途關閉後再出現，完成後不再出現�
   await expect(third.page.locator('[data-setup]')).toHaveCount(0)
   await third.page.keyboard.press('Escape')
   await showOutput(third.page)
-  await expect.poll(() => settings().tourSeen).toBe(true)
+  await expect.poll(seen).toEqual(['setup', 'tour'])
   await third.kill()
 
   const last = await world.open()

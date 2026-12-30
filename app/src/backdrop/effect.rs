@@ -10,10 +10,12 @@ pub struct Look {
     pub blur: f32,
     /// 1 是原本的顏色
     pub saturation: f32,
-    /// 混入多少 `shade`，0 到 1
+    /// 混入多少底色，0 到 1
     pub dim: f32,
-    pub shade: [f32; 3],
 }
+
+/// 背景的底色，和 tokens.css 的 --bg 相同：圖片沒有蓋到的地方才接得起來。
+const BASE: [f32; 3] = [13.0, 16.0, 23.0];
 
 /// 計算用的圖，每個像素三個 f32。
 struct Buffer {
@@ -54,7 +56,7 @@ pub fn render(picture: &Picture, look: &Look) -> Frame {
                 let mix = |y| at(left, y) * (1.0 - across) + at(right, y) * across;
                 let value = mix(top) * (1.0 - down) + mix(bottom) * down;
                 // 加上不到一階的雜訊，暗的漸層才不會出現色帶
-                let value = value * keep + look.shade[channel] * look.dim + noise;
+                let value = value * keep + BASE[channel] * look.dim + noise;
                 frame.push(value.round().clamp(0.0, 255.0) as u8);
             }
             frame.push(255);
@@ -176,8 +178,6 @@ fn blur(buffer: &mut Buffer, sigma: f32) {
 mod tests {
     use super::*;
 
-    const SHADE: [f32; 3] = [10.0, 20.0, 30.0];
-
     /// 寬、高，以及指定位置的顏色。
     fn seen(frame: &Frame, x: usize, y: usize) -> (u32, u32, [i32; 3]) {
         let size = |at: usize| u32::from_le_bytes(frame[at..at + 4].try_into().unwrap());
@@ -198,7 +198,6 @@ mod tests {
                 blur,
                 saturation: 1.0,
                 dim: 0.0,
-                shade: SHADE,
             };
             let frame = render(&picture, &look);
             let (width, height, corner) = seen(&frame, 0, 0);
@@ -216,10 +215,9 @@ mod tests {
             blur: 0.0,
             saturation,
             dim,
-            shade: SHADE,
         };
         let color = |look| seen(&render(&picture, &look), 1, 1).2;
-        assert!(close(color(look(1.0, 0.5)), [105, 60, 40]));
+        assert!(close(color(look(1.0, 0.5)), [106, 58, 37]));
         // 灰階是 200 × 0.213 + 100 × 0.715 + 50 × 0.072 = 117.7
         assert!(close(color(look(0.0, 0.0)), [118, 118, 118]));
     }
@@ -232,7 +230,6 @@ mod tests {
             blur: 12.0,
             saturation: 1.0,
             dim: 0.0,
-            shade: SHADE,
         };
         let frame = render(&picture, &look);
         let at = |x: usize| seen(&frame, x / 2, 10).2[0];

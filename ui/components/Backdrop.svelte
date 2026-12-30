@@ -1,31 +1,34 @@
 <script lang="ts">
   import { placeImage } from '../layout/backdrop.ts'
-  import type { Settings } from '../state/api.ts'
+  import type { Background } from '../state/api.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
 
   interface Props {
     scenery: Scenery
-    settings: Settings
+    background: Background
+    /** 有沒有選好的圖片。 */
+    hasImage: boolean
   }
 
-  let { scenery, settings }: Props = $props()
+  let { scenery, background, hasImage }: Props = $props()
 
   const ratio = window.devicePixelRatio
-  const kind = $derived(settings.background)
-  const micaBlur = $derived(settings.micaBlur)
-  const { name, blur, saturation, dim } = $derived(settings.image)
+  const kind = $derived(background.source)
+  // 拆成數字，只有真的改變時才重算
+  const { blur: micaBlur, saturation: micaSaturation, dim: micaDim } = $derived(background.mica)
+  const { blur, saturation, dim } = $derived(background.image)
   let width = $state(0)
   let height = $state(0)
 
   $effect(() => {
-    if (kind === 'mica') void scenery.showWallpaper(micaBlur)
+    if (kind === 'mica') void scenery.showWallpaper({ blur: micaBlur, saturation: micaSaturation, dim: micaDim })
   })
   $effect(() => {
-    if (kind === 'image' && name !== null) void scenery.showImage({ ...settings.image, blur, saturation, dim })
+    if (kind === 'image' && hasImage) void scenery.showImage({ blur, saturation, dim })
   })
 
-  const image = $derived(kind === 'image' && name !== null ? scenery.image : null)
-  const place = $derived(image && width > 0 ? placeImage({ width, height }, image.canvas, settings.image) : null)
+  const image = $derived(kind === 'image' && hasImage ? scenery.image : null)
+  const place = $derived(image && width > 0 ? placeImage({ width, height }, image.canvas, background.place) : null)
 
   const hold = (canvas: HTMLCanvasElement) => (box: HTMLElement) => box.replaceChildren(canvas)
 </script>
@@ -34,7 +37,7 @@
 <div
   class="backdrop {kind}"
   aria-hidden="true"
-  style:--opacity={1 - settings.acrylicTransparency / 100}
+  style:--opacity={background.acrylic.dim / 100}
   bind:clientWidth={width}
   bind:clientHeight={height}
 >

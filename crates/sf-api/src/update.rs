@@ -18,20 +18,25 @@ pub enum UpdateMode {
     Off,
 }
 
-/// `settings.json` 裡和更新有關的內容，外部連線不能提案更改；
-/// 只有更新方式例外，由 [`crate::Settings::update_mode`] 改變。
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct UpdateFile {
-    pub mode: UpdateMode,
-    /// 使用者選擇略過的版本
-    pub skipped: Option<String>,
-    /// 已經提示過的版本，不再跳出
-    pub announced: Option<String>,
-    /// 結束前正要安裝的版本；下次開啟時確認有沒有成功
-    pub installing: Option<String>,
-    /// 沒有安裝成功的版本；不再自動重試，避免一直重新啟動
-    pub failed: Option<String>,
+/// 最近找到的一版走到哪一步，存在 `settings.json`。更新方式是設定，不在這裡。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateRecord {
+    pub version: String,
+    pub step: UpdateStep,
+}
+
+/// 重新開啟後仍要記得的步驟。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UpdateStep {
+    /// 已經提示過，不再跳出
+    Announced,
+    /// 使用者選擇略過
+    Skipped,
+    /// 結束前正要安裝；下次開啟時確認有沒有成功
+    Installing,
+    /// 沒有安裝成功；不再自動重試，避免一直重新啟動
+    Failed,
 }
 
 /// 執行中的程式能怎麼更新。
@@ -68,8 +73,6 @@ impl Release {
 pub enum UpdateProblem {
     /// 連不上，或內容看不懂
     Unreachable,
-    /// 還沒有任何發布
-    NoRelease,
     /// 下載中斷
     Download,
     /// 簽章或版本不符
@@ -80,7 +83,6 @@ impl UpdateProblem {
     pub(crate) fn say(self) -> Say {
         Say::key(match self {
             Self::Unreachable => "update.unreachable",
-            Self::NoRelease => "update.noRelease",
             Self::Download => "update.interrupted",
             Self::Invalid => "update.invalid",
         })
@@ -90,7 +92,7 @@ impl UpdateProblem {
 /// 主程式要做的事；結果用 [`crate::Api::update_event`] 交回來。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateAction {
-    /// `beta` 是連測試版一起找
+    /// 找比目前新的版本；`beta` 是也接受測試版
     Check {
         beta: bool,
     },
@@ -117,7 +119,6 @@ pub enum UpdateEvent {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateView {
-    pub mode: UpdateMode,
     /// 執行中的版本；主程式沒有提供更新功能時是 `None`
     pub current: Option<String>,
     pub can_install: bool,

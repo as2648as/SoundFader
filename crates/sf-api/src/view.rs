@@ -13,6 +13,7 @@ use crate::api::PluginInfo;
 use crate::message::Message;
 use crate::module::{ModuleState, ModuleView};
 use crate::page::PageView;
+use crate::remembered::Remembered;
 use crate::settings::{AccessLevel, Settings};
 use crate::update::UpdateView;
 use crate::{ApiError, ConnectionId, Say};
@@ -34,6 +35,7 @@ pub struct Snapshot {
     pub scenes: Vec<SceneView>,
     pub sources: Vec<SourceView>,
     pub settings: Settings,
+    pub remembered: Remembered,
     pub access: BTreeMap<String, AccessLevel>,
     pub update: UpdateView,
     /// 編輯版面的修改還可以復原幾步；離開編輯後仍保留到程式關閉
@@ -307,6 +309,7 @@ pub(crate) struct Inputs<'a> {
     pub refused: &'a BTreeMap<String, Option<Text>>,
     pub messages: &'a BTreeMap<String, Message>,
     pub settings: &'a Settings,
+    pub remembered: &'a Remembered,
     pub access: &'a BTreeMap<String, AccessLevel>,
     pub update: UpdateView,
     pub undo_steps: usize,
@@ -324,6 +327,7 @@ impl Snapshot {
         let mut snapshot = Self {
             messages: from.messages.clone(),
             settings: from.settings.clone(),
+            remembered: from.remembered.clone(),
             access: from.access.clone(),
             update: from.update.clone(),
             undo_steps: from.undo_steps,
@@ -631,6 +635,7 @@ impl Snapshot {
         whole(&mut state, "scenes", &old.scenes, &self.scenes)?;
         whole(&mut state, "sources", &old.sources, &self.sources)?;
         whole(&mut state, "settings", &old.settings, &self.settings)?;
+        whole(&mut state, "remembered", &old.remembered, &self.remembered)?;
         whole(&mut state, "access", &old.access, &self.access)?;
         whole(&mut state, "update", &old.update, &self.update)?;
         whole(&mut state, "undoSteps", &old.undo_steps, &self.undo_steps)?;

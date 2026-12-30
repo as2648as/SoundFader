@@ -46,7 +46,7 @@
 
   const FRAME_MS = 33
 
-  const settings = $derived(panel.settings)
+  const open = $derived(!panel.isFolded('preview'))
   const previews = $derived(style.previews ?? [])
   /** 「正常」沒有宣告，用實際的音量。 */
   const shown = $derived(previews.find(({ key }) => key === state))
@@ -91,7 +91,7 @@
   /** 宣告的音量是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
   $effect(() => {
-    if (!shown || !settings.previewOpen) return
+    if (!shown || !open) return
     const columns = JSON.parse(sounds) as { id: string; channel: number; sound: number }[]
     demo.setTable({ version: 0, columns })
     const frame = new DataView(new ArrayBuffer(4 + columns.length * 4))
@@ -108,13 +108,13 @@
     <button
       type="button"
       class="toggle"
-      aria-expanded={settings.previewOpen}
-      onclick={() => panel.updateSettings({ previewOpen: !settings.previewOpen })}
+      aria-expanded={open}
+      onclick={() => panel.fold('preview', open)}
     >
       {t('preview')}
       <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 7.5 6 4l3.5 3.5" /></svg>
     </button>
-    {#if settings.previewOpen && previews.length > 0}
+    {#if open && previews.length > 0}
       <Segmented
         label={t('preview')}
         options={[
@@ -126,7 +126,7 @@
       />
     {/if}
   </div>
-  {#if settings.previewOpen}
+  {#if open}
     {#key shown}
       <PreviewCard {panel} board={shown ? demo : panel.meters} {channels} showMasterRow={shown?.master !== undefined} />
     {/key}

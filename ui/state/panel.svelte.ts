@@ -15,6 +15,7 @@ import type { ReadyStyle } from '../style-plugins/api.ts'
 import type { Widget } from '../widget-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
 import {
+  changeBackground,
   EDITS,
   hasDevice,
   type Action as PadAction,
@@ -25,6 +26,7 @@ import {
   type Db,
   type Fader,
   type Group,
+  type Guide,
   type Jump,
   type Message,
   type Method,
@@ -33,7 +35,9 @@ import {
   type Params,
   type Plugin,
   type Pressed,
+  type Remembered,
   type Say,
+  type Section,
   type Settings,
   type SettingsChange,
   type Snapshot,
@@ -42,7 +46,7 @@ import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
-import { DEFAULT_STYLE, Styles } from './styles.svelte.ts'
+import { Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import type {
   ChannelView,
@@ -268,12 +272,20 @@ export class Panel {
 
   /** 這時訊息照常累積，但不跳出來。 */
   get quiet() {
-    return this.settings.firstRun || this.touring
+    return !this.hasSeen('setup') || this.touring
   }
 
   get settings(): Settings {
     return this.#data.settings
   }
+
+  get remembered(): Remembered {
+    return this.#data.remembered
+  }
+
+  hasSeen = (guide: Guide) => this.remembered.seen.includes(guide)
+
+  isFolded = (section: Section) => this.remembered.folded.includes(section)
 
   /** 依設定頁的順序：內建的固定在前，自行加入的依名稱。 */
   plugins: Plugin[] = $derived.by(() => {
@@ -343,7 +355,7 @@ export class Panel {
   /** 一個插件提供的樣式；沒有啟用或還沒載入時是空的。 */
   stylesOf = (plugin: string) => this.#modules.items(plugin, 'styles')
 
-  /** 全部推桿目前的樣式；選的不能用時改用預設的，再來是備用的。設定維持原樣。 */
+  /** 全部推桿目前的樣式；選的不能用時用備用的，設定維持原樣。 */
   get style(): ReadyStyle {
     return this.#styleFor(null)
   }
@@ -393,7 +405,7 @@ export class Panel {
   /** 選的樣式還在載入，這時先不要顯示推桿。 */
   get stylePending(): boolean {
     return [...this.#ownStyles].some((own) => {
-      const wanted = [...this.#wantedStyles(own), DEFAULT_STYLE]
+      const wanted = this.#wantedStyles(own)
       const found = wanted.indexOf(this.#styleFor(own).id)
       return (found < 0 ? wanted : wanted.slice(0, found)).some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
     })
@@ -402,7 +414,10 @@ export class Panel {
   readonly styleEvents: StyleEvents = {
     // 全部推桿都不再用它，並提示一次
     failed: (style, reason) => {
-      if (this.#styles.fail(style, reason)) this.failedStyle = style
+      // 樣式可能在畫面更新到一半時發生錯誤，等這次更新結束才換，否則同一支推桿會畫兩次
+      queueMicrotask(() => {
+        if (this.#styles.fail(style, reason)) this.failedStyle = style
+      })
     },
   }
 
@@ -707,7 +722,7 @@ export class Panel {
       settings: {
         ...settings,
         ...change,
-        image: { ...settings.image, ...change.image },
+        background: changeBackground(settings.background, change.background),
         layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
         styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
         widgets: { ...settings.widgets, ...change.widgets } as Settings['widgets'],
@@ -715,6 +730,24 @@ export class Panel {
       },
     }
     this.#send(this.#request('settings.update', change))
+  }
+
+  /** 看過這一項說明，之後不再自動出現。 */
+  see(guide: Guide) {
+    if (this.hasSeen(guide)) return
+    this.#remember({ seen: [...this.remembered.seen, guide] })
+    this.run('page.seen', { guide })
+  }
+
+  fold(section: Section, folded: boolean) {
+    if (this.isFolded(section) === folded) return
+    const others = this.remembered.folded.filter((one) => one !== section)
+    this.#remember({ folded: folded ? [...others, section] : others })
+    this.run('page.fold', { section, folded })
+  }
+
+  #remember(change: Partial<Remembered>) {
+    this.#snapshot = { ...this.#data, remembered: { ...this.remembered, ...change } }
   }
 
   // ---- 使用教學 ----
@@ -733,7 +766,7 @@ export class Panel {
   endTour() {
     this.touring = false
     this.#group = null
-    if (!this.settings.tourSeen) this.updateSettings({ tourSeen: true })
+    this.see('tour')
   }
 
   /** 教學期間先切到這個輸出，結束後恢復。 */
@@ -1225,7 +1258,7 @@ export class Panel {
   /** 切換到看得見目標的畫面。 */
   reveal({ type, id }: Jump) {
     if (type === 'pad') {
-      if (!this.settings.padsOpen) this.updateSettings({ padsOpen: true })
+      this.fold('pads', false)
       return
     }
     const group = this.#data.groups[type === 'fader' ? this.#data.faders[id].group : id]
@@ -1250,7 +1283,7 @@ export class Panel {
       Object.values(pads).map(({ id, x, y, w, h, text, style, mode, pick, confirm, actions, options }) =>
         [id, x, y, w, h, text, style, mode, pick, confirm, actions, options]),
     )
-    if (isPadChanged && !now.settings.padsOpen) this.updateSettings({ padsOpen: true })
+    if (isPadChanged) this.fold('pads', false)
 
     // 換排法本身也是一步，所以復原到這裡時，選的就是當時的排法
     const isLayoutChanged = differs(({ groups, layoutShared, settings }) => [

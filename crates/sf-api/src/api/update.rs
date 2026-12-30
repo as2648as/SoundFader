@@ -6,9 +6,10 @@ use serde_json::{Value as Json, json};
 
 use super::{Api, Output, Time};
 use crate::message::{Message, MessageLevel};
+use crate::settings::Settings;
 use crate::update::{
-    Release, UpdateAction, UpdateEvent, UpdateFile, UpdateMode, UpdateProblem, UpdateSetup,
-    UpdateState, UpdateView,
+    Release, UpdateAction, UpdateEvent, UpdateMode, UpdateProblem, UpdateRecord, UpdateSetup,
+    UpdateState, UpdateStep, UpdateView,
 };
 use crate::{ApiError, ConnectionId, ErrorCode, Say};
 
@@ -21,63 +22,111 @@ const RETRY_MS: u64 = 30 * MINUTE_MS;
 /// 沒有操作這麼久才能自動重新啟動。畫面最多隔 30 秒才回報一次操作，所以多等這段時間。
 const IDLE_MS: u64 = 10 * MINUTE_MS + 30 * 1000;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Work {
-    #[default]
-    Idle,
-    Checking {
-        beta: bool,
+/// 找到的一版走到哪一步。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// 第一次找到，要提示使用者
+    New,
+    /// 已經提示過，或使用者正在看關於頁
+    Announced,
+    Skipped,
+    Downloading {
+        percent: u8,
+        /// 使用者按了「更新」，下載完就安裝
+        install: bool,
     },
-    Downloading(u8),
+    /// 下載沒有完成，下次檢查時才自動再試
+    Interrupted,
+    Downloaded,
     Installing,
+    /// 安裝沒有成功，只有使用者能再試
+    Failed,
 }
 
+/// 最近找到的一版。
+#[derive(Clone, Debug)]
+struct Found {
+    version: String,
+    step: Step,
+    /// 這次開啟後檢查到的內容；有它才能下載與安裝
+    release: Option<Release>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Checking {
+    beta: bool,
+    is_manual: bool,
+}
+
+/// 上次檢查的結果。
+#[derive(Clone, Copy, Debug)]
+struct Checked {
+    by: Checking,
+    /// UTC 時間，以及之後要等多久。用時鐘計算，電腦睡眠的時間才會算在內
+    at: u64,
+    wait: u64,
+    problem: Option<UpdateProblem>,
+}
+
+/// 更新的進度。更新方式與要不要測試版只看設定，這裡不另外記。
 #[derive(Clone, Debug, Default)]
 pub(super) struct Updates {
-    pub file: UpdateFile,
-    /// 也接收測試版
-    beta: bool,
     /// 主程式沒有提供更新功能時是 `None`
     setup: Option<UpdateSetup>,
-    work: Work,
-    release: Option<Release>,
-    downloaded: bool,
-    is_latest: bool,
-    /// 上次的檢查沒有結果
-    problem: Option<UpdateProblem>,
-    is_manual: bool,
-    /// 使用者按了「更新」，下載完就安裝
-    wants_install: bool,
-    /// 這一版已經提示過，或使用者正在看關於頁，不必再跳出
-    is_known: bool,
+    found: Option<Found>,
+    checking: Option<Checking>,
+    checked: Option<Checked>,
     next_poll: Option<u64>,
     /// 上次確認時的 UTC 時間
     polled: u64,
-    /// 上次檢查的 UTC 時間，以及之後要等多久。用時鐘計算，電腦睡眠的時間才會算在內。
-    /// 只看正式版與連測試版一起找的分開記，改變開關才會重新檢查，來回切換也不會多檢查
-    checked: [Option<(u64, u64)>; 2],
     last_active: u64,
     /// 正在編輯版面或開著對話框的畫面
     busy: BTreeSet<ConnectionId>,
 }
 
 impl Updates {
-    pub fn new(file: UpdateFile, beta: bool) -> Self {
+    pub fn new(record: Option<UpdateRecord>) -> Self {
+        let found = record.map(|UpdateRecord { version, step }| Found {
+            version,
+            step: match step {
+                UpdateStep::Announced => Step::Announced,
+                UpdateStep::Skipped => Step::Skipped,
+                UpdateStep::Installing => Step::Installing,
+                UpdateStep::Failed => Step::Failed,
+            },
+            release: None,
+        });
         Self {
-            file,
-            beta,
+            found,
             ..Self::default()
         }
+    }
+
+    /// 存檔的內容。下載好的安裝檔只在記憶體裡，重新開啟後要重新下載。
+    pub fn record(&self) -> Option<UpdateRecord> {
+        self.found.as_ref().map(|found| UpdateRecord {
+            version: found.version.clone(),
+            step: match found.step {
+                Step::Skipped => UpdateStep::Skipped,
+                Step::Installing => UpdateStep::Installing,
+                Step::Failed => UpdateStep::Failed,
+                _ => UpdateStep::Announced,
+            },
+        })
     }
 
     pub fn next_deadline(&self) -> Option<u64> {
         self.next_poll
     }
 
+    fn can_install(&self) -> bool {
+        self.setup.as_ref().is_some_and(|setup| setup.can_install)
+    }
+
     /// 免安裝版與測試時不自動下載與安裝。
-    fn mode(&self) -> UpdateMode {
+    fn mode(&self, settings: &Settings) -> UpdateMode {
         let is_automatic = |setup: &UpdateSetup| setup.can_install && setup.automatic;
-        match self.file.mode {
+        match settings.update_mode {
             UpdateMode::OnQuit | UpdateMode::Auto
                 if !self.setup.as_ref().is_some_and(is_automatic) =>
             {
@@ -87,88 +136,139 @@ impl Updates {
         }
     }
 
-    fn is(&self, version: &Option<String>) -> bool {
-        version.is_some()
-            && *version == self.release.as_ref().map(|release| release.version.clone())
+    fn step(&self) -> Option<Step> {
+        self.found.as_ref().map(|found| found.step)
     }
 
-    /// 不必問使用者就能下載與安裝。
-    fn is_unattended(&self) -> bool {
-        matches!(self.mode(), UpdateMode::OnQuit | UpdateMode::Auto)
-            && self.release.is_some()
-            && !self.is(&self.file.skipped)
-            && !self.is(&self.file.failed)
-    }
-
-    /// 目前的開關上次檢查的時間。
-    fn checked(&mut self) -> &mut Option<(u64, u64)> {
-        &mut self.checked[usize::from(self.beta)]
-    }
-
-    /// 找到或下載好的版本不能再使用。
-    fn forget_release(&mut self) {
-        self.release = None;
-        self.downloaded = false;
-        self.wants_install = false;
-        if matches!(self.work, Work::Downloading(_) | Work::Installing) {
-            self.work = Work::Idle;
+    fn set_step(&mut self, step: Step) {
+        if let Some(found) = &mut self.found {
+            found.step = step;
         }
     }
 
-    pub fn view(&self) -> UpdateView {
-        let release = self.release.as_ref();
-        let percent = match self.work {
-            Work::Downloading(percent) => Some(percent),
-            _ => None,
+    /// 這次開啟後檢查到的新版。
+    fn release(&self) -> Option<&Release> {
+        self.found.as_ref()?.release.as_ref()
+    }
+
+    /// 不必問使用者就能下載與安裝。
+    fn is_unattended(&self, settings: &Settings) -> bool {
+        matches!(self.mode(settings), UpdateMode::OnQuit | UpdateMode::Auto)
+            && self.release().is_some()
+            && !matches!(self.step(), Some(Step::Skipped | Step::Failed))
+    }
+
+    /// 正在下載或安裝，這時不檢查。
+    fn is_busy(&self) -> bool {
+        matches!(
+            self.step(),
+            Some(Step::Downloading { .. } | Step::Installing)
+        )
+    }
+
+    /// 上次的檢查；之後改變了要不要測試版時不算。
+    fn checked(&self, settings: &Settings) -> Option<&Checked> {
+        let checked = self.checked.as_ref();
+        checked.filter(|checked| checked.by.beta == settings.beta_updates)
+    }
+
+    fn find(&mut self, release: Release, is_manual: bool) {
+        match &mut self.found {
+            Some(found) if found.version == release.version => {
+                if found.step == Step::Interrupted {
+                    found.step = Step::Announced;
+                }
+                found.release = Some(release);
+            }
+            found => {
+                *found = Some(Found {
+                    version: release.version.clone(),
+                    step: if is_manual {
+                        Step::Announced
+                    } else {
+                        Step::New
+                    },
+                    release: Some(release),
+                });
+            }
+        }
+    }
+
+    /// 找到或下載好的內容不能再使用，要重新檢查；略過等使用者看過的步驟仍然記得。
+    fn forget_release(&mut self) {
+        self.checked = None;
+        if let Some(found) = &mut self.found {
+            found.release = None;
+            if !matches!(found.step, Step::New | Step::Skipped | Step::Failed) {
+                found.step = Step::Announced;
+            }
+        }
+    }
+
+    pub fn view(&self, settings: &Settings) -> UpdateView {
+        let release = self.release();
+        let checked = self.checked(settings).filter(|_| self.checking.is_none());
+        let problem = checked.and_then(|checked| checked.problem);
+        let has_failed = problem.is_some() && checked.is_some_and(|checked| checked.by.is_manual);
+        let step = self.step().filter(|_| release.is_some());
+        let mut percent = None;
+        let state = match step {
+            Some(Step::Installing) => UpdateState::Installing,
+            Some(Step::Downloading { percent: done, .. }) => {
+                percent = Some(done);
+                UpdateState::Downloading
+            }
+            _ if self.checking.is_some() => UpdateState::Checking,
+            _ if has_failed => UpdateState::Failed,
+            Some(Step::Downloaded) => UpdateState::Ready,
+            Some(_) => UpdateState::Available,
+            None if checked.is_some() && problem.is_none() => UpdateState::Latest,
+            None => UpdateState::Idle,
         };
         UpdateView {
-            mode: self.file.mode,
             current: self.setup.as_ref().map(|setup| setup.version.clone()),
-            can_install: self.setup.as_ref().is_some_and(|setup| setup.can_install),
-            state: match self.work {
-                Work::Checking { .. } => UpdateState::Checking,
-                Work::Downloading(_) => UpdateState::Downloading,
-                Work::Installing => UpdateState::Installing,
-                Work::Idle if self.problem.is_some() && self.is_manual => UpdateState::Failed,
-                Work::Idle if release.is_some() && self.downloaded => UpdateState::Ready,
-                Work::Idle if release.is_some() => UpdateState::Available,
-                Work::Idle if self.is_latest => UpdateState::Latest,
-                Work::Idle => UpdateState::Idle,
-            },
+            can_install: self.can_install(),
+            state,
             version: release.map(|release| release.version.clone()),
             beta: release.is_some_and(|release| release.beta),
             notes: release
                 .map(|release| release.notes.clone())
                 .filter(|notes| !notes.is_empty()),
             percent,
-            problem: self.problem.map(UpdateProblem::say),
+            problem: problem.map(UpdateProblem::say),
         }
     }
 
     /// 有新版時的訊息；使用者處理或略過後就移除。
-    pub fn message(&self) -> Option<(String, Message)> {
-        let release = self.release.as_ref()?;
-        if self.is(&self.file.skipped) {
+    pub fn message(&self, settings: &Settings) -> Option<(String, Message)> {
+        let release = self.release()?;
+        let step = self.step()?;
+        if step == Step::Skipped {
             return None;
         }
-        let mut message = if self.is_unattended() {
+        let mode = self.mode(settings);
+        let mut message = if self.is_unattended(settings) {
             // 完全自動時不必通知；結束時才安裝的，下載完再說明
-            if self.mode() == UpdateMode::Auto || !self.downloaded {
+            if mode == UpdateMode::Auto || !matches!(step, Step::Downloaded | Step::Installing) {
                 return None;
             }
             let title = Say::key("update.ready").with("version", release.say());
             Message::new("update.ready", title).button("install", true)
         } else {
-            if self.mode() == UpdateMode::Off {
+            if mode == UpdateMode::Off {
                 return None;
             }
             let title = Say::key("update.available").with("version", release.say());
-            let can_install = self.setup.as_ref().is_some_and(|setup| setup.can_install);
+            let button = if self.can_install() {
+                "install"
+            } else {
+                "openPage"
+            };
             let mut message = Message::new("update.available", title)
                 .button("skip", false)
-                .button(if can_install { "install" } else { "openPage" }, true);
+                .button(button, true);
             message.attention = true;
-            message.read = self.is_known;
+            message.read = step != Step::New;
             message
         };
         if !release.notes.is_empty() {
@@ -180,30 +280,37 @@ impl Updates {
 }
 
 impl Api {
+    /// 改變進度；要存檔的部分有變時才存。
+    fn change_update<T>(&mut self, change: impl FnOnce(&mut Updates) -> T) -> T {
+        let before = self.updates.record();
+        let result = change(&mut self.updates);
+        self.settings_changed |= before != self.updates.record();
+        result
+    }
+
+    fn set_update_step(&mut self, step: Step) {
+        self.change_update(|updates| updates.set_step(step));
+    }
+
     /// 開始檢查更新。上次結束前有安裝更新時，說明有沒有成功。
     pub fn set_updater(&mut self, setup: UpdateSetup, time: Time) -> Vec<Output> {
         let updates = &mut self.updates;
         updates.next_poll = setup.automatic.then_some(time.ticks + POLL_MS);
         updates.last_active = time.ticks;
         updates.polled = time.utc;
-        if let Some(version) = updates.file.installing.take() {
-            self.settings_changed = true;
-            let is_done = version == setup.version;
-            let kind = if is_done {
-                "update.done"
+        let installed = updates.found.as_ref().map(|found| found.version.clone());
+        if let Some(version) = installed.filter(|_| updates.step() == Some(Step::Installing)) {
+            let message = if version == setup.version {
+                self.change_update(|updates| updates.found = None);
+                Message::new(
+                    "update.done",
+                    Say::key("update.done").with("version", version),
+                )
             } else {
-                "update.failed"
+                self.set_update_step(Step::Failed);
+                let reason = Say::key("update.failed.body").with("version", setup.version.clone());
+                failed(version.into(), reason)
             };
-            let mut message = Message::new(kind, Say::key(kind).with("version", version.clone()));
-            if is_done {
-                updates.file.failed = None;
-            } else {
-                message.level = MessageLevel::Warning;
-                message.attention = true;
-                message.body =
-                    Some(Say::key("update.failed.body").with("version", setup.version.clone()));
-                updates.file.failed = Some(version);
-            }
             self.messages.post(message, time.utc);
         }
         self.updates.setup = Some(setup);
@@ -211,43 +318,18 @@ impl Api {
     }
 
     pub fn update_event(&mut self, event: UpdateEvent, time: Time) -> Vec<Output> {
-        let updates = &mut self.updates;
-        match (updates.work, event) {
-            (Work::Downloading(_), UpdateEvent::Progress(percent)) => {
-                updates.work = Work::Downloading(percent.min(100));
+        match (self.updates.step(), event) {
+            (Some(Step::Downloading { install, .. }), UpdateEvent::Progress(percent)) => {
+                let percent = percent.min(100);
+                self.updates
+                    .set_step(Step::Downloading { percent, install });
             }
-            (Work::Checking { beta }, UpdateEvent::Checked(result)) => {
-                updates.work = Work::Idle;
-                let wait = if result.is_ok() { DAY_MS } else { RETRY_MS };
-                updates.checked[usize::from(beta)] = Some((time.utc, wait));
-                match result {
-                    // 檢查期間改變了開關，結果不能用；使用者按的才馬上重新檢查
-                    _ if beta != updates.beta => {
-                        updates.forget_release();
-                        if updates.is_manual {
-                            self.check_updates(true);
-                        }
-                    }
-                    Ok(release) => self.found(release),
-                    Err(problem) => {
-                        updates.problem = Some(problem);
-                        self.proceed();
-                    }
-                }
+            (Some(Step::Downloading { install, .. }), UpdateEvent::Downloaded(result)) => {
+                self.downloaded(result, install, time);
             }
-            (Work::Downloading(_), UpdateEvent::Downloaded(result)) => {
-                updates.work = Work::Idle;
-                match result {
-                    Ok(()) => {
-                        updates.downloaded = true;
-                        self.proceed();
-                    }
-                    Err(problem) => {
-                        *updates.checked() = Some((time.utc, RETRY_MS));
-                        if std::mem::take(&mut updates.wants_install) {
-                            self.post_download_failed(problem, time);
-                        }
-                    }
+            (_, UpdateEvent::Checked(result)) => {
+                if let Some(by) = self.updates.checking.take() {
+                    self.checked(by, result, time);
                 }
             }
             _ => {}
@@ -255,62 +337,97 @@ impl Api {
         self.flush(time)
     }
 
-    fn found(&mut self, release: Option<Release>) {
-        let updates = &mut self.updates;
-        updates.is_latest = release.is_none();
-        let version = release.as_ref().map(|release| release.version.clone());
-        if version != updates.release.as_ref().map(|old| old.version.clone()) {
-            updates.downloaded = false;
-            updates.wants_install = false;
-            updates.is_known = updates.is_manual || version == updates.file.announced;
-        }
-        updates.release = release;
-        if version.is_some() && version != updates.file.announced {
-            updates.file.announced = version;
-            self.settings_changed = true;
-        }
-        self.proceed();
-    }
-
-    /// 接著該做的事：下載，或安裝使用者要的更新。
-    fn proceed(&mut self) {
-        let updates = &mut self.updates;
-        if updates.work != Work::Idle || updates.release.is_none() {
+    fn checked(
+        &mut self,
+        by: Checking,
+        result: Result<Option<Release>, UpdateProblem>,
+        time: Time,
+    ) {
+        if by.beta != self.state.settings.beta_updates {
+            // 檢查期間改變了開關，結果不能用；使用者按的才馬上重新檢查
+            self.change_update(Updates::forget_release);
+            if by.is_manual {
+                self.check_updates(true);
+            }
             return;
         }
-        if !updates.downloaded && (updates.wants_install || updates.is_unattended()) {
-            updates.work = Work::Downloading(0);
-            self.outputs.push(Output::Update(UpdateAction::Download));
-        } else if updates.downloaded && updates.wants_install {
-            self.install_update(false);
+        self.updates.checked = Some(Checked {
+            by,
+            at: time.utc,
+            wait: if result.is_ok() { DAY_MS } else { RETRY_MS },
+            problem: result.as_ref().err().copied(),
+        });
+        // 已經要安裝的不受影響
+        if let Ok(release) = result
+            && self.updates.step() != Some(Step::Installing)
+        {
+            self.change_update(|updates| match release {
+                Some(release) => updates.find(release, by.is_manual),
+                None => updates.found = None,
+            });
         }
+    }
+
+    fn downloaded(&mut self, result: Result<(), UpdateProblem>, install: bool, time: Time) {
+        match result {
+            Ok(()) if install => self.install_update(false),
+            Ok(()) => self.set_update_step(Step::Downloaded),
+            Err(problem) => {
+                self.set_update_step(Step::Interrupted);
+                if let Some(checked) = &mut self.updates.checked {
+                    (checked.at, checked.wait) = (time.utc, RETRY_MS);
+                }
+                if install && let Some(release) = self.updates.release() {
+                    let message = failed(release.say(), problem.say());
+                    self.messages.post(message, time.utc);
+                }
+            }
+        }
+    }
+
+    /// 依目前的設定與進度，接著該做的事。每次處理完都會執行，所以設定不論由誰改變都算。
+    pub(super) fn advance_update(&mut self) {
+        let settings = &self.state.settings;
+        let updates = &self.updates;
+        if updates.release().is_some_and(|release| release.beta) && !settings.beta_updates {
+            self.change_update(Updates::forget_release);
+            self.outputs.push(Output::Update(UpdateAction::Discard));
+        } else if updates.is_unattended(settings)
+            && matches!(updates.step(), Some(Step::New | Step::Announced))
+        {
+            self.download_update(false);
+        }
+    }
+
+    fn download_update(&mut self, install: bool) {
+        self.set_update_step(Step::Downloading {
+            percent: 0,
+            install,
+        });
+        self.outputs.push(Output::Update(UpdateAction::Download));
     }
 
     fn install_update(&mut self, quiet: bool) {
-        self.updates.work = Work::Installing;
-        self.note_installing();
+        self.set_update_step(Step::Installing);
         self.outputs
             .push(Output::Update(UpdateAction::Install { quiet }));
-    }
-
-    fn note_installing(&mut self) {
-        let updates = &mut self.updates;
-        updates.file.installing = updates.release.as_ref().map(|r| r.version.clone());
-        self.settings_changed = true;
     }
 
     /// 結束程式時要不要安裝已經下載的更新。之後還要存檔，下次開啟才知道有沒有成功。
     /// 電腦正在關機時 `may_install` 是 `false`。
     pub fn installs_on_quit(&mut self, may_install: bool) -> bool {
-        let updates = &mut self.updates;
-        let is_wanted =
-            updates.work == Work::Installing || updates.downloaded && updates.is_unattended();
-        if is_wanted && may_install {
-            self.note_installing();
-        } else if updates.file.installing.take().is_some() {
-            self.settings_changed = true;
-        }
-        is_wanted && may_install
+        let is_wanted = match self.updates.step() {
+            Some(Step::Installing) => true,
+            Some(Step::Downloaded) => self.updates.is_unattended(&self.state.settings),
+            _ => return false,
+        };
+        let installs = is_wanted && may_install;
+        self.set_update_step(if installs {
+            Step::Installing
+        } else {
+            Step::Downloaded
+        });
+        installs
     }
 
     pub(super) fn poll_updates(&mut self, time: Time) {
@@ -328,18 +445,19 @@ impl Api {
             updates.last_active = time.ticks;
             return;
         }
-        if updates.work != Work::Idle {
+        if updates.checking.is_some() || updates.is_busy() {
             return;
         }
+        let settings = &self.state.settings;
         // 使用者可能往回調整時鐘，所以看差距
         let is_due = updates
-            .checked()
-            .is_none_or(|(at, wait)| time.utc.abs_diff(at) >= wait);
-        if is_due && updates.mode() != UpdateMode::Off {
+            .checked(settings)
+            .is_none_or(|checked| time.utc.abs_diff(checked.at) >= checked.wait);
+        let mode = updates.mode(settings);
+        if is_due && mode != UpdateMode::Off {
             self.check_updates(false);
-        } else if updates.mode() == UpdateMode::Auto
-            && updates.downloaded
-            && updates.is_unattended()
+        } else if mode == UpdateMode::Auto
+            && updates.step() == Some(Step::Downloaded)
             && self.is_idle(time)
         {
             self.install_update(true);
@@ -347,10 +465,8 @@ impl Api {
     }
 
     fn check_updates(&mut self, is_manual: bool) {
-        let beta = self.updates.beta;
-        self.updates.work = Work::Checking { beta };
-        self.updates.is_manual = is_manual;
-        self.updates.problem = None;
+        let beta = self.state.settings.beta_updates;
+        self.updates.checking = Some(Checking { beta, is_manual });
         self.outputs
             .push(Output::Update(UpdateAction::Check { beta }));
     }
@@ -382,7 +498,7 @@ impl Api {
         if self.updates.setup.is_none() {
             return Err(ApiError::new(ErrorCode::Unsupported, "這個版本不能更新"));
         }
-        if self.updates.work == Work::Idle {
+        if self.updates.checking.is_none() && !self.updates.is_busy() {
             self.check_updates(true);
         }
         Ok(json!({}))
@@ -390,47 +506,23 @@ impl Api {
 
     pub(super) fn request_install(&mut self) -> Result<Json, ApiError> {
         let updates = &mut self.updates;
-        if updates.release.is_none() {
+        let Some(step) = updates.step().filter(|_| updates.release().is_some()) else {
             return Err(ApiError::new(ErrorCode::NotFound, "目前沒有新版"));
-        }
-        if !updates
-            .setup
-            .as_ref()
-            .is_some_and(|setup| setup.can_install)
-        {
+        };
+        if !updates.can_install() {
             self.outputs.push(Output::Update(UpdateAction::OpenPage));
             return Ok(json!({}));
         }
-        updates.wants_install = true;
-        if updates.is(&updates.file.skipped) {
-            updates.file.skipped = None;
-            self.settings_changed = true;
+        match step {
+            Step::Installing => {}
+            Step::Downloaded => self.install_update(false),
+            Step::Downloading { percent, .. } => updates.set_step(Step::Downloading {
+                percent,
+                install: true,
+            }),
+            _ => self.download_update(true),
         }
-        self.proceed();
         Ok(json!({}))
-    }
-
-    /// 設定可能由視窗、同意的提案或復原改變，所以每次處理完都在這裡比對。
-    pub(super) fn sync_update_settings(&mut self) {
-        let (mode, beta) = {
-            let settings = &self.state.settings;
-            (settings.update_mode, settings.beta_updates)
-        };
-        let updates = &mut self.updates;
-        if (updates.file.mode, updates.beta) == (mode, beta) {
-            return;
-        }
-        updates.file.mode = mode;
-        if updates.beta != beta {
-            updates.beta = beta;
-            updates.is_latest = false;
-            updates.problem = None;
-            if !beta && updates.release.as_ref().is_some_and(|found| found.beta) {
-                updates.forget_release();
-                self.outputs.push(Output::Update(UpdateAction::Discard));
-            }
-        }
-        self.proceed();
     }
 
     /// 訊息上的按鈕；呼叫的人要先確認是本機視窗。
@@ -438,24 +530,17 @@ impl Api {
         if button != "skip" {
             return self.request_install();
         }
-        let updates = &mut self.updates;
-        updates.file.skipped = updates.release.as_ref().map(|r| r.version.clone());
-        updates.wants_install = false;
-        self.settings_changed = true;
+        self.set_update_step(Step::Skipped);
         Ok(json!({}))
     }
+}
 
-    fn post_download_failed(&mut self, problem: UpdateProblem, time: Time) {
-        let version = self
-            .updates
-            .release
-            .as_ref()
-            .map_or_else(|| "".into(), Release::say);
-        let title = Say::key("update.failed").with("version", version);
-        let mut message = Message::new("update.failed", title);
-        message.level = MessageLevel::Warning;
-        message.attention = true;
-        message.body = Some(problem.say());
-        self.messages.post(message, time.utc);
-    }
+/// 沒有更新成功的訊息。
+fn failed(version: Say, reason: Say) -> Message {
+    let title = Say::key("update.failed").with("version", version);
+    let mut message = Message::new("update.failed", title);
+    message.level = MessageLevel::Warning;
+    message.attention = true;
+    message.body = Some(reason);
+    message
 }

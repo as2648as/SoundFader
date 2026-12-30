@@ -1,0 +1,86 @@
+{
+  "version": 2,
+  "settings": {
+    "language": "en",
+    "startWithWindows": false,
+    "startHidden": true,
+    "closeToTray": true,
+    "alwaysOnTop": false,
+    "popup": "needed",
+    "aiMark": "flash",
+    "updateMode": "auto",
+    "betaUpdates": true,
+    "layout": "soundfader.layouts/fill",
+    "layoutOptions": {
+      "soundfader.layouts/fill": {
+        "verticalHeight": 300
+      }
+    },
+    "pinnedLayouts": [
+      "soundfader.layouts/fill"
+    ],
+    "widgets": {
+      "soundfader.mixer/summary": false
+    },
+    "widgetOptions": {
+      "com.example.clock/clock": {
+        "seconds": true
+      }
+    },
+    "background": {
+      "source": "mica",
+      "mica": {
+        "blur": 100.0,
+        "dim": 80,
+        "saturation": 100
+      },
+      "acrylic": {
+        "blur": 0.0,
+        "dim": 100,
+        "saturation": 100
+      },
+      "image": {
+        "blur": 60.0,
+        "dim": 20,
+        "saturation": 0
+      },
+      "place": {
+        "fit": "fill",
+        "zoom": 100,
+        "x": 50.0,
+        "y": 50.0
+      }
+    },
+    "accent": "#35e0c2",
+    "title": "icon",
+    "style": "soundfader.styles/meter",
+    "styleOptions": {},
+    "soloButton": true,
+    "step": 1.0,
+    "fineStep": 0.5
+  },
+  "plugins": [
+    "soundfader.windows"
+  ],
+  "approved": {},
+  "configured": {},
+  "access": {
+    "ai": "view"
+  },
+  "updates": {
+    "version": "0.3.0",
+    "step": "failed"
+  },
+  "remembered": {
+    "seen": [
+      "setup",
+      "tray"
+    ],
+    "folded": [
+      "pads"
+    ],
+    "image": {
+      "name": "a.png"
+    }
+  }
+}

@@ -14,7 +14,7 @@
 
   /** 免安裝版只能提示；和安裝版共用設定時，可能已經選了別的。 */
   const modes: UpdateMode[] = $derived(update.canInstall ? ['ask', 'onQuit', 'auto', 'off'] : ['ask', 'off'])
-  const mode = $derived(modes.includes(update.mode) ? update.mode : 'ask')
+  const mode = $derived(modes.includes(panel.settings.updateMode) ? panel.settings.updateMode : 'ask')
 
   const status = $derived.by(() => {
     const found = update.version ?? ''
@@ -60,7 +60,7 @@
   label={t('updateMode')}
   options={modes.map((value) => ({ value, label: t(`updateMode.${value}`) }))}
   value={mode}
-  onchange={(to) => panel.run('update.mode', { mode: to })}
+  onchange={(updateMode) => panel.updateSettings({ updateMode })}
 />
 <small class="note">{t(`updateNote.${mode}`)}{#if !update.canInstall}<br />{t('updatePortable')}{/if}</small>
 <SwitchRow

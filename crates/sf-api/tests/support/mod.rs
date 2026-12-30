@@ -358,6 +358,11 @@ impl Rig {
     }
 }
 
+/// 和主程式讀取 `settings.json` 相同。
+pub fn saved_settings(file: Json) -> SettingsFile {
+    SettingsFile::read(file.to_string().as_bytes()).unwrap()
+}
+
 pub fn mute_pad(x: u8, fader: &str) -> Json {
     json!({
         "x": x, "y": 0, "w": 1, "h": 1, "text": "會議", "mode": "toggle",

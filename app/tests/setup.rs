@@ -15,8 +15,8 @@ const SCREEN: &str = "Monitor (Display Audio)";
 const SCREEN_SLOT: &str = "WIN1.OUT";
 const IDLE_FRAMES: usize = 30;
 
-fn setting(app: &App, name: &str) -> Json {
-    app.state["settings"][name].clone()
+fn seen(app: &App) -> Json {
+    app.state["remembered"]["seen"].clone()
 }
 
 /// 顯示在主畫面的 Matrix 推桿，不含總推桿。
@@ -80,7 +80,7 @@ fn 先不建立_找到的都隱藏_之後才接通的與Windows的程式仍自�
     let params = json!({ "plugins": [MATRIX, WINDOWS], "faders": { (MATRIX): [] } });
     app.run("setup.finish", params);
     assert_eq!(routed(&app), [""; 0]);
-    assert_eq!(setting(&app, "firstRun"), false);
+    assert_eq!(seen(&app), json!(["setup"]));
     app.close();
 
     let mut app = world.open();
@@ -128,8 +128,7 @@ fn 還沒完成就關閉_再次開啟從頭開始且推桿都還可以選() {
         let mut app = world.open();
         app.until_ready(ROUTES);
         app.until_searched();
-        assert_eq!(setting(&app, "firstRun"), true);
-        assert_eq!(setting(&app, "tourSeen"), false);
+        assert_eq!(seen(&app), json!([]));
         app.until(|_| world.dir.join("data/settings.json").exists());
         if forced {
             app.kill();
@@ -156,7 +155,7 @@ fn 完成後還沒存檔就被強制結束_從頭開始_後來上線的裝置仍
     plug(&world);
 
     let mut app = world.open();
-    assert_eq!(setting(&app, "firstRun"), true);
+    assert_eq!(seen(&app), json!([]));
     app.until_ready(ROUTES + 1);
     app.close();
     world.assert_no_writes();
@@ -170,8 +169,7 @@ fn 設定檔損壞且沒有備份_不出現第一次開啟_內建插件照常啟
     // 第二次開啟時，重設後的設定要已經存好
     for _ in 0..2 {
         let mut app = world.open();
-        assert_eq!(setting(&app, "firstRun"), false);
-        assert_eq!(setting(&app, "tourSeen"), true);
+        assert_eq!(seen(&app), json!(["setup", "tour"]));
         app.until_ready(ROUTES);
         app.kill();
     }

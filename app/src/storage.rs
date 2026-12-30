@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use sf_api::{Files, MessagesFile, SessionFile, SettingsFile};
+use sf_api::{Files, MessagesFile, Remembered, SessionFile, SettingsFile};
 use sf_core::Layout;
 
-/// 目前的檔案格式。改變格式時加一，並在讀取時轉換舊版。
+/// 版面、狀態與訊息目前的格式；設定的是 [`SettingsFile::VERSION`]。改變格式時加一，並在讀取時轉換舊版。
 pub const VERSION: u64 = 1;
 const MAX_BACKUPS: usize = 5;
 /// 檔案可能剛好被防毒或備份軟體占用，開啟時全部最多等這麼久。
@@ -178,7 +178,7 @@ impl Content {
 pub fn starts_hidden(dir: &Path) -> bool {
     fs::read(dir.join(format!("{SETTINGS}.json")))
         .ok()
-        .and_then(|json| parse::<SettingsFile>(&json))
+        .and_then(|json| SettingsFile::read(&json))
         .is_some_and(|file| file.settings.start_hidden)
 }
 
@@ -205,9 +205,14 @@ impl Storage {
         // 設定壞掉的人已經用過，不必從頭設定
         let was_used = settings.is_some();
         let layout: Option<LayoutOnDisk> =
-            storage.recover(LAYOUT, layout, deadline, &mut damaged)?;
-        let settings: Option<SettingsFile> =
-            storage.recover(SETTINGS, settings, deadline, &mut damaged)?;
+            storage.recover(LAYOUT, layout, parse, deadline, &mut damaged)?;
+        let settings: Option<SettingsFile> = storage.recover(
+            SETTINGS,
+            settings,
+            SettingsFile::read,
+            deadline,
+            &mut damaged,
+        )?;
         let is_replaced = |name: &str| damaged.iter().any(|it: &Damaged| it.is(name));
 
         let mut loaded = Loaded {
@@ -217,13 +222,14 @@ impl Storage {
         if is_replaced(LAYOUT) {
             loaded.unsaved.push(sf_api::File::Layout);
         }
-        if loaded.is_new || is_replaced(SETTINGS) {
-            loaded.unsaved.push(sf_api::File::Settings);
-        }
         loaded.files.layout = layout.unwrap_or_default().layout;
         loaded.files.settings = settings.unwrap_or_default();
+        // 轉換過的馬上存成新的格式，之後才不會再轉換一次
+        if is_replaced(SETTINGS) || loaded.files.settings.is_converted() {
+            loaded.unsaved.push(sf_api::File::Settings);
+        }
         if loaded.is_new && was_used {
-            loaded.files.settings.settings.tour_seen = true;
+            loaded.files.settings.remembered = Remembered::used();
         }
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
         let session: SessionOnDisk = storage.load(SESSION, deadline, &mut damaged);
@@ -261,10 +267,11 @@ impl Storage {
     }
 
     /// 主檔損壞或不見時，改用最近的備份；沒有備份時是 `None`。`json` 是主檔的內容。
-    fn recover<T: DeserializeOwned>(
+    fn recover<T>(
         &self,
         name: &str,
         json: Option<Vec<u8>>,
+        parse: fn(&[u8]) -> Option<T>,
         deadline: Instant,
         damaged: &mut Vec<Damaged>,
     ) -> io::Result<Option<T>> {
@@ -357,8 +364,17 @@ impl Storage {
         if fs::write(&path, json).is_ok() {
             backups.push(path);
         }
+        if backups.len() <= MAX_BACKUPS {
+            return;
+        }
+        // 格式改變前的最後一份一直留著，換回舊版的程式時才有內容可以用
+        let current = version(json);
+        let is_older = |path: &&PathBuf| fs::read(path).is_ok_and(|old| version(&old) < current);
+        let original = backups.iter().rev().find(is_older);
         for old in backups.iter().rev().skip(MAX_BACKUPS) {
-            let _ = fs::remove_file(old);
+            if Some(old) != original {
+                let _ = fs::remove_file(old);
+            }
         }
     }
 }
@@ -404,15 +420,19 @@ fn unreadable(path: &Path, error: io::Error) -> io::Error {
 
 /// 內容不正確，或由更新的版本寫入時是 `None`。
 fn parse<T: DeserializeOwned>(json: &[u8]) -> Option<T> {
+    if version(json)? > VERSION {
+        return None;
+    }
+    serde_json::from_slice(json).ok()
+}
+
+fn version(json: &[u8]) -> Option<u64> {
     #[derive(Deserialize)]
     struct Version {
         version: u64,
     }
     let Version { version } = serde_json::from_slice(json).ok()?;
-    if version > VERSION {
-        return None;
-    }
-    serde_json::from_slice(json).ok()
+    Some(version)
 }
 
 #[cfg(test)]
@@ -640,12 +660,38 @@ mod tests {
     fn 由更新的版本寫入_不使用也不覆蓋() {
         let dir = folder("newer");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("settings.json"), b"{\"version\":2}").unwrap();
+        fs::write(dir.join("settings.json"), b"{\"version\":3}").unwrap();
 
         let (_, loaded) = Storage::open(&dir, 5).unwrap();
         assert!(!loaded.damaged[0].restored);
         let kept = fs::read(dir.join("settings.damaged-5.json")).unwrap();
-        assert_eq!(kept, b"{\"version\":2}");
+        assert_eq!(kept, b"{\"version\":3}");
+    }
+
+    #[test]
+    fn 舊格式的設定_只轉換一次_轉換前的檔案一直保留() {
+        const OLD: &str =
+            r##"{"version":1,"settings":{"knob":"line","accent":"#ff0000"},"plugins":[]}"##;
+        let dir = folder("converted");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("settings.json"), OLD).unwrap();
+        let (mut storage, loaded) = Storage::open(&dir, 1).unwrap();
+        assert_eq!(loaded.unsaved, [sf_api::File::Settings]);
+        assert_eq!(loaded.damaged, []);
+        let mut settings = loaded.files.settings;
+        settings.version = SettingsFile::VERSION;
+        storage.save_settings(&settings).unwrap();
+
+        for time in 2..=9 {
+            let (mut storage, loaded) = Storage::open(&dir, time).unwrap();
+            assert_eq!(loaded.unsaved, [], "{time}");
+            assert_eq!(loaded.files.settings, settings);
+            settings.settings.step = time as f64 / 2.0;
+            storage.save_settings(&settings).unwrap();
+        }
+        let kept = fs::read_to_string(dir.join("backups/settings.1.json")).unwrap();
+        assert_eq!(kept, OLD);
+        assert_eq!(fs::read_dir(dir.join("backups")).unwrap().count(), 6);
     }
 
     #[test]

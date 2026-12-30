@@ -300,17 +300,11 @@ export interface Source {
 }
 
 export interface Settings {
-  /** 還沒完成第一次開啟。 */
-  firstRun: boolean
-  /** 看完或略過使用教學。 */
-  tourSeen: boolean
   language: 'system' | 'zh-TW' | 'zh-CN' | 'ja' | 'en'
   startWithWindows: boolean
   /** 每次開啟都留在系統匣，不顯示視窗。 */
   startHidden: boolean
   closeToTray: boolean
-  /** 第一次關閉視窗時已經說明過會留在系統匣。 */
-  trayNoticeShown: boolean
   alwaysOnTop: boolean
   popup: 'needed' | 'all' | 'none'
   aiMark: 'flash' | 'tag' | 'none'
@@ -324,24 +318,11 @@ export interface Settings {
   layoutOptions: Record<string, Record<string, OptionValue>>
   /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
   pinnedLayouts: string[]
-  padsOpen: boolean
   /** 狀態列的小工具要不要顯示；沒有寫的都顯示。 */
   widgets: Record<string, boolean>
   widgetOptions: Record<string, Record<string, OptionValue>>
 
-  background: 'solid' | 'mica' | 'acrylic' | 'image'
-  micaBlur: number
-  acrylicTransparency: number
-  image: {
-    name: string | null
-    fit: 'fill' | 'contain'
-    zoom: number
-    x: number
-    y: number
-    blur: number
-    dim: number
-    saturation: number
-  }
+  background: Background
   accent: string
   title: 'text' | 'icon' | 'both' | null
   /** 推桿的樣式，寫成「插件識別碼/樣式代號」；和排法一樣不一定找得到。 */
@@ -349,22 +330,70 @@ export interface Settings {
   /** 使用者改過的選項：樣式的識別碼 → 選項 → 值。 */
   styleOptions: Record<string, Record<string, OptionValue>>
   soloButton: boolean
-  previewOpen: boolean
 
   step: number
   fineStep: number
 }
 
+/** 疊在底色上的圖怎麼調整。 */
+export interface Look {
+  /** 以寬 1180 的視窗來看是幾個 px。 */
+  blur: number
+  /** 混入多少底色，百分比。 */
+  dim: number
+  /** 100 是原本的顏色。 */
+  saturation: number
+}
+
+/** 背景是底色，上面可以疊一張圖；每種來源各記一份調整。 */
+export interface Background {
+  /** 圖從哪裡來：沒有、桌布、視窗後面，或自己的圖片。 */
+  source: 'solid' | 'mica' | 'acrylic' | 'image'
+  mica: Look
+  /** Windows 負責模糊與上色，所以只有壓暗有作用。 */
+  acrylic: Look
+  image: Look
+  /** 自己的圖片放在哪裡，換圖片時重設。 */
+  place: { fit: 'fill' | 'contain'; zoom: number; x: number; y: number }
+}
+
+export type BackgroundChange = { [K in keyof Background]?: K extends 'source' ? Background[K] : Partial<Background[K]> }
+
+/** 看過就不再自動出現的說明：第一次開啟、使用教學，以及關閉後會留在系統匣。 */
+export type Guide = 'setup' | 'tour' | 'tray'
+
+/** 可以收合的區域：主畫面的按鈕區，以及設定頁的樣式預覽。 */
+export type Section = 'pads' | 'preview'
+
+/** 程式記得的事，不是設定；只有視窗能改。 */
+export interface Remembered {
+  seen: string[]
+  folded: string[]
+  /** 選好的背景圖片，`name` 是原本的檔名；沒有圖片時是 null。 */
+  image: { name: string } | null
+}
+
 /** 更新設定時，巢狀物件也只要寫要改的欄位。 */
 export type SettingsChange = {
-  [K in keyof Settings]?: K extends 'image' | 'layoutOptions' | 'styleOptions' | 'widgets' | 'widgetOptions' ? Partial<Settings[K]> : Settings[K]
+  [K in keyof Settings]?: K extends 'background'
+    ? BackgroundChange
+    : K extends 'layoutOptions' | 'styleOptions' | 'widgets' | 'widgetOptions'
+      ? Partial<Settings[K]>
+      : Settings[K]
 }
+
+export const changeBackground = (now: Background, change: BackgroundChange = {}): Background => ({
+  source: change.source ?? now.source,
+  mica: { ...now.mica, ...change.mica },
+  acrylic: { ...now.acrylic, ...change.acrylic },
+  image: { ...now.image, ...change.image },
+  place: { ...now.place, ...change.place },
+})
 
 /** 什麼時候更新：按了才更新、下次結束時、閒置時自動重新啟動、不自動檢查。 */
 export type UpdateMode = 'ask' | 'onQuit' | 'auto' | 'off'
 
 export interface Update {
-  mode: UpdateMode
   /** 執行中的版本。 */
   current: string | null
   /** 免安裝版不能，只能開啟下載頁。 */
@@ -401,6 +430,7 @@ export interface Wholes {
   scenes: { id: string; name: string }[]
   sources: Source[]
   settings: Settings
+  remembered: Remembered
   access: Record<string, 'off' | 'view' | 'control' | 'ask'>
   update: Update
   /** 編輯版面的修改還可以復原幾步；離開編輯後仍保留到程式關閉。 */
@@ -532,7 +562,6 @@ export interface Methods {
   'update.check': [params: Nothing, result: Nothing]
   /** 需要時先下載，完成後重新啟動；免安裝版是開啟下載頁。 */
   'update.install': [params: Nothing, result: Nothing]
-  'update.mode': [params: { mode: UpdateMode }, result: Nothing]
   /** 編輯版面期間可以逐步復原；離開就清空。 */
   'edit.begin': [params: Nothing, result: Nothing]
   'edit.end': [params: Nothing, result: Nothing]
@@ -550,6 +579,8 @@ export interface Methods {
   ]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
+  'page.seen': [params: { guide: Guide }, result: Nothing]
+  'page.fold': [params: { section: Section; folded: boolean }, result: Nothing]
   /** 載入插件檔案的結果；`items` 是 null 時不能使用。 */
   'page.module': [
     params: { plugin: string; ability: ModuleAbility; load: number; items: ModuleItem[] | null },

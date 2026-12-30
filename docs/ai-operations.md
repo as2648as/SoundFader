@@ -110,6 +110,12 @@
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。
     - `widgetOptions` 是各個小工具的選項，格式和排法相同。
     - `get_state` 帶 `settings: true` 時，插件自己畫的小工具列在 `widgets`。
+  - `background` 是視窗背景：底色上面可以疊一張圖。`source` 是圖從哪裡來：`solid` 沒有、`mica` 桌布、`acrylic` 視窗後面、`image` 使用者選的圖片。
+    - `mica`、`acrylic` 與 `image` 各記一份調整，欄位相同：`blur` 是模糊度 (0 到 100 px)、`dim` 是壓暗 (20 到 100%)、`saturation` 是飽和度 (0 到 200，100 是原本的顏色)。只寫要改的即可。
+    - 壓克力由 Windows 負責模糊與上色，只有 `dim` 有作用。
+    - `place` 是使用者的圖片放在哪裡：`fit` 是 `fill` 或 `contain`，`zoom` 是 100 到 300，`x` 與 `y` 是 0 到 100，50 是置中。
+    - 圖片要請使用者在「設定 → 外觀」選擇；還沒選擇時，`image` 只有底色。
+    - 改用桌布並調暗：`{"background": {"source": "mica", "mica": {"dim": 90}}}`。
   - `updateMode` 是更新方式：`ask` 僅通知、`onQuit` 結束時更新、`auto` 閒置時自動更新、`off` 不自動檢查。
     - 免安裝版不能自動更新，`onQuit` 與 `auto` 的作用和 `ask` 相同。
   - `betaUpdates` 是 `true` 時也接收測試版，取版本號最大的一版，不分測試版或正式版。測試版可能不穩定，提出前先告訴使用者。
@@ -118,7 +124,7 @@
   - `get_state` 帶 `settings: true` 時，`update` 是上次檢查更新的結果，只能讀取。檢查、下載與安裝由使用者操作，或依 `updateMode` 進行。
     - `current` 是執行中的版本。`version` 是找到的新版，`beta` 代表它是不是測試版；沒有新版時都不列出。
     - `state` 是 `idle` (還沒有結果)、`checking`、`latest` (已經是最新)、`available`、`downloading`、`ready` (已下載，等著安裝)、`installing` 或 `failed`。
-    - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂，`update.noRelease` 是沒有可以下載的版本。
+    - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂。
     - `can_install` 是 `false` 時是免安裝版，要請使用者自己下載。
 
 ## 動作

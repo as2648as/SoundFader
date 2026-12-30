@@ -1,0 +1,90 @@
+{
+  "version": 2,
+  "settings": {
+    "language": "ja",
+    "startWithWindows": false,
+    "startHidden": false,
+    "closeToTray": true,
+    "alwaysOnTop": false,
+    "popup": "none",
+    "aiMark": "none",
+    "updateMode": "ask",
+    "betaUpdates": false,
+    "layout": "soundfader.layouts/side",
+    "layoutOptions": {
+      "com.example.gone/stage": {
+        "size": 4
+      },
+      "soundfader.layouts/side": {
+        "direction": "vertical"
+      }
+    },
+    "pinnedLayouts": [
+      "soundfader.layouts/single",
+      "soundfader.layouts/side"
+    ],
+    "widgets": {
+      "soundfader.mixer/summary": true
+    },
+    "widgetOptions": {},
+    "background": {
+      "source": "acrylic",
+      "mica": {
+        "blur": 60.0,
+        "dim": 80,
+        "saturation": 100
+      },
+      "acrylic": {
+        "blur": 0.0,
+        "dim": 25,
+        "saturation": 100
+      },
+      "image": {
+        "blur": 0.0,
+        "dim": 60,
+        "saturation": 100
+      },
+      "place": {
+        "fit": "fill",
+        "zoom": 100,
+        "x": 50.0,
+        "y": 50.0
+      }
+    },
+    "accent": "#35e0c2",
+    "title": null,
+    "style": "soundfader.styles/knob",
+    "styleOptions": {
+      "soundfader.styles/knob": {
+        "ticks": false
+      }
+    },
+    "soloButton": true,
+    "step": 1.0,
+    "fineStep": 0.5
+  },
+  "plugins": [
+    "soundfader.layouts",
+    "soundfader.styles",
+    "soundfader.windows"
+  ],
+  "approved": {},
+  "configured": {},
+  "access": {
+    "ai": "off"
+  },
+  "updates": {
+    "version": "0.2.0",
+    "step": "installing"
+  },
+  "remembered": {
+    "seen": [
+      "setup",
+      "tour"
+    ],
+    "folded": [
+      "preview"
+    ],
+    "image": null
+  }
+}

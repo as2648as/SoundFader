@@ -5,6 +5,7 @@ import { isFree } from '../../layout/pads.ts'
 import { kindOf } from '../pad-rules.ts'
 import {
   ApiError,
+  changeBackground,
   EDITS,
   MASTERS,
   MODULES,
@@ -32,6 +33,7 @@ import {
   type Update,
 } from '../api.ts'
 import {
+  DEFAULT_REMEMBERED,
   DEFAULT_SETTINGS,
   SOURCES,
   STYLES,
@@ -81,7 +83,7 @@ const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches
 /** 裝置用自己的曲線回報百分比，和程式的振幅不同；-10 dB 大約是 50%。 */
 const DEVICE_CURVE = 34
 
-const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update', 'undoSteps'] as const
+const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 
@@ -196,9 +198,10 @@ export class FakeCore implements Connection {
       scenes: [],
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
+      remembered: structuredClone(DEFAULT_REMEMBERED),
       access: { ai: 'off' },
       update: {
-        ...{ mode: 'ask', current: '0.1.0', canInstall: true, state: 'idle' },
+        ...{ current: '0.1.0', canInstall: true, state: 'idle' },
         ...{ version: null, beta: false, notes: null, percent: null, problem: null },
       },
       undoSteps: 0,
@@ -828,13 +831,13 @@ export class FakeCore implements Connection {
     if (!this.scenario.windows) this.setWindows(true)
     this.#scene(() => {
       this.#state.pads = {}
-      Object.assign(this.#state.settings, { firstRun: true, tourSeen: false })
+      this.#state.remembered.seen = []
     })
   }
 
   /** 完成第一次開啟之後，還沒看過教學。 */
   startTour() {
-    this.#scene(() => (this.#state.settings.tourSeen = false))
+    this.#scene(() => (this.#state.remembered.seen = ['setup']))
   }
 
   /** 加入一個選項：插件宣告什麼，畫面就有什麼，不看是哪個插件。 */
@@ -1335,7 +1338,10 @@ export class FakeCore implements Connection {
     'image.choose': () => {
       const { chosenImage: name } = this
       if (name instanceof Error) throw new ApiError('failed', name.message)
-      if (name !== null) this.#state.settings.image = { ...structuredClone(DEFAULT_SETTINGS.image), name }
+      if (name !== null) {
+        this.#state.settings.background.place = { ...DEFAULT_SETTINGS.background.place }
+        this.#state.remembered.image = { name }
+      }
       return { name }
     },
     'scene.apply': ({ id }) => {
@@ -1414,13 +1420,8 @@ export class FakeCore implements Connection {
       else this.openedDownloads++
       return {}
     },
-    'update.mode': ({ mode }) => {
-      this.#state.update.mode = mode
-      this.#state.settings.updateMode = mode
-      return {}
-    },
     'setup.finish': ({ plugins: chosen, faders: kept = {}, names = {} }) => {
-      const { settings, plugins, faders, groups } = this.#state
+      const { remembered, plugins, faders, groups } = this.#state
       if (this.setupFails) throw new ApiError('failed', '')
       for (const fader of Object.values(faders)) {
         if (!fader.master && kept[fader.plugin]?.includes(fader.id) === false) fader.hidden = true
@@ -1429,11 +1430,21 @@ export class FakeCore implements Connection {
       for (const { id, provides } of Object.values(plugins)) {
         if (provides.includes('device') && !chosen.includes(id)) this.#methods['plugin.disable']({ id })
       }
-      settings.firstRun = false
+      remembered.seen.push('setup')
       return {}
     },
     'page.activity': ({ busy }) => {
       this.activity.push(busy)
+      return {}
+    },
+    'page.seen': ({ guide }) => {
+      this.#state.remembered.seen.push(guide)
+      return {}
+    },
+    'page.fold': ({ section, folded }) => {
+      const { remembered } = this.#state
+      remembered.folded = remembered.folded.filter((one) => one !== section)
+      if (folded) remembered.folded.push(section)
       return {}
     },
     'page.module': ({ plugin, ability, load, items }) => {
@@ -1447,9 +1458,9 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { image, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
+      const { background, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
       Object.assign(settings, rest)
-      Object.assign(settings.image, image)
+      settings.background = changeBackground(settings.background, background)
       Object.assign(settings.widgets, widgets)
       for (const [saved, changed] of [
         [settings.layoutOptions, layoutOptions],
@@ -1460,7 +1471,6 @@ export class FakeCore implements Connection {
       }
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
       if (change.language) this.#translatePads()
-      if (change.updateMode) this.#state.update.mode = change.updateMode
       if (change.betaUpdates === false && this.#state.update.beta) {
         Object.assign(this.#state.update, { state: 'idle', version: null, beta: false, notes: null, percent: null })
         this.#withdraw('update.available')

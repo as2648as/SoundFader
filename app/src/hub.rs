@@ -15,8 +15,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde_json::{Value as Json, json};
 use sf_api::{
     Api, ApiError, AppAction, Client, ConnectionId, ErrorCode, File, MeterFormat, ModuleFile,
-    ModuleProblem, Output, PluginRequest, Request, SessionFile, Settings, Time, UpdateAction,
-    UpdateEvent,
+    ModuleProblem, Output, PluginRequest, Remembered, Request, SessionFile, Settings, Time,
+    UpdateAction, UpdateEvent,
 };
 use sf_core::{Id, Phase, PluginEvent};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
@@ -102,6 +102,7 @@ enum Input {
 pub struct Hub {
     inputs: mpsc::UnboundedSender<Input>,
     settings: watch::Receiver<Settings>,
+    remembered: watch::Receiver<Remembered>,
     modules: Modules,
     has_views: watch::Receiver<bool>,
     window: Option<WindowPlace>,
@@ -115,6 +116,7 @@ impl Hub {
         let hub = Self {
             inputs: sender,
             settings: worker.settings.subscribe(),
+            remembered: worker.remembered.subscribe(),
             modules: worker.modules.clone(),
             has_views: worker.has_views.subscribe(),
             window: worker.window,
@@ -126,6 +128,10 @@ impl Hub {
     /// 目前的設定，改變時會收到通知。視窗與系統匣依它調整。
     pub fn settings(&self) -> watch::Receiver<Settings> {
         self.settings.clone()
+    }
+
+    pub fn remembered(&self) -> watch::Receiver<Remembered> {
+        self.remembered.clone()
     }
 
     /// 目前開放給畫面的插件檔案。
@@ -264,6 +270,7 @@ struct Worker {
     /// 存檔失敗的原因；全部存好後是 `None`
     save_error: Option<String>,
     settings: watch::Sender<Settings>,
+    remembered: watch::Sender<Remembered>,
     window: Option<WindowPlace>,
     save_at: Option<Instant>,
     stopping: Vec<Stopping>,
@@ -303,9 +310,15 @@ impl Worker {
             .iter()
             .map(|plugin| plugin.info.clone())
             .collect();
-        let is_first_run = loaded.files.settings.settings.is_first_run();
+        let remembered = &mut loaded.files.settings.remembered;
+        if !backdrop::has_image(&config.data) {
+            // 圖片被移走或沒有一起搬過來
+            remembered.image = None;
+        }
+        let is_first_run = remembered.is_first_run();
         let arranged = is_first_run.then(|| loaded.files.layout.group_order.clone());
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
+        let remembered = watch::Sender::new(loaded.files.settings.remembered.clone());
         let api = Api::new(loaded.files, infos, time);
 
         let order = config
@@ -352,6 +365,7 @@ impl Worker {
             unsaved: loaded.unsaved,
             save_error: None,
             settings,
+            remembered,
             window: loaded.window,
             save_at: None,
             stopping: Vec::new(),
@@ -682,8 +696,9 @@ impl Worker {
                 }
                 Output::Save(file) => {
                     if file == File::Settings {
-                        self.settings
-                            .send_replace(self.api.settings_file().settings);
+                        let file = self.api.settings_file();
+                        self.settings.send_replace(file.settings);
+                        self.remembered.send_replace(file.remembered);
                     }
                     self.save_soon(file);
                 }

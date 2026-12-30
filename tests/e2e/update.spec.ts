@@ -61,7 +61,7 @@ test.describe('關於', () => {
     await expect(mode).toHaveValue('ask')
     await mode.selectOption('自動更新')
     await expect(page.getByText('超過 10 分鐘沒有操作時重新啟動')).toBeVisible()
-    expect((await stateOf(page)).mode).toBe('auto')
+    expect(await page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings.updateMode)).toBe('auto')
     await page.evaluate(() => window.fakeCore.setUpdate({ state: 'ready', version: '1.2.0' }))
     await expect(page.getByRole('status')).toContainText('閒置時會重新啟動並安裝')
   })
@@ -83,9 +83,10 @@ test.describe('關於', () => {
 
   test('免安裝版_只能選擇要不要提示，按鈕改成開啟下載頁', async ({ page }) => {
     // 和安裝版共用設定，先前選過自動更新
-    await page.evaluate(() =>
-      window.fakeCore.setUpdate({ canInstall: false, mode: 'auto', state: 'available', version: '1.2.0' }),
-    )
+    await page.evaluate(() => {
+      window.panel.updateSettings({ updateMode: 'auto' })
+      window.fakeCore.setUpdate({ canInstall: false, state: 'available', version: '1.2.0' })
+    })
     await openAbout(page)
     const mode = page.getByLabel('更新方式')
     await expect(mode).toHaveValue('ask')

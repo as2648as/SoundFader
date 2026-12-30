@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sf_api::{Background, Request, Settings};
+use sf_api::{BackgroundSource, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
 use soundfader_app::page_watch::{Page, TIMING, spent, until_stuck};
@@ -208,7 +208,10 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
         program.map(|program| Autostart::new(UserStartup, program, current.start_with_windows));
     if let Some(window) = app.get_webview_window(MAIN) {
         window.set_always_on_top(current.always_on_top)?;
-        window_frame::set_acrylic(&window, current.background == Background::Acrylic)?;
+        window_frame::set_acrylic(
+            &window,
+            current.background.source == BackgroundSource::Acrylic,
+        )?;
     }
     let notify = |app: AppHandle| {
         move || {
@@ -242,8 +245,8 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
                 if next.always_on_top != current.always_on_top {
                     let _ = window.set_always_on_top(next.always_on_top);
                 }
-                if next.background != current.background {
-                    let is_acrylic = next.background == Background::Acrylic;
+                if next.background.source != current.background.source {
+                    let is_acrylic = next.background.source == BackgroundSource::Acrylic;
                     let _ = window_frame::set_acrylic(&window, is_acrylic);
                 }
             }
@@ -302,10 +305,12 @@ pub fn open(app: &AppHandle) {
 /// 按下關閉：依設定縮到系統匣或結束。
 pub fn close_requested(window: &Window) {
     let app = window.app_handle();
-    let settings = app.state::<Bridge>().hub.settings().borrow().clone();
-    if !settings.close_to_tray {
+    let bridge = app.state::<Bridge>();
+    let closes_to_tray = bridge.hub.settings().borrow().close_to_tray;
+    let knows_tray = bridge.hub.remembered().borrow().knows_tray();
+    if !closes_to_tray {
         quit(app);
-    } else if settings.tray_notice_shown {
+    } else if knows_tray {
         to_tray(window);
     } else {
         // 從工作列關閉最小化的視窗時，要看得到說明
@@ -356,7 +361,7 @@ pub fn moved_or_resized(window: &Window) {
         bridge.hub.window_moved(place);
     }
     // 只有背景要對齊桌布時才需要位置
-    if bridge.hub.settings().borrow().background == Background::Mica {
+    if bridge.hub.settings().borrow().background.source == BackgroundSource::Mica {
         let (x, y) = window_frame::origin(hwnd);
         app.state::<Desktop>().notify(WindowEvent::Moved { x, y });
     }

@@ -8,11 +8,11 @@
 
   const { panel, popups } = $derived(ui)
   const { editor } = $derived(panel)
-  const open = $derived(panel.settings.padsOpen)
+  const open = $derived(!panel.isFolded('pads'))
 
   function toggle() {
     if (open) editor.padsClosed()
-    panel.updateSettings({ padsOpen: !open })
+    panel.fold('pads', open)
   }
 </script>
 

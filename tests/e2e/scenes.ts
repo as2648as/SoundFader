@@ -527,7 +527,7 @@ export const SCENES: Scene[] = [
     },
     ours: () => {
       window.panel.pressPad('micall')
-      window.panel.updateSettings({ padsOpen: false })
+      window.panel.fold('pads', true)
     },
   },
   {

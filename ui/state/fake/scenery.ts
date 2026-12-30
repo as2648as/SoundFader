@@ -8,11 +8,14 @@ const COLORS = [
   [180, 150, 60],
 ]
 
-function picture(width: number, height: number, shade: number[], dim: number): ImageData {
+/** 和 tokens.css 的 --bg 相同。 */
+const BASE = [13, 16, 23]
+
+function picture(width: number, height: number, dim: number): ImageData {
   const image = new ImageData(width, height)
   for (let i = 0; i < width * height; i++) {
     const color = COLORS[(i % width < width / 2 ? 0 : 1) + (i < (width * height) / 2 ? 0 : 2)]
-    for (let c = 0; c < 3; c++) image.data[i * 4 + c] = color[c] * (1 - dim) + shade[c] * dim
+    for (let c = 0; c < 3; c++) image.data[i * 4 + c] = (color[c] * (100 - dim) + BASE[c] * dim) / 100
     image.data[i * 4 + 3] = 255
   }
   return image
@@ -29,7 +32,7 @@ export class FakeScenery implements ScenerySource {
     }
   }
 
-  wallpaper = async () => picture(192, 108, [16, 19, 28], 0.8)
+  wallpaper = async (_screen: number, { dim }: { dim: number }) => picture(192, 108, dim)
 
-  image = async ({ dim }: { dim: number }) => picture(300, 200, [13, 16, 23], dim / 100)
+  image = async ({ dim }: { dim: number }) => picture(300, 200, dim)
 }

@@ -14,7 +14,11 @@ use crate::module::ModuleProblem;
 impl Api {
     /// 目前還成立的狀況，解除時訊息會自動移除。
     pub(super) fn conditions(&self) -> BTreeMap<String, Message> {
-        let mut conditions: BTreeMap<_, _> = self.updates.message().into_iter().collect();
+        let mut conditions: BTreeMap<_, _> = self
+            .updates
+            .message(&self.state.settings)
+            .into_iter()
+            .collect();
         if let Some(folder) = &self.unsaved {
             let mut message = Message::new("file.unsaved", Say::key("file.unsaved"));
             message.level = MessageLevel::Warning;

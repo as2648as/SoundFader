@@ -1,7 +1,7 @@
 //! 用 Tauri 的更新功能檢查、下載與核對簽章，並執行安裝檔。
 //!
-//! 正式版的位置與公鑰寫在 `tauri.conf.json`。也接收測試版時，先從 GitHub 的發布列表找出版本號最大的，
-//! 再用那一版的 `latest.json` 走相同的流程。
+//! 從 GitHub 的發布列表找比目前新的版本，取版本號最大的，再用那一版的 `latest.json` 下載。
+//! 要不要包含測試版只是篩選，其他都相同。公鑰寫在 `tauri.conf.json`。
 
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
@@ -32,8 +32,8 @@ const READ_LIMIT: Duration = Duration::from_secs(60);
 const MAX_NOTES: usize = 2000;
 
 const MANIFEST: &str = "latest.json";
-/// 最近的發布，由新到舊。
-const RELEASES: &str = "https://api.github.com/repos/as2648as/SoundFader/releases?per_page=30";
+/// 最近的發布，由新到舊。一次能取的最多是 100 個，測試版再多也找得到正式版。
+const RELEASES: &str = "https://api.github.com/repos/as2648as/SoundFader/releases?per_page=100";
 /// 後面接標籤與檔名。
 const DOWNLOADS: &str = "https://github.com/as2648as/SoundFader/releases/download";
 
@@ -48,7 +48,7 @@ pub struct AppUpdater<R: Runtime> {
     source: Source,
 }
 
-/// 接收測試版時用的網址；測試換成假的伺服器。
+/// 檢查用的網址；測試換成假的伺服器。
 #[derive(Clone)]
 struct Source {
     releases: String,
@@ -69,23 +69,10 @@ struct Asset {
     name: String,
 }
 
-/// 可以更新的發布裡，版本號最大的。
+/// 可以更新的發布裡，比目前新而且版本號最大的。
 struct Newest {
     version: Version,
     beta: bool,
-}
-
-/// 檢查沒有結果的原因，以及寫進紀錄的內容。
-struct Failure(UpdateProblem, String);
-
-impl From<Error> for Failure {
-    fn from(error: Error) -> Self {
-        let problem = match error {
-            Error::ReleaseNotFound => UpdateProblem::NoRelease,
-            _ => UpdateProblem::Unreachable,
-        };
-        Self(problem, explain(&error))
-    }
 }
 
 impl<R: Runtime> AppUpdater<R> {
@@ -156,17 +143,10 @@ impl<R: Runtime> Updater for AppUpdater<R> {
         let current = self.app.package_info().version.clone();
         let (found, log, source) = (self.found.clone(), self.log.clone(), self.source.clone());
         Box::pin(async move {
-            let checked = async {
-                if beta {
-                    check_all(builder, &source, &current).await
-                } else {
-                    let update = builder.build()?.check().await?;
-                    Ok((update, false))
-                }
-            };
-            let (update, beta) = checked.await.map_err(|Failure(problem, reason)| {
+            let checked = find(builder, &source, &current, beta).await;
+            let (update, beta) = checked.map_err(|reason| {
                 log.write("check", &reason);
-                problem
+                UpdateProblem::Unreachable
             })?;
             let release = update.as_ref().map(|update| Release {
                 version: update.version.clone(),
@@ -242,30 +222,36 @@ fn limited(client: ClientBuilder) -> ClientBuilder {
         .read_timeout(READ_LIMIT)
 }
 
-/// 測試版與正式版一起找。版本號、簽章與下載的檢查都和只看正式版時相同。
-async fn check_all(
+/// 找比目前新的版本。版本號由列表決定，內容、簽章與下載仍由 Tauri 核對。
+/// 失敗時回傳要寫進紀錄的原因。
+async fn find(
     builder: UpdaterBuilder,
     source: &Source,
     current: &Version,
-) -> Result<(Option<Update>, bool), Failure> {
+    accepts_beta: bool,
+) -> Result<(Option<Update>, bool), String> {
     let listed = list(&source.releases)
         .await
-        .map_err(|error| Failure(UpdateProblem::Unreachable, explain(&error)))?;
-    let Some(Newest { version, beta }) = newest(listed) else {
-        let reason = format!("發布列表裡沒有附 {MANIFEST} 的版本");
-        return Err(Failure(UpdateProblem::NoRelease, reason));
-    };
-    if version <= *current {
+        .map_err(|error| explain(&error))?;
+    let Some(Newest { version, beta }) = newest(listed, current, accepts_beta) else {
         return Ok((None, false));
-    }
+    };
     let manifest = format!("{}/v{version}/{MANIFEST}", source.downloads);
-    let manifest = manifest.parse().map_err(Error::from)?;
-    let update = builder.endpoints(vec![manifest])?.build()?.check().await?;
+    let update = read_manifest(builder, &manifest)
+        .await
+        .map_err(|error| explain(&error))?;
     if update.as_ref().map(|update| &update.version) != Some(&version.to_string()) {
-        let reason = format!("v{version} 的 {MANIFEST} 寫的是別的版本");
-        return Err(Failure(UpdateProblem::Unreachable, reason));
+        return Err(format!("v{version} 的 {MANIFEST} 寫的是別的版本"));
     }
     Ok((update, beta))
+}
+
+async fn read_manifest(
+    builder: UpdaterBuilder,
+    url: &str,
+) -> tauri_plugin_updater::Result<Option<Update>> {
+    let builder = builder.endpoints(vec![url.parse()?])?;
+    builder.build()?.check().await
 }
 
 /// 不登入，也不送出任何使用者的資料。
@@ -281,9 +267,11 @@ async fn list(url: &str) -> reqwest::Result<Vec<Listed>> {
     request.send().await?.error_for_status()?.json().await
 }
 
-fn newest(listed: Vec<Listed>) -> Option<Newest> {
+fn newest(listed: Vec<Listed>, current: &Version, accepts_beta: bool) -> Option<Newest> {
     let usable = listed.into_iter().filter(|release| {
-        !release.draft && release.assets.iter().any(|asset| asset.name == MANIFEST)
+        !release.draft
+            && (accepts_beta || !release.prerelease)
+            && release.assets.iter().any(|asset| asset.name == MANIFEST)
     });
     let versions = usable.filter_map(|release| {
         let version = Version::parse(release.tag_name.strip_prefix('v')?).ok()?;
@@ -292,7 +280,8 @@ fn newest(listed: Vec<Listed>) -> Option<Newest> {
             beta: release.prerelease,
         })
     });
-    versions.max_by(|a, b| a.version.cmp(&b.version))
+    let newer = versions.filter(|found| found.version > *current);
+    newer.max_by(|a, b| a.version.cmp(&b.version))
 }
 
 fn lock<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -338,8 +327,6 @@ mod tests {
 
     /// 假的更新伺服器：`latest.json` 與安裝檔。`None` 是沒有這個檔案。
     struct Server {
-        /// 最新的正式版
-        version: &'static str,
         manifest: Option<&'static str>,
         /// 發布列表，或失敗時的狀態。每一版的 `latest.json` 都寫自己的版本
         releases: Result<Json, &'static str>,
@@ -351,9 +338,8 @@ mod tests {
     impl Default for Server {
         fn default() -> Self {
             Self {
-                version: "9.9.9",
                 manifest: Some(""),
-                releases: Ok(json!([])),
+                releases: Ok(json!([stable("9.9.9")])),
                 package: PACKAGE,
                 length: PACKAGE.len(),
             }
@@ -407,7 +393,7 @@ mod tests {
             let content = if manifest.is_empty() {
                 let url = format!("http://{HOST}:{port}/package");
                 json!({
-                    "version": version.unwrap_or(self.version),
+                    "version": version,
                     "notes": "- 新功能\n",
                     "platforms": { "windows-x86_64": { "url": url, "signature": SIGNATURE } },
                 })
@@ -423,7 +409,6 @@ mod tests {
     fn updater(port: u16) -> AppUpdater<MockRuntime> {
         let mut context = mock_context(noop_assets());
         let config: Json = json!({
-            "endpoints": [format!("http://{HOST}:{port}/latest.json")],
             "pubkey": KEY,
             "requireSignedVersion": true,
             "dangerousInsecureTransportProtocol": true,
@@ -498,18 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn 發布的不比目前新_沒有新版() {
-        for version in ["0.1.0", "0.0.9"] {
-            let server = Server {
-                version,
-                ..Server::default()
-            };
-            assert_eq!(check(&updater(server.start())), Ok(None), "{version}");
-        }
-    }
-
-    #[test]
-    fn 沒有發布_內容看不懂或連不上_分別回報() {
+    fn 內容看不懂或連不上_回報無法取得() {
         let missing = Server {
             manifest: None,
             ..Server::default()
@@ -523,12 +497,8 @@ mod tests {
             let listener = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap();
             listener.local_addr().unwrap().port()
         };
-        for (port, problem) in [
-            (missing.start(), UpdateProblem::NoRelease),
-            (broken.start(), UpdateProblem::Unreachable),
-            (closed, UpdateProblem::Unreachable),
-        ] {
-            assert_eq!(check(&updater(port)), Err(problem));
+        for port in [missing.start(), broken.start(), closed] {
+            assert_eq!(check(&updater(port)), Err(UpdateProblem::Unreachable));
         }
     }
 
@@ -545,7 +515,7 @@ mod tests {
         };
         // 用新的版本號搭配別的版本的安裝檔
         let other = Server {
-            version: "9.9.10",
+            releases: Ok(json!([stable("9.9.10")])),
             ..Server::default()
         };
         for (server, problem) in [
@@ -624,24 +594,36 @@ mod tests {
 
     /// 執行中的 0.1.0 可能就是測試版，之後轉成正式版。
     #[test]
-    fn 接收測試版_最大的不比目前新_沒有新版也不降版() {
-        for release in [beta("0.1.0"), stable("0.1.0"), stable("0.0.9")] {
-            let server = listing(json!([release]));
-            assert_eq!(check_beta(&updater(server.start())), Ok(None), "{release}");
+    fn 沒有比目前新的_已經是最新而且不降版() {
+        for releases in [
+            json!([]),
+            json!([beta("0.1.0")]),
+            json!([stable("0.1.0")]),
+            json!([stable("0.0.9"), beta("0.0.10")]),
+        ] {
+            let updater = updater(listing(releases.clone()).start());
+            assert_eq!(check(&updater), Ok(None), "{releases}");
+            assert_eq!(check_beta(&updater), Ok(None), "{releases}");
         }
     }
 
     #[test]
-    fn 不接收測試版_只看最新的正式版() {
-        let server = Server {
-            version: "0.1.0",
-            ..listing(json!([beta("9.9.9")]))
-        };
-        assert_eq!(check(&updater(server.start())), Ok(None));
+    fn 不接收測試版_同一份列表略過測試版() {
+        for (releases, version) in [
+            (json!([beta("9.9.9")]), None),
+            (
+                json!([beta("9.9.9"), stable("0.3.0"), stable("0.2.0")]),
+                Some("0.3.0"),
+            ),
+        ] {
+            let found = check(&updater(listing(releases).start())).unwrap();
+            assert!(found.as_ref().is_none_or(|release| !release.beta));
+            assert_eq!(found.map(|release| release.version).as_deref(), version);
+        }
     }
 
     #[test]
-    fn 接收測試版時查詢失敗_次數限制或內容不對_回報原因() {
+    fn 查詢失敗_次數限制或內容不對_回報原因() {
         let failing = |status| Server {
             releases: Err(status),
             ..Server::default()
@@ -650,29 +632,16 @@ mod tests {
             "windows-x86_64": { "url": "http://localhost/package", "signature": "" } } }"#;
         let mismatched = Server {
             manifest: Some(other_version),
-            ..listing(json!([beta("9.9.9")]))
+            ..Server::default()
         };
-        for (name, server, problem) in [
-            (
-                "次數限制",
-                failing("403 Forbidden"),
-                UpdateProblem::Unreachable,
-            ),
-            (
-                "伺服器錯誤",
-                failing("500 Internal Server Error"),
-                UpdateProblem::Unreachable,
-            ),
-            (
-                "格式不符",
-                listing(json!({ "message": "?" })),
-                UpdateProblem::Unreachable,
-            ),
-            ("內容是別的版本", mismatched, UpdateProblem::Unreachable),
-            ("沒有任何發布", listing(json!([])), UpdateProblem::NoRelease),
+        for (name, server) in [
+            ("次數限制", failing("403 Forbidden")),
+            ("伺服器錯誤", failing("500 Internal Server Error")),
+            ("格式不符", listing(json!({ "message": "?" }))),
+            ("內容是別的版本", mismatched),
         ] {
-            let updater = updater(server.start());
-            assert_eq!(check_beta(&updater), Err(problem), "{name}");
+            let checked = check(&updater(server.start()));
+            assert_eq!(checked, Err(UpdateProblem::Unreachable), "{name}");
         }
     }
 

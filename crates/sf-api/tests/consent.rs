@@ -225,7 +225,7 @@ fn 提案的內容_列出設定的新值與隱藏的程式() {
     let browser = browser.unwrap()["id"].clone();
     let ai = rig.ai();
     let ops = json!({ "ops": [
-        { "method": "settings.update", "params": { "image": { "dim": 40 }, "accent": "#112233" } },
+        { "method": "settings.update", "params": { "background": { "image": { "dim": 40 } }, "accent": "#112233" } },
         { "method": "fader.update", "params": { "id": browser, "hidden": true } },
     ]});
     let items = rig.call(ai, "changes.preview", ops).unwrap()["items"].clone();
@@ -241,7 +241,7 @@ fn 提案的內容_列出設定的新值與隱藏的程式() {
         settings,
         [
             (json!("accent"), json!("#112233")),
-            (json!("image.dim"), json!("40"))
+            (json!("background.image.dim"), json!("40"))
         ]
     );
 }

@@ -10,7 +10,7 @@ pub type Work<T> = Pin<Box<dyn Future<Output = Result<T, UpdateProblem>> + Send>
 
 pub trait Updater: Send + Sync {
     fn setup(&self) -> UpdateSetup;
-    /// 沒有新版時是 `None`。`beta` 是連測試版一起找，取版本號最大的。
+    /// 找比目前新的版本，取版本號最大的；沒有時是 `None`。`beta` 是也接受測試版。
     fn check(&self, beta: bool) -> Work<Option<Release>>;
     /// 下載上次檢查到的版本並核對簽章。`progress` 是完成的百分比。
     fn download(&self, progress: Box<dyn Fn(u8) + Send + Sync>) -> Work<()>;

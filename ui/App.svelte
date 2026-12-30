@@ -98,7 +98,7 @@
 
   // 面板的顏色在根元素計算，所以不透明度也要設在那裡
   $effect(() => {
-    const alpha = settings && settings.background !== 'solid' ? '0.7' : '1'
+    const alpha = settings && settings.background.source !== 'solid' ? '0.7' : '1'
     document.documentElement.style.setProperty('--panel-alpha', alpha)
   })
 
@@ -111,7 +111,7 @@
 
   // 完成第一次開啟後自動出現一次
   $effect(() => {
-    if (settings && !settings.firstRun && !settings.tourSeen) untrack(() => !panel?.touring && startTour())
+    if (panel && settings && panel.hasSeen('setup') && !panel.hasSeen('tour')) untrack(() => !panel?.touring && startTour())
   })
 
   function startTour() {
@@ -352,7 +352,7 @@
   bind:this={root}
   {@attach highlightScrollbars}
 >
-  {#if settings}<Backdrop {scenery} {settings} />{/if}
+  {#if panel && settings}<Backdrop {scenery} background={settings.background} hasImage={panel.remembered.image !== null} />{/if}
   <TitleBar
     maximized={controls.maximized}
     onminimize={controls.minimize}
@@ -360,7 +360,7 @@
     onclose={controls.close}
   />
   {#if panel && settings}
-    {#if settings.firstRun}
+    {#if !panel.hasSeen('setup')}
       <SetupView {panel} />
     {:else if inSettings}
       <SettingsView {panel} {scenery} plugin={settingsPlugin} onback={toggleSettings} ontour={startTour} />
@@ -398,7 +398,7 @@
       listOpen={popup?.kind === 'widgets'}
       onmenu={openWidgetMenu}
       {inSettings}
-      lampsOnly={settings.firstRun}
+      lampsOnly={!panel.hasSeen('setup')}
       unread={panel.unread.count}
       unreadWarning={panel.unread.warning}
       messagesOpen={popup?.kind === 'messages'}

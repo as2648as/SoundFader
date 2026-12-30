@@ -15,6 +15,6 @@ export const tauriScenery: ScenerySource = {
     )
     return { ...found, origin: { x: found.origin[0], y: found.origin[1] } }
   },
-  wallpaper: (screen, blur) => frame('wallpaper_frame', { screen, blur }),
+  wallpaper: (screen, { blur, saturation, dim }) => frame('wallpaper_frame', { screen, blur, saturation, dim }),
   image: ({ blur, saturation, dim }) => frame('image_frame', { blur, saturation, dim }),
 }

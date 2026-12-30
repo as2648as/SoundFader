@@ -1,6 +1,6 @@
 /* 顏色與面板共用的尺寸，從模擬頁抽出 */
 :root {
-  /* 要和 app/src/backdrop.rs 的 shade 一致，背景圖片外的部分才接得起來 */
+  /* 要和 app/src/backdrop/effect.rs 的 BASE 一致，背景圖片外的部分才接得起來 */
   --bg: #0d1017;
   /* 面板的不透明度；背景不是純色時會調低，讓背景透出來 */
   --panel-alpha: 1;

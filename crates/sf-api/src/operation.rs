@@ -10,7 +10,6 @@ use sf_protocol::{Ability, Db, SettingValues};
 use crate::meters::MeterFormat;
 use crate::module::ModuleItem;
 use crate::settings::AccessLevel;
-use crate::update::UpdateMode;
 use crate::{ApiError, ErrorCode};
 
 /// 執行一個操作最低需要的權限。
@@ -168,7 +167,6 @@ operations! {
     // 安裝更新會執行下載的程式並重新啟動，只能由使用者決定
     "update.check" Window UpdateCheck {}
     "update.install" Window UpdateInstall {}
-    "update.mode" Window UpdateMode { mode: UpdateMode }
     // 編輯版面期間可以逐步復原。`edit.step` 之後的修改算新的一步，在那之前的合併成同一步
     "edit.begin" Window EditBegin {}
     "edit.end" Window EditEnd {}
@@ -185,6 +183,9 @@ operations! {
     }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動
     "page.activity" Window PageActivity { busy: bool }
+    // 程式記得的事：看過某一項說明，以及收合或展開某個區域
+    "page.seen" Window PageSeen { guide: String }
+    "page.fold" Window PageFold { section: String, folded: bool }
     // 畫面載入插件檔案的結果；`items` 是 null 時不能使用
     "page.module" Window PageModule {
         plugin: String,

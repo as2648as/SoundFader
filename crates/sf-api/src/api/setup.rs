@@ -20,7 +20,7 @@ impl Api {
         names: BTreeMap<Id, String>,
         time: Time,
     ) -> Result<Answer, ApiError> {
-        if !self.state.settings.first_run {
+        if !self.remembered.is_first_run() {
             return Err(ApiError::new(ErrorCode::Conflict, "已經完成第一次開啟"));
         }
         for id in plugins {
@@ -55,8 +55,8 @@ impl Api {
                 next.core.update_fader(caller.by, &id, patch)?;
             }
         }
-        next.settings.first_run = false;
         self.state = next;
+        self.remembered.finish_setup();
         self.settings_changed = true;
 
         let unused = self.enabled_plugins().filter(|info| info.has_device());

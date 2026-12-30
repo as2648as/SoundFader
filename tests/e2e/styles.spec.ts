@@ -8,6 +8,8 @@ import { expect, holdKey, recordRequests, test, type PanelPage } from './fixture
 test.use({ viewport: { width: 900, height: 700 } })
 
 const INSIDE = 'soundfader.styles/inside'
+/** 主程式自己的備用樣式。 */
+const FALLBACK = 'soundfader.app/fallback'
 const NEON = 'rgb(1, 2, 3)'
 
 const current = (page: Page) => page.evaluate(() => window.panel.style.id)
@@ -28,12 +30,12 @@ for (const [name, style] of [
   ['放上時拋出錯誤', plainStyle({ before: "throw new Error('故障')" })],
   ['更新時拋出錯誤', plainStyle({ update: "if (channel.hovered) throw new Error('故障')" })],
 ] as const) {
-  test(`${name}_改用預設樣式並提示一次，推桿仍可操作`, async ({ page, panel }) => {
+  test(`${name}_改用備用的樣式並提示一次，推桿仍可操作`, async ({ page, panel }) => {
     await use(page, styleModule(style), 'plain')
     if (name === '更新時拋出錯誤') await panel.slider('f2').hover()
     const notice = page.getByRole('status').filter({ hasText: '「plain」不能正常顯示' })
     await expect(notice).toBeVisible()
-    expect(await current(page)).toBe(INSIDE)
+    expect(await current(page)).toBe(FALLBACK)
     await expect(panel.channel('f1').locator('.cap')).toBeVisible()
     await expectUsable(panel, 'plain')
   })
@@ -66,18 +68,18 @@ test('換樣式時視窗正在縮窄_暫時放不下但排好後沒有問題，�
   await expect(page.locator('.notice')).toHaveCount(0)
 })
 
-test('Svelte 元件更新時拋出錯誤_全部推桿改用預設樣式，剛才的操作有效', async ({ page, panel }) => {
+test('Svelte 元件更新時拋出錯誤_全部推桿改用備用的樣式，剛才的操作有效', async ({ page, panel }) => {
   await use(page, await buildNeon(), 'neon')
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
   await page.evaluate(() => window.panel.setStyleOption('breaks', true))
   await panel.channel('f2').getByRole('button', { name: '靜音' }).click()
   await expect(page.getByRole('status').filter({ hasText: '「Neon」不能正常顯示' })).toBeVisible()
-  expect(await current(page)).toBe(INSIDE)
+  expect(await current(page)).toBe(FALLBACK)
   await expect(panel.channel('f2').getByRole('button', { name: '靜音' })).toHaveAttribute('aria-pressed', 'true')
   await expectUsable(panel, 'neon')
 })
 
-test('停用外部樣式_換回預設樣式並移除樣式表，重新啟用後恢復', async ({ page, panel }) => {
+test('停用外部樣式_換成備用的樣式並移除樣式表，重新啟用後恢復', async ({ page, panel }) => {
   const sheets = () =>
     page.evaluate(() => document.adoptedStyleSheets.filter((sheet) => [...sheet.cssRules].some(({ cssText }) => cssText.includes('.neon'))).length)
   await use(page, await buildNeon(), 'neon')
@@ -87,6 +89,11 @@ test('停用外部樣式_換回預設樣式並移除樣式表，重新啟用後�
   await expect(panel.channel('f1').locator('.cap')).toBeVisible()
   await expect.poll(sheets).toBe(0)
   await expect(page.getByRole('status').filter({ hasText: 'Neon' })).toHaveCount(0)
+  // 不替使用者換成別種內建的；到面板選一種就恢復
+  expect(await current(page)).toBe(FALLBACK)
+  await page.evaluate((to) => window.panel.chooseStyle(to), INSIDE)
+  await expect.poll(() => current(page)).toBe(INSIDE)
+  await page.evaluate(() => window.panel.chooseStyle('external/neon'))
 
   await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)

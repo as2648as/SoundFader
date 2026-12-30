@@ -10,6 +10,8 @@ async function openSettings(page: Page, name: string) {
 
 const settingsOf = (page: Page) =>
   page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
+const rememberedOf = (page: Page) =>
+  page.evaluate(async () => (await window.fakeCore.request('state.get', {})).remembered)
 
 test('按齒輪進入設定_按 Esc 或返回回到面板', async ({ page, panel }) => {
   const gear = page.locator('footer').getByRole('button', { name: '設定' })
@@ -515,7 +517,8 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
       Object.assign(window.fakeCore, { chosenPlugin: 'Mixer', chosenAbilities: ['device', 'layouts'] })
       void window.fakeCore.request('plugin.add', {})
       void window.fakeCore.request('plugin.enable', { id: 'external' })
-      window.fakeCore.setUpdate({ mode: 'auto', state: 'ready', version: '10.20.30', notes: '- 新功能' })
+      window.panel.updateSettings({ updateMode: 'auto' })
+      window.fakeCore.setUpdate({ state: 'ready', version: '10.20.30', notes: '- 新功能' })
     }, language)
     await page.locator('footer button').nth(-2).click()
     for (const width of [400, 560, 900]) {
@@ -571,7 +574,7 @@ test.describe('關閉視窗', () => {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
-    expect((await settingsOf(page)).trayNoticeShown).toBe(false)
+    expect((await rememberedOf(page)).seen).not.toContain('tray')
   })
 })
 
@@ -594,7 +597,7 @@ test.describe('背景', () => {
     }, image.toString('base64'))
   }
 
-  test('選擇圖片_調整回到預設值，打不開時保留原本的圖片並提示', async ({ page }) => {
+  test('換圖片_只重設位置並保留其他調整，打不開時保留原本的圖片並提示', async ({ page }) => {
     await openSettings(page, '外觀')
     await page.getByRole('button', { name: '圖片', exact: true }).click()
     await expect(page.getByText('還沒選擇圖片')).toBeVisible()
@@ -603,16 +606,21 @@ test.describe('背景', () => {
     await expect(page.getByText('海邊.jpg')).toBeVisible()
     await page.getByLabel(/^縮放/).fill('150')
     await expect(page.getByText('縮放 150%')).toBeVisible()
+    await page.getByLabel(/^壓暗/).fill('40')
+    await page.getByLabel(/^模糊度/).fill('12')
+    await page.getByLabel(/^飽和度/).fill('130')
 
     await page.evaluate(() => (window.fakeCore.chosenImage = new Error('壞檔')))
     await page.getByRole('button', { name: '選擇圖片…' }).click()
     await expect(page.getByRole('alert')).toHaveText('無法開啟這張圖片。')
-    expect((await settingsOf(page)).image).toMatchObject({ name: '海邊.jpg', zoom: 150 })
+    expect((await rememberedOf(page)).image).toEqual({ name: '海邊.jpg' })
+    expect((await settingsOf(page)).background.place.zoom).toBe(150)
 
     await page.evaluate(() => (window.fakeCore.chosenImage = '山.jpg'))
     await page.getByRole('button', { name: '選擇圖片…' }).click()
     await expect(page.getByText('縮放 100%')).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
+    expect((await settingsOf(page)).background.image).toEqual({ blur: 12, dim: 40, saturation: 130 })
   })
 
   test('放大後拖曳預覽與按方向鍵_背景跟著移動，還原後回到中央', async ({ page }) => {
@@ -630,22 +638,37 @@ test.describe('背景', () => {
     // 往左上拖，看到右下的部分
     await page.mouse.move(box.x + 30, box.y + 20, { steps: 4 })
     await page.mouse.up()
-    const moved = (await settingsOf(page)).image
+    const moved = (await settingsOf(page)).background.place
     expect(moved.x).toBeGreaterThan(60)
     expect(moved.y).toBeGreaterThan(60)
     await position.press('ArrowRight')
-    expect((await settingsOf(page)).image.x).toBeLessThan(moved.x)
+    expect((await settingsOf(page)).background.place.x).toBeLessThan(moved.x)
     await page.getByRole('button', { name: '還原圖片調整' }).click()
-    expect((await settingsOf(page)).image).toMatchObject({ name: '海邊.jpg', zoom: 100, x: 50, y: 50 })
+    expect((await rememberedOf(page)).image).toEqual({ name: '海邊.jpg' })
+    expect((await settingsOf(page)).background.place).toMatchObject({ zoom: 100, x: 50, y: 50 })
   })
 
   test('使用 Mica_桌布對齊視窗在桌面上的位置', async ({ page }) => {
-    await page.evaluate(() => window.panel.updateSettings({ background: 'mica' }))
+    await page.evaluate(() => window.panel.updateSettings({ background: { source: 'mica' } }))
     await expect(page.locator('.backdrop canvas')).toHaveCount(1)
     // 桌面 1920 × 1080 的中央是四種顏色的交界，視窗在 (100, 80)，所以交界在 (860, 460)
-    await expect.poll(() => colorAt(page, 850, 450)).toEqual([51, 29, 34])
-    expect(await colorAt(page, 870, 450)).toEqual([25, 39, 60])
-    expect(await colorAt(page, 850, 470)).toEqual([27, 47, 40])
+    await expect.poll(() => colorAt(page, 850, 450)).toEqual([48, 27, 30])
+    expect(await colorAt(page, 870, 450)).toEqual([22, 37, 56])
+    expect(await colorAt(page, 850, 470)).toEqual([24, 45, 36])
+  })
+
+  test('切換背景來源_每種各自記住調整', async ({ page }) => {
+    await openSettings(page, '外觀')
+    const dim = page.getByLabel(/^壓暗/)
+    await page.getByRole('button', { name: 'Mica' }).click()
+    await expect(dim).toHaveValue('80')
+    await dim.fill('50')
+    // 左上的顏色是 (190, 70, 60)，一半混入底色 (13, 16, 23)
+    await expect.poll(() => colorAt(page, 5, 5)).toEqual([102, 43, 42])
+    await page.getByRole('button', { name: '壓克力' }).click()
+    await expect(dim).toHaveValue('65')
+    await page.getByRole('button', { name: 'Mica' }).click()
+    await expect(dim).toHaveValue('50')
   })
 
   test('沒有桌布時使用 Mica_說明看起來和純色相近', async ({ page }) => {
@@ -655,11 +678,12 @@ test.describe('背景', () => {
     await expect(page.getByText('目前沒有桌布')).toBeVisible()
   })
 
-  test('使用壓克力_網頁露出後面的系統效果，透明度可調', async ({ page }) => {
+  test('使用壓克力_網頁露出後面的系統效果，只能調整壓暗', async ({ page }) => {
     await openSettings(page, '外觀')
     await page.getByRole('button', { name: '壓克力' }).click()
-    await page.getByLabel(/^背景透明度/).fill('60')
+    await page.getByLabel(/^壓暗/).fill('40')
     await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.4)')
+    await expect(page.getByLabel(/^(模糊度|飽和度)/)).toHaveCount(0)
     for (const under of ['html', 'body', '.app']) {
       await expect(page.locator(under)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     }

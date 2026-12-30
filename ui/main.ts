@@ -28,7 +28,7 @@ addEventListener('resize', () => scenery.moved())
 const controls = new WindowState(getCurrentWindow(), {
   moved: (origin) => scenery.moved(origin),
   wallpaper: () => {
-    if (panel.ready && panel.settings.background === 'mica') void scenery.showWallpaper(panel.settings.micaBlur)
+    if (panel.ready && panel.settings.background.source === 'mica') void scenery.showWallpaper(panel.settings.background.mica)
   },
   flush: () => panel.flush(),
 })
@@ -43,10 +43,10 @@ const isWaiting = () => !panel.ready || panel.stylePending || panel.layoutPendin
 /** 視窗要等面板與背景都畫好才顯示，才不會先閃過空白。 */
 async function reportReady() {
   while (isWaiting()) await new Promise((resolve) => setTimeout(resolve, 10))
-  const { background, micaBlur, image } = panel.settings
+  const { source, mica, image } = panel.settings.background
   let drawn: Promise<void> | null = null
-  if (background === 'mica') drawn = scenery.showWallpaper(micaBlur)
-  if (background === 'image' && image.name !== null) drawn = scenery.showImage(image)
+  if (source === 'mica') drawn = scenery.showWallpaper(mica)
+  if (source === 'image' && panel.remembered.image !== null) drawn = scenery.showImage(image)
   if (drawn) await Promise.race([drawn, new Promise((resolve) => setTimeout(resolve, BACKDROP_LIMIT))])
   // 再等一次更新，畫面才包含剛算好的背景
   setTimeout(() => void invoke('page_ready'), 50)

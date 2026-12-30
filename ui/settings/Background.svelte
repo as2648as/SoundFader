@@ -1,13 +1,15 @@
 <script lang="ts">
-  import RangeField from '../components/base/RangeField.svelte'
   import { t } from '../i18n/index.svelte.ts'
+  import type { BackgroundChange } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import ImageSettings from './ImageSettings.svelte'
+  import LookFields from './LookFields.svelte'
 
   let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
-  const settings = $derived(panel.settings)
+  const background = $derived(panel.settings.background)
+  const update = (change: BackgroundChange) => panel.updateSettings({ background: change })
   const KINDS = ['solid', 'mica', 'acrylic', 'image'] as const
 </script>
 
@@ -16,31 +18,18 @@
   {#each KINDS as kind (kind)}
     <button
       type="button"
-      aria-pressed={kind === settings.background}
-      onclick={() => panel.updateSettings({ background: kind })}>{t(kind)}</button
+      aria-pressed={kind === background.source}
+      onclick={() => update({ source: kind })}>{t(kind)}</button
     >
   {/each}
 </div>
-{#if settings.background === 'mica'}
-  <RangeField
-    label={t('blur')}
-    min={0}
-    max={100}
-    value={settings.micaBlur}
-    onchange={(micaBlur) => panel.updateSettings({ micaBlur })}
-  />
+{#if background.source === 'mica'}
+  <LookFields look={background.mica} onchange={(mica) => update({ mica })} />
   {#if !scenery.hasWallpaper}<small class="note" role="status">{t('noWallpaper')}</small>{/if}
-{:else if settings.background === 'acrylic'}
-  <RangeField
-    label={t('transparency')}
-    min={0}
-    max={75}
-    unit="%"
-    value={settings.acrylicTransparency}
-    onchange={(acrylicTransparency) => panel.updateSettings({ acrylicTransparency })}
-  />
+{:else if background.source === 'acrylic'}
+  <LookFields look={background.acrylic} dimOnly onchange={(acrylic) => update({ acrylic })} />
   <small class="note">{t('acrylicNote')}</small>
-{:else if settings.background === 'image'}
+{:else if background.source === 'image'}
   <ImageSettings {panel} {scenery} />
 {/if}
 

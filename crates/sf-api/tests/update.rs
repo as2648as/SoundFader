@@ -4,9 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{
-    ErrorCode, Files, Release, SettingsFile, UpdateAction, UpdateEvent, UpdateProblem, UpdateSetup,
-};
+use sf_api::{ErrorCode, Files, Release, UpdateAction, UpdateEvent, UpdateProblem, UpdateSetup};
 use support::*;
 
 const MINUTE: u64 = 60 * 1000;
@@ -34,7 +32,7 @@ fn open(rig: &mut Rig, setup: UpdateSetup) {
 fn rig(mode: &str) -> Rig {
     let mut rig = Rig::new();
     open(&mut rig, installed("1.0.0"));
-    rig.run("update.mode", json!({ "mode": mode }));
+    rig.run("settings.update", json!({ "updateMode": mode }));
     rig
 }
 
@@ -150,11 +148,11 @@ fn 手動檢查失敗_只在關於頁說明原因() {
     rig.run("update.check", json!({}));
     report(
         &mut rig,
-        UpdateEvent::Checked(Err(UpdateProblem::NoRelease)),
+        UpdateEvent::Checked(Err(UpdateProblem::Unreachable)),
     );
     let update = view(&mut rig);
     assert_eq!(update["state"], "failed");
-    assert_eq!(update["problem"]["key"], "update.noRelease");
+    assert_eq!(update["problem"]["key"], "update.unreachable");
     assert_eq!(rig.state()["messages"], json!({}));
 }
 
@@ -244,7 +242,7 @@ fn 下載後改成按了才更新或不檢查_結束時不安裝() {
         let mut rig = rig("onQuit");
         find(&mut rig, "1.1.0");
         report(&mut rig, UpdateEvent::Downloaded(Ok(())));
-        rig.run("update.mode", json!({ "mode": mode }));
+        rig.run("settings.update", json!({ "updateMode": mode }));
         assert!(!rig.api.installs_on_quit(true), "{mode}");
     }
 }
@@ -382,7 +380,6 @@ fn 外部連線_不能檢查安裝或直接更改更新方式() {
     for (method, params) in [
         ("update.check", json!({})),
         ("update.install", json!({})),
-        ("update.mode", json!({ "mode": "auto" })),
         ("page.activity", json!({ "busy": true })),
         ("message.act", json!({ "id": message, "button": "install" })),
         ("message.act", json!({ "id": message, "button": "skip" })),
@@ -391,15 +388,11 @@ fn 外部連線_不能檢查安裝或直接更改更新方式() {
         assert_eq!(refused.code, ErrorCode::LocalOnly, "{method} {params}");
     }
     // 也不能放進請使用者同意的提案
-    for ops in [
-        json!([{ "method": "update.mode", "params": { "mode": "auto" } }]),
-        json!([{ "method": "settings.update", "params": { "updates": { "mode": "auto" } } }]),
-    ] {
-        let params = json!({ "ops": ops });
-        assert!(rig.call(ai, "changes.apply", params).is_err(), "{ops}");
-    }
+    let updates = json!({ "updates": { "version": "1.1.0", "step": "installing" } });
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": updates }] });
+    assert!(rig.call(ai, "changes.apply", ops).is_err());
     assert_eq!(rig.updates, []);
-    assert_eq!(view(&mut rig)["mode"], "ask");
+    assert_eq!(rig.state()["settings"]["updateMode"], "ask");
     assert_eq!(rig.messages("update.available").len(), 1);
 }
 
@@ -412,7 +405,7 @@ fn 免安裝版_只提示並開啟下載頁_不下載也不安裝() {
     };
     open(&mut rig, portable);
     // 和安裝版共用設定，可能已經選了自動
-    rig.run("update.mode", json!({ "mode": "auto" }));
+    rig.run("settings.update", json!({ "updateMode": "auto" }));
     assert_eq!(find(&mut rig, "1.1.0"), []);
     press(&mut rig, "update.available", "openPage");
     rig.run("update.install", json!({}));
@@ -430,7 +423,7 @@ fn 開發版與測試_不自動檢查() {
         ..installed("1.0.0")
     };
     open(&mut rig, isolated);
-    rig.run("update.mode", json!({ "mode": "auto" }));
+    rig.run("settings.update", json!({ "updateMode": "auto" }));
     assert_eq!(pass(&mut rig, 48 * HOUR), []);
     rig.run("update.check", json!({}));
     assert_eq!(std::mem::take(&mut rig.updates), [CHECK]);
@@ -439,20 +432,19 @@ fn 開發版與測試_不自動檢查() {
 
 #[test]
 fn 舊的設定檔沒有更新方式_使用預設值() {
-    let settings: SettingsFile =
-        serde_json::from_value(json!({ "version": 1, "plugins": [] })).unwrap();
+    let settings = saved_settings(json!({ "version": 1, "plugins": [] }));
     let mut rig = Rig::open(Files {
         settings,
         ..Files::default()
     });
-    assert_eq!(view(&mut rig)["mode"], "ask");
+    assert_eq!(rig.state()["settings"]["updateMode"], "ask");
 }
 
 #[test]
 fn 舊的設定檔_沿用更新方式且不接收測試版() {
     let settings = json!({ "version": 1, "updates": { "mode": "onQuit" } });
     let mut rig = Rig::open(Files {
-        settings: serde_json::from_value(settings).unwrap(),
+        settings: saved_settings(settings),
         ..Files::default()
     });
     let settings = rig.state()["settings"].clone();
@@ -461,18 +453,65 @@ fn 舊的設定檔_沿用更新方式且不接收測試版() {
 }
 
 #[test]
-fn 更新方式與測試版_重開後保留_更新方式仍存在舊版讀取的位置() {
+fn 更新方式與測試版_重開後保留() {
     let mut rig = rig("ask");
     let change = json!({ "updateMode": "auto", "betaUpdates": true });
     rig.run("settings.update", change);
-    let file = serde_json::to_value(rig.api.settings_file()).unwrap();
-    assert_eq!(file["updates"]["mode"], "auto");
-
     let mut rig = rig.reopen();
     open(&mut rig, installed("1.0.0"));
     assert_eq!(rig.state()["settings"]["updateMode"], "auto");
-    assert_eq!(view(&mut rig)["mode"], "auto");
     assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
+}
+
+/// 舊版每種結果各記一個版本；只有最近找到的那一版還有作用。
+#[test]
+fn 舊的更新紀錄_轉成最近一版走到哪一步() {
+    // 分別是有沒有提示、會不會自動下載
+    for (old, asks, downloads) in [
+        (json!({ "announced": "1.1.0" }), 1, true),
+        (
+            json!({ "announced": "1.1.0", "skipped": "1.1.0" }),
+            0,
+            false,
+        ),
+        (json!({ "announced": "1.1.0", "failed": "1.1.0" }), 1, false),
+        (json!({ "announced": "1.1.0", "failed": "1.0.5" }), 1, true),
+    ] {
+        let open_old = |mode: &str| {
+            let mut updates = old.clone();
+            updates["mode"] = mode.into();
+            let mut rig = Rig::open(Files {
+                settings: saved_settings(json!({ "version": 1, "updates": updates })),
+                ..Files::default()
+            });
+            open(&mut rig, installed("1.0.0"));
+            rig
+        };
+        let mut rig = open_old("ask");
+        find(&mut rig, "1.1.0");
+        let messages = rig.messages("update.available");
+        assert_eq!(messages.len(), asks, "{old}");
+        assert!(messages.iter().all(|message| message["read"] == true));
+
+        let expected: &[_] = if downloads {
+            &[UpdateAction::Download]
+        } else {
+            &[]
+        };
+        assert_eq!(find(&mut open_old("onQuit"), "1.1.0"), expected, "{old}");
+    }
+}
+
+#[test]
+fn 自動下載失敗_等下次檢查才再試() {
+    let mut rig = rig("onQuit");
+    assert_eq!(find(&mut rig, "1.1.0"), [UpdateAction::Download]);
+    let failed = UpdateEvent::Downloaded(Err(UpdateProblem::Download));
+    assert_eq!(report(&mut rig, failed), []);
+    assert_eq!(rig.messages("update.failed"), [Json::Null; 0]);
+    assert_eq!(pass(&mut rig, 25 * MINUTE), []);
+    assert_eq!(pass(&mut rig, 10 * MINUTE), [CHECK]);
+    assert_eq!(report(&mut rig, release("1.1.0")), [UpdateAction::Download]);
 }
 
 #[test]
@@ -493,18 +532,29 @@ fn 打開接收測試版_重新檢查並標示找到的是測試版() {
 }
 
 #[test]
-fn 來回切換接收測試版_不會多檢查() {
+fn 來回切換接收測試版_換回上次檢查的那一種時不再檢查() {
     let mut rig = rig("ask");
     pass(&mut rig, 2 * MINUTE);
     report(&mut rig, UpdateEvent::Checked(Ok(None)));
-    receive_beta(&mut rig, true);
-    pass(&mut rig, 2 * MINUTE);
-    report(&mut rig, UpdateEvent::Checked(Ok(None)));
-    for on in [false, true, false, true] {
+    for on in [true, false, true, false] {
         assert_eq!(receive_beta(&mut rig, on), []);
-        assert_eq!(pass(&mut rig, 5 * HOUR), [], "{on}");
     }
-    assert_eq!(pass(&mut rig, 5 * HOUR), [CHECK_ALL]);
+    assert_eq!(pass(&mut rig, 5 * HOUR), []);
+    assert_eq!(view(&mut rig)["state"], "latest");
+    // 真的換成另一種才檢查，而且只檢查一次
+    receive_beta(&mut rig, true);
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
+    report(&mut rig, UpdateEvent::Checked(Ok(None)));
+    assert_eq!(pass(&mut rig, 5 * HOUR), []);
+}
+
+#[test]
+fn 找到測試版後來回切換_作廢後會重新檢查() {
+    let mut rig = downloading_beta();
+    assert_eq!(receive_beta(&mut rig, false), [UpdateAction::Discard]);
+    receive_beta(&mut rig, true);
+    assert_eq!(view(&mut rig)["state"], "idle");
+    assert_eq!(pass(&mut rig, 2 * MINUTE), [CHECK_ALL]);
 }
 
 #[test]
