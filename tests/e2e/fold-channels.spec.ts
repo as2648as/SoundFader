@@ -131,7 +131,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
     }, language)
     for (const folded of [false, true]) {
       await page.evaluate((on) => window.panel.setFolded(window.panel.groups.map(({ id }) => id), on), folded)
-      for (const [width, layout] of [[400, 'fill'], [400, 4], [500, 4], [560, 4], [620, 'side'], [620, 4], [900, 4], [1180, 4], [1180, 'side'], [1600, 'fill']] as const) {
+      for (const [width, layout] of [[400, 'flow'], [400, 4], [500, 4], [560, 4], [620, 'grid'], [620, 4], [900, 4], [1180, 4], [1180, 'grid'], [1600, 'flow']] as const) {
         await page.setViewportSize({ width, height: 522 })
         await chooseLayout(page, layout)
         await painted(page)

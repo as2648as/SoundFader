@@ -128,7 +128,7 @@ test('群組的動作在右鍵選單_整體的在排法面板，不用進入編�
   await expect.poll(() => folded(page)).toEqual(['dac', 'win', 'vmic', 'phone'])
   expect((await panel.core()).layoutShared).toEqual({ 'soundfader.layouts/test-hooks': { calm: true } })
   // 換成別種排法就沒有這些動作
-  await popup.getByRole('button', { name: '填滿空間', exact: true }).click()
+  await popup.getByRole('button', { name: '依序排列', exact: true }).click()
   await expect(popup.getByRole('button', { name: '全部收起來' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await title(page, 'win').click()

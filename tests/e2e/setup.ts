@@ -19,7 +19,7 @@ declare global {
     /** 選一種排法並改它的選項；沒寫插件時是內建的。 */
     useLayout: (layout: string, options?: Record<string, OptionValue>) => void
     /**
-     * 一次看一個輸出，或群組並列。並列時沿用目前的排法，目前是單一輸出時用填滿空間；
+     * 用清單一次看一個輸出，或群組並列。並列時沿用目前的排法，目前是清單時用依序排列；
      * 方向由每種排法各記一份，並列的一起改，換排法時才會相同。
      */
     useView: (view: 'single' | 'overview', direction?: Direction) => void
@@ -29,17 +29,17 @@ declare global {
 /** 開啟只有介面的預覽頁，並等到畫面出現。 */
 export async function openPanel(page: Page, levels: StillLevels = {}) {
   await page.addInitScript(() => {
-    const SINGLE = 'soundfader.layouts/single'
+    const LIST = 'soundfader.layouts/list'
     window.useLayout = (layout, options = {}) => {
       const id = layout.includes('/') ? layout : `soundfader.layouts/${layout}`
       window.panel.updateSettings({ layout: id, layoutOptions: { [id]: options } })
     }
     window.useView = (view, direction) => {
-      if (view === 'single') return window.useLayout('single', direction && { direction })
+      if (view === 'single') return window.useLayout('list', direction && { direction })
       const { panel } = window
-      const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== SINGLE && options?.some(({ id }) => id === 'direction'))
+      const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== LIST && options?.some(({ id }) => id === 'direction'))
       panel.updateSettings({
-        layout: panel.settings.layout === SINGLE ? 'soundfader.layouts/fill' : panel.settings.layout,
+        layout: panel.settings.layout === LIST ? 'soundfader.layouts/flow' : panel.settings.layout,
         layoutOptions: direction ? Object.fromEntries(turning.map(({ id }) => [id, { direction }])) : {},
       })
     }

@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, recordRequests, test } from './fixtures.ts'
+import { expect, outputButton, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -19,7 +19,7 @@ test('按齒輪進入設定_按 Esc 或返回回到面板', async ({ page, panel
   await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
   await expect(panel.channel('f1')).toHaveCount(0)
   // 切換畫面的按鈕在設定頁沒有作用，所以不顯示
-  await expect(page.getByRole('button', { name: '填滿空間' })).toBeHidden()
+  await expect(page.getByRole('button', { name: '依序排列' })).toBeHidden()
   await page.keyboard.press('Escape')
   await expect(panel.channel('f1')).toBeVisible()
   await gear.click()
@@ -96,13 +96,17 @@ test('調整幅度清空_還原成目前的值', async ({ page }) => {
   await expect(step).toHaveValue('1')
 })
 
-for (const [language, name, top] of [
-  ['zh-TW', '輸出位置', '上方'],
-  ['zh-CN', '输出位置', '上方'],
-  ['ja', '出力の位置', '上'],
-  ['en', 'Output list', 'Top'],
+/** 清單的左緣是不是在主畫面右邊。 */
+const isListOnRight = (page: Page) =>
+  page.evaluate(() => document.querySelector('.list')!.getBoundingClientRect().left > document.querySelector('main')!.getBoundingClientRect().left)
+
+for (const [language, name, right] of [
+  ['zh-TW', '清單放在', '右側'],
+  ['zh-CN', '清单放在', '右侧'],
+  ['ja', '一覧の位置', '右側'],
+  ['en', 'List position', 'Right'],
 ] as const) {
-  test(`語言 ${language}_在內建排法的插件頁用鍵盤改輸出位置，顯示目前的值並立即生效`, async ({ page }) => {
+  test(`語言 ${language}_在內建排法的插件頁用鍵盤改清單位置，顯示目前的值並立即生效`, async ({ page }) => {
     await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
     await page.locator('[data-tour=settings]').press('Enter')
     await page.locator('[role=tab][aria-selected=true]').focus()
@@ -111,7 +115,7 @@ for (const [language, name, top] of [
     }
     const position = page.getByRole('tabpanel').getByRole('group', { name, exact: true })
     await expect(position.getByRole('button').first()).toHaveAttribute('aria-pressed', 'true')
-    const wanted = position.getByRole('button', { name: top, exact: true })
+    const wanted = position.getByRole('button', { name: right, exact: true })
     for (let guard = 0; guard < 40 && !(await wanted.evaluate((one) => one === document.activeElement)); guard++) {
       await page.keyboard.press('Tab')
     }
@@ -119,17 +123,19 @@ for (const [language, name, top] of [
     await page.keyboard.press('Enter')
     await expect(wanted).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
-    await expect(page.locator('.tabs')).toBeVisible()
-    expect((await settingsOf(page)).layoutOptions).toEqual({ 'soundfader.layouts/single': { outputs: 'top' } })
+    await expect(page.locator('.list')).toBeVisible()
+    expect(await isListOnRight(page)).toBe(true)
+    expect((await settingsOf(page)).layoutOptions).toEqual({ 'soundfader.layouts/list': { side: 'right' } })
   })
 }
 
-test('在插件頁更改輸出位置_回到面板就換了擺法', async ({ page }) => {
+test('在插件頁更改清單位置_回到面板就換了擺法', async ({ page }) => {
+  expect(await isListOnRight(page)).toBe(false)
   await openSettings(page, '基本排法')
-  await page.getByRole('button', { name: '上方', exact: true }).click()
-  await expect(page.getByText('固定用上方分頁')).toBeVisible()
+  await page.getByRole('button', { name: '右側', exact: true }).click()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('tablist', { name: '選擇輸出' })).not.toHaveAttribute('aria-orientation', 'vertical')
+  await expect(page.locator('.list')).toBeVisible()
+  expect(await isListOnRight(page)).toBe(true)
 })
 
 test('標題沒有設定過_顯示為自動，改過後可以改回來', async ({ page, panel }) => {
@@ -206,12 +212,13 @@ test.describe('插件', () => {
     await expect(page.getByRole('tab', { name: 'Windows' })).toBeVisible()
     await expect(page.getByText('預設通訊裝置')).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('tab', { name: '喇叭' })).toHaveCount(0)
+    await expect(outputButton(page, 'Topping DAC')).toBeVisible()
+    await expect(outputButton(page, '喇叭')).toHaveCount(0)
     await openSettings(page, 'Windows')
     await page.getByLabel('啟用').click()
     await expect(lamps).toHaveCount(2)
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('tab', { name: '喇叭' })).toBeVisible()
+    await expect(outputButton(page, '喇叭')).toBeVisible()
   })
 
   test('隱藏的程式與群組_列在各自的插件並可重新顯示', async ({ page, panel }) => {
@@ -231,7 +238,7 @@ test.describe('插件', () => {
     await page.getByRole('button', { name: '重新顯示 耳機' }).click()
     await expect(items).toHaveCount(1)
     await page.keyboard.press('Escape')
-    await page.getByRole('tab', { name: '耳機' }).click()
+    await outputButton(page, '耳機').click()
     await expect(panel.channel('w7')).toBeVisible()
   })
 
@@ -257,7 +264,7 @@ test.describe('插件', () => {
     await page.getByRole('button', { name: '重新顯示 Dolby Atmos for Headphones' }).click()
     await expect(items.filter({ hasText: 'Dolby' })).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await page.getByRole('tab', { name: '喇叭' }).click()
+    await outputButton(page, '喇叭').click()
     await page.getByRole('button', { name: /^虛擬音效/ }).click()
     await expect(page.getByRole('menuitemradio', { name: 'Dolby Atmos for Headphones' })).toBeVisible()
   })
@@ -339,11 +346,11 @@ test.describe('插件', () => {
     await openSettings(page, '基本排法')
     const pane = page.getByRole('tabpanel')
     await expect(pane).toContainText('內建 · 排法')
-    await expect(pane.locator('.layouts .layout')).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格'])
-    await expect(pane.getByRole('button', { name: '單一輸出', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await pane.getByRole('button', { name: '靠左貼齊', exact: true }).click()
-    await expect(pane.getByRole('button', { name: '靠左貼齊', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(async () => (await settingsOf(page)).layout).toBe('soundfader.layouts/pack')
+    await expect(pane.locator('.layouts > button')).toHaveText(['清單', '分頁', '依序排列', '自由擺放'])
+    await expect(pane.getByRole('button', { name: '清單', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await pane.getByRole('button', { name: '依序排列', exact: true }).click()
+    await expect(pane.getByRole('button', { name: '依序排列', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => (await settingsOf(page)).layout).toBe('soundfader.layouts/flow')
     await pane.getByLabel('啟用').click()
     await expect(pane.locator('.layouts')).toHaveCount(0)
   })

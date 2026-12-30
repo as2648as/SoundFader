@@ -57,7 +57,7 @@ test('分區_外框包住群組且不蓋到標題，標題依語言顯示，螢�
 
   await page.evaluate(() => window.panel.updateSettings({ language: 'ja' }))
   await expect(zones(page).first().getByRole('heading')).toHaveText('Live')
-  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/fill' }))
+  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))
   await expect(zones(page)).toHaveCount(0)
 })
 

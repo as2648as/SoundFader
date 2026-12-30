@@ -1,4 +1,4 @@
-/** 內建的「自由網格」：滑鼠、鍵盤、折疊與存檔。只看計算的部分在 plugins/layouts/grid/grid.test.ts。 */
+/** 內建的「自由擺放」：滑鼠、鍵盤、折疊與存檔。只看計算的部分在 plugins/layouts/grid/grid.test.ts。 */
 import type { Page } from '@playwright/test'
 import { arranged, card, chooseLayout, drag, expect, findProblems, grip, openLayouts, overview, places, recordRequests, saves, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
@@ -67,7 +67,7 @@ test('拖到另一個群組上_兩個對調；按 Esc 取消', async ({ page }) 
   expect([dac.x, win.x]).toEqual([before.win.x, before.dac.x])
 })
 
-test('拖曳右下角_對齊格線且不超過上限，擋到的往下讓', async ({ page }) => {
+test('拖曳右下角_對齊格線，最寬到整個區域、最高到內容需要的高度，擋到的往下讓', async ({ page }) => {
   const before = await places(page)
   const corner = card(page, 'dac').locator('[data-resize]')
   await drag(page, corner, COLUMN + 10, ROW + 5)
@@ -76,10 +76,10 @@ test('拖曳右下角_對齊格線且不超過上限，擋到的往下讓', asyn
   expect([once.dac.width - before.dac.width, once.dac.height - before.dac.height]).toEqual([96, ROW])
   expect(once.win.y).toBe(8 * ROW)
   expect(once.vmic).toEqual(before.vmic)
-  await drag(page, corner, 600, 500)
+  await drag(page, corner, 900, 500)
   await page.mouse.up()
   const most = await places(page)
-  expect(most.dac.width).toBeLessThanOrEqual(560)
+  expect(most.dac.width).toBe(1140)
   expect(most.dac.height).toBeLessThan(8 * ROW + 60)
   expect(await findProblems(page)).toEqual([])
 })
