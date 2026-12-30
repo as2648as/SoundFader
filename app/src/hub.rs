@@ -30,7 +30,7 @@ use crate::pick::Picker;
 use crate::pipe;
 use crate::plugins::{self, Arrived, Installed, Keeper, ask, load_failure, translate};
 use crate::saver::{Saved, Saver};
-use crate::storage::{Content, SavedViews, Storage, VERSION, WindowPlace};
+use crate::storage::{Content, Converted, SavedViews, Storage, VERSION, WindowPlace};
 use crate::texts;
 use crate::update::Updater;
 use crate::{backdrop, external};
@@ -388,6 +388,18 @@ impl Worker {
             let outputs = worker
                 .api
                 .report_damaged(&damaged.file, damaged.restored, time);
+            worker.perform(outputs);
+        }
+        if loaded.converted != Converted::default() {
+            let Converted {
+                joined,
+                hidden,
+                has_lost_undo,
+            } = loaded.converted;
+            let time = worker.time();
+            let outputs = worker
+                .api
+                .report_converted(&joined, &hidden, has_lost_undo, time);
             worker.perform(outputs);
         }
         if let Some(updater) = &worker.updater {

@@ -6,6 +6,7 @@
   import { runLook, textOf, type ContentOf } from '../layout/arranging.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
   import { shapeOf } from './fader/channel.ts'
+  import { styleWith } from './fader/fallback.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelEvents, GroupView } from '../state/view.ts'
   import { GroupDrag } from './edit/group-drag.svelte.ts'
@@ -93,7 +94,7 @@
     const { shown, masterOnly } = splitFaders({ folded, channels }, picked)
     return {
       masterOnly,
-      strips: shown.map((channel) => (situation) => channel.style.size(shapeOf(channel, situation))),
+      strips: shown.map((channel) => (situation) => styleWith(channel.style, 'full').full.size(shapeOf(channel, situation))),
       fixed: { vertical: fixed.strips, horizontal: fixed.rows },
     }
   }

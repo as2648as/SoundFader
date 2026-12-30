@@ -654,7 +654,7 @@ impl Core {
         engaged.retain(|engaged| match &engaged.spot.owner {
             Owner::Solo(id) => {
                 let fader = self.layout.faders.get(id);
-                !self.hidden(id) && fader.is_some_and(|fader| !self.hidden(&fader.group))
+                !self.hidden(id) && fader.is_some_and(|fader| !self.is_group_hidden(&fader.group))
             }
             _ => true,
         });

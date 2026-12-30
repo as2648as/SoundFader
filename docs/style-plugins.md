@@ -4,11 +4,13 @@
 - 前置條件：Node.js 24.2 以上、Rust 1.101 以上與 SoundFader 的原始碼，建置與檢查指令會用到；執行過 `pnpm install`。會寫 Svelte 5 元件。
 - 內容索引：
   - 「建立、檢查與加入」：從空的資料夾到在 SoundFader 裡使用。
-  - 「元件收到的內容」至「大小」：接口。
+  - 「說明的欄位」至「大小」：接口，包含完整與精簡兩種形式。
   - 「一定要遵守的規則」：不符合時會改用備用的樣式。
   - 「共用的元件」「不使用 Svelte」：選用的做法。
 
-樣式決定一整支推桿的外觀，包含外框、名稱、數值與按鈕。它是一個 Svelte 元件，加上名稱、選項與大小的說明。拖曳、滾輪、鍵盤、輸入數值、選單與無障礙資訊都由主程式處理，元件只要把它們放到自己的元素上。內建的樣式也用相同的方式寫成，在 `plugins/styles/`。
+樣式決定推桿的外觀，有兩種形式：主畫面用的「完整」包含外框、名稱、數值與按鈕，清單等小空間用的「精簡」只有音量。每種形式是一個 Svelte 元件，加上需要的大小。拖曳、滾輪、鍵盤、輸入數值、選單與無障礙資訊都由主程式處理，元件只要把它們放到自己的元素上。
+
+共同的規則：**樣式說明自己會什麼，不會的由主程式補上。** 至少提供一種形式就能使用。內建的樣式也用相同的方式寫成，在 `plugins/styles/`。
 
 ## 建立、檢查與加入
 
@@ -130,8 +132,11 @@
        api: 1,
        id: 'simple',
        name: { en: 'Simple', 'zh-TW': '簡單', 'zh-CN': '简单', ja: 'シンプル' },
-       size: ({ horizontal }) => (horizontal ? { min: [220, 40], natural: [320, 40] } : { min: [60, 200], natural: [90, 260] }),
-       component: Simple,
+       solo: 'button',
+       full: {
+         size: ({ horizontal }) => (horizontal ? { min: [220, 40], natural: [320, 40] } : { min: [60, 200], natural: [90, 260] }),
+         component: Simple,
+       },
      },
    ] satisfies FaderStyle[]
    ```
@@ -160,11 +165,27 @@
 | `name` | 至少要有英文，其他語言沒寫時改用英文 |
 | `options` | 選項，寫法見[插件設定頁參考](plugin-page.md)的「設定」，另外可以寫 `preview`。沒有選項時不寫 |
 | `previews` | 插件頁的預覽可以切換的狀態，見「預覽的狀態」。沒寫時只有「正常」 |
-| `size` | 需要多大，見「大小」 |
-| `component` | Svelte 元件 |
+| `solo` | 一定要寫：`button` 有獨奏按鈕，`none` 不支援，見「完整與精簡」 |
+| `full` | 完整形式：`{ size, component }` |
+| `compact` | 精簡形式：`{ size, component }`。`full` 與 `compact` 至少要有一種 |
 
 - 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，預覽要切換到靜音與過載，所以同時把 `ALERTS` 放進 `previews`。
 - 選項由使用同一種樣式的推桿共用，每種樣式各記一份。
+
+### 完整與精簡
+
+| | 完整 (`full`) | 精簡 (`compact`) |
+|---|---|---|
+| 用在 | 主畫面的每一支推桿，直向與橫向 | 清單的一列等小空間，通常是總輸出 |
+| 一定要有 | 名稱、數值、操作區與靜音；`solo` 是 `button` 時還有獨奏 | 操作區，並看得出靜音 |
+| 由誰負責其他部分 | 樣式 | 排法：名稱、靜音按鈕、選單與獨奏的標示 |
+| `size` | 函式，見「大小」 | 固定的 `{ min, natural }`，`min` 不能超過 64 x 28 |
+
+樣式不會的由主程式補上：
+
+- 沒有精簡：用主程式的小旋鈕。要用同一個小旋鈕並放進自己的樣式時，匯入 `ui/style-plugins/kit/small-knob.ts` 的 `SMALL_KNOB`。
+- 沒有完整：主畫面用主程式的基本樣式，樣式頁標示「只有精簡」。
+- 獨奏是 `none`：獨奏仍可以從右鍵選單使用。獨奏中的推桿由主程式在右上角標出 S，按下就解除。`channel.hasSolo` 固定是 false。
 
 ### 預覽的狀態
 
@@ -223,7 +244,8 @@ options: [
 | `single` | 單一輸出，空間最大 |
 | `group` | 群組並列的排法 |
 | `folded` | 折疊後只剩總輸出的群組。橫向時名稱已經在群組標題，不必再畫 |
-| `line` | 側欄裡更矮的一行，只有橫向，其他和 `folded` 相同 |
+| `line` | 更矮的一行，只有橫向，其他和 `folded` 相同 |
+| `compact` | 精簡形式。`channel.horizontal` 固定是 true |
 
 依寬度改變排列時，用主程式的容器：
 
@@ -244,7 +266,7 @@ options: [
 
 ## 大小
 
-`size(shape)` 傳回 `{ min: [寬, 高], natural: [寬, 高] }`，主程式加上間距與群組標題後交給排法。
+完整形式的 `size(shape)` 傳回 `{ min: [寬, 高], natural: [寬, 高] }`，主程式加上間距與群組標題後交給排法。
 
 - `min`：再小就不能操作。`natural`：所有內容都完整顯示。
 - 只能依 `shape` 計算：`horizontal`、`place`、`master` (總輸出)、`iconOnly` (只顯示圖示) 與 `fixed` (使用者固定的推桿高度，沒有時是 null)。
@@ -255,14 +277,15 @@ options: [
 
 元件出現後主程式會檢查，版面排好後仍不合格就改用備用的樣式並提示使用者，設定保留：
 
-- `title`、`level`、`fader`、`mute` 都要放上並看得見，`solo` 在 `channel.hasSolo` 時放上。
+- 完整形式：`title`、`level`、`fader`、`mute` 都要放上並看得見，`solo` 在 `channel.hasSolo` 時放上。
   - 例外：橫向折疊時不必有名稱。橫向的一列在 220px 以下時，可以收起數值與獨奏。
+- 精簡形式：`fader` 要放上並看得見。
 - 操作區與按鈕不小於 20 x 20 px。
 - 不能拋出錯誤。
 
 以下由檢查指令確認：
 
-- 過載與靜音不論選項為何都看得出來。
+- 過載與靜音不論選項為何都看得出來；精簡形式只檢查靜音。
 - 狀態只從 `channel` 讀取，不要用主程式加在元素上的屬性 (例如 `aria-pressed`) 寫 CSS，因為 Svelte 編譯時看不到它們，會刪掉那些樣式。
 - 音量更新時只改 `transform`、`opacity` 等不影響版面的內容。
 - 持續的效果用 `meter.animate`，不用 CSS 的無限動畫，否則會多用好幾倍的 CPU。
@@ -301,12 +324,14 @@ options: [
 | `Meter.svelte` | 綠、黃、紅漸層的音量表，可以分成各聲道 |
 | `effects.ts` | 狀態特效的選項 `EFFECTS` 與它的預覽狀態 `ALERTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
 | `bar-size.ts` | 內建直條的 `size` |
+| `Dial.svelte` | 旋鈕 |
+| `small-knob.ts` | 精簡形式的小旋鈕 `SMALL_KNOB` |
 
 不使用 `Title.svelte` 時，要自己依 `channel.titleStyle` 與 `channel.icon` 決定顯示圖示或名稱。
 
 ## 不使用 Svelte
 
-主程式只認得打包後的模組，所以也可以自己寫：把 `component` 換成 `mount(target, props, onerror)`，傳回 `{ update({ channel, options }), unmount() }`。
+主程式只認得打包後的模組，所以也可以自己寫：把 `full` 與 `compact` 裡的 `component` 換成 `mount(target, props, onerror)`，傳回 `{ update({ channel, options }), unmount() }`。
 
 - `controls.fader(element)` 直接傳入元素，傳回的函式用來移除。
 - `update` 返回時畫面要已經更新。

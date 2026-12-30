@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 use sf_core::{
     Core, Event, Failed, Failure, Function, Id, Key, Phase, Prop, PropKind, Stopped, Until,
 };
-use sf_protocol::{Ability, Scope, Text};
+use sf_protocol::{Ability, Label, Scope, Text};
 
 use super::{Api, PluginInfo, Time};
 use crate::Say;
-use crate::changes::{command_name, item_name, option_name, pad_name, strip_name};
+use crate::changes::{command_name, group_name, item_name, option_name, pad_name, strip_name};
 use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
 use crate::module::ModuleProblem;
 
@@ -328,7 +328,61 @@ impl Api {
                 }
                 self.messages.renew(message, time.utc);
             }
+            Event::LeftOver { plugin, found } => self.post_left_over(&plugin, &found, time),
         }
+    }
+
+    /// 更新前就接通、但沒有顯示的推桿與群組，已經先隱藏。
+    pub(super) fn post_left_over(&mut self, plugin: &str, found: &[Id], time: Time) {
+        let core = &self.state.core;
+        let mut message = Message::new("converted.hidden", Say::key("converted.hidden"));
+        let name = self.plugins.get(plugin).map(PluginInfo::say_name);
+        let name = name.unwrap_or_else(|| plugin.into());
+        message.body = Some(Say::key("converted.hidden.body").with("plugin", name));
+        message.items = found
+            .iter()
+            .map(|id| {
+                let layout = core.layout();
+                let group = layout.groups.get(id);
+                let group = group.filter(|_| !layout.faders.contains_key(id));
+                let (title, kind) = match group {
+                    Some(group) => (group_name(group), JumpKind::Group),
+                    None => (strip_name(core, id), JumpKind::Fader),
+                };
+                MessageItem {
+                    title,
+                    body: Vec::new(),
+                    target: Some(Jump::new(kind, id)),
+                }
+            })
+            .collect();
+        message.target = Some(Jump::new(JumpKind::Plugin, plugin));
+        self.messages.post(message, time.utc);
+    }
+
+    pub(super) fn post_converted(&mut self, joined: &[Label], has_lost_undo: bool, time: Time) {
+        let mut items = Vec::new();
+        if !joined.is_empty() {
+            items.push(MessageItem {
+                title: Say::key("converted.joined"),
+                body: joined.iter().map(|name| Say::label("", name)).collect(),
+                target: None,
+            });
+        }
+        if has_lost_undo {
+            items.push(MessageItem {
+                title: Say::key("converted.undo"),
+                body: Vec::new(),
+                target: None,
+            });
+        }
+        if items.is_empty() {
+            return;
+        }
+        let mut message = Message::new("converted", Say::key("converted"));
+        message.attention = true;
+        message.items = items;
+        self.messages.post(message, time.utc);
     }
 
     pub(super) fn post_damaged(&mut self, file: &str, restored: bool, time: Time) {
