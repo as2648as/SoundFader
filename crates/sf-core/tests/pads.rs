@@ -5,7 +5,7 @@ mod support;
 
 use sf_core::{
     Action, Error, Event, Failed, Key, Lamp, Layout, Mode, Pad, PadChoice, Pick, PluginEvent,
-    Pressed, Switching, Target,
+    Pressed, Prop, PropKind, Switching, Target,
 };
 use sf_protocol::{
     Choice, ChoiceItem, Connection, Scope, State, StateItem, Text, UnusableItem, Value,
@@ -14,6 +14,13 @@ use support::*;
 
 fn lamp(desk: &Desk, pad: &str) -> Lamp {
     desk.core.pad(pad).unwrap().lamp
+}
+
+fn volume_of(strip: &str) -> Prop {
+    Prop {
+        kind: PropKind::Volume,
+        id: strip.to_owned(),
+    }
 }
 
 /// 三個選項：放鬆、會議、夜間。
@@ -122,6 +129,41 @@ fn 使用者自己把所有對象靜音_按鈕亮起且按下後解除靜音() {
     assert_eq!(lamp(&desk, &pad), Lamp::On);
     desk.press(&pad);
     assert!(!desk.muted(&mic));
+}
+
+#[test]
+fn 使用者自己調成按鈕的內容_按下後只反轉靜音並說明音量維持不變() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let actions = vec![level_action(&mic, -20.0), mute_action(&[&mic])];
+    let pad = desk.pad(Mode::Toggle, actions);
+    desk.volume(&mic, -20.0);
+    desk.mute(&mic, true);
+    assert_eq!(lamp(&desk, &pad), Lamp::On);
+
+    desk.press(&pad);
+    assert!(!desk.muted(&mic));
+    assert_eq!(desk.shown(&mic), Some(-20.0));
+    let kept = vec![volume_of(&mic)];
+    assert_eq!(desk.events, [Event::PadKept { pad, kept }]);
+}
+
+#[test]
+fn 開啟期間套用內容相同的場景_關閉時說明沒有原本的值() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let pad = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
+    desk.press(&pad);
+    let scene = desk.core.add_scene("夜間".to_owned()).unwrap();
+    desk.apply_scene(&scene);
+    assert_eq!(lamp(&desk, &pad), Lamp::On);
+
+    desk.press(&pad);
+    assert_eq!(desk.shown(&mic), Some(-20.0));
+    let kept = vec![volume_of(&mic)];
+    assert_eq!(desk.events, [Event::PadKept { pad, kept }]);
 }
 
 #[test]

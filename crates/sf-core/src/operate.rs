@@ -2,7 +2,7 @@
 
 use sf_protocol::{Availability, Choice, Db, Scope, Value};
 
-use crate::core::{Arm, Core, Engaged, Kept};
+use crate::core::{Arm, Core, Effect, Engaged, Event, Kept};
 use crate::level::{add, from_user};
 use crate::pad::{Action, Mode, Pad, Pick, Prop, PropKind, Shift, check_step};
 use crate::plugin::Cause;
@@ -695,25 +695,38 @@ impl Core {
         if engaged && lamp != Lamp::Off {
             self.disengage(id);
         } else if !engaged && lamp == Lamp::On && !by_others {
-            // 使用者自己調成這個狀態，沒有原本的值可以恢復，只能反轉靜音
-            let hits: Vec<Hit> = hits
-                .into_iter()
-                .filter_map(|hit| match hit.shift {
-                    Shift::Mute(on) => Some(Hit {
-                        shift: Shift::Mute(!on),
-                        ..hit
-                    }),
-                    _ => None,
-                })
-                .filter(|hit| self.ready_prop(&hit.prop))
-                .collect();
-            self.guard(by, &hits)?;
-            for hit in hits {
-                self.apply(&hit.prop, &hit.shift);
-            }
-            self.refresh_for(Cause::Pad(id.to_owned()));
+            self.reverse_unrecorded(by, id, hits)?;
         } else {
             self.engage(by, id, pad, false)?;
+        }
+        Ok(())
+    }
+
+    /// 按下沒有開啟過、卻因為狀態相同而亮著的「切換」按鈕：反轉靜音，其他的維持不變並說明原因。
+    ///
+    /// 不是由它開啟的，所以沒有原本的音量與選項可以恢復。
+    fn reverse_unrecorded(&mut self, by: By, id: &str, hits: Vec<Hit>) -> Result<(), Error> {
+        let mut reversed = Vec::new();
+        let mut kept = Vec::new();
+        for Hit { prop, shift } in hits.into_iter().filter(|hit| self.ready_prop(&hit.prop)) {
+            match shift {
+                Shift::Mute(on) => reversed.push(Hit {
+                    prop,
+                    shift: Shift::Mute(!on),
+                }),
+                _ => kept.push(prop),
+            }
+        }
+        self.guard(by, &reversed)?;
+        for hit in reversed {
+            self.apply(&hit.prop, &hit.shift);
+        }
+        self.refresh_for(Cause::Pad(id.to_owned()));
+        if !kept.is_empty() {
+            self.effects.push(Effect::Event(Event::PadKept {
+                pad: id.to_owned(),
+                kept,
+            }));
         }
         Ok(())
     }

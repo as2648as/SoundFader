@@ -63,6 +63,11 @@ pub enum Event {
         pad: Id,
         failures: Vec<Failure>,
     },
+    /// 關閉的「切換」按鈕不是由它開啟的，沒有原本的值可以恢復，所以這些維持不變
+    PadKept {
+        pad: Id,
+        kept: Vec<Prop>,
+    },
     OptionFailed {
         option: Key,
         reason: Option<Text>,

@@ -388,6 +388,29 @@ fn 按鈕動作失敗_列出項目並可重試() {
 }
 
 #[test]
+fn 按下不是由它開啟的按鈕_同一則訊息說明哪些維持不變() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let target = json!({ "type": "faders", "ids": [music] });
+    let mut pad = mute_pad(0, &music);
+    pad["actions"] = json!([{ "type": "volume", "target": target, "db": -20 }]);
+    let pad = rig.run("pad.add", pad)["id"].clone();
+    rig.run("fader.set", json!({ "id": music, "db": -20 }));
+    assert_eq!(rig.state()["pads"][pad.as_str().unwrap()]["lamp"], "on");
+
+    for _ in 0..2 {
+        rig.run("pad.press", json!({ "id": pad }));
+    }
+    let messages = rig.messages("pad.kept");
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["attention"], true);
+    assert_eq!(messages[0]["target"], json!({ "type": "pad", "id": pad }));
+    let target = json!({ "type": "fader", "id": music });
+    assert_eq!(messages[0]["items"][0]["target"], target);
+}
+
+#[test]
 fn 按住的按鈕動作失敗_只說明原因不提供重試() {
     let mut rig = Rig::new();
     rig.start(MIXER);

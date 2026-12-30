@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value as Json, json};
-use sf_core::{Core, Event, Failed, Failure, Key, Mode, Phase};
+use sf_core::{Core, Event, Failed, Failure, Key, Mode, Phase, Prop, PropKind};
 use sf_protocol::{Ability, Scope, Text};
 
 use super::{Api, PluginInfo, Time};
@@ -249,6 +249,18 @@ impl Api {
                     self.failures.insert(id, (pad, failures));
                 }
             }
+            Event::PadKept { pad, kept } => {
+                let Some(settings) = core.layout().pads.get(&pad) else {
+                    return;
+                };
+                let title = Say::key("pad.kept").with("pad", pad_name(settings));
+                let mut message = Message::new("pad.kept", title);
+                message.attention = true;
+                message.target = Some(Jump::new(JumpKind::Pad, &pad));
+                message.body = Some(Say::key("pad.kept.body"));
+                message.items = kept.iter().map(|prop| kept_item(core, prop)).collect();
+                self.messages.renew(message, time.utc);
+            }
             Event::OptionFailed {
                 option,
                 reason,
@@ -350,6 +362,21 @@ fn hidden_item(failure: &Failure) -> Option<(Key, String)> {
         return None;
     };
     Some((Key::parse(&change.prop.id)?, failure.hidden.clone()?))
+}
+
+fn kept_item(core: &Core, prop: &Prop) -> MessageItem {
+    if let Some(key) = Key::parse(&prop.id).filter(|_| prop.kind == PropKind::Value) {
+        return MessageItem {
+            title: option_name(core, &key),
+            body: Vec::new(),
+            target: None,
+        };
+    }
+    MessageItem {
+        title: strip_name(core, &prop.id),
+        body: vec![Say::key("pad.kept.volume")],
+        target: Some(Jump::new(JumpKind::Fader, &prop.id)),
+    }
 }
 
 fn failed_item(core: &Core, failure: &Failure) -> MessageItem {
