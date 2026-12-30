@@ -82,6 +82,10 @@ pub enum FieldKindView {
         #[serde(rename = "maxLength")]
         max_length: u16,
     },
+    Split {
+        size: u16,
+        auto: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -153,6 +157,10 @@ impl PageView {
                 },
                 FieldKind::Text { max_length, .. } => FieldKindView::Text {
                     max_length: *max_length,
+                },
+                FieldKind::Split { size, auto } => FieldKindView::Split {
+                    size: *size,
+                    auto: auto.clone(),
                 },
             },
         };

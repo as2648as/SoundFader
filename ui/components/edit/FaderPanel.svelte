@@ -17,7 +17,7 @@
 <NameField {editor} {fader} title={t('nameAndColor')} />
 <TitleFields {editor} {fader} />
 <StyleField {editor} {fader} />
-{#if fader.removable}<RouteFields {editor} {fader} />{/if}
+{#if !fader.master && editor.host.data().groups[fader.group].routable}<RouteFields {editor} {fader} />{/if}
 <Section title={t('signalPath')}>
   <Segmented
     label={t('signalPath')}

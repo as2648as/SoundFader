@@ -10,13 +10,13 @@ const openTheater = (page: Page) =>
     window.panel.selectGroup('theater')
   })
 
-test('各聲道分開_每個有接線的聲道一條', async ({ panel, page }) => {
+test('各聲道分開_插件列出的每個聲道一條', async ({ panel, page }) => {
   await openTheater(page)
   const bars = (id: string) => panel.channel(id).locator('.bar')
   await expect(bars('s1')).toHaveCount(2)
   await expect(bars('s2')).toHaveCount(2)
   await expect(bars('theater')).toHaveCount(8)
-  // 錄音有 8 個聲道，只接了前四個
+  // 錄音只接了前四個聲道，插件只列出有接線的
   await page.evaluate(() => window.panel.selectGroup('recorder'))
   await expect(bars('recorder')).toHaveCount(4)
 })
@@ -40,45 +40,6 @@ test('第三聲道以後過載_整支推桿變紅', async ({ panel, page }) => {
   })
   await expect(panel.frame('s3')).toHaveCSS('border-color', 'rgb(255, 93, 119)')
   await expect(panel.frame('s4')).not.toHaveCSS('border-color', 'rgb(255, 93, 119)')
-})
-
-test('新增推桿時選全部聲道_一對一接上，已有推桿的聲道不能再選', async ({ panel, page }) => {
-  await openTheater(page)
-  await page.evaluate(() => window.panel.selectGroup('recorder'))
-  await panel.startEditing()
-  await page.getByRole('button', { name: '新增推桿' }).click()
-  const inspector = panel.inspector()
-
-  // Film 的 3+4 已經有推桿
-  await inspector.getByRole('button', { name: 'Film' }).click()
-  await expect(inspector.getByRole('checkbox', { name: '「Film」的全部聲道' })).toBeDisabled()
-  await inspector.getByRole('button', { name: 'Film' }).click()
-
-  await inspector.getByRole('button', { name: 'Game' }).click()
-  const all = inspector.getByRole('checkbox', { name: '「Game」的全部聲道 (1–8)' })
-  await all.check()
-  await expect(inspector.getByRole('textbox', { name: '3. 名稱' })).toHaveAttribute('placeholder', 'Game 1–8')
-  await all.uncheck()
-  await expect(inspector.getByRole('textbox', { name: '3. 名稱' })).toHaveAttribute('placeholder', 'Game')
-  await all.check()
-  await inspector.getByRole('button', { name: '加入' }).click()
-
-  const added = Object.values((await panel.core()).faders).at(-1)!
-  const pairs = ['1', '2', '3', '4', '5', '6', '7', '8'].map((id) => ({ from: id, to: id }))
-  expect(added.routes).toEqual([{ source: 'game', channels: pairs }])
-  await expect(panel.channel(added.id).locator('[data-title-text]')).toHaveText('Game 1–8')
-})
-
-test('變更來源時選全部聲道_套用後同一支推桿調整全部聲道', async ({ panel, page }) => {
-  await openTheater(page)
-  await page.evaluate(() => window.panel.selectGroup('recorder'))
-  await panel.startEditing()
-  await panel.editChannel('s6')
-  const inspector = panel.inspector()
-  await inspector.getByRole('button', { name: '變更來源' }).click()
-  await inspector.getByRole('checkbox', { name: '「Film」的全部聲道 (1–6)' }).check()
-  await inspector.getByRole('button', { name: '套用' }).click()
-  await expect(panel.channel('s6').locator('[data-title-text]')).toHaveText('Film 1–6')
 })
 
 test('推桿超過上限的行程變淡_0 dB 的高度和其他推桿相同', async ({ panel, page }) => {

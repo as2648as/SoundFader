@@ -24,7 +24,7 @@ export const iconOf = (icon: Icon): Channel['icon'] =>
 
 /** 已格式化的 dB；沒有綁定來源時是說明文字。 */
 export const levelText = ({ db, missing }: Pick<ChannelView, 'db' | 'missing'>) =>
-  missing === 'unbound' ? t('unbound') : db === null ? '—' : formatDb(db)
+  missing === 'unlinked' ? t('unlinked') : db === null ? '—' : formatDb(db)
 
 /** 沒有音量可以調整：軟體離線，或還沒有音量。 */
 export const isLocked = ({ enabled, db }: Pick<ChannelView, 'enabled' | 'db'>) => !enabled || db === null

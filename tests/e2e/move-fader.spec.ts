@@ -213,7 +213,10 @@ for (const [name, cancel] of [
   ['指標被系統中斷', (page: Page) => page.evaluate(() => void window.dispatchEvent(new PointerEvent('pointercancel')))],
   ['插件斷線', (page: Page) => page.evaluate(() => window.fakeCore.setPluginState('matrix', 'offline'))],
   ['插件不再宣告', (page: Page) => page.evaluate(() => window.fakeCore.change('options', 'matrix/through', { targets: [] }))],
-  ['推桿消失', (page: Page) => page.evaluate(() => window.fakeCore.request('fader.remove', { id: 'f1' }))],
+  ['推桿消失', (page: Page) => page.evaluate(() => {
+    window.fakeCore.unlink('f1')
+    return window.fakeCore.request('fader.remove', { id: 'f1' })
+  })],
   ['進入編輯版面', (page: Page) => page.evaluate(() => window.panel.editor.enter())],
   ['換成別的排法', (page: Page) => page.evaluate(() => window.useView('overview'))],
 ] as const) {

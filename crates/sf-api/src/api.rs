@@ -5,10 +5,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
-use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, RouteSpec, Session};
-use sf_protocol::{
-    Ability, Catalog, Configure, Label, Resolve, Run, Set, SettingValues, Text, Watch,
-};
+use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, Session};
+use sf_protocol::{Ability, Catalog, Configure, Label, List, Run, Set, SettingValues, Text, Watch};
 
 use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
@@ -36,7 +34,6 @@ mod update;
 
 const MAX_ACTIVITY: usize = 200;
 const MAX_UNDO: usize = 20;
-const MAX_PROBES: usize = 200;
 /// 同一個外部連線名稱最多幾份等待決定的提案，避免洗掉畫面。
 const MAX_PROPOSALS: usize = 4;
 const FILE_VERSION: u32 = 1;
@@ -126,10 +123,10 @@ pub enum File {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PluginRequest {
-    List,
-    Resolve {
+    /// 回覆時附上同一個 `tag`
+    List {
         tag: u64,
-        request: Resolve,
+        request: List,
     },
     Watch(Watch),
     Set(Set),
@@ -159,8 +156,6 @@ pub enum AppAction {
     RemovePlugin(String),
     CheckPlugin(String),
     ChooseImage,
-    /// 使用者先不建立這些插件的推桿，之後也不要自動列出已經接通的路由
-    DeclineRoutes(Vec<String>),
     /// 再載入一次這些插件在畫面裡執行的檔案
     RestartModules(Vec<String>),
     /// AI 工具要啟動哪個程式
@@ -214,6 +209,9 @@ pub struct SettingsFile {
     pub approved: BTreeMap<String, String>,
     /// 使用者改過的插件設定
     pub configured: BTreeMap<String, SettingValues>,
+    /// 插件自己判斷的切法，重新開啟後送回給它；見 [`Configure::learned`]
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub learned: BTreeMap<String, BTreeMap<String, String>>,
     pub access: BTreeMap<String, AccessLevel>,
     pub updates: UpdateFile,
 }
@@ -281,9 +279,8 @@ pub struct Api {
     modules: BTreeMap<(String, Ability), ModuleView>,
     approved: BTreeMap<String, String>,
     configured: BTreeMap<String, SettingValues>,
+    learned: BTreeMap<String, BTreeMap<String, String>>,
     refused: BTreeMap<String, Option<Text>>,
-    /// 正在尋找已經接通的路由的插件
-    searching: BTreeSet<String>,
     /// 等插件回覆的設定與視窗，依送出的順序
     asked: BTreeMap<u64, Asked>,
     /// 外部連線的調整，等插件確認後回報
@@ -374,8 +371,8 @@ impl Api {
             modules: BTreeMap::new(),
             approved: files.settings.approved,
             configured: files.settings.configured,
+            learned: files.settings.learned,
             refused: BTreeMap::new(),
-            searching: BTreeSet::new(),
             asked: BTreeMap::new(),
             awaiting: BTreeMap::new(),
             access,
@@ -415,6 +412,7 @@ impl Api {
             known: Some(self.builtin_ids().cloned().collect()),
             approved: self.approved.clone(),
             configured: self.configured.clone(),
+            learned: self.learned.clone(),
             access: self.access.clone(),
             updates: self.updates.file.clone(),
         }
@@ -505,6 +503,7 @@ impl Api {
         self.settings_changed |= self.enabled.remove(plugin);
         self.settings_changed |= self.approved.remove(plugin).is_some();
         self.settings_changed |= self.configured.remove(plugin).is_some();
+        self.settings_changed |= self.learned.remove(plugin).is_some();
         let widgets = &mut self.state.settings.widgets;
         let own = widgets.extract_if(.., |id, _| {
             id.split_once('/').is_some_and(|(owner, _)| owner == plugin)
@@ -622,7 +621,6 @@ impl Api {
         self.state.core.plugin_event(plugin, event, time.ticks);
         if !self.is_connected(plugin) {
             self.meters.silence(plugin);
-            self.searching.remove(plugin);
         }
         self.flush(time)
     }
@@ -661,29 +659,6 @@ impl Api {
     pub fn tick(&mut self, time: Time) -> Vec<Output> {
         self.state.core.tick(time.ticks);
         self.poll_updates(time);
-        self.flush(time)
-    }
-
-    /// 列出軟體裡已經接通的路由，不會建立新的。已經有推桿的略過。
-    pub fn adopt_routes(
-        &mut self,
-        routes: impl IntoIterator<Item = (Id, RouteSpec)>,
-        time: Time,
-    ) -> Vec<Output> {
-        for (group, route) in routes {
-            // 查詢期間使用者可能已經自己加入，或裝置剛移除
-            let _ = self.state.core.adopt_routes(&group, route);
-        }
-        self.flush(time)
-    }
-
-    /// 開始或結束尋找已經接通的路由；完成前，畫面還不能說「沒有推桿」。
-    pub fn set_searching(&mut self, plugin: &str, on: bool, time: Time) -> Vec<Output> {
-        if on {
-            self.searching.insert(plugin.to_owned());
-        } else {
-            self.searching.remove(plugin);
-        }
         self.flush(time)
     }
 
@@ -870,14 +845,6 @@ impl Api {
             Operation::MetersUnsubscribe {} => {
                 self.meters.unsubscribe(core, connection);
                 json!({})
-            }
-            Operation::RouteProbe { routes } => {
-                if routes.len() > MAX_PROBES {
-                    return Err(ApiError::invalid(format!("一次最多查 {MAX_PROBES} 條")));
-                }
-                let ticket = self.ticket(caller);
-                self.state.core.probe(ticket, &routes);
-                return Ok(Answer::Later);
             }
             Operation::ActivityGet {} => json!({ "entries": self.activity }),
 
@@ -1200,12 +1167,10 @@ impl Api {
                     self.event(event, time);
                     continue;
                 }
-                Effect::List { plugin } => (plugin, PluginRequest::List),
-                Effect::Resolve {
-                    plugin,
-                    tag,
-                    request,
-                } => (plugin, PluginRequest::Resolve { tag, request }),
+                Effect::List { plugin, tag, known } => {
+                    let request = List { known };
+                    (plugin, PluginRequest::List { tag, request })
+                }
                 Effect::Watch { plugin, request } => (plugin, PluginRequest::Watch(request)),
                 Effect::Set { plugin, request } => (plugin, PluginRequest::Set(request)),
                 Effect::Run {
@@ -1263,7 +1228,6 @@ impl Api {
             modules: &self.modules,
             configured: &self.configured,
             refused: &self.refused,
-            searching: &self.searching,
             messages: self.messages.entries(),
             settings: &self.state.settings,
             access: &self.access,

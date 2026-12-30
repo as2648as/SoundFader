@@ -18,14 +18,13 @@ use sf_api::{
     ModuleProblem, Output, PluginRequest, Request, SessionFile, Settings, Time, UpdateAction,
     UpdateEvent,
 };
-use sf_core::{Id, Phase, PluginEvent, RouteSpec};
+use sf_core::{Id, Phase, PluginEvent};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
 use sf_protocol::{Ability, GetIcon, Manifest};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
-use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
-use crate::listing::{Found, Pair, Progress, connected_routes};
 use crate::modules::Modules;
 use crate::pick::Picker;
 use crate::pipe;
@@ -43,10 +42,6 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 const SETTLE_LIMIT: Duration = Duration::from_millis(1500);
 /// 結束程式時，從開始結束起最多等多久讓檔案寫完。
 const SAVE_LIMIT: Duration = Duration::from_secs(5);
-/// 列完路由後，隔多久再查一次沒有接通的部分，並確認裝置還在。
-///
-/// 裝置剛離線或剛上線時，軟體的回覆可能和「沒有接通」相同，插件也要幾秒才會發現裝置變了。
-pub const RECHECK: Duration = Duration::from_secs(5);
 /// 畫面連續失敗幾次以後不再自動重新載入。
 const MAX_RELOADS: u32 = 3;
 /// 畫面這麼久沒有再失敗，就重新計算次數。
@@ -58,8 +53,6 @@ pub struct Config {
     pub data: PathBuf,
     pub plugins: Vec<Installed>,
     pub timing: Timing,
-    /// 平常是 [`RECHECK`]
-    pub recheck: Duration,
     pub picker: Arc<dyn Picker>,
     /// 沒有時不提供更新
     pub updater: Option<Arc<dyn Updater>>,
@@ -84,12 +77,6 @@ enum Input {
     /// 插件對要求的回覆；數字是送出時的 [`Slot::epoch`]
     Answer(String, u64, Box<PluginEvent>),
     Finish(u64, Result<Json, ApiError>),
-    /// 找到已經接通的路由；數字是 [`Slot::run`]
-    Listed(String, u64, Vec<Found>),
-    /// 每個組合都問過一次
-    Searched(String, u64),
-    /// 這些組合全部列完
-    ListingDone(String, u64, Vec<Pair>),
     WindowMoved(WindowPlace),
     /// 選好背景圖片；`None` 是取消
     ImageChosen(u64, io::Result<Option<String>>),
@@ -230,9 +217,6 @@ struct Slot {
     handle: Option<Plugin>,
     /// 插件每次重新開始就加一，用來丟掉上一次執行時送出的要求
     epoch: u64,
-    /// 第幾次列出路由；重新開始或停止後，先前送來的結果就不算
-    run: u64,
-    listing: Option<AbortHandle>,
 }
 
 /// 等還原的設定確認後才停止的插件。
@@ -251,9 +235,6 @@ struct Worker {
     session: SessionFile,
     /// `session` 是第幾次的還原紀錄
     session_number: u64,
-    /// 和 `session` 存在同一個檔案
-    listed: Progress,
-    recheck: Duration,
     slots: BTreeMap<String, Slot>,
     modules: Modules,
     has_views: watch::Sender<bool>,
@@ -299,8 +280,6 @@ impl Slot {
             installed,
             handle: None,
             epoch: 0,
-            run: 0,
-            listing: None,
         }
     }
 }
@@ -324,10 +303,6 @@ impl Worker {
             .iter()
             .map(|plugin| plugin.info.clone())
             .collect();
-        if loaded.files.settings.settings.is_first_run() {
-            // 上次還沒完成就關閉，要能從頭挑選
-            loaded.listing = Progress::default();
-        }
         let is_first_run = loaded.files.settings.settings.is_first_run();
         let arranged = is_first_run.then(|| loaded.files.layout.group_order.clone());
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
@@ -356,8 +331,6 @@ impl Worker {
             saver,
             session,
             session_number: 0,
-            listed: loaded.listing,
-            recheck: config.recheck,
             slots,
             modules: Modules::default(),
             has_views: watch::Sender::new(false),
@@ -388,7 +361,7 @@ impl Worker {
             frame: Vec::new(),
         };
         // 恢復或重設的內容馬上寫回，之後才不會又不見
-        if loaded.is_converted || !worker.unsaved.is_empty() {
+        if !worker.unsaved.is_empty() {
             worker.save_all();
         }
         for damaged in loaded.damaged {
@@ -484,13 +457,8 @@ impl Worker {
             let wake = self.next_wake().map_or(limit, |wake| wake.min(limit));
             tokio::select! {
                 Some(input) = inputs.recv() => match input {
-                    // 先前的操作要做完，不再接受新的；路由下次開啟時再列
-                    Input::Connect(..)
-                    | Input::Request(..)
-                    | Input::Listed(..)
-                    | Input::Searched(..)
-                    | Input::ListingDone(..)
-                    | Input::Update(_) => {}
+                    // 先前的操作要做完，不再接受新的
+                    Input::Connect(..) | Input::Request(..) | Input::Update(_) => {}
                     Input::Shutdown(_, finished) => self.quitting.push(finished),
                     input => self.input(input).await,
                 },
@@ -529,49 +497,16 @@ impl Worker {
                 if self.epoch(&plugin) != Some(epoch) {
                     return;
                 }
-                let is_catalog = matches!(*event, PluginEvent::Listed(_));
+                let is_catalog = matches!(*event, PluginEvent::Listed { .. });
                 let current = &self.api.layout().group_order;
                 self.arranged.take_if(|arranged| arranged != current);
                 let outputs = self.api.plugin(&plugin, *event, time);
                 self.run_outputs(outputs).await;
-                if !is_catalog {
-                    if !self.api.is_connected(&plugin) {
-                        self.stop_listing(&plugin);
-                    }
-                    return;
-                }
-                if self.arranged.is_some() {
+                if is_catalog && self.arranged.is_some() {
                     let order = self.default_order();
                     let outputs = self.api.order_groups(&order, time);
                     self.run_outputs(outputs).await;
                     self.arranged = Some(order);
-                }
-                let is_searching = self.list_routes(&plugin);
-                self.api.set_searching(&plugin, is_searching, time)
-            }
-            Input::Listed(plugin, run, found) => {
-                if self.slots.get(&plugin).map(|slot| slot.run) != Some(run) {
-                    return;
-                }
-                let routes = self.placed(&plugin, &found);
-                let outputs = self.api.adopt_routes(routes, time);
-                self.run_outputs(outputs).await;
-                // 先交出推桿再交出紀錄，會依序寫；中途結束時寧可再查一次，也不能漏掉
-                self.save_all();
-                self.listed.add(found);
-                self.save_session();
-                return;
-            }
-            Input::Searched(plugin, run) => {
-                if self.slots.get(&plugin).map(|slot| slot.run) != Some(run) {
-                    return;
-                }
-                self.api.set_searching(&plugin, false, time)
-            }
-            Input::ListingDone(plugin, run, pairs) => {
-                if self.slots.get(&plugin).map(|slot| slot.run) == Some(run) {
-                    self.listed.finish(&plugin, pairs);
-                    self.save_session();
                 }
                 return;
             }
@@ -700,10 +635,6 @@ impl Worker {
         let time = self.time();
         let outputs = self.api.plugin(plugin, event, time);
         self.run_outputs(outputs).await;
-        if !self.api.is_connected(plugin) {
-            // 軟體正在重新啟動時查到的不能算數；恢復連線後會再收到清單
-            self.stop_listing(plugin);
-        }
     }
 
     fn epoch(&self, plugin: &str) -> Option<u64> {
@@ -835,17 +766,6 @@ impl Worker {
             AppAction::PluginIcon { plugin, icon } => {
                 self.fetch_icon(ticket, &plugin, icon);
                 return Vec::new();
-            }
-            AppAction::DeclineRoutes(plugins) => {
-                let mut outputs = Vec::new();
-                for plugin in plugins {
-                    self.stop_listing(&plugin);
-                    outputs.extend(self.api.set_searching(&plugin, false, time));
-                    self.listed.decline(plugin);
-                }
-                self.save_session();
-                outputs.extend(self.api.finish(ticket, done, time));
-                return outputs;
             }
             AppAction::RestartModules(plugins) => {
                 let mut outputs = Vec::new();
@@ -1187,7 +1107,7 @@ impl Worker {
         });
     }
 
-    // ---- 列出既有的路由 ----
+    // ---- 輸出的順序 ----
 
     /// 第一次開啟時依內建插件的順序排列，不受哪個插件先連上影響。同一個插件內維持原本的順序。
     ///
@@ -1202,72 +1122,6 @@ impl Worker {
             position.unwrap_or(self.order.len())
         });
         order
-    }
-
-    /// 每次收到清單時呼叫。清單變了就重新開始，所以列到一半不見的裝置不會算列完。
-    /// 回傳有沒有要查的。
-    fn list_routes(&mut self, plugin: &str) -> bool {
-        self.stop_listing(plugin);
-        if !self.api.is_connected(plugin) {
-            return false;
-        }
-        let Some(catalog) = self.api.catalog(plugin) else {
-            return false;
-        };
-        let (mut pairs, rounds) = self.listed.pending(plugin, catalog);
-        if pairs.is_empty() {
-            return false;
-        }
-        let Some(slot) = self.slots.get_mut(plugin) else {
-            return false;
-        };
-        let Some(handle) = slot.handle.clone() else {
-            return false;
-        };
-        let (plugin, run) = (plugin.to_owned(), slot.run);
-        let (inputs, recheck) = (self.inputs.clone(), self.recheck);
-        let work = tokio::spawn(async move {
-            let found = |routes| {
-                let _ = inputs.send(Input::Listed(plugin.clone(), run, routes));
-            };
-            // 中途斷線時不算列完，下次連線再重新開始
-            let Ok(first) = connected_routes(&plugin, rounds, &handle, found).await else {
-                return;
-            };
-            let _ = inputs.send(Input::Searched(plugin.clone(), run));
-            sleep(recheck).await;
-            let Ok(second) = connected_routes(&plugin, first.rounds, &handle, found).await else {
-                return;
-            };
-            // 裝置不在的組合不算查過；它回來時插件會更新清單，再重新開始
-            pairs.retain(|pair| !first.absent.contains(pair) && !second.absent.contains(pair));
-            let _ = inputs.send(Input::ListingDone(plugin.clone(), run, pairs));
-        });
-        slot.listing = Some(work.abort_handle());
-        true
-    }
-
-    fn stop_listing(&mut self, plugin: &str) {
-        if let Some(slot) = self.slots.get_mut(plugin) {
-            slot.run += 1;
-            if let Some(listing) = slot.listing.take() {
-                listing.abort();
-            }
-        }
-    }
-
-    /// 把插件的群組代號換成版面的識別碼。
-    fn placed(&self, plugin: &str, found: &[Found]) -> Vec<(String, RouteSpec)> {
-        let groups = &self.api.layout().groups;
-        found
-            .iter()
-            .filter_map(|found| {
-                let (id, _) = groups
-                    .iter()
-                    .find(|(_, group)| group.plugin == plugin && group.last.id == found.group)?;
-                Some((id.clone(), found.route.clone()))
-            })
-            .collect()
     }
 
     // ---- 時間 ----
@@ -1354,7 +1208,6 @@ impl Worker {
         self.save(Content::session(
             self.session_number,
             &self.session,
-            &self.listed,
             self.window,
             &views,
         ));

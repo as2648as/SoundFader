@@ -252,6 +252,7 @@ test('切換到別的群組_不再選取原本的推桿', () => {
 test('刪除推桿後復原_回到原位並重新選取', async () => {
   const ids = () => panel.groups[0].channels.map(({ id }) => id)
   panel.editor.openChannel('f2')
+  connection.core.unlink('f2')
   await panel.editor.removeFader('f2')
   expect(ids()).toEqual(['f1', 'f3', 'f4', 'dac'])
   const deleted = panel.editor.selection!

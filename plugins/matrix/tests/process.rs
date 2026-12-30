@@ -145,6 +145,7 @@ async fn 雙向同步_離線與重連_透過真的UDP都正常() {
 fn use_port(port: u16) -> Configure {
     Configure {
         values: [("port".to_owned(), SettingValue::Number(port.into()))].into(),
+        ..Configure::default()
     }
 }
 
@@ -174,9 +175,9 @@ async fn 更改連接埠_改連到新的Matrix_不能接受時維持原本的() 
 
 #[tokio::test]
 async fn 用檢查工具執行_只略過圖示與提醒_其他都通過() {
-    // 檢查工具會用第一個來源與第一個群組；只接通左聲道，才能同時檢查設定與不擅自建立
+    // 檢查工具會問第一個來源接到第一個群組；麥克風沒有接到那裡，才能檢查不擅自建立
     let mut matrix = Matrix::default();
-    matrix.set_point("ASIO64A.IN[1]", "ASIO64A.OUT[1]", -3.0, false);
+    matrix.set_point("ASIO64A.IN[1]", "WIN1.OUT[1]", -3.0, false);
     let server = Server::start(matrix).unwrap();
     let options = sf_plugin_check::Options {
         change_values: true,

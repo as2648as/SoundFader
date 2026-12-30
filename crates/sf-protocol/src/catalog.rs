@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{ChannelPair, Db, Label, is_default};
+use crate::{Db, Label, is_default};
 
 /// `list` 的結果。陣列的順序就是預設的顯示順序。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -11,10 +11,10 @@ use crate::{ChannelPair, Db, Label, is_default};
 pub struct Catalog {
     #[serde(skip_serializing_if = "is_default")]
     pub groups: Vec<Group>,
-    /// 軟體裡目前有的推桿。需要使用者選「來源 → 群組」才有的推桿不列在這裡，改由 `resolve` 取得
+    /// 軟體裡目前有的推桿，加上 `list` 的 `known` 問到的每一支。沒列出來的不會顯示
     #[serde(skip_serializing_if = "is_default")]
     pub faders: Vec<Fader>,
-    /// 推桿的來源，例如程式；可以接到群組的要附上聲道
+    /// 推桿的來源，例如程式或輸入裝置
     #[serde(skip_serializing_if = "is_default")]
     pub sources: Vec<Source>,
     #[serde(skip_serializing_if = "is_default")]
@@ -23,6 +23,9 @@ pub struct Catalog {
     pub options: Vec<Choice>,
     #[serde(skip_serializing_if = "is_default")]
     pub commands: Vec<Command>,
+    /// 還在找其他接通的路由；找完後送出 [`crate::Changed`]。第一次設定時顯示「尋找中」
+    #[serde(skip_serializing_if = "is_default")]
+    pub searching: bool,
 }
 
 /// 一組推桿，加上可有可無的能力；沒寫的能力不會顯示。
@@ -41,9 +44,9 @@ pub struct Group {
     /// 整組的電平，每個聲道一個
     #[serde(default, skip_serializing_if = "is_default")]
     pub meters: Vec<String>,
-    /// 可以接收來源的聲道；不支援路由時不用填
+    /// 使用者可以把來源接到這裡
     #[serde(default, skip_serializing_if = "is_default")]
-    pub channels: Vec<Channel>,
+    pub routable: bool,
     #[serde(default, skip_serializing_if = "is_default")]
     pub availability: Availability,
     /// 預設隱藏；使用者選過顯示或隱藏後，以使用者的為準
@@ -67,7 +70,7 @@ pub enum Master {
     },
 }
 
-/// 一支推桿：一個來源的一組聲道在一個群組的音量，四者相同就是同一支。名稱與圖示屬於來源。
+/// 一支推桿：一個來源在一個群組的音量與靜音，來源與群組相同就是同一支。名稱與圖示屬於來源。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -76,14 +79,12 @@ pub struct Fader {
     pub id: String,
     pub group: String,
     pub source: String,
-    /// 用到哪些聲道；沒寫是整個來源
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub channels: Vec<ChannelPair>,
     pub range: Range,
-    /// 音量項目，可以有多個；推桿一起移動它們，並保留原本的差距
+    /// 音量項目，可以有多個；推桿一起移動它們，並保留原本的差距。只列目前接通的，增減時送出 [`crate::Changed`]；
+    /// 狀態是 `unlinked` 時列出接通後會有的，設定它們要加上 `"create": true`
     #[serde(default, skip_serializing_if = "is_default")]
     pub volumes: Vec<String>,
-    /// 靜音項目，可以有多個
+    /// 靜音項目，可以有多個。沒有順序，也不必和音量成對；其他和 `volumes` 相同
     #[serde(default, skip_serializing_if = "is_default")]
     pub mutes: Vec<String>,
     /// 電平項目，每個聲道一個
@@ -156,21 +157,14 @@ pub struct Source {
     /// 圖示代號，內容由 `icon` 取得；圖示更新時換一個代號
     #[serde(default, skip_serializing_if = "is_default")]
     pub icon: Option<String>,
-    /// 可以接到群組的聲道；不支援路由時不用填
+    /// 使用者可以把它接到群組
     #[serde(default, skip_serializing_if = "is_default")]
-    pub channels: Vec<Channel>,
-    /// 接到群組之前的電平，每個聲道一個，順序和 `channels` 相同；讀不到時不用填
+    pub routable: bool,
+    /// 接到群組之前的電平，每個聲道一個；讀不到時不用填
     #[serde(default, skip_serializing_if = "is_default")]
     pub meters: Vec<String>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub availability: Availability,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Channel {
-    pub id: String,
-    pub name: Label,
 }
 
 /// 和推桿無關的開關，可以放到按鈕上。推桿的靜音寫在推桿裡，不用另外列。

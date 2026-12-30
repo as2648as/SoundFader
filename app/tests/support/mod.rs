@@ -18,7 +18,7 @@ use serde_json::{Value as Json, json};
 use sf_api::{ApiError, Client, ConnectionId, Request};
 use sf_host::Timing;
 use sf_matrix_sim::{Matrix, Server};
-use soundfader_app::hub::{Config, Hub, Port, RECHECK};
+use soundfader_app::hub::{Config, Hub, Port};
 use soundfader_app::pick::Picker;
 use soundfader_app::update::Updater;
 use soundfader_app::{pipe, plugins};
@@ -71,8 +71,6 @@ pub fn write_module(dir: &Path, id: &str, ability: &str, script: &str) {
 pub struct World {
     pub server: Server,
     pub dir: PathBuf,
-    /// 要等到列完的測試可以改短
-    pub recheck: Duration,
     /// 選檔視窗的答案；沒有時是取消
     pub chosen: Arc<Chosen>,
     pub updater: Option<Arc<dyn Updater>>,
@@ -110,7 +108,6 @@ impl World {
         let world = Self {
             server: Server::start(matrix).unwrap(),
             dir,
-            recheck: RECHECK,
             chosen: Arc::default(),
             updater: None,
         };
@@ -173,7 +170,6 @@ impl World {
                 data: self.dir.join("data"),
                 plugins: plugins::builtin(&self.dir.join("plugins"), Some(self.server.port())),
                 timing: Timing::default(),
-                recheck: self.recheck,
                 picker: self.chosen.clone(),
                 updater: self.updater.clone(),
             })
@@ -463,6 +459,14 @@ impl App {
             "meters.subscribe",
             json!({ "faders": faders, "format": "binary" }),
         )
+    }
+
+    /// 插件已經找完接通的路由。
+    pub fn until_searched(&mut self) {
+        self.until(|state| {
+            let plugin = &state["plugins"][MATRIX];
+            plugin["listed"] == true && plugin["searching"] == false
+        });
     }
 
     pub fn group(&self, name: &str) -> String {

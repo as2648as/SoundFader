@@ -198,11 +198,10 @@ impl Rig {
                         continue;
                     }
                     let effect = match request {
-                        PluginRequest::List => Effect::List { plugin },
-                        PluginRequest::Resolve { tag, request } => Effect::Resolve {
+                        PluginRequest::List { tag, request } => Effect::List {
                             plugin,
                             tag,
-                            request,
+                            known: request.known,
                         },
                         PluginRequest::Watch(request) => Effect::Watch { plugin, request },
                         PluginRequest::Set(request) => {
@@ -310,6 +309,27 @@ impl Rig {
         let source = format!("{MIXER}/{source}");
         let added = self.run("fader.add", json!({ "group": group, "source": source }));
         added["id"].as_str().unwrap().to_owned()
+    }
+
+    /// 在軟體裡中斷路由，寫成 `<來源>><群組>`。只有中斷的推桿可以刪除。
+    pub fn unlink(&mut self, route: &str) {
+        let software = self.software.get_mut(MIXER).unwrap();
+        let prefix = format!("{route}.");
+        let items = std::mem::take(&mut software.values);
+        let (gone, left) = items
+            .into_iter()
+            .partition(|(id, _)| id.starts_with(&prefix));
+        software.values = left;
+        software.unlinked = gone;
+        self.event(MIXER, PluginEvent::Changed);
+    }
+
+    /// 重新接通剛才中斷的路由。
+    pub fn relink(&mut self) {
+        let software = self.software.get_mut(MIXER).unwrap();
+        let gone = std::mem::take(&mut software.unlinked);
+        software.values.extend(gone);
+        self.event(MIXER, PluginEvent::Changed);
     }
 
     /// 靜音一支推桿的切換按鈕。

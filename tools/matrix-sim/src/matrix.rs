@@ -378,8 +378,10 @@ impl Matrix {
         if let Some((input, output, property)) = parse_point(target) {
             return match (self.channel_state(&input), self.channel_state(&output)) {
                 (Channel::Active, Channel::Active) => {
-                    // 裝置停止時，真的 Matrix 的回覆和還沒接通的路由相同，不是錯誤
-                    let (gain, muted) = if self.is_stopped(&input) || self.is_stopped(&output) {
+                    // 引擎或裝置停止時，真的 Matrix 的回覆和還沒接通的路由相同，不是錯誤
+                    let is_stopped =
+                        !self.running || self.is_stopped(&input) || self.is_stopped(&output);
+                    let (gain, muted) = if is_stopped {
                         (NO_GAIN, false)
                     } else {
                         self.point(&input, &output)

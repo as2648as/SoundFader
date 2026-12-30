@@ -26,7 +26,6 @@ pub struct StripState {
     pub availability: Availability,
     pub hidden: bool,
     pub listed: bool,
-    pub bound: bool,
     /// 有幾個聲道的電平
     pub channels: usize,
     /// 正在拖曳的連線
@@ -475,7 +474,6 @@ impl Core {
             availability: self.availability(strip),
             hidden: self.hidden(strip),
             listed: self.listed(strip),
-            bound: fader.is_none_or(|fader| !fader.last.id.is_empty()),
             channels: self.meters(strip).len(),
             held_by: self.held.get(strip).copied(),
         }

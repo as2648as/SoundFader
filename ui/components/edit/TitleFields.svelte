@@ -16,8 +16,8 @@
   const shown = $derived(fader.title ?? editor.host.data().settings.title ?? (fromPlugin ? 'both' : 'text'))
 
   const original = $derived(
-    // 插件自動列出的推桿才可能有插件的圖示
-    fader.master || fader.removable
+    // 使用者能接的來源是裝置，沒有自己的圖示
+    fader.master || editor.host.data().groups[fader.group].routable
       ? undefined
       : {
           label: t('originalIcon'),

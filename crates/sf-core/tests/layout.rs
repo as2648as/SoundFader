@@ -7,10 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use sf_core::{
-    Action, Effect, Error, Event, FaderPatch, Id, Key, Lamp, Look, Mode, PluginEvent, RouteRequest,
-    SourcePatch, Switching,
+    Action, Effect, Error, Event, FaderPatch, Id, Key, Lamp, Look, Mode, PluginEvent, SourcePatch,
+    Switching,
 };
-use sf_protocol::{Availability, ChannelPair, Db, Value};
+use sf_protocol::{Availability, Db, Fader, Value};
 use support::*;
 
 fn hide(desk: &mut Desk, id: &str, hidden: bool) {
@@ -87,21 +87,363 @@ fn 重新連線後路由已不在軟體裡_不自動建立() {
 fn 列出已經接通的路由_採用目前的值且不送出設定() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let music = desk.adopt("music", "main");
+    let music = desk.find("music", "main");
 
     assert_eq!(desk.shown(&music), Some(-6.0));
     assert!(desk.core.strip(&music).ready);
     assert!(desk.sent(MIXER).is_empty());
 }
 
+/// 變更推桿的來源；和目前相同時是重新接通。
+fn reroute(desk: &mut Desk, id: &str, source: &str) -> Result<(), Error> {
+    let patch = FaderPatch {
+        source: Some(Key::new(MIXER, source)),
+        ..FaderPatch::default()
+    };
+    let result = desk.core.update_fader(ME, id, patch);
+    desk.run();
+    result
+}
+
+/// 在軟體裡直接加上項目，例如接通另一個接孔。
+fn link(desk: &mut Desk, plugin: &str, items: &[(&str, Value)]) {
+    let software = desk.software.get_mut(plugin).unwrap();
+    for (id, value) in items {
+        software.values.insert((*id).to_owned(), value.clone());
+    }
+}
+
+fn unlink_items(desk: &mut Desk, plugin: &str, items: &[&str]) {
+    let software = desk.software.get_mut(plugin).unwrap();
+    software
+        .values
+        .retain(|id, _| !items.contains(&id.as_str()));
+}
+
+/// 核心正在向插件要清單。
+fn is_listing(desk: &mut Desk) -> bool {
+    let effects = desk.core.take_effects();
+    effects.iter().any(|it| matches!(it, Effect::List { .. }))
+}
+
+const CHAT: [(&str, Value); 2] = [
+    ("chat>main.left", Value::Level(Db(-8.0))),
+    ("chat>main.mute", Value::Switch(false)),
+];
+
 #[test]
-fn 列出路由前已經在軟體裡移除_不建立並顯示成沒有接通() {
+fn 新增前剛在軟體裡接通_採用目前的值且不送出設定() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let chat = desk.adopt("chat", "main");
+    link(&mut desk, MIXER, &CHAT);
+    let chat = desk.add("chat", "main");
+    assert_eq!(desk.shown(&chat), Some(-8.0));
+    assert!(!desk.muted(&chat));
+    assert!(desk.sent(MIXER).is_empty());
+}
 
-    let strip = desk.core.strip(&chat);
+#[test]
+fn 新增時還在等先前的清單_專程查過才決定要不要建立() {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software.found.insert("chat>main".to_owned());
+    // 先前的清單說沒有接通，但使用者剛在軟體裡接好
+    let old = software.list(&[]);
+    software.found.clear();
+    desk.connect(MIXER);
+    desk.core
+        .plugin_event(MIXER, PluginEvent::Changed, desk.now);
+    let Some(Effect::List { tag, .. }) = desk.core.take_effects().pop() else {
+        panic!("沒有要清單");
+    };
+    link(&mut desk, MIXER, &CHAT);
+    let chat = desk.add("chat", "main");
+    desk.event(MIXER, PluginEvent::Listed { tag, catalog: old });
+    assert_eq!(desk.shown(&chat), Some(-8.0));
+    assert!(desk.sent(MIXER).is_empty());
+}
+
+#[test]
+fn 編號不同的清單_不採用() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let count = desk.core.layout().groups.len();
+    let catalog = desk.software[APPS].catalog.clone();
+    desk.core
+        .plugin_event(MIXER, PluginEvent::Changed, desk.now);
+    assert!(is_listing(&mut desk));
+    desk.event(MIXER, PluginEvent::Listed { tag: 0, catalog });
+    assert_eq!(desk.core.layout().groups.len(), count);
+}
+
+#[test]
+fn 插件找到新的路由_採用目前的值_獨奏中只先靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let music = desk.find("music", "main");
+    assert_eq!(desk.shown(&music), Some(-6.0));
+    assert!(desk.sent(MIXER).is_empty());
+
+    desk.solo(&mic, true);
+    desk.forget_sent();
+    link(&mut desk, MIXER, &CHAT);
+    let chat = desk.find("chat", "main");
+    let sent: Vec<_> = desk.sent(MIXER).iter().map(|it| it.id.as_str()).collect();
+    assert_eq!(sent, ["chat>main.mute"]);
+    assert_eq!(*desk.value(MIXER, "chat>main.mute"), on(true));
+    assert!(!desk.muted(&chat));
+    desk.solo(&mic, false);
+    assert_eq!(*desk.value(MIXER, "chat>main.mute"), on(false));
+}
+
+#[test]
+fn 接通的接孔增加再減少_不送出設定_名稱與按鈕都留著() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let patch = FaderPatch {
+        name: Some(Some("主麥".to_owned())),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &mic, patch).unwrap();
+    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+
+    let more = ["3", "4", "5", "6", "7", "8"].map(|jack| format!("mic>main.{jack}"));
+    for id in &more {
+        link(&mut desk, MIXER, &[(id, db(-3.0))]);
+    }
+    desk.relist(MIXER);
+    assert_eq!(desk.route("mic", "main"), Some(mic.clone()));
+    assert_eq!(desk.shown(&mic), Some(-3.0));
+
+    unlink_items(&mut desk, MIXER, &more.each_ref().map(String::as_str));
+    desk.relist(MIXER);
+    assert_eq!(desk.shown(&mic), Some(-12.0));
+    assert!(desk.sent(MIXER).is_empty());
+    let look = &desk.core.layout().faders[&mic].look;
+    assert_eq!(look.name.as_deref(), Some("主麥"));
+    desk.press(&pad);
+    assert!(desk.muted(&mic));
+}
+
+#[test]
+fn 最大聲的接孔中斷_改用剩下最大聲的_之後調整不跳升() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let music = desk.add("music", "main");
+    unlink_items(&mut desk, MIXER, &["music>main.left"]);
+    desk.relist(MIXER);
+    assert_eq!(desk.shown(&music), Some(-9.0));
+    assert!(desk.core.strip(&music).ready);
+    assert!(desk.sent(MIXER).is_empty());
+    desk.volume(&music, -10.0);
+    assert_eq!(*desk.value(MIXER, "music>main.right"), db(-10.0));
+}
+
+#[test]
+fn 靜音按鈕開啟時多接通一個接孔_跟著靜音_關閉後恢復() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    desk.press(&pad);
+    link(
+        &mut desk,
+        MIXER,
+        &[
+            ("mic>main.third", db(-12.0)),
+            ("mic>main.third.mute", on(false)),
+        ],
+    );
+    desk.relist(MIXER);
+    let muted = |desk: &Desk| {
+        ["mic>main.mute", "mic>main.third.mute"].map(|id| *desk.value(MIXER, id) == on(true))
+    };
+    assert_eq!(muted(&desk), [true, true]);
+    desk.press(&pad);
+    assert_eq!(muted(&desk), [false, false]);
+}
+
+/// 喇叭上的推桿，每個接孔有自己的音量與靜音。
+fn jacks(source: &str, jacks: &[&str]) -> Fader {
+    Fader {
+        volumes: jacks.iter().map(|jack| format!("{jack}.volume")).collect(),
+        mutes: jacks.iter().map(|jack| format!("{jack}.mute")).collect(),
+        ..app(source, "speakers")
+    }
+}
+
+#[test]
+fn 改切分使兩支推桿合併再分開_不送出設定_名稱與按鈕都留著() {
+    let mut desk = Desk::new();
+    let split = [jacks("mic", &["1"]), jacks("chat", &["2"])];
+    link(
+        &mut desk,
+        APPS,
+        &[
+            ("1.volume", db(-3.0)),
+            ("1.mute", on(false)),
+            ("2.volume", db(-20.0)),
+            ("2.mute", on(true)),
+        ],
+    );
+    desk.software.get_mut(APPS).unwrap().catalog.faders = split.to_vec();
+    desk.connect(APPS);
+    let [mic, chat] = ["mic", "chat"].map(|id| desk.listed(id));
+    let patch = FaderPatch {
+        name: Some(Some("聊天".to_owned())),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &chat, patch).unwrap();
+    let pad = desk.pad(Mode::Toggle, vec![level_action(&chat, -30.0)]);
+
+    let merged = vec![jacks("mic", &["1", "2"])];
+    desk.software.get_mut(APPS).unwrap().catalog.faders = merged;
+    desk.relist(APPS);
+    assert_eq!(desk.shown(&mic), Some(-3.0));
+    // 還有聲音，所以不算靜音
+    assert!(!desk.muted(&mic));
+    assert!(!desk.core.strip(&chat).listed);
+
+    // 併到較晚出現的那一支也一樣
+    let merged = vec![jacks("chat", &["1", "2"])];
+    desk.software.get_mut(APPS).unwrap().catalog.faders = merged;
+    desk.relist(APPS);
+    assert_eq!(desk.shown(&chat), Some(-3.0));
+
+    desk.software.get_mut(APPS).unwrap().catalog.faders = split.to_vec();
+    desk.relist(APPS);
+    assert_eq!(desk.listed("chat"), chat);
+    assert_eq!(desk.shown(&chat), Some(-20.0));
+    assert!(desk.muted(&chat));
+    assert!(desk.sent(APPS).is_empty());
+    let look = &desk.core.layout().faders[&chat].look;
+    assert_eq!(look.name.as_deref(), Some("聊天"));
+    desk.press(&pad);
+    assert_eq!(*desk.value(APPS, "2.volume"), db(-30.0));
+    assert_eq!(*desk.value(APPS, "1.volume"), db(-3.0));
+}
+
+#[test]
+fn 路由在軟體裡中斷_顯示成沒有接通_重新接通時先靜音() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.unlink("mic>main");
+    let strip = desk.core.strip(&mic);
     assert_eq!(strip.availability, Availability::Unlinked);
+    assert!(!strip.ready);
+    assert!(desk.sent(MIXER).is_empty());
+
+    reroute(&mut desk, &mic, "mic").unwrap();
+    assert!(desk.sent(MIXER).iter().all(|item| item.create));
+    assert_eq!(desk.sent(MIXER)[0].value, on(true));
+    assert!(desk.muted(&mic));
+    assert_eq!(desk.shown(&mic), Some(0.0));
+}
+
+#[test]
+fn 已經接通時指定相同的來源_不改變() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let patch = FaderPatch {
+        source: Some(Key::new(MIXER, "mic")),
+        ..FaderPatch::default()
+    };
+    desk.core.update_fader(ME, &mic, patch).unwrap();
+    assert!(!is_listing(&mut desk));
+    assert!(desk.core.strip(&mic).ready);
+}
+
+#[test]
+fn 重新接通的推桿原本就是0dB而且靜音_仍然建立() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    desk.volume(&mic, 0.0);
+    desk.mute(&mic, true);
+    desk.unlink("mic>main");
+    desk.forget_sent();
+    reroute(&mut desk, &mic, "mic").unwrap();
+    assert_eq!(desk.sent(MIXER).len(), 3);
+    assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(true));
+}
+
+#[test]
+fn 按鈕調高音量後多接通一個同樣大聲的接孔_關閉後仍是它原本的音量() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let pad = desk.pad(Mode::Toggle, vec![level_action(&mic, -2.0)]);
+    desk.press(&pad);
+    link(&mut desk, MIXER, &[("mic>main.third", db(-2.0))]);
+    desk.relist(MIXER);
+    desk.press(&pad);
+    assert_eq!(*desk.value(MIXER, "mic>main.third"), db(-2.0));
+    assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-12.0));
+}
+
+#[test]
+fn 建立路由還沒有結果時清單說沒有接通_繼續等_失敗後才算沒有接通() {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(MIXER).unwrap();
+    let items = ["left", "right", "mute"].map(|it| format!("chat>main.{it}"));
+    software.stuck = BTreeSet::from(items);
+    desk.connect(MIXER);
+    let chat = desk.add("chat", "main");
+    desk.relist(MIXER);
+    let state = |desk: &Desk| desk.core.strip(&chat).availability;
+    assert_eq!(state(&desk), Availability::Active);
+
+    desk.wait(5_000);
+    assert_eq!(state(&desk), Availability::Unlinked);
+    let failed =
+        |event: &Event| matches!(event, Event::FaderFailed { fader, .. } if *fader == chat);
+    assert_eq!(desk.events.iter().filter(|it| failed(it)).count(), 1);
+}
+
+#[test]
+fn 來源的裝置不在_不能新增() {
+    let mut desk = Desk::new();
+    let software = desk.software.get_mut(MIXER).unwrap();
+    software.catalog.sources[3].availability = Availability::Absent;
+    desk.connect(MIXER);
+    let result = desk.try_add(ME, "chat", "main");
+    assert!(matches!(result, Err(Error::Offline(_))));
+}
+
+#[test]
+fn 復原新增的推桿_軟體裡還接通所以改成隱藏() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let before = desk.core.layout().clone();
+    let chat = desk.add("chat", "main");
+    desk.core.replace_layout(before).unwrap();
+    desk.run();
+    desk.relist(MIXER);
+    assert_eq!(desk.route("chat", "main"), Some(chat.clone()));
+    assert!(desk.core.hidden(&chat));
+}
+
+#[test]
+fn 復原變更來源_後來自動列出的原路由讓出位置() {
+    let mut desk = Desk::new();
+    desk.connect(MIXER);
+    let mic = desk.add("mic", "main");
+    let before = desk.core.layout().faders[&mic].clone();
+    reroute(&mut desk, &mic, "web").unwrap();
+    let listed = desk.find("mic", "main");
+    assert_ne!(listed, mic);
+
+    let mut layout = desk.core.layout().clone();
+    layout.faders.insert(mic.clone(), before);
+    desk.core.replace_layout(layout).unwrap();
+    desk.run();
+    assert_eq!(desk.route("mic", "main"), Some(mic.clone()));
+    assert!(!desk.core.layout().faders.contains_key(&listed));
+    assert_eq!(desk.shown(&mic), Some(-12.0));
     assert!(desk.sent(MIXER).is_empty());
 }
 
@@ -111,50 +453,6 @@ fn 路由已經有推桿_拒絕重複新增() {
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     assert_eq!(desk.try_add(ME, "mic", "main"), Err(Error::Conflict(mic)));
-}
-
-#[test]
-fn 查詢路由_回報是否接通與使用中的推桿() {
-    let mut desk = Desk::new();
-    desk.connect(MIXER);
-    let mic = desk.add("mic", "main");
-    let main = desk.group(MIXER, "main");
-    let routes = ["mic", "chat"].map(|source| RouteRequest {
-        group: main.clone(),
-        source: Key::new(MIXER, source),
-        channels: Vec::new(),
-    });
-    desk.forget_sent();
-
-    desk.core.probe(7, &routes);
-    desk.run();
-
-    let [Event::Probed { ticket: 7, results }] = desk.events.as_slice() else {
-        panic!("{:?}", desk.events);
-    };
-    assert_eq!(results[0].exists, Some(true));
-    assert_eq!(results[0].used_by, Some(mic));
-    assert_eq!(results[1].exists, Some(false));
-    assert!(desk.sent(MIXER).is_empty());
-}
-
-#[test]
-fn 查詢路由時來源的裝置不在_回報不知道是否接通() {
-    let mut desk = Desk::new();
-    let software = desk.software.get_mut(MIXER).unwrap();
-    software.absent.insert("chat".to_owned());
-    desk.connect(MIXER);
-    let route = RouteRequest {
-        group: desk.group(MIXER, "main"),
-        source: Key::new(MIXER, "chat"),
-        channels: Vec::new(),
-    };
-    desk.core.probe(7, &[route]);
-    desk.run();
-    let [Event::Probed { results, .. }] = desk.events.as_slice() else {
-        panic!("{:?}", desk.events);
-    };
-    assert_eq!(results[0].exists, None);
 }
 
 #[test]
@@ -213,60 +511,6 @@ fn 變更來源時已被另一支推桿使用_拒絕() {
     );
 }
 
-fn pair(from: &str, to: &str) -> ChannelPair {
-    ChannelPair {
-        from: from.to_owned(),
-        to: to.to_owned(),
-    }
-}
-
-#[test]
-fn 沒寫聲道_左對左右對右_單聲道來源接到左右兩邊() {
-    let mut desk = Desk::new();
-    let software = desk.software.get_mut(MIXER).unwrap();
-    software.catalog.sources[0].channels.truncate(1);
-    desk.connect(MIXER);
-    let mic = desk.add("mic", "main");
-    let music = desk.add("music", "main");
-    let faders = &desk.core.layout().faders;
-    assert_eq!(
-        faders[&mic].channels,
-        [pair("left", "left"), pair("left", "right")]
-    );
-    assert_eq!(
-        faders[&music].channels,
-        [pair("left", "left"), pair("right", "right")]
-    );
-}
-
-#[test]
-fn 插件列出的聲道順序不同_仍是同一支推桿() {
-    let mut desk = Desk::new();
-    let pairs = vec![pair("left", "left"), pair("right", "right")];
-    let software = desk.software.get_mut(APPS).unwrap();
-    software.catalog.faders[0].channels.clone_from(&pairs);
-    desk.connect(APPS);
-    let count = desk.core.layout().faders.len();
-    let software = desk.software.get_mut(APPS).unwrap();
-    software.catalog.faders[0].channels.reverse();
-    desk.relist(APPS);
-    assert_eq!(desk.core.layout().faders.len(), count);
-}
-
-#[test]
-fn 刪除被獨奏排除的推桿_恢復原本的靜音() {
-    let mut desk = Desk::new();
-    desk.connect(MIXER);
-    let mic = desk.add("mic", "main");
-    let music = desk.add("music", "main");
-    desk.solo(&mic, true);
-
-    desk.core.remove_fader(&music).unwrap();
-    desk.run();
-    assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
-    assert_eq!(desk.session.restore, []);
-}
-
 #[test]
 fn 復原刪除的推桿_回到原位並保留名稱與音量() {
     let mut desk = Desk::new();
@@ -283,8 +527,11 @@ fn 復原刪除的推桿_回到原位並保留名稱與音量() {
     let before = desk.core.layout().clone();
     let order = desk.core.strip_order(&main);
 
+    let kept = desk.software[MIXER].values.clone();
+    desk.unlink("mic>main");
     desk.core.remove_fader(&mic).unwrap();
     desk.run();
+    desk.software.get_mut(MIXER).unwrap().values = kept;
     desk.core.replace_layout(before).unwrap();
     desk.run();
 
@@ -298,7 +545,7 @@ fn 復原刪除的推桿_回到原位並保留名稱與音量() {
 }
 
 #[test]
-fn 自動列出的推桿_不能刪除只能隱藏() {
+fn 軟體裡還有的推桿_不能刪除只能隱藏() {
     let mut desk = Desk::new();
     desk.connect(APPS);
     let browser = desk.listed("browser");
@@ -593,7 +840,7 @@ fn 按住按鈕壓低總輸出時出現新的路由_放開後是它原本的音�
     let main = desk.group(MIXER, "main");
     let pad = desk.pad(Mode::Hold, vec![level_action(&main, -40.0)]);
     desk.press(&pad);
-    let music = desk.adopt("music", "main");
+    let music = desk.find("music", "main");
     assert_eq!(*desk.value(MIXER, "music>main.left"), db(-46.0));
     desk.release(&pad);
     assert_eq!(*desk.value(MIXER, "music>main.left"), db(-6.0));

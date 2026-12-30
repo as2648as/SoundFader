@@ -12,10 +12,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sf_host::{End, PluginHost, PluginPackage, RequestError, Timing};
 use sf_protocol::{
-    Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, Label, List, Request, Resolve,
-    Resolved, RpcError, Run, Value, Watch,
+    Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, KnownRoute, Label, List,
+    Request, RpcError, Run, Value, Watch,
 };
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
 use locales::Locales;
 pub use report::{Outcome, Report};
@@ -174,7 +174,7 @@ async fn check_running(
     };
     report.add("連線狀態", status);
 
-    let mut catalog = match session.plugin.request(&List {}).await {
+    let mut catalog = match found_catalog(session, options.wait).await {
         Ok(catalog) => catalog,
         Err(error) => {
             report.add("清單", vec![format!("list：{error}")]);
@@ -184,22 +184,16 @@ async fn check_running(
     report.add("清單", rules::catalog_problems(&catalog));
     report.add("圖示", check_icons(session, &catalog).await);
 
-    let route = check_route(session, &catalog).await;
-    let missing = match route {
-        Ok(Some(Resolved { fader, missing })) => {
-            catalog.faders.push(fader);
-            report.add("路由", rules::catalog_problems(&catalog));
-            missing
+    let outcome = match check_route(session, &catalog).await {
+        Ok(Some(with_route)) => {
+            catalog = with_route;
+            rules::catalog_problems(&catalog).into()
         }
-        Ok(None) => {
-            report.add("路由", Outcome::Skipped("插件沒有來源".to_owned()));
-            vec![]
-        }
-        Err(problem) => {
-            report.add("路由", vec![problem]);
-            vec![]
-        }
+        Ok(None) => Outcome::Skipped("沒有可以接到群組的來源".to_owned()),
+        Err(problem) => vec![problem].into(),
     };
+    report.add("路由", outcome);
+    let missing = rules::unlinked(&catalog);
 
     let connected = session
         .observed
@@ -208,10 +202,7 @@ async fn check_running(
         .as_ref()
         .is_some_and(|status| status.connection == Connection::Connected);
     if connected {
-        report.add(
-            "回報目前的值",
-            check_watch(session, &catalog, &missing).await,
-        );
+        report.add("回報目前的值", check_watch(session, &catalog).await);
         report.add(
             "取消後停止電平",
             check_unwatch(session, options.quiet).await,
@@ -262,6 +253,18 @@ async fn check_running(
     report.add("文字代號", Vec::from_iter(problems));
 }
 
+/// 等插件找完接通的路由；一直沒找完時用當時的清單。
+async fn found_catalog(session: &Session, wait: Duration) -> Result<Catalog, RequestError> {
+    let started = Instant::now();
+    loop {
+        let catalog = session.plugin.request(&List::default()).await?;
+        if !catalog.searching || started.elapsed() >= wait {
+            return Ok(catalog);
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+}
+
 async fn check_icons(session: &Session, catalog: &Catalog) -> Outcome {
     let groups = catalog
         .groups
@@ -290,47 +293,48 @@ async fn check_icons(session: &Session, catalog: &Catalog) -> Outcome {
     problems.into()
 }
 
-async fn check_route(session: &Session, catalog: &Catalog) -> Result<Option<Resolved>, String> {
-    let mut routable = catalog.sources.iter();
-    let Some(source) = routable.find(|source| !source.channels.is_empty()) else {
+/// 問一條路由目前的狀態，回傳包含它的清單。
+async fn check_route(session: &Session, catalog: &Catalog) -> Result<Option<Catalog>, String> {
+    let mut sources = catalog.sources.iter();
+    let Some(source) = sources.find(|source| source.routable) else {
         return Ok(None);
     };
-    let group = catalog
-        .groups
-        .iter()
-        .find(|group| !group.channels.is_empty())
-        .ok_or("有來源，但沒有群組寫出可以接收的聲道")?;
-    let route = Resolve {
-        source: source.id.clone(),
+    let mut groups = catalog.groups.iter();
+    let group = groups
+        .find(|group| group.routable)
+        .ok_or("有可以接的來源，但沒有可以接收來源的群組")?;
+    let route = KnownRoute {
         group: group.id.clone(),
-        channels: Vec::new(),
+        source: source.id.clone(),
     };
-    let resolve = async || {
-        session
-            .plugin
-            .request(&route)
-            .await
-            .map_err(|error| format!("resolve：{error}"))
+    let request = List { known: vec![route] };
+    let list = async || {
+        let answer = session.plugin.request(&request).await;
+        let catalog = answer.map_err(|error| format!("list：{error}"))?;
+        let mut faders = catalog.faders.iter();
+        let fader = faders.find(|fader| fader.group == group.id && fader.source == source.id);
+        let id = fader.map(|fader| fader.id.clone()).ok_or_else(|| {
+            format!(
+                "known 問了「{}」接到「{}」，但清單沒有這支推桿",
+                source.id, group.id
+            )
+        })?;
+        Ok::<_, String>((id, catalog))
     };
-    let resolved = resolve().await?;
-    if resolved.fader.group != group.id {
-        return Err(format!("resolve 回傳的推桿不屬於「{}」", group.id));
+    let (first, _) = list().await?;
+    let (second, catalog) = list().await?;
+    if first != second {
+        return Err("同樣的路由，兩次 list 的推桿代號不同".to_owned());
     }
-    if resolved.fader.source != source.id {
-        return Err(format!("resolve 回傳的推桿來源不是「{}」", source.id));
-    }
-    if resolve().await?.fader.id != resolved.fader.id {
-        return Err("同樣的路由，兩次 resolve 的推桿代號不同".to_owned());
-    }
-    Ok(Some(resolved))
+    Ok(Some(catalog))
 }
 
-async fn check_watch(session: &mut Session, catalog: &Catalog, missing: &[String]) -> Vec<String> {
+async fn check_watch(session: &mut Session, catalog: &Catalog) -> Vec<String> {
     let kinds = rules::kinds(catalog);
     let absent = rules::absent(catalog);
     let items: Vec<String> = kinds
         .keys()
-        .filter(|id| !missing.contains(id) && !absent.contains(id.as_str()))
+        .filter(|id| !absent.contains(id.as_str()))
         .cloned()
         .collect();
     let meters: Vec<String> = rules::meters(catalog)

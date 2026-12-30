@@ -480,6 +480,25 @@ test.describe('插件', () => {
     await page.getByRole('button', { name: '開啟插件視窗' }).click()
     expect(await page.evaluate(() => window.fakeCore.openedWindows)).toEqual(['external'])
   })
+
+  test('切分設定_切開、合併與改回自動，重新判斷後全部恢復', async ({ page }) => {
+    await openSettings(page, 'Matrix')
+    const split = page.getByRole('group', { name: 'ASIO64A.IN' })
+    /** 每一段的編號與狀態；編號之間的符號不算。 */
+    const parts = () =>
+      split.locator('.part').evaluateAll((all) => all.map((one) => one.textContent!.replace(/[\s–]+/g, ' ').trim()))
+    await expect.poll(parts).toEqual(['1 自動', '2 未使用', '3 4 自動', '5 未使用', '6 未使用', '7 未使用', '8 未使用'])
+
+    await split.getByRole('button', { name: '在 3 與 4 之間切開' }).click()
+    await split.getByRole('button', { name: '合併 1 與 2' }).click()
+    await expect.poll(parts).toEqual(['1 2 指定', '3 指定', '4 指定', '5 未使用', '6 未使用', '7 未使用', '8 未使用'])
+
+    await split.getByRole('button', { name: '指定' }).first().click()
+    await expect.poll(async () => (await parts()).slice(0, 3)).toEqual(['1 自動', '2 未使用', '3 指定'])
+
+    await split.getByRole('button', { name: '重新判斷' }).click()
+    await expect.poll(async () => (await parts()).slice(0, 3)).toEqual(['1 自動', '2 未使用', '3 4 自動'])
+  })
 })
 
 const PAGES = [

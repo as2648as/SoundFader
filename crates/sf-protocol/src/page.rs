@@ -138,6 +138,34 @@ pub enum FieldKind {
         )]
         max_length: u16,
     },
+    /// 把 1 到 `size` 切成幾段，例如把 8 個接孔分給幾個來源。值是使用者指定的段落，寫成 `1,2,3-4`；
+    /// 沒寫到的用 `auto`，空白是全部自動
+    Split {
+        size: u16,
+        /// 插件判斷的切法，格式和值相同；還沒判斷時不寫。`SoundFader` 會存起來，
+        /// 之後用 [`Configure::learned`] 送回，重新開啟後才不會切得不一樣
+        #[serde(default, skip_serializing_if = "is_default")]
+        auto: Option<String>,
+    },
+}
+
+/// 解讀 [`FieldKind::Split`] 的內容，回傳每一段的頭尾。段落從 1 開始、由小到大，而且不重疊。
+pub fn parse_split(text: &str) -> Option<Vec<(u16, u16)>> {
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut parts = Vec::new();
+    let mut end = 0;
+    for part in text.split(',') {
+        let (first, last) = part.split_once('-').unwrap_or((part, part));
+        let (first, last) = (first.parse().ok()?, last.parse().ok()?);
+        if first <= end || last < first {
+            return None;
+        }
+        end = last;
+        parts.push((first, last));
+    }
+    Some(parts)
 }
 
 /// 數字的預設值；有 `auto` 時可以是 `auto`。
@@ -218,6 +246,7 @@ impl Field {
             FieldKind::Choice { default, .. } | FieldKind::Text { default, .. } => {
                 SettingValue::Text(default.clone())
             }
+            FieldKind::Split { .. } => SettingValue::Text(String::new()),
         }
     }
 
@@ -238,6 +267,8 @@ impl Field {
             (FieldKind::Text { max_length, .. }, SettingValue::Text(text)) => {
                 text.chars().count() <= usize::from(*max_length)
             }
+            // 可以超過 `size`：裝置暫時變少時，使用者切過的仍要留著
+            (FieldKind::Split { .. }, SettingValue::Text(text)) => parse_split(text).is_some(),
             _ => false,
         }
     }
@@ -251,6 +282,10 @@ impl Field {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Configure {
     pub values: SettingValues,
+    /// [`FieldKind::Split`] 先前判斷的切法，以設定的代號為鍵。使用者要求重新判斷時不寫，
+    /// 插件要再判斷一次並重新送出 [`Form`]
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub learned: BTreeMap<String, String>,
 }
 
 #[cfg(test)]
@@ -294,6 +329,32 @@ mod tests {
             );
         }
         assert!(!port.accepts(&SettingValue::Text("80".into())));
+    }
+
+    #[test]
+    fn 切分設定_只接受由小到大而且不重疊的段落() {
+        let field: Field = serde_json::from_value(serde_json::json!({
+            "id": "split.a", "name": "A", "type": "split", "size": 8, "auto": "1-2,3-4",
+        }))
+        .unwrap();
+        for (value, accepted) in [
+            ("", true),
+            ("1,2,3-4", true),
+            ("7-9", true),
+            ("0", false),
+            ("2,1", false),
+            ("1-2,2-3", false),
+            ("4-3", false),
+            ("1,,2", false),
+            ("1-2-3", false),
+        ] {
+            assert_eq!(
+                field.accepts(&SettingValue::Text(value.into())),
+                accepted,
+                "{value}"
+            );
+        }
+        assert_eq!(field.default_value(), SettingValue::Text(String::new()));
     }
 
     #[test]

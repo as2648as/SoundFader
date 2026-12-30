@@ -152,7 +152,7 @@ fn 關閉期間路由在Matrix移除_顯示成不存在且不重新建立() {
 
     let mut app = world.open();
     idle(&mut app, 1);
-    assert_eq!(app.state["faders"][&mic]["availability"], "absent");
+    assert_eq!(app.state["faders"][&mic]["availability"], "unlinked");
     app.close();
     world.assert_no_writes();
 }
@@ -174,24 +174,17 @@ fn 第一次開啟_只列出已經接通的路由() {
     assert_eq!(listed.len(), ROUTES + 1, "{listed:?}");
     let mic = app.fader("Desk Microphone ASIO", "Monitor (Display Audio)");
     assert_eq!(app.state["faders"][&mic]["db"], -4.0);
-    let routes = &app.state["faders"][&mic]["routes"][0]["channels"];
-    assert_eq!(
-        *routes,
-        json!([{ "from": "1", "to": "1" }, { "from": "1", "to": "2" }])
-    );
     // 左右音量不同時顯示較大聲的
     let game = app.fader("VAIO2.IN", DAC);
     assert_eq!(app.state["faders"][&game]["db"], -6.0);
 
-    // 使用者移除後，下次開啟不會又加回來
+    // 使用者隱藏後，下次開啟仍然隱藏
     app.finish_setup();
-    app.run("fader.remove", json!({ "id": mic }));
+    app.run("fader.update", json!({ "id": mic, "hidden": true }));
     app.close();
     let mut app = world.open();
-    idle(&mut app, ROUTES);
-    let sources = entries(&app.state, "faders");
-    let is_mic = |fader: &&Json| fader["defaultNames"] == json!(["Desk Microphone ASIO"]);
-    assert_eq!(sources.into_iter().filter(is_mic).count(), 0);
+    idle(&mut app, ROUTES + 1);
+    assert_eq!(app.state["faders"][&mic]["hidden"], true);
     app.close();
     world.assert_no_writes();
 }
@@ -199,16 +192,15 @@ fn 第一次開啟_只列出已經接通的路由() {
 #[test]
 fn 還沒列完路由就被強制結束_再開啟時繼續() {
     let world = World::new("unlisted");
-    // 回覆很慢，所以版面存檔時還沒問完
+    // 回覆很慢，所以版面存檔時還沒找完
     world.server.matrix().delay = Duration::from_millis(80);
     let mut app = world.open();
     let layout = world.dir.join("data/layout.json");
-    app.until(|_| fs::read_to_string(&layout).is_ok_and(|text| text.contains("ASIO32.OUT")));
+    app.until(|state| {
+        let is_saved = fs::read_to_string(&layout).is_ok_and(|text| text.contains("VAIO1.OUT"));
+        is_saved && state["plugins"][MATRIX]["searching"] == true
+    });
     app.kill();
-    let layout: Json = serde_json::from_slice(&fs::read(layout).unwrap()).unwrap();
-    let routes = entries(&layout, "faders");
-    let listed = routes.iter().filter(|fader| fader["plugin"] == MATRIX);
-    assert_eq!(listed.count(), 0, "要在列完之前結束才測得到");
     world.server.matrix().delay = Duration::ZERO;
 
     let mut app = world.open();
@@ -381,7 +373,7 @@ fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音(
     app.until_ready(ROUTES);
     let browser = app.fader("browser", "Speakers");
     let chat = app.fader("chat", "Speakers");
-    let source = app.state["faders"][&chat]["identity"].clone();
+    let source = app.state["faders"][&chat]["source"].clone();
     let look = json!({ "id": source, "name": "通話", "color": "#123456" });
     app.run("source.update", look);
     // 假的 Windows 依序替連線編號：喇叭上的瀏覽器是 1、聊天是 2，耳機上的是 3 與 4
@@ -404,7 +396,7 @@ fn 獨奏中把預設輸出換到耳機_兩個裝置都不留下獨奏的靜音(
     app.until(|state| {
         entries(state, "faders").iter().any(|it| {
             it["group"] == *headphones
-                && it["identity"] == source
+                && it["source"] == source
                 && it["enabled"] == true
                 && it["mute"] == false
                 && it["name"] == "通話"

@@ -72,7 +72,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     plugin.request(&Configure::default()).await?;
     until(|| received.lock().unwrap().connected).await;
 
-    let catalog = plugin.list().await?;
+    // 找完後，輸出才會列出每個有接線的電平
+    let catalog = loop {
+        let catalog = plugin.list(Vec::new()).await?;
+        if !catalog.searching {
+            break catalog;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
     let routes: Vec<String> = ["VAIO1", "VAIO2", "VAIO3", "VBAN1"]
         .iter()
         .flat_map(|input| {
@@ -123,7 +130,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             create: false,
         });
         let items = items.collect();
-        plugin.request(&Set { items }).await?;
+        plugin.request(&Set { batch: 1, items }).await?;
         let read_back = || {
             let received = received.lock().unwrap();
             let times = ids.iter().map(|id| match received.values.get(id) {
@@ -258,7 +265,7 @@ fn record(received: &mut Received, event: PluginEvent) {
             let items = state.items.into_iter();
             received
                 .values
-                .extend(items.map(|item| (item.id, (item.value, now))));
+                .extend(items.filter_map(|item| Some((item.id, (item.value?, now)))));
         }
         PluginEvent::Message(PluginMessage::Status(status)) => {
             received.connected = status.connection == Connection::Connected;

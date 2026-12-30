@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Value as Json, json};
 use sf_core::{Core, Event, Failed, Failure, Key, Mode, Phase, Prop, PropKind};
 use sf_protocol::{Ability, Scope, Text};
 
@@ -203,13 +202,6 @@ impl Api {
                 _ => Say::key(fallback),
             };
         match event {
-            Event::Probed { ticket, results } => {
-                let results: Vec<Json> = results
-                    .into_iter()
-                    .map(|result| json!({ "exists": result.exists, "usedBy": result.used_by }))
-                    .collect();
-                self.reply_later(ticket, Ok(json!({ "results": results })));
-            }
             Event::Settled {
                 ticket,
                 unapplied,

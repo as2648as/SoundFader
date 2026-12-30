@@ -40,11 +40,11 @@
   /** 會自動出現推桿的群組；優先選已經有推桿的。 */
   const automatic = $derived.by(() => {
     const { faders, groups } = panel.snapshot
-    const listed = (id: string) => !faders[id].master && !faders[id].removable
+    const listed = (id: string) => !faders[id].master && !groups[faders[id].group].routable
     return (
       panel.groups.find((group) => group.channels.some(({ id }) => listed(id))) ??
       // 不能接收來源的群組，推桿都由插件列出
-      panel.groups.find(({ id }) => groups[id].channels.length === 0)
+      panel.groups.find(({ id }) => !groups[id].routable)
     )
   })
   const listed = $derived(automatic?.channels.filter(({ isMaster }) => !isMaster).map(({ id }) => id) ?? [])

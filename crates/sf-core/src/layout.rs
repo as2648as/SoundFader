@@ -4,9 +4,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use sf_protocol::{ChannelPair, Db, Fader, Group, Master, Source};
+use sf_protocol::{Availability, Db, Fader, Group, Master, Source};
 
 use crate::Key;
+use crate::level::add;
 use crate::pad::Pad;
 
 /// 推桿 `f1`、群組 `g1`、按鈕 `p1`、場景 `s1`。總推桿沿用群組的識別碼。
@@ -125,9 +126,19 @@ impl GroupLayout {
     pub(crate) fn host_master(&self) -> bool {
         matches!(self.last.master, Some(Master::Host))
     }
+
+    /// 放進順序；曾經在這裡時回到原位，新的排在總推桿前面。`own` 是這個群組的識別碼。
+    pub(crate) fn add(&mut self, own: &str, id: &Id) {
+        if !self.order.contains(id) {
+            let end = self.order.len();
+            let is_master_last = self.order.last().is_some_and(|last| last == own);
+            self.order
+                .insert(end - usize::from(is_master_last), id.clone());
+        }
+    }
 }
 
-/// 一個來源的一組聲道在一個群組的音量。
+/// 一個來源在一個群組的音量與靜音。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FaderLayout {
@@ -135,8 +146,6 @@ pub struct FaderLayout {
     pub group: Id,
     /// 插件自己的來源代號
     pub source: String,
-    /// 空的代表整個來源；使用者接的一定有
-    pub channels: Vec<ChannelPair>,
     pub look: Look,
     /// 使用者選的顯示或隱藏；沒選過時用插件的預設
     pub shown: Option<bool>,
@@ -147,7 +156,7 @@ pub struct FaderLayout {
     pub level: Level,
     /// 插件最後一次的描述；還沒取得時是空的
     pub last: Fader,
-    /// 插件最後一次有沒有列出；沒有就不顯示，設定留著。使用者接的一直都有
+    /// 插件最後一次有沒有列出；沒有就不顯示，設定留著
     pub listed: bool,
 }
 
@@ -166,33 +175,15 @@ impl FaderLayout {
         Key::new(&self.plugin, &self.source)
     }
 
-    /// 使用者選「來源 → 群組」接的，可以刪除與變更來源。
-    pub fn is_routed(&self) -> bool {
-        !self.channels.is_empty()
+    /// 軟體裡沒有這條路由。只有這時可以刪除，否則插件會再列出來。
+    pub fn is_unlinked(&self) -> bool {
+        self.listed && self.last.availability == Availability::Unlinked
     }
 
-    /// 是不是同一支推桿；聲道不看順序。
-    pub(crate) fn is(
-        &self,
-        plugin: &str,
-        group: &str,
-        source: &str,
-        channels: &[ChannelPair],
-    ) -> bool {
-        self.plugin == plugin
-            && self.group == group
-            && self.source == source
-            && same_channels(&self.channels, channels)
-    }
-
-    /// 是不是控制同樣的東西。
+    /// 是不是同一支推桿。
     pub fn is_same(&self, other: &Self) -> bool {
-        self.is(&other.plugin, &other.group, &other.source, &other.channels)
+        self.plugin == other.plugin && self.group == other.group && self.source == other.source
     }
-}
-
-fn same_channels(a: &[ChannelPair], b: &[ChannelPair]) -> bool {
-    a.len() == b.len() && a.iter().all(|pair| b.contains(pair))
 }
 
 /// 使用者設定的基本值，不含總推桿、獨奏與按鈕的效果。
@@ -206,6 +197,29 @@ pub struct Level {
     pub offsets: BTreeMap<String, Db>,
     /// 推桿沒有靜音，但自己是靜音的項目
     pub muted: BTreeSet<String>,
+}
+
+impl Level {
+    /// 只留下目前的項目。最大聲的不在了，就改以剩下的裡面最大聲的為準，各項目自己的值不變。
+    pub(crate) fn keep_only(&mut self, volumes: &[String], mutes: &[String]) {
+        self.offsets.retain(|id, _| volumes.contains(id));
+        let offset = |id: &String| self.offsets.get(id).copied().unwrap_or(Db(0.0));
+        let loudest = volumes.iter().map(offset);
+        let loudest = loudest.reduce(|a, b| if a.0 >= b.0 { a } else { b });
+        if let Some(loudest) = loudest.filter(|loudest| *loudest != Db(0.0)) {
+            self.db = self.db.map(|db| add(db, loudest));
+            self.offsets.retain(|_, offset| {
+                *offset = Db(offset.0 - loudest.0);
+                // 最大聲的是 0；全部沒聲音時看不出差距
+                offset.0 < 0.0
+            });
+        }
+        self.muted.retain(|id| mutes.contains(id));
+        if !mutes.is_empty() && mutes.iter().all(|id| self.muted.contains(id)) {
+            self.mute = Some(true);
+            self.muted.clear();
+        }
+    }
 }
 
 /// 所有推桿與總推桿的音量、靜音，以及插件的選項。

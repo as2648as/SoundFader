@@ -4,7 +4,6 @@ import defaultIcon from '../../../plugins/windows/icons/default.svg?raw'
 import spatialIcon from '../../../plugins/windows/icons/spatial.svg?raw'
 import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
-import { channelSuffix } from '../../layout/routes.ts'
 import {
   MASTERS,
   type Action,
@@ -19,7 +18,6 @@ import {
   type OptionItem,
   type Pad,
   type Plugin,
-  type Route,
   type Say,
   type SettingValue,
   type Settings,
@@ -177,23 +175,13 @@ export const SOURCES: Record<
   game: { name: 'Game', color: '#8fd14f', icon: 'gamepad-variant', channels: 8, low: -35, high: -12 },
 }
 
-/** 剛好兩個聲道時用左右，其他用編號。 */
-const channelList = (count: number) =>
-  (count === 2 ? ['L', 'R'] : Array.from({ length: count }, (_, index) => `${index + 1}`)).map((id) => ({ id, name: id }))
-
 const matrixSource = (id: SourceId): Source => ({
   id,
   plugin: 'matrix',
   name: SOURCES[id].name,
-  channels: channelList(SOURCES[id].channels),
+  availability: 'active',
   meters: SOURCES[id].channels,
 })
-
-export function routeName({ source, channels }: Route): Say {
-  const { name, channels: count } = SOURCES[source as SourceId]
-  const suffix = channelSuffix(channelList(count).map(({ id }) => id), channels)
-  return suffix ? { key: 'name.channels', args: { source: name, channels: suffix } } : name
-}
 
 export const matrixSources = () => (['mic', 'sys', 'chat', 'web'] as const).map(matrixSource)
 
@@ -292,6 +280,21 @@ export function matrixPage(
         },
       ],
     },
+    {
+      title: null,
+      button: null,
+      fields: [
+        {
+          id: 'split.ASIO64A.IN',
+          name: 'ASIO64A.IN',
+          note: null,
+          type: 'split',
+          value: values['split.ASIO64A.IN'] ?? '',
+          size: 8,
+          auto: '1,3-4',
+        },
+      ],
+    },
   ]
   const icon = 'M1.5 8h2.5l2-5 3.5 10 2-5h3'
   const summary = { name: text('summary'), value: online ? '48 kHz · 1.3 ms' : '—', icon, note: null, action: null }
@@ -382,10 +385,8 @@ export const fader = (
   hidden: false,
   listed: true,
   slot: null,
-  identity: null,
-  removable: plugin === 'matrix',
-  routes: [{ source, channels: [] }],
-  bound: true,
+  source,
+  removable: false,
   channels: 2,
   heldBy: null,
   guarded: false,
@@ -408,8 +409,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       defaultNames: [],
       color: '#dfe6f2',
       icon: { builtin: icon },
-      removable: false,
-      routes: [],
+      source: null,
     }),
   )
   return {
@@ -426,7 +426,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       availability: 'active',
       online: true,
       faders: [...faders.filter((f) => f.group === id).map((f) => f.id), id],
-      channels: plugin === 'matrix' ? channelList(2) : [],
+      routable: plugin === 'matrix',
     })),
     faders: [...faders, ...masters],
   }
@@ -499,7 +499,7 @@ export function windowsSection(): Section {
     ],
     apps.map(([id, group, source, name, db, change]) => {
       const icon: ApiIcon = { plugin: 'windows', id: name }
-      return fader(id, group, 'windows', source, db, { defaultNames: [name], identity: name, icon, ...change })
+      return fader(id, group, 'windows', source, db, { defaultNames: [name], source: name, icon, ...change })
     }),
   )
 }
@@ -527,21 +527,10 @@ export function extraSections(): Section[] {
   ]
 }
 
-/** 1、2、6、8 聲道的來源接到 8 聲道的輸出；另一個 8 聲道的輸出只接了前四個。 */
+/** 1、2、6、8 聲道的來源接到 8 聲道的輸出；另一個輸出只接了前四個。 */
 export function surround(): Section & { sources: Source[] } {
-  const direct = (source: SourceId, first: number, last: number) => {
-    const from = channelList(SOURCES[source].channels)
-    const pairs = Array.from({ length: last - first + 1 }, (_, index) => first + index)
-    return { source, channels: pairs.map((number) => ({ from: from[number - 1].id, to: `${number}` })) }
-  }
-  const row = (id: string, group: string, source: SourceId, first: number, last: number) => {
-    const route = direct(source, first, last)
-    return fader(id, group, 'matrix', source, -6, {
-      defaultNames: [routeName(route)],
-      routes: [route],
-      channels: route.channels.length,
-    })
-  }
+  const row = (id: string, group: string, source: SourceId, channels: number) =>
+    fader(id, group, 'matrix', source, -6, { channels })
   const { groups, faders } = section(
     'matrix',
     [
@@ -549,17 +538,18 @@ export function surround(): Section & { sources: Source[] } {
       ['recorder', '錄音', 'record-circle', 0],
     ],
     [
-      row('s1', 'theater', 'mic', 1, 1),
-      row('s2', 'theater', 'sys', 1, 2),
-      row('s3', 'theater', 'film', 1, 6),
-      row('s4', 'theater', 'game', 1, 8),
-      row('s5', 'recorder', 'sys', 1, 2),
-      row('s6', 'recorder', 'film', 3, 4),
+      row('s1', 'theater', 'mic', 1),
+      row('s2', 'theater', 'sys', 2),
+      row('s3', 'theater', 'film', 6),
+      row('s4', 'theater', 'game', 8),
+      row('s5', 'recorder', 'sys', 2),
+      row('s6', 'recorder', 'film', 4),
     ],
   )
+  const wired: Record<string, number> = { theater: 8, recorder: 4 }
   return {
-    groups: groups.map((group) => ({ ...group, channels: channelList(8) })),
-    faders: faders.map((item) => (item.master ? { ...item, channels: 8 } : item)),
+    groups,
+    faders: faders.map((item) => (item.master ? { ...item, channels: wired[item.id] } : item)),
     sources: [matrixSource('film'), matrixSource('game')],
   }
 }

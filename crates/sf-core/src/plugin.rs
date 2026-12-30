@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use sf_protocol::{
-    Catalog, Form, Info, Label, Notice, State, Status, Text, Value, Watch, Withdraw,
+    Catalog, Form, Info, KnownRoute, Label, Notice, State, Status, Text, Value, Watch, Withdraw,
 };
 
 use crate::Key;
@@ -43,12 +43,10 @@ pub enum PluginEvent {
     State(State),
     Notice(Notice),
     Withdraw(Withdraw),
-    /// `list` 的回覆。被拒絕時由插件管理員重新啟動插件
-    Listed(Catalog),
-    /// `resolve` 的回覆
-    Resolved {
+    /// `list` 的回覆，`tag` 是要求的編號。被拒絕時由插件管理員重新啟動插件
+    Listed {
         tag: u64,
-        result: Result<sf_protocol::Resolved, Option<Text>>,
+        catalog: Catalog,
     },
     /// `set` 的回覆
     SetDone {
@@ -76,12 +74,23 @@ pub(crate) struct Plugin {
     pub catalog: Catalog,
     /// 這次連線已經收過清單；之後才出現的推桿要套用記住的設定
     pub listed: bool,
+    /// 正在等的清單
+    pub listing: Option<Listing>,
     pub items: BTreeMap<String, Item>,
     pub notices: BTreeMap<String, Notice>,
     pub queue: VecDeque<Outgoing>,
     /// 同一時間只等一個回覆；等待期間只保留最新的值，不會排長隊
     pub in_flight: Option<InFlight>,
     pub watch: Option<Watch>,
+}
+
+/// 等待插件回覆的 `list`。
+#[derive(Clone, Debug)]
+pub(crate) struct Listing {
+    pub tag: u64,
+    pub known: Vec<KnownRoute>,
+    /// 等待期間又需要清單
+    pub again: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -138,7 +147,7 @@ pub(crate) struct InFlight {
     pub command: Option<(Key, Option<Id>)>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Kind {
     Volume,
     Mute,
@@ -169,6 +178,8 @@ pub(crate) struct Item {
     pub base: Option<Value>,
     /// 軟體裡還不存在，設定時要求建立
     pub create: bool,
+    /// 推桿其他的項目已經讀過，之後才多出來的
+    pub is_added: bool,
     /// 剛收到、還沒算到推桿上的值
     pub news: Option<News>,
 }
@@ -183,6 +194,8 @@ pub(crate) struct News {
 pub(crate) enum NewsFrom {
     /// 連線後第一次讀到
     First,
+    /// 推桿多出來的項目
+    Added,
     /// 上次異常結束留下的值，要還原
     Recovered,
     /// 插件照抄的靜音，改成對象自己的
@@ -246,6 +259,7 @@ impl Item {
             latest_reason: None,
             base: None,
             create: false,
+            is_added: false,
             news: None,
         }
     }
@@ -260,6 +274,7 @@ impl Item {
         self.latest = None;
         self.latest_reason = None;
         self.create = false;
+        self.is_added = false;
     }
 
     pub fn accepts(&self, value: &Value) -> bool {

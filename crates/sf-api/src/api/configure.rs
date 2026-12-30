@@ -2,7 +2,7 @@
 
 use serde_json::json;
 use sf_core::PluginEvent;
-use sf_protocol::{Configure, Field, Form, Run, SettingValues, Text};
+use sf_protocol::{Configure, Field, FieldKind, Form, Run, SettingValues, Text};
 
 use super::{Api, Caller, Output, PluginRequest};
 use crate::{ApiError, ErrorCode, Say};
@@ -19,13 +19,16 @@ impl Api {
     pub(super) fn page_event(&mut self, plugin: &str, event: &PluginEvent) {
         match event {
             PluginEvent::Running => {
-                let values = self.configured.get(plugin).cloned().unwrap_or_default();
                 let request = PluginRequest::Configure {
                     ticket: None,
-                    request: Configure { values },
+                    request: Configure {
+                        values: self.configured.get(plugin).cloned().unwrap_or_default(),
+                        learned: self.learned.get(plugin).cloned().unwrap_or_default(),
+                    },
                 };
                 self.ask_plugin(plugin, request);
             }
+            PluginEvent::Form(form) => self.learn(plugin, form),
             PluginEvent::Answered { ticket, result } => self.answered(plugin, *ticket, result),
             // 程式結束後不會再有回覆
             PluginEvent::Starting | PluginEvent::Restarting | PluginEvent::Stopped(_) => {
@@ -50,11 +53,16 @@ impl Api {
         changed: SettingValues,
     ) -> Result<(), ApiError> {
         let form = self.form(&plugin)?;
+        // 切法清空是要插件重新判斷
+        let mut reset = Vec::new();
         for (id, value) in &changed {
             let field = fields(form).find(|field| field.id == *id);
             let field = field.ok_or_else(|| ApiError::not_found(id))?;
             if !field.accepts(value) {
                 return Err(ApiError::invalid(format!("{id} 的類型或範圍不正確")));
+            }
+            if matches!(field.kind, FieldKind::Split { .. }) && *value == field.default_value() {
+                reset.push(id.clone());
             }
         }
         // 連續更改時，前一次可能還沒回覆，要接著它改，不能蓋掉
@@ -69,11 +77,19 @@ impl Api {
             .cloned()
             .unwrap_or_default();
         values.extend(changed);
+        if !reset.is_empty()
+            && let Some(learned) = self.learned.get_mut(&plugin)
+        {
+            learned.retain(|id, _| !reset.contains(id));
+            self.settings_changed = true;
+        }
+        values.retain(|id, _| !reset.contains(id));
         let ticket = self.ticket(caller);
         let request = PluginRequest::Configure {
             ticket: Some(ticket),
             request: Configure {
                 values: values.clone(),
+                learned: self.learned.get(&plugin).cloned().unwrap_or_default(),
             },
         };
         self.ask_plugin(&plugin, request);
@@ -95,6 +111,23 @@ impl Api {
         let values = None;
         self.asked.insert(ticket, Asked { plugin, values });
         Ok(())
+    }
+
+    /// 記下插件判斷的切法。欄位不見或還沒判斷時，保留先前的。
+    fn learn(&mut self, plugin: &str, form: &Form) {
+        for field in fields(form) {
+            let FieldKind::Split {
+                auto: Some(auto), ..
+            } = &field.kind
+            else {
+                continue;
+            };
+            let learned = self.learned.entry(plugin.to_owned()).or_default();
+            if learned.get(&field.id) != Some(auto) {
+                learned.insert(field.id.clone(), auto.clone());
+                self.settings_changed = true;
+            }
+        }
     }
 
     fn form(&self, plugin: &str) -> Result<&Form, ApiError> {

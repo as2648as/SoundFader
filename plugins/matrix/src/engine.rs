@@ -8,17 +8,20 @@ use std::time::Duration;
 
 use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
-    Availability, AvailabilityItem, Catalog, Changed, Connection, Db, Fader, Info, Level, Meter,
-    MeterItem, Notice, NoticeAction, NoticeButton, Resolve, Resolved, RpcError, Set, SetItem,
-    State, StateItem, Status, Text, Value, Watch, Withdraw,
+    Catalog, Changed, Connection, Db, Form, Info, KnownRoute, Level, Meter, MeterItem, Notice,
+    NoticeAction, NoticeButton, RpcError, Set, SetItem, State, StateItem, Status, Text, Value,
+    Watch, Withdraw,
 };
 
+use crate::Target;
 use crate::devices::{ActiveSide, Devices, Features, SILENT_GAIN, slot_names};
-use crate::page;
+use crate::find::{Finder, Situation};
+use crate::page::{self, Settings};
 use crate::recover::Recovery;
+use crate::split::{self, Sounds, Splits};
 use crate::system::System;
 use crate::vban::{
-    self, Channel, Command, EngineInfo, MAX_POINTS, Packets, Point, Query, Side, batches,
+    self, Channel, Command, Diagonal, EngineInfo, MAX_POINTS, Packets, Point, Query, Side, batches,
 };
 
 const REPLY_TIMEOUT: Duration = Duration::from_millis(200);
@@ -48,6 +51,7 @@ type Reply<T> = Box<dyn FnOnce(T) + Send>;
 pub struct Engine<S> {
     system: S,
     notifier: Notifier,
+    target: Target,
     packets: Packets,
     outbox: Vec<Vec<u8>>,
     /// 每次寫入與查詢都加一，用來分辨讀回值是不是寫入之前的
@@ -68,9 +72,12 @@ pub struct Engine<S> {
     /// 沒有回覆時不再查，否則每次都要等逾時，推桿的同步會變慢
     asks_delays: bool,
     info: Option<Info>,
+    form: Option<Form>,
 
     scan: VecDeque<ScanBatch>,
     scanned: Scanned,
+    /// 這一輪裝置查詢什麼時候開始
+    scan_started: Duration,
     next_scan: Duration,
     name_cursor: usize,
     devices: Devices,
@@ -88,10 +95,10 @@ pub struct Engine<S> {
     level_queue: VecDeque<Vec<Query>>,
     /// 電平、推桿與裝置輪流查詢，上一次輪到哪一種
     turn: usize,
-    /// 問過的推桿，以及最後一次回報的狀態
-    faders: BTreeMap<String, (Vec<Point>, Availability)>,
+    finder: Finder,
+    splits: Splits,
 
-    pending_routes: Vec<PendingRoute>,
+    pending_lists: Vec<PendingList>,
     pending_sets: Vec<PendingSet>,
     state: State,
 }
@@ -118,11 +125,27 @@ struct Flight {
     waiting: BTreeMap<String, Query>,
     buffer: Vec<u8>,
     answered: bool,
-    /// 裝置查詢是第幾次嘗試；其他查詢不重試，因為會定時再查
-    scan_attempt: Option<u32>,
+    purpose: Purpose,
     gains: BTreeMap<Point, String>,
     mutes: BTreeMap<Point, String>,
+    /// 對角線上的點有沒有接通；`None` 是沒有這個點
+    links: BTreeMap<Point, Option<bool>>,
 }
+
+/// 為什麼查詢，決定收到回覆或逾時後怎麼處理。
+#[derive(Clone, Copy, PartialEq)]
+enum Purpose {
+    /// 連線、電平與推桿，不重試，因為會定時再查
+    Poll,
+    /// 裝置，以及是第幾次嘗試
+    Scan(u32),
+    /// 尋找新的路由
+    Find,
+    /// 等著回覆的清單
+    List,
+}
+
+type Batch = (Vec<Query>, Purpose);
 
 struct ScanBatch {
     queries: Vec<Query>,
@@ -240,16 +263,24 @@ impl PointState {
         self.reading.is_some_and(Reading::exists)
     }
 
+    /// 要馬上讀取。
+    fn is_due(&self, now: Duration) -> bool {
+        self.read_after.is_some_and(|at| at <= now)
+    }
+
     fn read_now(&mut self, now: Duration) {
         self.read_after = Some(now);
     }
 }
 
-/// 等著讀取路由，才能知道哪些還不存在。
-struct PendingRoute {
-    fader: Fader,
-    points: Vec<Point>,
-    reply: Reply<Result<Resolved>>,
+/// 要先確認 `known` 的路由有沒有接通，才能回覆的清單。
+struct PendingList {
+    known: Vec<KnownRoute>,
+    /// 還沒讀到的
+    unread: Vec<Diagonal>,
+    /// 讀到有接通的
+    linked: BTreeSet<Point>,
+    reply: Reply<Catalog>,
 }
 
 /// 要先確認路由是否存在，才能決定能不能設定。
@@ -259,10 +290,11 @@ struct PendingSet {
 }
 
 impl<S: System> Engine<S> {
-    pub fn new(system: S, notifier: Notifier) -> Self {
+    pub fn new(system: S, notifier: Notifier, target: Target) -> Self {
         Self {
             system,
             notifier,
+            target,
             packets: Packets::default(),
             outbox: Vec::new(),
             sequence: 0,
@@ -278,8 +310,10 @@ impl<S: System> Engine<S> {
             delays: BTreeMap::new(),
             asks_delays: true,
             info: None,
+            form: None,
             scan: VecDeque::new(),
             scanned: Scanned::default(),
+            scan_started: Duration::ZERO,
             next_scan: Duration::ZERO,
             name_cursor: 0,
             devices: Devices::default(),
@@ -296,8 +330,9 @@ impl<S: System> Engine<S> {
             levels: BTreeMap::new(),
             level_queue: VecDeque::new(),
             turn: 0,
-            faders: BTreeMap::new(),
-            pending_routes: Vec::new(),
+            finder: Finder::default(),
+            splits: Splits::new(),
+            pending_lists: Vec::new(),
             pending_sets: Vec::new(),
             state: State::default(),
         }
@@ -305,13 +340,80 @@ impl<S: System> Engine<S> {
 
     // ---- SoundFader 的要求 ----
 
-    pub fn list(&self) -> Catalog {
-        self.devices.catalog(self.features)
+    /// `known` 裡還不知道有沒有接通的，向 Matrix 查過才回覆。
+    pub fn list(&mut self, known: Vec<KnownRoute>, reply: Reply<Catalog>) {
+        let sounds = self.sounds(&BTreeSet::new());
+        let missing = known.iter().filter(|route| sounds.find(route).is_none());
+        let ends = missing.filter_map(|route| sounds.ends(route));
+        let ends = ends.filter(|(source, output)| source.is_active && output.is_active);
+        let unread = ends.flat_map(|(source, output)| source.diagonals(output));
+        let unread = unread.collect();
+        self.pending_lists.push(PendingList {
+            known,
+            unread,
+            linked: BTreeSet::new(),
+            reply,
+        });
+        self.finish_lists();
     }
 
-    /// 裝置回到 Windows 後沒有在 Matrix 執行時，要不要自動重啟音訊。
-    pub fn set_recovery(&mut self, enabled: bool) {
-        self.recovery.set_enabled(enabled, &self.notifier);
+    /// 查完的，以及現在無法查的，都馬上回覆。
+    fn finish_lists(&mut self) {
+        let is_read = self.can_find();
+        let ready = |list: &mut PendingList| !is_read || list.unread.is_empty();
+        let lists: Vec<_> = self.pending_lists.extract_if(.., ready).collect();
+        for list in lists {
+            let sounds = self.sounds(&list.linked);
+            let mut catalog = self
+                .devices
+                .catalog(&sounds, &list.known, is_read, self.features);
+            catalog.searching = self.finder.is_searching();
+            (list.reply)(catalog);
+        }
+    }
+
+    /// 目前的來源、輸出與接通的路由。`linked` 是剛讀到、還沒經過 [`Finder`] 確認的。
+    fn sounds(&self, linked: &BTreeSet<Point>) -> Sounds {
+        let confirmed = self.finder.linked(&self.devices);
+        let points: BTreeSet<&Point> = confirmed.chain(linked).collect();
+        Sounds::new(&self.devices.sides, &self.splits, points)
+    }
+
+    /// 連接埠以外的設定；連線前就要套用切分，已經有的推桿才對得上。
+    pub fn configure(&mut self, settings: Settings) {
+        self.recovery.set_enabled(settings.recovers, &self.notifier);
+        if self.splits != settings.splits {
+            self.splits = settings.splits;
+            if self.link == Link::Up {
+                self.learn();
+                self.report_form();
+                self.notifier.send(&Changed {});
+            }
+        }
+    }
+
+    /// 接法讀完的 ASIO 插槽決定怎麼切。
+    fn learn(&mut self) {
+        let linked = self.finder.linked(&self.devices);
+        let is_settled = |side: &Side| self.finder.is_settled(side);
+        split::learn(&mut self.splits, &self.devices.sides, linked, is_settled);
+    }
+
+    fn report_form(&mut self) {
+        let form = page::form(self.target, &self.devices, &self.splits);
+        if self.form.as_ref() != Some(&form) {
+            self.notifier.send(&form);
+            self.form = Some(form);
+        }
+    }
+
+    /// 找到或失去路由，或是找完了。
+    fn report_found(&mut self) {
+        if self.finder.take_changed() {
+            self.learn();
+            self.report_form();
+            self.notifier.send(&Changed {});
+        }
     }
 
     /// 回傳是否需要送出電平。
@@ -397,39 +499,6 @@ impl<S: System> Engine<S> {
         });
     }
 
-    pub fn resolve(&mut self, now: Duration, route: &Resolve, reply: Reply<Result<Resolved>>) {
-        let Some((fader, points)) =
-            self.devices
-                .fader(&route.source, &route.group, &route.channels, self.features)
-        else {
-            reply(Err(RpcError::invalid_params(
-                "unknown source, group or channel",
-            )));
-            return;
-        };
-        if self.link != Link::Up {
-            reply(Err(self.offline_error()));
-            return;
-        }
-        self.faders
-            .insert(fader.id.clone(), (points.clone(), fader.availability));
-        if fader.availability == Availability::Absent {
-            reply(Ok(Resolved {
-                fader,
-                missing: vec![],
-            }));
-            return;
-        }
-        for point in &points {
-            self.points.entry(point.clone()).or_default().read_now(now);
-        }
-        self.pending_routes.push(PendingRoute {
-            fader,
-            points,
-            reply,
-        });
-    }
-
     pub fn run(&mut self, now: Duration, command: &str) -> Result<()> {
         match command {
             "restart" => {
@@ -477,7 +546,11 @@ impl<S: System> Engine<S> {
             return self.next_probe;
         }
         let read = self.points.values().filter_map(|state| state.read_after);
+        let is_visible = !self.meters.is_empty();
+        let find = self.can_find();
+        let find = find.then(|| self.finder.next_deadline(is_visible));
         read.chain([self.next_scan, self.next_poll])
+            .chain(find)
             .min()
             .unwrap_or(self.next_scan)
     }
@@ -506,7 +579,7 @@ impl<S: System> Engine<S> {
             self.time_out(now);
         }
         if self.flight.is_none()
-            && let Some((queries, scan_attempt)) = self.next_queries(now)
+            && let Some((queries, purpose)) = self.next_batch(now)
         {
             self.outbox.push(self.packets.queries(&queries));
             self.sequence += 1;
@@ -519,19 +592,21 @@ impl<S: System> Engine<S> {
                     .collect(),
                 buffer: Vec::new(),
                 answered: false,
-                scan_attempt,
+                purpose,
                 gains: BTreeMap::new(),
                 mutes: BTreeMap::new(),
+                links: BTreeMap::new(),
             });
         }
         self.flush_state();
     }
 
     /// 選出下一個查詢。操作在收到時就已經送出，不在這裡排隊。
-    fn next_queries(&mut self, now: Duration) -> Option<(Vec<Query>, Option<u32>)> {
+    fn next_batch(&mut self, now: Duration) -> Option<Batch> {
+        self.finish_lists();
         match self.link {
             Link::Down => {
-                return (now >= self.next_probe).then(|| (vec![Query::Version], None));
+                return (now >= self.next_probe).then(|| (vec![Query::Version], Purpose::Poll));
             }
             // 還不能操作，先讀完裝置
             Link::Reading => return self.next_scan_batch(now),
@@ -541,39 +616,91 @@ impl<S: System> Engine<S> {
         let urgent: Vec<Point> = self
             .points
             .iter()
-            .filter(|(_, state)| state.read_after.is_some_and(|at| at <= now))
+            .filter(|(_, state)| state.is_due(now))
             .map(|(point, _)| point.clone())
             .take(MAX_POINTS)
             .collect();
         if !urgent.is_empty() {
-            return Some((point_queries(urgent), None));
+            return Some((point_queries(urgent), Purpose::Poll));
+        }
+        if let Some(batch) = self.next_list_batch() {
+            return Some(batch);
+        }
+        if let Some(batch) = self.next_find_batch(now) {
+            return Some(batch);
         }
         // 其餘的輪流：回覆較慢時，任何一種都可能多到查不完，不能讓其他的一直輪不到
         (0..3).find_map(|_| {
             self.turn = (self.turn + 1) % 3;
             match self.turn {
-                0 => self.level_queue.pop_front().map(|levels| (levels, None)),
+                0 => {
+                    let levels = self.level_queue.pop_front();
+                    levels.map(|levels| (levels, Purpose::Poll))
+                }
                 1 => self.next_poll_batch(now),
                 _ => self.next_scan_batch(now),
             }
         })
     }
 
-    fn next_poll_batch(&mut self, now: Duration) -> Option<(Vec<Query>, Option<u32>)> {
+    fn next_list_batch(&self) -> Option<Batch> {
+        let mut bytes = 0;
+        let unread = self.pending_lists.first()?.unread.iter();
+        let batch = unread.take_while(|diagonal| {
+            let is_first = bytes == 0;
+            bytes += diagonal.reply_bytes();
+            is_first || bytes <= vban::MAX_LINK_REPLY_BYTES
+        });
+        let queries = batch.cloned().map(Query::Links).collect();
+        Some((queries, Purpose::List))
+    }
+
+    /// 引擎停止時，路由讀起來都像沒有接通。
+    fn can_find(&self) -> bool {
+        self.link == Link::Up && self.engine.running && self.restart.is_none()
+    }
+
+    /// 尋找新的路由；其他查詢有要送的時候，只有太久沒輪到才會送。
+    fn next_find_batch(&mut self, now: Duration) -> Option<Batch> {
+        if !self.can_find() {
+            return None;
+        }
+        let polled = self.polled_points();
+        let is_busy = !self.level_queue.is_empty()
+            || !self.poll.is_empty()
+            || !self.scan.is_empty()
+            || now >= self.next_scan
+            || !polled.is_empty() && now >= self.next_poll;
+        let situation = Situation {
+            now,
+            is_visible: !self.meters.is_empty(),
+            is_busy,
+            budget: vban::MAX_LINK_REPLY_BYTES,
+        };
+        let is_read = |point: &Point| polled.contains(point);
+        let diagonals = self
+            .finder
+            .next(situation, &self.devices, Diagonal::reply_bytes, is_read);
+        self.report_found();
+        let queries = diagonals?.into_iter().map(Query::Links).collect();
+        Some((queries, Purpose::Find))
+    }
+
+    fn next_poll_batch(&mut self, now: Duration) -> Option<Batch> {
         if self.poll.is_empty() && now >= self.next_poll {
             self.next_poll = now + POLL_INTERVAL;
             self.poll = self.polled_points().into_iter().collect();
         }
         let count = self.poll.len().min(MAX_POINTS);
-        (count > 0).then(|| (point_queries(self.poll.drain(..count)), None))
+        (count > 0).then(|| (point_queries(self.poll.drain(..count)), Purpose::Poll))
     }
 
-    fn next_scan_batch(&mut self, now: Duration) -> Option<(Vec<Query>, Option<u32>)> {
+    fn next_scan_batch(&mut self, now: Duration) -> Option<Batch> {
         if self.scan.is_empty() && now >= self.next_scan {
             self.start_scan(now);
         }
         let batch = self.scan.pop_front()?;
-        Some((batch.queries, Some(batch.attempt)))
+        Some((batch.queries, Purpose::Scan(batch.attempt)))
     }
 
     /// 要定時查詢的路由；沒有顯示的不查。
@@ -629,7 +756,8 @@ impl<S: System> Engine<S> {
         }
         if flight.waiting.is_empty() {
             self.misses = 0;
-            self.complete(now, flight.scan_attempt.is_some());
+            self.finish_links(now, &flight);
+            self.complete(now, matches!(flight.purpose, Purpose::Scan(_)));
         } else {
             self.flight = Some(flight);
         }
@@ -681,6 +809,10 @@ impl<S: System> Engine<S> {
                     flight.gains.insert(point, value);
                 }
             }
+            Query::Links(diagonal) => {
+                let links = diagonal.parse_links(&value);
+                flight.links.extend(links.into_iter().flatten());
+            }
             Query::Mute(point) => {
                 if let Some(gain) = flight.gains.remove(&point) {
                     self.read(now, flight.sequence, point, &gain, &value);
@@ -689,6 +821,37 @@ impl<S: System> Engine<S> {
                 }
             }
         }
+    }
+
+    /// 處理讀到的對角線；沒有收到的之後再查。
+    fn finish_links(&mut self, now: Duration, flight: &Flight) {
+        match flight.purpose {
+            Purpose::Poll | Purpose::Scan(_) => return,
+            // 查詢送出後引擎才停止時，當成沒有收到
+            Purpose::Find if !self.can_find() => {
+                self.finder.finish(now, &self.devices, &BTreeMap::new());
+            }
+            Purpose::Find => self.finder.finish(now, &self.devices, &flight.links),
+            Purpose::List => {
+                for list in &mut self.pending_lists {
+                    let is_read = |point| flight.links.contains_key(&point);
+                    list.unread
+                        .retain(|diagonal| !diagonal.points().all(is_read));
+                }
+                for (point, linked) in &flight.links {
+                    let Some(linked) = *linked else { continue };
+                    if linked {
+                        for list in &mut self.pending_lists {
+                            list.linked.insert(point.clone());
+                        }
+                    }
+                    if self.can_find() {
+                        self.finder.observe(now, &self.devices, point, linked);
+                    }
+                }
+            }
+        }
+        self.report_found();
     }
 
     /// 一個查詢完整收到，或已經放棄沒收到的部分。
@@ -716,7 +879,8 @@ impl<S: System> Engine<S> {
                 return;
             }
         }
-        if let Some(attempt) = flight.scan_attempt {
+        self.finish_links(now, &flight);
+        if let Purpose::Scan(attempt) = flight.purpose {
             // 沒有任何回應時由離線判斷處理，不算這個查詢的次數
             let attempt = attempt + u32::from(flight.answered);
             if attempt < SCAN_ATTEMPTS {
@@ -791,11 +955,9 @@ impl<S: System> Engine<S> {
         for state in self.points.values_mut() {
             *state = PointState::default();
         }
-        let reason = self.offline_reason();
-        for route in self.pending_routes.drain(..) {
-            (route.reply)(Err(RpcError::failed("offline", reason.clone())));
-        }
         self.pending_sets.clear();
+        self.finder.disconnect();
+        self.finish_lists();
         self.report_status(now);
     }
 
@@ -875,6 +1037,7 @@ impl<S: System> Engine<S> {
     // ---- 裝置 ----
 
     fn start_scan(&mut self, now: Duration) {
+        self.scan_started = now;
         self.next_scan = now
             + if self.restart.is_some() {
                 RECONNECT_INTERVAL
@@ -932,6 +1095,9 @@ impl<S: System> Engine<S> {
             self.scanned.info.clear();
             running = std::mem::take(&mut self.scanned.running);
             self.scanned.devices.clear();
+            if self.engine.running && self.restart.is_none() {
+                self.finder.scanned(self.scan_started, &self.devices);
+            }
         }
         for (channel, name) in std::mem::take(&mut self.scanned.names) {
             changed |= if name.is_empty() {
@@ -950,10 +1116,11 @@ impl<S: System> Engine<S> {
             self.report_watched(now);
         }
         self.report_status(now);
+        self.report_form();
         if changed {
             self.notifier.send(&Changed {});
-            self.report_availability();
         }
+        self.report_found();
         if !running.is_empty() {
             self.recover(now, &running);
         }
@@ -1016,19 +1183,6 @@ impl<S: System> Engine<S> {
             .collect()
     }
 
-    fn report_availability(&mut self) {
-        for (id, (points, last)) in &mut self.faders {
-            let availability = self.devices.availability(points);
-            if availability != *last {
-                *last = availability;
-                self.state.faders.push(AvailabilityItem {
-                    id: id.clone(),
-                    availability,
-                });
-            }
-        }
-    }
-
     // ---- 讀回與寫入 ----
 
     fn read(&mut self, now: Duration, sequence: u64, point: Point, gain: &str, muted: &str) {
@@ -1045,7 +1199,6 @@ impl<S: System> Engine<S> {
         if state.written > sequence {
             return;
         }
-        let existed = state.read_at.is_some().then(|| state.exists());
         let previous = state.reading;
         state.reading = reading;
         state.read_at = Some(now);
@@ -1169,7 +1322,6 @@ impl<S: System> Engine<S> {
                 lost.push((batch, format!("m:{point}"), reason));
             }
         }
-        let exists = state.exists();
         for (batch, id, reason) in lost {
             self.refuse(batch, id, reason);
         }
@@ -1179,37 +1331,13 @@ impl<S: System> Engine<S> {
         if limited {
             self.set_limited(true);
         }
-        // 使用者在 Matrix 建立或移除了路由，SoundFader 要重新詢問
-        if existed.is_some_and(|existed| existed != exists) {
-            self.notifier.send(&Changed {});
+        // 使用者在 Matrix 建立或移除了路由
+        if let Some(reading) = reading.filter(|_| self.can_find()) {
+            self.finder
+                .observe(now, &self.devices, &point, reading.exists());
+            self.report_found();
         }
-        self.finish_routes();
         self.finish_sets(now);
-    }
-
-    fn finish_routes(&mut self) {
-        let points = &self.points;
-        let ready = self.pending_routes.extract_if(.., |route| {
-            route.points.iter().all(|point| {
-                points
-                    .get(point)
-                    .is_some_and(|state| state.read_after.is_none())
-            })
-        });
-        for PendingRoute {
-            fader,
-            points: route,
-            reply,
-        } in ready
-        {
-            let missing = route
-                .iter()
-                .zip(fader.volumes.iter().zip(&fader.mutes))
-                .filter(|(point, _)| !points.get(*point).is_some_and(PointState::exists))
-                .flat_map(|(_, (volume, mute))| [volume.clone(), mute.clone()])
-                .collect();
-            reply(Ok(Resolved { fader, missing }));
-        }
     }
 
     /// 已經知道路由是否存在的設定，馬上送出。

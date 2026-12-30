@@ -1550,7 +1550,7 @@ impl<A: Audio> Mixer<A> {
         let id = &state.device.id;
         let group = Group {
             name: state.device.name.clone().into(),
-            ..device_group(view, id, Some(&state.status))
+            ..self.device_group(view, id, Some(&state.status))
         };
         view.catalog.groups.push(group);
         if let Some(spatial) = &state.spatial {
@@ -1606,9 +1606,43 @@ impl<A: Audio> Mixer<A> {
         let group = Group {
             name: self.missing_name(id),
             availability: Availability::Absent,
-            ..device_group(view, id, status)
+            ..self.device_group(view, id, status)
         };
         view.catalog.groups.push(group);
+    }
+
+    /// 裝置的群組與總音量；名稱由呼叫端填。
+    fn device_group(&self, view: &mut View, device: &str, status: Option<&DeviceStatus>) -> Group {
+        let id = group_id(device);
+        let volume = format!("{id}:volume");
+        let mute = format!("{id}:mute");
+        view.items
+            .insert(volume.clone(), Target::DeviceVolume(device.to_owned()));
+        view.items
+            .insert(mute.clone(), Target::DeviceMute(device.to_owned()));
+        let source = MeterSource::Device(device.to_owned());
+        // 沒有程式用到的聲道不顯示，例如接著立體聲音樂的 8 聲道裝置；至少留左右兩個，才不會一直增減
+        let used = self
+            .sessions()
+            .filter(|state| state.session.device == device);
+        let used = used
+            .map(|state| state.status.channels)
+            .max()
+            .unwrap_or_default();
+        let channels = status.map_or(0, |status| status.channels.min(used.max(2)));
+        Group {
+            master: Some(Master::Plugin {
+                volume,
+                mute: Some(mute),
+                range: status.map_or_else(Range::default, |status| Range {
+                    min: round(status.min),
+                    max: round(status.max),
+                }),
+            }),
+            meters: add_meters(view, &id, &source, channels),
+            id,
+            ..Group::default()
+        }
     }
 
     fn missing_name(&self, id: &str) -> Label {
@@ -1803,32 +1837,6 @@ fn output_id(program: &str) -> String {
 fn icon_id(program: &Program) -> Option<String> {
     let (_, modified) = program.icon.as_ref()?;
     Some(format!("icon:{}:{modified}", program.id))
-}
-
-/// 裝置的群組與總音量；名稱由呼叫端填。
-fn device_group(view: &mut View, device: &str, status: Option<&DeviceStatus>) -> Group {
-    let id = group_id(device);
-    let volume = format!("{id}:volume");
-    let mute = format!("{id}:mute");
-    view.items
-        .insert(volume.clone(), Target::DeviceVolume(device.to_owned()));
-    view.items
-        .insert(mute.clone(), Target::DeviceMute(device.to_owned()));
-    let source = MeterSource::Device(device.to_owned());
-    let channels = status.map_or(0, |status| status.channels);
-    Group {
-        master: Some(Master::Plugin {
-            volume,
-            mute: Some(mute),
-            range: status.map_or_else(Range::default, |status| Range {
-                min: round(status.min),
-                max: round(status.max),
-            }),
-        }),
-        meters: add_meters(view, &id, &source, channels),
-        id,
-        ..Group::default()
-    }
 }
 
 fn add_meters(view: &mut View, id: &str, source: &MeterSource, channels: usize) -> Vec<String> {

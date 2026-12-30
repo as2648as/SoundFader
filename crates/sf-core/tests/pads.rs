@@ -750,6 +750,7 @@ fn 對象的推桿被刪除_標示找不到且不影響其他推桿() {
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let pad = desk.pad(Mode::Tap, vec![mute_action(&[&mic])]);
+    desk.unlink("mic>main");
     desk.core.remove_fader(&mic).unwrap();
     desk.add("mic", "main");
     desk.forget_sent();

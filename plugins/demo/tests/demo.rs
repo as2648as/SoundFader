@@ -10,8 +10,8 @@ use sf_host::{
     End, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
 use sf_protocol::{
-    Configure, Db, Label, List, Resolve, Run, Scope, Set, SetItem, SettingValue, State, StateItem,
-    Value, Watch,
+    Availability, Configure, Db, KnownRoute, Label, List, Run, Scope, Set, SetItem, SettingValue,
+    State, StateItem, Value, Watch,
 };
 
 /// 只用來避免測試卡住，正常情況不會等到。
@@ -165,7 +165,14 @@ async fn 強制結束插件_自動恢復且其他插件不受影響() {
 
     let new_process_id = wait_until_running(&mut events).await;
     assert_ne!(new_process_id, process_id);
-    assert!(!plugin.request(&List {}).await.unwrap().faders.is_empty());
+    assert!(
+        !plugin
+            .request(&List::default())
+            .await
+            .unwrap()
+            .faders
+            .is_empty()
+    );
 
     // 另一個插件沒有重啟過：仍記得剛才的音量，事件中也沒有出現重啟
     other.request(&watch("browser.volume")).await.unwrap();
@@ -189,29 +196,30 @@ async fn 強制結束插件_自動恢復且其他插件不受影響() {
 async fn 路由還沒建立_明確要求時才先靜音再建立() {
     let mut host = host("route");
     let (plugin, mut events, _) = start(&mut host, "route", "test.demo").await;
-    let route = Resolve {
-        source: "guitar".to_owned(),
-        group: "stream".to_owned(),
-        channels: Vec::new(),
+    let route = async || {
+        let known = vec![KnownRoute {
+            source: "guitar".to_owned(),
+            group: "stream".to_owned(),
+        }];
+        let catalog = plugin.request(&List { known }).await.unwrap();
+        let mut faders = catalog.faders.into_iter();
+        faders.find(|fader| fader.source == "guitar").unwrap()
     };
-    let resolved = plugin.request(&route).await.unwrap();
-    let volume = &resolved.fader.volumes[0];
-    assert!(resolved.missing.contains(volume));
+    let guitar = route().await;
+    let volume = &guitar.volumes[0];
+    assert_eq!(guitar.availability, Availability::Unlinked);
 
     let level = Value::Level(Db(-6.0));
     let set_only = set(volume, level.clone(), false);
     plugin.request(&set_only).await.unwrap();
     assert!(answer(&mut events).await.reason.is_some());
-    assert_eq!(
-        plugin.request(&route).await.unwrap().missing,
-        resolved.missing
-    );
+    assert_eq!(route().await, guitar);
 
     let create = set(volume, level, true);
     plugin.request(&create).await.unwrap();
     assert_eq!(answer(&mut events).await.reason, None);
-    assert_eq!(plugin.request(&route).await.unwrap().missing.len(), 0);
-    let mute = &resolved.fader.mutes[0];
+    assert_eq!(route().await.availability, Availability::Active);
+    let mute = &guitar.mutes[0];
     plugin.request(&watch(mute)).await.unwrap();
     assert_eq!(reported(&mut events, mute).await, Value::Switch(true));
 }
@@ -229,7 +237,7 @@ async fn 改變會移動推桿的選項_推桿換到另一組() {
         matches!(event, PluginEvent::Message(PluginMessage::Changed)).then_some(())
     })
     .await;
-    let catalog = plugin.request(&List {}).await.unwrap();
+    let catalog = plugin.request(&List::default()).await.unwrap();
     let music = catalog.faders.iter().find(|fader| fader.source == "music");
     let music = music.unwrap();
     assert_eq!(
@@ -243,7 +251,9 @@ async fn 限制增益_提醒並降低上限_解除後收回() {
     let mut host = host("limit");
     let (plugin, mut events, _) = start(&mut host, "limit", "test.demo").await;
     async fn max(plugin: &Plugin) -> Db {
-        plugin.request(&List {}).await.unwrap().faders[0].range.max
+        plugin.request(&List::default()).await.unwrap().faders[0]
+            .range
+            .max
     }
 
     plugin.request(&run("limit")).await.unwrap();
@@ -275,6 +285,7 @@ async fn 套用設定_更新資訊_不能接受時說明原因並維持原本的
             ("buffer".to_owned(), SettingValue::Number(buffer)),
         ]
         .into(),
+        ..Configure::default()
     };
     async fn software(events: &mut PluginEvents) -> Option<Label> {
         wait_for(events, |event| match event {

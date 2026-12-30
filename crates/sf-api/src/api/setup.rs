@@ -1,9 +1,10 @@
-//! 完成第一次開啟：啟用選好的插件，只留下選好的推桿，並套用名稱。
+//! 完成第一次開啟：啟用選好的插件，隱藏沒選的推桿，並套用名稱。
 //!
 //! 只改版面與設定，不改變音量與靜音，也不建立路由。
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde_json::json;
 use sf_core::{Core, FaderPatch, Id};
 
 use super::{Answer, Api, AppAction, Caller, Output, Time};
@@ -36,7 +37,11 @@ impl Api {
         let mut next = self.state.clone();
         for (plugin, kept) in faders {
             for id in unwanted(&next.core, plugin, kept) {
-                next.core.remove_fader(&id)?;
+                let patch = FaderPatch {
+                    hidden: Some(true),
+                    ..FaderPatch::default()
+                };
+                next.core.update_fader(caller.by, &id, patch)?;
             }
         }
         for (id, name) in names {
@@ -66,16 +71,14 @@ impl Api {
                 action: AppAction::DisablePlugin(id),
             });
         }
-        let declined = faders.iter().filter(|(_, kept)| kept.is_empty());
-        let declined = declined.map(|(plugin, _)| plugin.clone()).collect();
-        Ok(self.ask_app(caller, AppAction::DeclineRoutes(declined)))
+        Ok(Answer::Now(json!({})))
     }
 }
 
-/// 使用者挑選後不要的推桿；插件自動列出的不算。
+/// 使用者挑選後不要的推桿。
 fn unwanted(core: &Core, plugin: &str, kept: &BTreeSet<Id>) -> Vec<Id> {
     let own = core.layout().faders.iter();
-    own.filter(|(id, fader)| fader.plugin == plugin && fader.is_routed() && !kept.contains(*id))
+    own.filter(|(id, fader)| fader.plugin == plugin && !kept.contains(*id))
         .map(|(id, _)| id.clone())
         .collect()
 }

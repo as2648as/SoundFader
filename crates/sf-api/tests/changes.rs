@@ -81,9 +81,12 @@ fn AI改版面_使用者同意後才套用並可復原() {
         json!({ "id": applied["id"], "button": "undo" }),
     );
     let after = rig.state();
-    for part in ["pads", "faders", "groups"] {
-        assert_eq!(after[part], before[part], "{part}");
-    }
+    assert_eq!(after["pads"], before["pads"]);
+    assert_eq!(after["faders"][&music], before["faders"][&music]);
+    // 新增的路由還在軟體裡，只能隱藏
+    let faders = after["faders"].as_object().unwrap().iter();
+    let mut added = faders.filter(|(id, _)| before["faders"].get(*id).is_none());
+    assert!(added.all(|(_, fader)| fader["hidden"] == true));
     assert_eq!(
         after["messages"][applied["id"].as_str().unwrap()]["outcome"],
         "undone"
@@ -216,6 +219,7 @@ fn 外部連線_不能復原使用者的改動() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let music = rig.add("music", "main");
+    rig.unlink("music>main");
     let undo = rig.run("fader.remove", json!({ "id": music }))["undo"].clone();
     let ai = rig.ai();
     let error = rig
@@ -230,6 +234,7 @@ fn 刪除推桿後復原_按鈕重新找到對象() {
     rig.start(MIXER);
     let music = rig.add("music", "main");
     let pad = rig.mute_pad(0, &music);
+    rig.unlink("music>main");
     let before = rig.state();
 
     let undo = rig.run("fader.remove", json!({ "id": music }));

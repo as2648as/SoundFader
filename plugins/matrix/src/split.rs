@@ -12,8 +12,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use sf_protocol::KnownRoute;
+
 use crate::devices::ActiveSide;
-use crate::vban::{Channel, Point, Side, parse_channel_number};
+use crate::vban::{Channel, Diagonal, Point, Side, parse_channel_number};
 
 /// 左右兩個接孔。
 const STEREO: u16 = 2;
@@ -253,6 +255,10 @@ impl Sound {
         sound_id(&self.side, self.span)
     }
 
+    pub fn first(&self) -> Channel {
+        self.side.channel(self.span.first)
+    }
+
     /// 目前存在的接孔。
     pub fn jacks(&self) -> impl Iterator<Item = u16> + use<> {
         self.span.first..=self.span.last.min(self.jacks)
@@ -272,6 +278,24 @@ impl Sound {
             }
             _ => self.jacks().zip(output.jacks()).map(point).collect(),
         }
+    }
+
+    /// 和 `output` 之間的每個點，用來確認有沒有接通。
+    pub fn diagonals(&self, output: &Self) -> Vec<Diagonal> {
+        let (Some(first), Some(to)) = (self.jacks().next(), output.jacks().next()) else {
+            return Vec::new();
+        };
+        let (inputs, outputs) = (self.jacks().count() as u16, output.jacks().count() as u16);
+        let from_first = (0..outputs).map(|to| (0, to));
+        let starts = from_first.chain((1..inputs).map(|from| (from, 0)));
+        let diagonals = starts.map(|(from, skipped)| Diagonal {
+            first: Point {
+                input: self.side.channel(first + from),
+                output: output.side.channel(to + skipped),
+            },
+            length: (inputs - from).min(outputs - skipped),
+        });
+        diagonals.collect()
     }
 
     fn name_suffix(&self) -> String {
@@ -310,6 +334,19 @@ pub struct Sounds {
 }
 
 impl Sounds {
+    /// 這條路由的來源與輸出。
+    pub fn ends(&self, route: &KnownRoute) -> Option<(&Sound, &Sound)> {
+        let find = |sounds: &'_ [Sound], id: &str| sounds.iter().position(|sound| sound.id() == id);
+        let source = &self.sources[find(&self.sources, &route.source)?];
+        Some((source, &self.outputs[find(&self.outputs, &route.group)?]))
+    }
+
+    /// 已經接通的。
+    pub fn find(&self, route: &KnownRoute) -> Option<&Route> {
+        let mut routes = self.routes.iter();
+        routes.find(|it| it.source == route.source && it.output == route.group)
+    }
+
     /// `sides` 包含停止的裝置，順序就是列出的順序；`linked` 是確定接通的點。
     pub fn new<'a>(
         sides: &[ActiveSide],

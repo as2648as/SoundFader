@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
-use sf_core::{Action, Id, Key, NewFader, Pad, PadPlace, RouteRequest};
+use sf_core::{Action, Id, Key, NewFader, Pad, PadPlace};
 use sf_protocol::{Ability, Db, SettingValues};
 
 use crate::meters::MeterFormat;
@@ -86,7 +86,6 @@ operations! {
     "plugin.texts" View PluginTexts { plugin: String, language: String }
     "plugin.icon" View PluginIcon { plugin: String, icon: String }
     "plugin.check" View PluginCheck { id: String }
-    "route.probe" View RouteProbe { routes: Vec<RouteRequest> }
     "activity.get" View ActivityGet {}
     "changes.preview" View ChangesPreview { ops: Vec<Op> }
 

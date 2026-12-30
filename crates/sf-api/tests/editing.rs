@@ -60,6 +60,8 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
     let mut rig = ready();
     let music = rig.add("music", "main");
     let mic = rig.add("mic", "main");
+    let web = rig.add("web", "main");
+    rig.unlink("web>main");
     let group = rig.group("main");
     let pad = rig.mute_pad(0, &music);
     rig.run("edit.begin", json!({}));
@@ -101,11 +103,7 @@ fn 編輯版面的每一種修改_逐步復原到開始前() {
         ("pad.add", mute_pad(0, &mic)),
         ("pad.remove", json!({ "id": pad })),
         ("scene.add", json!({ "name": "晚上" })),
-        (
-            "fader.add",
-            json!({ "group": group, "source": format!("{MIXER}/mic") }),
-        ),
-        ("fader.remove", json!({ "id": music })),
+        ("fader.remove", json!({ "id": web })),
         ("settings.update", json!({ "layout": GRID })),
         (
             "settings.update",
@@ -225,7 +223,9 @@ fn change(item: &str, value: f64) -> sf_core::PluginEvent {
 fn 刪除推桿後軟體的音量改變_復原時不寫回刪除前的音量() {
     let mut rig = editing();
     let music = rig.add("music", "main");
+    rig.unlink("music>main");
     act(&mut rig, "fader.remove", json!({ "id": music }));
+    rig.relink();
     let software = rig.software.get_mut(MIXER).unwrap();
     for side in ["left", "right"] {
         let item = format!("music>main.{side}");
@@ -323,10 +323,36 @@ fn 原本的位置被使用_說明後保留紀錄並可退回更早的_空出後
 }
 
 #[test]
+fn 變更來源後再新增原本的路由_依序復原後新增的不留下() {
+    let mut rig = ready();
+    let mic = rig.add("mic", "main");
+    let group = rig.group("main");
+    rig.run("edit.begin", json!({}));
+    let source = |id: &str| format!("{MIXER}/{id}");
+    act(
+        &mut rig,
+        "fader.update",
+        json!({ "id": mic, "source": source("web") }),
+    );
+    let new = json!({ "group": group, "source": source("mic") });
+    let added = act(&mut rig, "fader.add", new)["id"].clone();
+    let added = added.as_str().unwrap();
+
+    assert_eq!(undo(&mut rig), "done");
+    assert_eq!(rig.state()["faders"][added]["hidden"], true);
+    assert_eq!(undo(&mut rig), "done");
+    let state = rig.state();
+    assert_eq!(state["faders"][&mic]["source"], source("mic"));
+    assert_eq!(state["faders"][&mic]["db"], -12.0);
+    assert_eq!(state["faders"][added], Json::Null);
+}
+
+#[test]
 fn 路由已經有別的推桿_不能放回刪除的推桿() {
     let mut rig = ready();
     let music = rig.add("music", "main");
     rig.run("edit.begin", json!({}));
+    rig.unlink("music>main");
     act(&mut rig, "fader.remove", json!({ "id": music }));
     let group = rig.group("main");
     let ai = rig.ai();
@@ -335,7 +361,7 @@ fn 路由已經有別的推桿_不能放回刪除的推桿() {
         &mut rig,
         ai,
         "fader.add",
-        json!({ "group": group, "source": source }),
+        json!({ "group": group, "source": source, "name": "新的" }),
     );
     let window = rig.window;
     // 只剩這一步時，每次都說明原因
@@ -419,6 +445,7 @@ fn 刪除的復原與逐步復原是同一筆_不能復原兩次() {
         "fader.update",
         json!({ "id": music, "name": "音樂" }),
     );
+    rig.unlink("music>main");
     let removed = act(&mut rig, "fader.remove", json!({ "id": music }));
     rig.run("changes.undo", removed.clone());
     assert_eq!(steps(&mut rig), 1);

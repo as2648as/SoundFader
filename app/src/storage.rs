@@ -15,8 +15,6 @@ use serde::{Deserialize, Serialize};
 use sf_api::{Files, MessagesFile, SessionFile, SettingsFile};
 use sf_core::Layout;
 
-use crate::listing::Progress;
-
 /// 目前的檔案格式。改變格式時加一，並在讀取時轉換舊版。
 pub const VERSION: u64 = 1;
 const MAX_BACKUPS: usize = 5;
@@ -52,9 +50,6 @@ pub struct Content {
 #[derive(Default)]
 pub struct Loaded {
     pub files: Files,
-    pub listing: Progress,
-    /// `listing` 由舊版的紀錄轉換而來，要馬上存檔，之後才不會再轉換一次
-    pub is_converted: bool,
     /// 沒有可以用的設定：第一次開啟，或損壞而且沒有備份
     pub is_new: bool,
     /// 內容和磁碟上的不同，要馬上寫回
@@ -121,9 +116,6 @@ struct LayoutOnDisk {
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
 struct SessionOnDisk {
-    queried: Option<Progress>,
-    /// 舊版的紀錄，裝置停止時也會記成查過。更舊的存檔兩個欄位都沒有，會全部重查一次
-    listed: Progress,
     window: Option<WindowPlace>,
     #[serde(flatten)]
     views: SavedViews,
@@ -154,13 +146,11 @@ impl Content {
     pub fn session(
         number: u64,
         session: &SessionFile,
-        listed: &Progress,
         window: Option<WindowPlace>,
         views: &SavedViews,
     ) -> serde_json::Result<Self> {
         #[derive(Serialize)]
         struct Combined<'a> {
-            queried: &'a Progress,
             window: Option<WindowPlace>,
             #[serde(flatten)]
             views: &'a SavedViews,
@@ -168,7 +158,6 @@ impl Content {
             session: &'a SessionFile,
         }
         let combined = Combined {
-            queried: listed,
             window,
             views,
             session,
@@ -220,14 +209,12 @@ impl Storage {
         let settings: Option<SettingsFile> =
             storage.recover(SETTINGS, settings, deadline, &mut damaged)?;
         let is_replaced = |name: &str| damaged.iter().any(|it: &Damaged| it.is(name));
-        // 版面不見或換成較舊的備份後，推桿可能比紀錄少，要重新查
-        let is_same_layout = !is_replaced(LAYOUT);
 
         let mut loaded = Loaded {
             is_new: settings.is_none(),
             ..Loaded::default()
         };
-        if !is_same_layout {
+        if is_replaced(LAYOUT) {
             loaded.unsaved.push(sf_api::File::Layout);
         }
         if loaded.is_new || is_replaced(SETTINGS) {
@@ -243,14 +230,6 @@ impl Storage {
         loaded.files.session = session.session;
         loaded.window = session.window;
         loaded.views = session.views;
-        if is_same_layout && !loaded.files.layout.groups.is_empty() {
-            loaded.is_converted = session.queried.is_none();
-            loaded.listing = session.queried.unwrap_or_else(|| {
-                let mut listed = session.listed;
-                listed.recheck_empty(&loaded.files.layout, &storage.older_layouts());
-                listed
-            });
-        }
         loaded.files.messages = storage.load(MESSAGES, deadline, &mut damaged);
         loaded.damaged = damaged;
         Ok((storage, loaded))
@@ -342,12 +321,6 @@ impl Storage {
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             result => result,
         }
-    }
-
-    fn older_layouts(&self) -> Vec<Layout> {
-        let backups = self.backups(LAYOUT).unwrap_or_default().into_iter();
-        let layouts = backups.filter_map(|path| parse::<LayoutOnDisk>(&fs::read(path).ok()?));
-        layouts.map(|file| file.layout).collect()
     }
 
     /// 由舊到新。
@@ -463,11 +436,10 @@ mod tests {
         fn save_session(
             &mut self,
             session: &SessionFile,
-            listed: &Progress,
             window: Option<WindowPlace>,
             views: &SavedViews,
         ) -> io::Result<()> {
-            self.write(&Content::session(0, session, listed, window, views)?)
+            self.write(&Content::session(0, session, window, views)?)
         }
     }
 
@@ -511,8 +483,6 @@ mod tests {
         .unwrap();
         storage.save_layout(&layout(-3.5)).unwrap();
         storage.save_settings(&SettingsFile::default()).unwrap();
-        let mut listed = Progress::default();
-        listed.finish("test.a", [("speaker".to_owned(), "mic".to_owned())]);
         let window = WindowPlace {
             left: -1200,
             top: 40,
@@ -521,23 +491,15 @@ mod tests {
             maximized: true,
         };
         storage
-            .save_session(&session, &listed, Some(window), &SavedViews::default())
+            .save_session(&session, Some(window), &SavedViews::default())
             .unwrap();
 
         let (_, loaded) = Storage::open(&dir, 2).unwrap();
         assert!(!loaded.is_new);
         assert_eq!(loaded.files.layout, layout(-3.5));
         assert_eq!(loaded.files.session, session);
-        assert_eq!(loaded.listing, listed);
         assert_eq!(loaded.window, Some(window));
         assert_eq!(loaded.damaged, []);
-
-        assert!(!loaded.is_converted);
-
-        // 只剩版面不見時，路由要重新查
-        fs::remove_file(dir.join("layout.json")).unwrap();
-        let (_, loaded) = Storage::open(&dir, 3).unwrap();
-        assert_eq!(loaded.listing, Progress::default());
     }
 
     const HIDDEN: &str = r#"{"version":1,"settings":{"startHidden":true}}"#;
@@ -573,99 +535,6 @@ mod tests {
         let old = r#"{"version":1,"settings":{"startWithWindows":true}}"#;
         fs::write(&path, old).unwrap();
         assert!(!starts_hidden(&dir));
-    }
-
-    /// `faders` 是「來源>群組」。
-    fn routed(groups: &[&str], faders: &[&str]) -> Layout {
-        let mut layout = Layout::default();
-        for id in groups {
-            let mut group = self::layout(0.0).groups.remove("g1").unwrap();
-            group.last.id = (*id).to_owned();
-            layout.groups.insert(format!("g-{id}"), group);
-        }
-        for id in faders {
-            let (source, group) = id.split_once('>').unwrap();
-            let fader = serde_json::from_value(serde_json::json!({
-                "plugin": "test.a", "group": format!("g-{group}"), "source": source,
-                "channels": [{ "from": "1", "to": "1" }], "look": {}, "shown": null, "slot": null,
-                "guarded": false, "level": {}, "last": sf_protocol::Fader::default(), "listed": true,
-            }));
-            layout.faders.insert((*id).to_owned(), fader.unwrap());
-        }
-        layout.next_id = (groups.len() + faders.len()) as u64;
-        layout
-    }
-
-    /// 舊版的紀錄：每個群組和每個來源都查過。
-    fn mistaken_session(groups: &[&str], sources: &[&str]) -> String {
-        let asked: BTreeMap<_, _> = groups.iter().map(|group| (group, sources)).collect();
-        serde_json::json!({
-            "version": 1, "core": SessionFile::default().core, "undo": [],
-            "listed": { "found": [], "asked": { "test.a": asked } },
-        })
-        .to_string()
-    }
-
-    /// 仍算查過的組合，寫成「來源>群組」。
-    fn asked(listing: &Progress) -> Vec<String> {
-        let listing = serde_json::to_value(listing).unwrap();
-        let groups = listing["asked"]["test.a"].as_object().unwrap();
-        let pairs = groups.iter().flat_map(|(group, sources)| {
-            let sources = sources.as_array().unwrap().iter();
-            sources.map(move |source| format!("{}>{group}", source.as_str().unwrap()))
-        });
-        pairs.collect()
-    }
-
-    #[test]
-    fn 舊版把停止的裝置記成查過_重查沒有推桿的群組與來源() {
-        let dir = folder("mistaken");
-        let groups = ["dac", "screen"];
-        let (mut storage, _) = Storage::open(&dir, 1).unwrap();
-        storage
-            .save_layout(&routed(&groups, &["game>dac", "music>dac"]))
-            .unwrap();
-        let session = mistaken_session(&groups, &["game", "mic", "music"]);
-        fs::write(dir.join("session.json"), session).unwrap();
-
-        let (mut storage, loaded) = Storage::open(&dir, 2).unwrap();
-        assert!(loaded.is_converted);
-        assert_eq!(asked(&loaded.listing), ["game>dac", "music>dac"]);
-
-        // 轉換過就不再轉換
-        storage
-            .save_session(
-                &SessionFile::default(),
-                &loaded.listing,
-                None,
-                &SavedViews::default(),
-            )
-            .unwrap();
-        let (_, again) = Storage::open(&dir, 3).unwrap();
-        assert!(!again.is_converted);
-        assert_eq!(again.listing, loaded.listing);
-    }
-
-    #[test]
-    fn 舊版的紀錄_使用者刪除過的推桿不重查() {
-        let dir = folder("mistaken-removed");
-        let groups = ["dac", "phone", "screen"];
-        // 上次開啟時 phone 還有推桿，之後全部刪除；麥克風唯一的推桿還沒備份就刪除
-        let (mut storage, _) = Storage::open(&dir, 1).unwrap();
-        let before = routed(&groups, &["music>dac", "music>phone"]);
-        storage.save_layout(&before).unwrap();
-        let (mut storage, _) = Storage::open(&dir, 2).unwrap();
-        let mut layout = routed(&groups, &["music>dac"]);
-        layout.next_id = before.next_id + 1;
-        storage.save_layout(&layout).unwrap();
-        let session = mistaken_session(&groups, &["mic", "music"]);
-        fs::write(dir.join("session.json"), session).unwrap();
-
-        let (_, loaded) = Storage::open(&dir, 3).unwrap();
-        assert_eq!(
-            asked(&loaded.listing),
-            ["mic>dac", "music>dac", "music>phone"]
-        );
     }
 
     #[test]
@@ -753,8 +622,8 @@ mod tests {
         let held = occupy(&path);
         let (mut storage, _) = Storage::open_within(&dir, 2, Duration::ZERO).unwrap();
         let mut save = || {
-            let (session, listed) = (SessionFile::default(), Progress::default());
-            storage.save_session(&session, &listed, None, &SavedViews::default())
+            let session = SessionFile::default();
+            storage.save_session(&session, None, &SavedViews::default())
         };
         assert!(save().is_err());
         drop(held);

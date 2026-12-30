@@ -2,50 +2,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde::{Deserialize, Serialize};
-use sf_protocol::{
-    Availability, Catalog, Channel, ChannelPair, Db, Fader, Resolve, Resolved, Source, State, Text,
-    Watch,
-};
+use sf_protocol::{Availability, Catalog, Db, Fader, KnownRoute, Source, State, Watch};
 
 use crate::Key;
-use crate::core::{Core, Effect, Event, ProbeResult};
+use crate::core::{Core, Effect, Event};
 use crate::layout::{FaderLayout, GroupLayout, Id, Layout, Level, Look, SourceLayout};
-use crate::plugin::{Item, Kind};
+use crate::plugin::{Item, Kind, Listing};
 
-/// 相鄰的兩個聲道算一對，通常是左右聲道。
-const STEREO: usize = 2;
 /// 沒有自訂顏色時依序使用。
 const PALETTE: [&str; 6] = [
     "#35e0c2", "#58a6ff", "#ffb454", "#ff7ad9", "#a78bfa", "#8fd14f",
 ];
-
-/// 一條「來源 → 群組」。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RouteRequest {
-    pub group: Id,
-    pub source: Key,
-    /// 沒寫時用第一對聲道
-    #[serde(default)]
-    pub channels: Vec<ChannelPair>,
-}
-
-/// 等待插件回覆的 `resolve`。
-#[derive(Clone, Debug)]
-pub(crate) struct Resolving {
-    pub plugin: String,
-    pub purpose: Purpose,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Purpose {
-    Fader { id: Id },
-    Probe { ticket: u64, index: usize },
-}
-
-/// 新增的推桿裡，軟體還沒有的路由項目。
-pub(crate) type Lacking = BTreeSet<String>;
 
 impl Core {
     pub fn catalog(&self, plugin: &str) -> Option<&Catalog> {
@@ -63,7 +30,56 @@ impl Core {
             .map(|(id, plugin)| (id.as_str(), &plugin.catalog))
     }
 
-    pub(crate) fn merge(&mut self, name: &str, catalog: Catalog) {
+    /// 向插件要清單。同時只等一個，等待期間又需要時，收到回覆後再要一次。
+    pub(crate) fn request_list(&mut self, name: &str) {
+        let known: Vec<KnownRoute> = self
+            .layout
+            .faders
+            .values()
+            .filter(|fader| fader.plugin == name)
+            .filter_map(|fader| {
+                let group = self.layout.groups.get(&fader.group)?;
+                (group.listed && group.last.routable).then(|| KnownRoute {
+                    group: group.last.id.clone(),
+                    source: fader.source.clone(),
+                })
+            })
+            .collect();
+        let tag = self.number();
+        let Some(plugin) = self.plugins.get_mut(name).filter(|it| it.connected()) else {
+            return;
+        };
+        if let Some(listing) = &mut plugin.listing {
+            listing.again = true;
+            return;
+        }
+        plugin.listing = Some(Listing {
+            tag,
+            known: known.clone(),
+            again: false,
+        });
+        self.effects.push(Effect::List {
+            plugin: name.to_owned(),
+            tag,
+            known,
+        });
+    }
+
+    pub(crate) fn listed_reply(&mut self, name: &str, tag: u64, catalog: Catalog) {
+        let Some(plugin) = self.plugins.get_mut(name) else {
+            return;
+        };
+        let Some(listing) = plugin.listing.take_if(|listing| listing.tag == tag) else {
+            return;
+        };
+        self.merge(name, catalog, &listing.known);
+        if listing.again {
+            self.request_list(name);
+        }
+    }
+
+    /// `known` 是要這份清單時附上的推桿。
+    fn merge(&mut self, name: &str, catalog: Catalog, known: &[KnownRoute]) {
         self.remember_toggled(name);
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
@@ -72,27 +88,15 @@ impl Core {
         self.layout_changed = true;
         self.merge_groups(name, &catalog);
         self.merge_sources(name, &catalog);
-        self.merge_faders(name, &catalog);
+        let created = self.merge_faders(name, &catalog, known);
         self.drop_old_hidden_items(name, &catalog);
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.catalog = catalog;
         }
-
-        self.resolving.retain(|_, resolving| {
-            resolving.plugin != name || !matches!(resolving.purpose, Purpose::Fader { .. })
-        });
-        let routed: Vec<Id> = self
-            .layout
-            .faders
-            .iter()
-            .filter(|(_, fader)| fader.plugin == name && fader.is_routed())
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in &routed {
-            self.resolve_fader(id);
-        }
-        if routed.is_empty() {
-            self.rebind(name, true);
+        self.rebind(name, true);
+        let items = self.plugins.get_mut(name).map(|plugin| &mut plugin.items);
+        for item in items.into_iter().flat_map(BTreeMap::values_mut) {
+            item.create |= item.strip.as_ref().is_some_and(|id| created.contains(id));
         }
     }
 
@@ -142,45 +146,105 @@ impl Core {
         }
     }
 
-    fn merge_faders(&mut self, name: &str, catalog: &Catalog) {
+    /// 回傳要在軟體裡建立的推桿。
+    fn merge_faders(
+        &mut self,
+        name: &str,
+        catalog: &Catalog,
+        known: &[KnownRoute],
+    ) -> BTreeSet<Id> {
         let present = self.present_strips(name);
+        let creating: BTreeSet<Id> = self
+            .plugins
+            .get(name)
+            .into_iter()
+            .flat_map(|plugin| plugin.items.values())
+            .filter(|item| item.create)
+            .filter_map(|item| item.strip.clone())
+            .collect();
         let mut seen = BTreeSet::new();
+        let mut created = BTreeSet::new();
         for fader in &catalog.faders {
             // 群組不在清單裡的推桿沒有地方顯示
             let Some(group) = self.group_id(name, &fader.group) else {
                 continue;
             };
             let mut faders = self.layout.faders.iter();
-            let known = faders
-                .find(|(_, layout)| layout.is(name, &group, &fader.source, &fader.channels))
+            let own = faders
+                .find(|(_, it)| it.plugin == name && it.group == group && it.source == fader.source)
                 .map(|(id, _)| id.clone());
-            let id = known.unwrap_or_else(|| {
+            let id = own.unwrap_or_else(|| {
                 let id = self.layout.new_id('f');
-                let layout = self.new_fader(name, &group, &fader.source, fader.channels.clone());
+                let layout = self.new_fader(name, &group, &fader.source);
                 self.layout.faders.insert(id.clone(), layout);
                 id
             });
+            let is_known = known
+                .iter()
+                .any(|route| route.group == fader.group && route.source == fader.source);
+            // 剛新增的要等插件專程查過，之前的回覆可能是舊的
+            if self.fresh.contains_key(&id) && !is_known {
+                continue;
+            }
+            let created_by = self.fresh.remove(&id);
             if let Some(layout) = self.layout.faders.get_mut(&id) {
                 layout.last = fader.clone();
+                if fader.availability.is_present() {
+                    layout.level.keep_only(&fader.volumes, &fader.mutes);
+                } else if let (Availability::Unlinked, Some(external)) =
+                    (fader.availability, created_by)
+                {
+                    // 新路由先保持靜音，使用者才不會突然聽到聲音
+                    layout.level = Level {
+                        db: Some(Db(0.0)),
+                        mute: Some(true),
+                        ..Level::default()
+                    };
+                    layout.guarded = external;
+                    created.insert(id.clone());
+                }
+                // 正在建立，還沒有結果
+                if created.contains(&id) || creating.contains(&id) {
+                    layout.last.availability = Availability::Active;
+                }
             }
             self.join_group(&group, &id);
             seen.insert(id);
         }
+        let mut failed = Vec::new();
         for (id, fader) in &mut self.layout.faders {
-            if fader.plugin == name && !fader.is_routed() {
+            if fader.plugin != name {
+                continue;
+            }
+            if seen.contains(id) || !self.fresh.contains_key(id) {
                 fader.listed = seen.contains(id);
+                continue;
+            }
+            // 專程查過卻沒有列出，或群組不在了
+            let group = self.layout.groups.get(&fader.group);
+            let is_waiting = group.is_some_and(|group| {
+                let mut known = known.iter();
+                group.listed
+                    && known.all(|it| it.group != group.last.id || it.source != fader.source)
+            });
+            if !is_waiting {
+                fader.last.availability = Availability::Unlinked;
+                failed.push(id.clone());
             }
         }
+        for fader in failed {
+            self.fresh.remove(&fader);
+            self.effects.push(Effect::Event(Event::FaderFailed {
+                fader,
+                plugin: name.to_owned(),
+                reason: None,
+            }));
+        }
         self.release_absent(&present);
+        created
     }
 
-    pub(crate) fn new_fader(
-        &mut self,
-        plugin: &str,
-        group: &str,
-        source: &str,
-        channels: Vec<ChannelPair>,
-    ) -> FaderLayout {
+    pub(crate) fn new_fader(&mut self, plugin: &str, group: &str, source: &str) -> FaderLayout {
         let colors = self.layout.sources.values();
         let used = colors.filter(|source| !source.tint.is_empty()).count();
         let own = self.layout.sources.entry(Key::new(plugin, source));
@@ -201,7 +265,6 @@ impl Core {
             plugin: plugin.to_owned(),
             group: group.to_owned(),
             source: source.to_owned(),
-            channels,
             look: Look::default(),
             shown: None,
             slot: None,
@@ -212,16 +275,9 @@ impl Core {
         }
     }
 
-    /// 放進群組的順序；曾經在這裡時回到原位，新的排在總推桿前面。
-    pub(crate) fn join_group(&mut self, group: &str, id: &Id) {
-        if let Some(layout) = self.layout.groups.get_mut(group)
-            && !layout.order.contains(id)
-        {
-            let end = layout.order.len();
-            let master_last = layout.order.last().is_some_and(|last| last == group);
-            layout
-                .order
-                .insert(end - usize::from(master_last), id.clone());
+    fn join_group(&mut self, group: &str, id: &Id) {
+        if let Some(layout) = self.layout.groups.get_mut(group) {
+            layout.add(group, id);
         }
     }
 
@@ -289,121 +345,17 @@ impl Core {
         }
     }
 
-    fn request_resolve(&mut self, plugin: &str, request: Resolve, purpose: Purpose) {
-        let tag = self.number();
-        self.resolving.insert(
-            tag,
-            Resolving {
-                plugin: plugin.to_owned(),
-                purpose,
-            },
-        );
-        self.effects.push(Effect::Resolve {
-            plugin: plugin.to_owned(),
-            tag,
-            request,
-        });
-    }
-
-    /// 向插件要這支推桿的路由。
-    pub(crate) fn resolve_fader(&mut self, id: &str) {
-        let Some(fader) = self.layout.faders.get(id) else {
-            return;
-        };
-        let Some(group) = self.layout.groups.get(&fader.group) else {
-            return;
-        };
-        let plugin = fader.plugin.clone();
-        let request = Resolve {
-            source: fader.source.clone(),
-            group: group.last.id.clone(),
-            channels: fader.channels.clone(),
-        };
-        self.lacking.remove(id);
-        let purpose = Purpose::Fader { id: id.to_owned() };
-        self.request_resolve(&plugin, request, purpose);
-    }
-
-    pub(crate) fn resolved(&mut self, tag: u64, result: Result<Resolved, Option<Text>>) {
-        let Some(resolving) = self.resolving.remove(&tag) else {
-            return;
-        };
-        match resolving.purpose {
-            Purpose::Probe { ticket, index } => {
-                if let Some(results) = self.probes.get_mut(&ticket) {
-                    // 裝置不在時軟體無法回答，不能當成已經接通
-                    let found = result.ok().filter(|found| {
-                        !found.missing.is_empty() || found.fader.availability.is_present()
-                    });
-                    results[index].exists = found.map(|found| found.missing.is_empty());
-                }
-                self.finish_probe(ticket);
-            }
-            Purpose::Fader { id } => {
-                self.route_ready(&id, result);
-                let busy = self.resolving.values().any(|other| {
-                    other.plugin == resolving.plugin
-                        && matches!(other.purpose, Purpose::Fader { .. })
-                });
-                if !busy {
-                    self.rebind(&resolving.plugin, true);
-                }
-            }
-        }
-    }
-
-    /// 新增的推桿建立路由，其餘的只看軟體裡還在不在。
-    fn route_ready(&mut self, id: &str, result: Result<Resolved, Option<Text>>) {
-        let created_by = self.fresh.remove(id);
-        let was_present = self.availability(id).is_present();
-        if let Some(plugin) = self.plugin_of(id).map(str::to_owned) {
-            self.remember_toggled(&plugin);
-        }
-        let Some(fader) = self.layout.faders.get_mut(id) else {
-            return;
-        };
-        match result {
-            Ok(Resolved {
-                fader: last,
-                missing,
-            }) => {
-                fader.last = last;
-                if missing.is_empty() {
-                    // 已經接通，或裝置不在而查不到
-                } else if let Some(external) = created_by {
-                    // 新路由先保持靜音，使用者才不會突然聽到聲音
-                    fader.level.db = Some(Db(0.0));
-                    fader.level.mute = Some(true);
-                    fader.guarded = external;
-                    self.lacking
-                        .insert(id.to_owned(), missing.into_iter().collect());
-                } else {
-                    fader.last.availability = Availability::Unlinked;
-                }
-            }
-            Err(reason) => {
-                fader.last.availability = Availability::Unlinked;
-                if created_by.is_some() {
-                    let plugin = fader.plugin.clone();
-                    self.effects.push(Effect::Event(Event::FaderFailed {
-                        fader: id.to_owned(),
-                        plugin,
-                        reason,
-                    }));
-                }
-            }
-        }
-        if was_present && !self.availability(id).is_present() {
-            self.release_strip(id);
-        }
-    }
-
     /// 重建項目與推桿的對應，並在需要時重新指定要回報的項目。
     pub(crate) fn rebind(&mut self, name: &str, watch: bool) {
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
         let mut old = std::mem::take(&mut plugin.items);
+        let read: BTreeSet<(Id, Kind)> = old
+            .values()
+            .filter(|item| item.actual.is_some())
+            .filter_map(|item| Some((item.strip.clone()?, item.kind)))
+            .collect();
         let mut items = BTreeMap::new();
         let mut keep = |id: &str, kind: Kind, strip: Option<&Id>| {
             if items.contains_key(id) {
@@ -412,28 +364,24 @@ impl Core {
             let item = old
                 .remove(id)
                 .filter(|item| item.kind == kind && item.strip.as_ref() == strip)
-                .unwrap_or_else(|| Item::new(kind, strip.cloned()));
+                .unwrap_or_else(|| Item {
+                    is_added: strip.is_some_and(|strip| read.contains(&(strip.clone(), kind))),
+                    ..Item::new(kind, strip.cloned())
+                });
             items.insert(id.to_owned(), item);
         };
-        for (id, strip_plugin) in self
-            .layout
-            .faders
-            .iter()
-            .map(|(id, fader)| (id, &fader.plugin))
-            .chain(
-                self.layout
-                    .groups
-                    .iter()
-                    .map(|(id, group)| (id, &group.plugin)),
-            )
-        {
-            if strip_plugin == name && !self.fresh.contains_key(id) {
-                for volume in self.volumes(id) {
-                    keep(volume, Kind::Volume, Some(id));
-                }
-                for mute in self.mutes(id) {
-                    keep(mute, Kind::Mute, Some(id));
-                }
+        let faders = self.layout.faders.iter();
+        let faders = faders.filter(|(_, fader)| fader.plugin == name);
+        let faders = faders.map(|(id, _)| id);
+        let faders = faders.filter(|id| !self.fresh.contains_key(*id));
+        let groups = self.layout.groups.iter();
+        let groups = groups.filter(|(_, group)| group.plugin == name);
+        for id in faders.chain(groups.map(|(id, _)| id)) {
+            for volume in self.volumes(id) {
+                keep(volume, Kind::Volume, Some(id));
+            }
+            for mute in self.mutes(id) {
+                keep(mute, Kind::Mute, Some(id));
             }
         }
         if let Some(plugin) = self.plugins.get(name) {
@@ -449,20 +397,6 @@ impl Core {
             if item.kind != Kind::Free && item.pending.is_some() && !items.contains_key(&id) {
                 item.strip = None;
                 items.insert(id, item);
-            }
-        }
-        for (strip, lacking) in std::mem::take(&mut self.lacking) {
-            let is_ours = self.plugin_of(&strip) == Some(name);
-            if !is_ours || self.fresh.contains_key(&strip) {
-                self.lacking.insert(strip, lacking);
-                continue;
-            }
-            for id in lacking {
-                if let Some(item) = items.get_mut(&id)
-                    && item.strip.as_ref() == Some(&strip)
-                {
-                    item.create = true;
-                }
             }
         }
         for (id, item) in &mut items {
@@ -518,124 +452,29 @@ impl Core {
         }
     }
 
-    /// 查詢路由是否已經存在，不改變軟體。結果用 [`Event::Probed`] 回報。
-    pub fn probe(&mut self, ticket: u64, routes: &[RouteRequest]) {
-        let results = routes
-            .iter()
-            .map(|route| ProbeResult {
-                exists: None,
-                used_by: self.route_user(route, None),
-            })
-            .collect();
-        self.probes.insert(ticket, results);
-        for (index, route) in routes.iter().enumerate() {
-            let Some(group) = self.layout.groups.get(&route.group) else {
-                continue;
-            };
-            if group.plugin != route.source.plugin
-                || self
-                    .plugins
-                    .get(&group.plugin)
-                    .is_none_or(|plugin| !plugin.connected())
-            {
-                continue;
-            }
-            let request = Resolve {
-                source: route.source.id.clone(),
-                group: group.last.id.clone(),
-                channels: route.channels.clone(),
-            };
-            let plugin = group.plugin.clone();
-            self.request_resolve(&plugin, request, Purpose::Probe { ticket, index });
-        }
-        self.finish_probe(ticket);
-    }
-
-    fn finish_probe(&mut self, ticket: u64) {
-        let waiting = self.resolving.values().any(
-            |other| matches!(other.purpose, Purpose::Probe { ticket: same, .. } if same == ticket),
-        );
-        if !waiting && let Some(results) = self.probes.remove(&ticket) {
-            self.effects
-                .push(Effect::Event(Event::Probed { ticket, results }));
-        }
-    }
-
-    /// 已經使用這條路由的推桿；兩支推桿搶同一條路由會互相覆蓋。
-    /// `own` 是正在變更來源的那一支，不算在內。
-    pub(crate) fn route_user(&self, wanted: &RouteRequest, own: Option<&str>) -> Option<Id> {
-        let channels = self.channels_of(wanted);
-        let (source, group) = (&wanted.source, &wanted.group);
+    /// 使用這條路由的推桿；`own` 是正在變更來源的那一支，不算在內。
+    pub(crate) fn route_user(&self, group: &str, source: &Key, own: Option<&str>) -> Option<Id> {
         let faders = self.layout.faders.iter();
         let mut others = faders.filter(|(id, _)| Some(id.as_str()) != own);
-        let user = others.find(|(_, it)| overlaps(it, source, group, &channels));
+        let user = others.find(|(_, it)| it.group == group && source.is(&it.plugin, &it.source));
         user.map(|(id, _)| id.clone())
     }
 
-    /// 沒指定聲道時用第一對：單聲道接到左右兩邊，其他的左對左、右對右。
-    pub(crate) fn channels_of(&self, wanted: &RouteRequest) -> Vec<ChannelPair> {
-        if !wanted.channels.is_empty() {
-            return wanted.channels.clone();
-        }
-        let source = self.layout.sources.get(&wanted.source);
-        let group = self.layout.groups.get(&wanted.group);
-        let Some((source, group)) = source.zip(group) else {
-            return Vec::new();
-        };
-        let first = |channels: &[Channel]| -> Vec<String> {
-            let first = channels.iter().take(STEREO);
-            first.map(|channel| channel.id.clone()).collect()
-        };
-        let (from, to) = (first(&source.last.channels), first(&group.last.channels));
-        let count = if to.is_empty() {
-            0
-        } else {
-            from.len().max(to.len())
-        };
-        let pairs = (0..count).filter_map(|at| {
-            Some(ChannelPair {
-                from: from.get(at).or(from.first())?.clone(),
-                to: to.get(at).or(to.first())?.clone(),
-            })
-        });
-        pairs.collect()
-    }
-
-    /// 插件不在了，等待中的查詢不會有回覆。
+    /// 還沒取得路由就斷線：恢復後只查詢，不自動建立。
     pub(crate) fn forget_requests(&mut self, name: &str) {
-        let mut tickets = Vec::new();
-        self.resolving.retain(|_, resolving| {
-            if resolving.plugin != name {
-                return true;
-            }
-            match &resolving.purpose {
-                Purpose::Probe { ticket, .. } => tickets.push(*ticket),
-                // 還沒取得路由就斷線：恢復後只查詢，不自動建立
-                Purpose::Fader { id, .. } => {
-                    self.fresh.remove(id);
-                    self.lacking.remove(id);
-                }
-            }
-            false
-        });
-        for ticket in tickets {
-            self.finish_probe(ticket);
+        let faders = &self.layout.faders;
+        self.fresh
+            .retain(|id, _| faders.get(id).is_some_and(|fader| fader.plugin != name));
+        if let Some(plugin) = self.plugins.get_mut(name) {
+            plugin.listing = None;
         }
     }
 }
 
-/// 這支推桿用到其中任何一條路由。
-fn overlaps(fader: &FaderLayout, source: &Key, group: &str, channels: &[ChannelPair]) -> bool {
-    fader.group == group
-        && source.is(&fader.plugin, &fader.source)
-        && fader.channels.iter().any(|pair| channels.contains(pair))
-}
-
-/// 放回一支推桿前檢查：它的路由已經被哪一支推桿使用。
+/// 放回一支推桿前檢查：同一條路由是不是已經有推桿。
 pub(crate) fn route_taken<'a>(layout: &'a Layout, id: &str) -> Option<&'a Id> {
     let fader = layout.faders.get(id)?;
-    let source = fader.source_key();
     let mut others = layout.faders.iter().filter(|(other, _)| *other != id);
-    let user = others.find(|(_, it)| overlaps(it, &source, &fader.group, &fader.channels));
+    let user = others.find(|(_, it)| it.is_same(fader));
     user.map(|(user, _)| user)
 }

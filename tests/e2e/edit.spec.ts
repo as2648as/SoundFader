@@ -221,20 +221,24 @@ test.describe('推桿與總推桿', () => {
     expect(added).toMatchObject({
       group: 'phone',
       mute: true,
-      routes: [{ source: 'mic', channels: [{ from: '1', to: 'L' }, { from: '1', to: 'R' }] }],
+      source: 'mic',
     })
     await expect(panel.channel(added.id)).toBeInViewport()
     await expect(inspector.getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('通話')
   })
 
-  test('新增推桿時來源的裝置不在_說明無法確認是否接通', async ({ panel, page }) => {
-    await page.evaluate(() => void window.fakeCore.absentSources.add('mic'))
+  test('新增推桿時來源的裝置不在_不能選並說明原因', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.loseSource('mic'))
     await page.getByRole('button', { name: '新增推桿' }).click()
     const inspector = panel.inspector()
     await inspector.getByRole('button', { name: '手機' }).click()
-    await inspector.getByRole('button', { name: '麥克風', exact: true }).click()
-    await expect(inspector).toContainText('無法確認這條路由是否已經接通')
-    await expect(inspector).not.toContainText('還沒接通這條路由')
+    await expect(inspector.getByRole('button', { name: '麥克風 裝置不在' })).toBeDisabled()
+  })
+
+  test('新增推桿時來源的推桿隱藏了_不能選並說明原因', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.request('fader.update', { id: 'f1', hidden: true }))
+    await page.getByRole('button', { name: '新增推桿' }).click()
+    await expect(panel.inspector().getByRole('button', { name: '麥克風 已有隱藏的推桿' })).toBeDisabled()
   })
 
   test('新增推桿_先選輸出再選來源，換輸出才清掉已選的來源', async ({ panel, page }) => {
@@ -248,19 +252,6 @@ test.describe('推桿與總推桿', () => {
     await expect(inspector.getByRole('button', { name: '加入' })).toBeDisabled()
   })
 
-  test('新增時只選一邊的聲道_照選擇接上', async ({ panel, page }) => {
-    await page.getByRole('button', { name: '新增推桿' }).click()
-    const inspector = panel.inspector()
-    await inspector.getByRole('button', { name: '虛擬麥克風' }).click()
-    await inspector.getByRole('button', { name: 'Chat' }).click()
-    await inspector.getByRole('button', { name: '進階：聲道' }).click()
-    await inspector.getByRole('checkbox', { name: 'Chat L → L' }).uncheck()
-    await inspector.getByRole('button', { name: '加入' }).click()
-    await expect(inspector.getByRole('textbox', { name: '名稱與顏色' })).toHaveValue('Chat')
-    const added = Object.values((await panel.core()).faders).at(-1)!
-    expect(added.routes).toEqual([{ source: 'chat', channels: [{ from: 'R', to: 'R' }] }])
-  })
-
   test('變更來源_按套用才改變', async ({ panel, page }) => {
     await page.getByRole('tab', { name: '虛擬麥克風' }).click()
     await panel.editChannel('f10')
@@ -268,10 +259,10 @@ test.describe('推桿與總推桿', () => {
     await inspector.getByRole('button', { name: '變更來源' }).click()
     await inspector.getByRole('button', { name: 'System' }).click()
     await inspector.getByRole('button', { name: 'Browser' }).click()
-    const sources = async () => (await panel.core()).faders.f10.routes.map(({ source }) => source)
-    expect(await sources()).toEqual(['sys'])
+    const sources = async () => (await panel.core()).faders.f10.source
+    expect(await sources()).toBe('sys')
     await inspector.getByRole('button', { name: '套用' }).click()
-    await expect.poll(sources).toEqual(['web'])
+    await expect.poll(sources).toBe('web')
     await expect(panel.channel('f10').locator('[data-title-text]')).toHaveText('Browser')
   })
 
@@ -282,13 +273,6 @@ test.describe('推桿與總推桿', () => {
     const warning = inspector.getByText('原本的來源仍會出聲')
     const before = (await panel.core()).faders
     await inspector.getByRole('button', { name: '變更來源' }).click()
-    await expect(warning).toHaveCount(0)
-    // 少了原本的一個聲道
-    await inspector.getByRole('button', { name: '進階：聲道' }).click()
-    const left = inspector.getByRole('checkbox', { name: 'System L → L' })
-    await left.uncheck()
-    await expect(warning).toBeVisible()
-    await left.check()
     await expect(warning).toHaveCount(0)
     // 一支推桿只有一個來源，選別的就換掉
     await inspector.getByRole('button', { name: 'Browser' }).click()
@@ -301,9 +285,21 @@ test.describe('推桿與總推桿', () => {
     await expect(warning).toHaveCount(0)
   })
 
-  test('刪除推桿後復原_回到原位', async ({ panel, page }) => {
+  test('路由在軟體裡中斷_標示未接通，重新接通後先靜音', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.unlink('f2'))
+    await expect(panel.channel('f2')).toContainText('未接通')
     await panel.editChannel('f2')
-    await panel.inspector().getByRole('button', { name: '刪除' }).click()
+    await panel.inspector().getByRole('button', { name: '重新接通' }).click()
+    await expect(panel.inspector().getByRole('button', { name: '重新接通' })).toHaveCount(0)
+    expect((await panel.core()).faders.f2).toMatchObject({ source: 'sys', mute: true, availability: 'active' })
+  })
+
+  test('刪除沒有接通的推桿後復原_回到原位', async ({ panel, page }) => {
+    await panel.editChannel('f2')
+    const remove = panel.inspector().getByRole('button', { name: '刪除' })
+    await expect(remove).toHaveCount(0)
+    await page.evaluate(() => window.fakeCore.unlink('f2'))
+    await remove.click()
     await expect(panel.channel('f2')).toHaveCount(0)
     await panel.inspector().getByRole('button', { name: '復原' }).click()
     await expect(page.locator('[data-channel]').nth(1)).toHaveAttribute('data-channel', 'f2')
@@ -328,7 +324,7 @@ test.describe('推桿與總推桿', () => {
     await page.evaluate(() => {
       const { request } = window.fakeCore
       // 在同一瞬間加入，畫面還沒更新
-      void request.call(window.fakeCore, 'fader.add', { group: 'phone', source: 'mic', channels: [] })
+      void request.call(window.fakeCore, 'fader.add', { group: 'phone', source: 'mic' })
       ;[...document.querySelectorAll('aside button')].find((b) => b.textContent!.trim() === '加入')!.dispatchEvent(
         new MouseEvent('click', { bubbles: true }),
       )

@@ -5,10 +5,10 @@ use std::io::Write;
 
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
-    Availability, Catalog, Channel, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup,
-    FieldKind, Form, Group, Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton,
-    Range, RpcError, Scope, Set, SetItem, SettingValues, Source, State, StateItem, Status, Text,
-    Value, Watch,
+    Availability, Catalog, Choice, ChoiceItem, Configure, Connection, Db, Fader, Field, FieldGroup,
+    FieldKind, Form, Group, Icon, ItemMark, KnownRoute, Meter, MeterItem, Notice, NoticeAction,
+    NoticeButton, Range, RpcError, Scope, Set, SetItem, SettingValues, Source, State, StateItem,
+    Status, Text, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -74,7 +74,7 @@ impl Recorder {
 }
 
 impl Plugin for Recorder {
-    fn list(&mut self) -> Catalog {
+    fn list(&mut self, _: Vec<KnownRoute>) -> Catalog {
         Catalog {
             // 不在的裝置沒有值可以回報，不算沒有回報
             groups: vec![
@@ -189,10 +189,18 @@ impl Faulty {
                 auto: None,
             },
         };
+        let split = Field {
+            id: "split".into(),
+            kind: FieldKind::Split {
+                size: 2,
+                auto: Some("2,1".into()),
+            },
+            ..number.clone()
+        };
         notifier.send(&Form {
             groups: vec![FieldGroup {
                 button: Some("設定".into()),
-                fields: vec![number.clone(), number],
+                fields: vec![number.clone(), number, split],
                 ..FieldGroup::default()
             }],
             window: None,
@@ -216,7 +224,7 @@ impl Faulty {
 }
 
 impl Plugin for Faulty {
-    fn list(&mut self) -> Catalog {
+    fn list(&mut self, _: Vec<KnownRoute>) -> Catalog {
         Catalog {
             groups: vec![
                 Group {
@@ -253,7 +261,7 @@ impl Plugin for Faulty {
                 },
                 Source {
                     id: "input".into(),
-                    channels: vec![Channel::default()],
+                    routable: true,
                     ..Source::default()
                 },
             ],
@@ -297,7 +305,7 @@ impl Plugin for Faulty {
         Ok(())
     }
 
-    fn configure(&mut self, _: SettingValues) -> plugin::Result<()> {
+    fn configure(&mut self, _: Configure) -> plugin::Result<()> {
         Err(RpcError::invalid_params("no"))
     }
 

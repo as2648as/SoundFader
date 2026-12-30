@@ -41,7 +41,7 @@ export interface ChannelView {
   idle: boolean
   /** 選項正在套用，例如移到別的裝置。 */
   pending: boolean
-  missing: 'removed' | 'unbound' | null
+  missing: 'removed' | 'unlinked' | null
   /** 只有編輯版面時會列出隱藏的項目。 */
   hidden: boolean
   /** 固定在這一格，其他推桿也不能移動它。 */

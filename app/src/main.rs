@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use sf_api::Language;
 use sf_host::{PluginLog, Timing};
 use soundfader_app::autostart::UserStartup;
-use soundfader_app::hub::{Config, Hub, RECHECK};
+use soundfader_app::hub::{Config, Hub};
 use soundfader_app::options::{Options, USAGE};
 use soundfader_app::{modules, pipe, plugins};
 use tauri::http::{Request, Response, StatusCode, header};
@@ -215,7 +215,6 @@ fn open(
             plugins: plugins::builtin(&options.plugins, options.matrix_port),
             data: options.data,
             timing: Timing::default(),
-            recheck: RECHECK,
             picker,
             updater: Some(updater),
         })?;

@@ -5,7 +5,7 @@ import type { Panel } from './panel.svelte.ts'
 /** 插件現在能不能用；`waiting` 是馬上就會知道結果。 */
 export type Readiness = 'ready' | 'waiting' | 'unavailable' | 'disabled'
 
-/** 同一個來源在所有輸出共用一個名稱；接不同聲道的分開取名，才分得出來。 */
+/** 同一個來源在所有輸出共用一個名稱。 */
 export interface SourceRow {
   key: string
   /** 軟體裡的名稱。 */
@@ -23,7 +23,7 @@ export class Setup {
   #chosen = $state.raw<ReadonlySet<string> | null>(null)
   /** 輸入過的名稱，以輸出或來源為鍵。裝置離線時仍然留著。 */
   #names = new SvelteMap<string, string>()
-  /** 不要的推桿；之後才找到的預設要放上面板。 */
+  /** 要隱藏的推桿；之後才找到的預設要放上面板。 */
   #skipped = new SvelteSet<string>()
 
   constructor(panel: Panel) {
@@ -92,7 +92,7 @@ export class Setup {
     return groupOrder
       .map((id) => groups[id])
       .filter((group) => this.picking.some(({ id }) => id === group.plugin))
-      .map((group) => ({ group, faders: group.faders.map((id) => faders[id]).filter((fader) => fader?.removable) }))
+      .map((group) => ({ group, faders: group.faders.map((id) => faders[id]).filter((fader) => fader && !fader.master) }))
       .filter(({ group, faders }) => faders.length > 0 || (group.online && group.availability !== 'absent'))
   })
 
@@ -105,8 +105,7 @@ export class Setup {
     return [...rows.values()]
   })
 
-  #sourceKey = ({ routes }: Fader) =>
-    JSON.stringify(routes.map(({ source, channels }) => [source, [...new Set(channels.map(({ from }) => from))].sort()]))
+  #sourceKey = ({ source }: Fader) => source!
 
   #original = (fader: Fader) => fader.defaultNames.map(this.#panel.say).join(' + ')
 
@@ -141,7 +140,7 @@ export class Setup {
 
   // ---- 完成 ----
 
-  /** `create` 是 false 時先不建立需要挑選的推桿。 */
+  /** `create` 是 false 時隱藏找到的每一支推桿。 */
   async finish(create: boolean) {
     const picked = create ? this.picked : []
     const names = [

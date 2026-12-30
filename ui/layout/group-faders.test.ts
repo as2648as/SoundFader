@@ -50,7 +50,7 @@ test('交給排法的推桿_只有開關類的狀態', () => {
     channel('a', { muted: null, soloed: true, db: -12, title: 'Chat' }),
     channel('b', { muted: true, idle: true }),
     channel('c', { missing: 'removed' }),
-    channel('d', { missing: 'unbound' }),
+    channel('d', { missing: 'unlinked' }),
     master,
   ]
   expect(fadersOf(group(channels))).toEqual([

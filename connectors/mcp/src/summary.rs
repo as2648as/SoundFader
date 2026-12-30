@@ -141,8 +141,7 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
             &group["availability"],
             &json!("active"),
         );
-        let can_add = !list(&group["channels"]).is_empty();
-        output["can_add_faders"] = can_add.into();
+        output["can_add_faders"] = group["routable"].clone();
         let mut faders = Vec::new();
         for id in list(&group["faders"]) {
             let fader = &state["faders"][id.as_str()?];
@@ -163,14 +162,7 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
                 &fader["guarded"],
                 &json!(false),
             );
-            // 自動列出的程式沒有接法，來源寫在 `identity`
-            let source = &fader["routes"][0]["source"];
-            let source = if source.is_null() {
-                &fader["identity"]
-            } else {
-                source
-            };
-            entry["source"] = source.clone();
+            entry["source"] = fader["source"].clone();
             faders.push(entry);
         }
         output["faders"] = faders.into();

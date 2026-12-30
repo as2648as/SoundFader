@@ -8,7 +8,7 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Availability, Catalog, Configure, Db, Fader, Form, Info, Label, Scope, Text, Value, is_default,
+    Availability, Catalog, Configure, Db, Form, Info, Label, Scope, Text, Value, is_default,
 };
 
 /// SoundFader 送出、等待插件回覆的方法。
@@ -42,7 +42,6 @@ macro_rules! notifications {
 requests! {
     Initialize => "initialize", Initialized;
     List => "list", Catalog;
-    Resolve => "resolve", Resolved;
     Watch => "watch", Done;
     Set => "set", Done;
     Run => "run", Done;
@@ -87,36 +86,18 @@ pub struct Initialized {
 /// 取得群組、推桿、來源、開關、選項與指令。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct List {}
+pub struct List {
+    /// SoundFader 在可以接收來源的群組裡已經有的推桿，包含使用者剛新增的。每一支都要列出目前的狀態，
+    /// 而且要先向軟體查過，不能用舊的結果。沒有路由的插件忽略它
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub known: Vec<KnownRoute>,
+}
 
-/// 把「來源 → 群組」換成一支可控制的推桿。只查詢，不能改變軟體的設定。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Resolve {
-    pub source: String,
+pub struct KnownRoute {
     pub group: String,
-    /// 聲道怎麼對應；沒寫時由插件決定
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub channels: Vec<ChannelPair>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct ChannelPair {
-    /// 來源的聲道代號
-    pub from: String,
-    /// 群組的聲道代號
-    pub to: String,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct Resolved {
-    /// 同樣的來源、群組與聲道，每次都要回報同一個推桿代號
-    pub fader: Fader,
-    /// 軟體裡還沒有的項目；設定它們要加上 `"create": true`
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub missing: Vec<String>,
+    pub source: String,
 }
 
 /// 指定要回報哪些項目，取代上一次的指定。插件要馬上用 `state` 回報每個項目目前的值。
@@ -346,7 +327,7 @@ pub enum Connection {
     Restarting,
 }
 
-/// 清單變了，請重新 `list`，並重新 `resolve` 用到的路由。
+/// 清單變了，請重新 `list`。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Changed {}

@@ -331,7 +331,7 @@ async fn 插件一直不回覆_重新啟動5次後停止() {
 async fn 插件拒絕提供清單_重新啟動() {
     let (_host, plugin, mut events) = start(&workspace("no-list"), &["refuse"], quick_restart());
     wait_until_running(&mut events).await;
-    let result = plugin.list().await;
+    let result = plugin.list(Vec::new()).await;
     assert!(
         matches!(result, Err(RequestError::Rejected(_))),
         "{result:?}"

@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use sf_protocol::{
-    Availability, Catalog, Channel, ChannelPair, Choice, ChoiceItem, Command, Db, Fader, Field,
-    FieldChoice, FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master,
-    Range, Scope, SetItem, SettingValue, SettingValues, Source, Summary, Switch, Text, Value,
+    Availability, Catalog, Choice, ChoiceItem, Command, Db, Fader, Field, FieldChoice, FieldGroup,
+    FieldKind, Form, Group, Info, InfoRow, InfoSection, KnownRoute, Label, Master, Range, Scope,
+    SetItem, SettingValue, SettingValues, Source, Summary, Switch, Text, Value,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
@@ -275,7 +275,7 @@ impl Software {
                 .insert(ROUTE_VOLUME.to_owned(), Value::Level(Db::SILENCE));
         }
         let supported = match &item.value {
-            Value::Choice(choice) => self.catalog().options.iter().any(|option| {
+            Value::Choice(choice) => self.catalog(&[]).options.iter().any(|option| {
                 option.id == item.id && option.items.iter().any(|item| item.id == *choice)
             }),
             _ => true,
@@ -316,7 +316,7 @@ impl Software {
         }
     }
 
-    pub fn catalog(&self) -> Catalog {
+    pub fn catalog(&self, known: &[KnownRoute]) -> Catalog {
         let boosted = Range {
             max: self.max_volume(),
             ..Range::default()
@@ -342,7 +342,7 @@ impl Software {
                     id: "stream".into(),
                     name: Text::new("group.stream").into(),
                     master: Some(Master::Host),
-                    channels: vec![channel("left"), channel("right")],
+                    routable: true,
                     ..Group::default()
                 },
                 // 沒有總音量也沒有音量表的群組
@@ -380,7 +380,10 @@ impl Software {
                     meters: vec!["microphone.meter".into()],
                     ..Fader::default()
                 },
-            ],
+            ]
+            .into_iter()
+            .chain(self.guitar_route(known))
+            .collect(),
             sources: vec![
                 Source {
                     icon: Some(MUSIC_ICON.into()),
@@ -392,9 +395,9 @@ impl Software {
                 },
                 source("updater", "Updater".into()),
                 source("microphone", Text::new("source.microphone").into()),
-                // 有聲道的來源可以接到有聲道的群組
+                // 使用者可以把它接到有寫 `routable` 的群組
                 Source {
-                    channels: vec![channel("mono")],
+                    routable: true,
                     meters: vec![GUITAR_METER.into()],
                     ..source("guitar", Text::new("source.guitar").into())
                 },
@@ -467,16 +470,20 @@ impl Software {
                     risky: false,
                 },
             ],
+            searching: false,
         }
     }
 
-    /// 吉他接到直播混音的推桿，以及還沒建立的項目。
-    pub fn guitar_route(&self, channels: Vec<ChannelPair>) -> (Fader, Vec<String>) {
-        let fader = Fader {
+    /// 吉他接到直播混音的推桿：建立過，或 `SoundFader` 問到時才列出。
+    fn guitar_route(&self, known: &[KnownRoute]) -> Option<Fader> {
+        let is_linked = self.value(ROUTE_VOLUME).is_some();
+        let mut known = known.iter();
+        let is_known =
+            known.any(|it| (it.source.as_str(), it.group.as_str()) == ("guitar", "stream"));
+        (is_linked || is_known).then(|| Fader {
             id: "guitar@stream".into(),
             group: "stream".into(),
             source: "guitar".into(),
-            channels,
             range: Range {
                 max: self.max_volume(),
                 ..Range::default()
@@ -484,21 +491,13 @@ impl Software {
             volumes: vec![ROUTE_VOLUME.into()],
             mutes: vec![ROUTE_MUTE.into()],
             meters: vec!["guitar-stream.meter".into()],
+            availability: if is_linked {
+                Availability::Active
+            } else {
+                Availability::Unlinked
+            },
             ..Fader::default()
-        };
-        let missing = [ROUTE_VOLUME, ROUTE_MUTE]
-            .into_iter()
-            .filter(|id| self.value(id).is_none())
-            .map(String::from)
-            .collect();
-        (fader, missing)
-    }
-}
-
-fn channel(id: &str) -> Channel {
-    Channel {
-        id: id.into(),
-        name: Text::new(format!("channel.{id}")).into(),
+        })
     }
 }
 

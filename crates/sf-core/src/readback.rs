@@ -89,11 +89,7 @@ impl Core {
             PluginEvent::Form(form) => plugin.form = form,
             PluginEvent::Running | PluginEvent::Answered { .. } => {}
             PluginEvent::Changed => {
-                if plugin.connected() {
-                    self.effects.push(Effect::List {
-                        plugin: name.to_owned(),
-                    });
-                }
+                self.request_list(name);
             }
             PluginEvent::Notice(notice) => {
                 plugin.notices.insert(notice.id.clone(), notice);
@@ -102,12 +98,7 @@ impl Core {
                 plugin.notices.remove(&withdraw.id);
             }
             PluginEvent::State(state) => self.state(name, state),
-            PluginEvent::Listed(catalog) => {
-                if plugin.connected() {
-                    self.merge(name, catalog);
-                }
-            }
-            PluginEvent::Resolved { tag, result } => self.resolved(tag, result),
+            PluginEvent::Listed { tag, catalog } => self.listed_reply(name, tag, catalog),
             PluginEvent::SetDone { batch, result } => self.set_done(name, batch, result, now),
             PluginEvent::RunDone { batch, result } => self.run_done(name, batch, result),
         }
@@ -155,9 +146,7 @@ impl Core {
             plugin.reason = status.reason;
         }
         if connecting {
-            self.effects.push(Effect::List {
-                plugin: name.to_owned(),
-            });
+            self.request_list(name);
         }
     }
 
@@ -446,6 +435,7 @@ impl Core {
             }
             item.is_rounded = false;
             let first = item.actual.is_none();
+            let is_added = std::mem::take(&mut item.is_added);
             item.actual = Some(value.clone());
             if item.kind != Kind::Free && item.strip.is_none() {
                 continue;
@@ -463,9 +453,10 @@ impl Core {
                     .remove(&Key::new(name, &id))
                     .filter(|written| written.includes(&value));
                 // 還沒讀過的一定要先記下它自己的值，不能因為剛好符合按鈕的效果就略過
-                let is_unread = item
-                    .prop(name, &id)
-                    .is_some_and(|prop| self.is_unread(&prop));
+                let is_unread = is_added
+                    || item
+                        .prop(name, &id)
+                        .is_some_and(|prop| self.is_unread(&prop));
                 let permanent = self.target(name, &id, item, false);
                 let matches = |value: &Value| {
                     permanent
@@ -496,7 +487,11 @@ impl Core {
                 } else {
                     News {
                         value,
-                        from: NewsFrom::First,
+                        from: if is_added {
+                            NewsFrom::Added
+                        } else {
+                            NewsFrom::First
+                        },
                     }
                 }
             } else {
@@ -580,12 +575,17 @@ impl Core {
         let Some(mut plugin) = self.plugins.remove(name) else {
             return;
         };
-        // 第一次讀到的推桿：軟體裡的是它自己的值，還沒有按鈕的效果，所以先不算按鈕，之後才加上
+        // 第一次讀到的推桿或項目：軟體裡的是它自己的值，還沒有按鈕的效果，所以先不算按鈕，之後才加上
         let is_new = self.is_unread(prop)
             || plugin.items.iter().any(|(id, item)| {
                 let news = item.news.as_ref();
-                item.belongs(prop, name, id) && news.is_some_and(|it| it.from == NewsFrom::Copied)
+                item.belongs(prop, name, id)
+                    && news.is_some_and(|it| matches!(it.from, NewsFrom::Copied | NewsFrom::Added))
             });
+        let is_grown = plugin.items.iter().any(|(id, item)| {
+            let news = item.news.as_ref();
+            item.belongs(prop, name, id) && news.is_some_and(|it| it.from == NewsFrom::Added)
+        });
         let engaged = is_new.then(|| std::mem::take(&mut self.engaged));
         match prop.kind {
             PropKind::Volume => self.adopt_volume(&prop.id, &plugin.items),
@@ -608,11 +608,15 @@ impl Core {
                 continue;
             }
             let from = item.news.take().map(|news| news.from);
+            if is_grown && from.is_none() {
+                // 按鈕開啟期間，原本的項目可能要跟著新的差距調整
+                continue;
+            }
             item.target = match from {
                 // 還原：和實際值不同，接著會送出
                 Some(NewsFrom::Recovered | NewsFrom::Copied) => None,
                 // 只補上獨奏等暫時效果；總靜音等設定不會在啟動時送出
-                Some(NewsFrom::First) => self.target(name, id, item, false),
+                Some(NewsFrom::First | NewsFrom::Added) => self.target(name, id, item, false),
                 _ if item.actual.is_none() => None,
                 _ => self.target(name, id, item, true),
             };
@@ -716,6 +720,8 @@ impl Core {
                     reason: missed.reason,
                 };
                 self.push_once(event);
+                // 可能只建立了一部分，由插件說明目前的狀態
+                self.request_list(name);
             } else if let Some(Cause::Pad(pad)) = missed.cause {
                 if let Some((prop, shift)) = missed.change {
                     let failed = Failed::Change(prop, shift);

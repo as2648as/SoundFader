@@ -95,6 +95,7 @@ fn 等待同意時對象被刪除_不套用並說明原因() {
         ai,
         json!([rename(&mic, "主麥"), rename(&music, "音樂")]),
     );
+    rig.unlink("music>main");
     rig.run("fader.remove", json!({ "id": music }));
 
     assert!(press(&mut rig, &proposal, "accept").is_err());
@@ -220,7 +221,7 @@ fn 提案的內容_列出設定的新值與隱藏的程式() {
     rig.start(APPS);
     let state = rig.state();
     let mut faders = state["faders"].as_object().unwrap().values();
-    let browser = faders.find(|fader| fader["identity"] == format!("{APPS}/browser"));
+    let browser = faders.find(|fader| fader["source"] == format!("{APPS}/browser"));
     let browser = browser.unwrap()["id"].clone();
     let ai = rig.ai();
     let ops = json!({ "ops": [

@@ -162,7 +162,7 @@ export class StyleControls {
     return () => {
       const { channel } = this.#state()
       // 沒有綁定來源時沒有音量可以輸入，保留樣式原本的文字
-      if (editable !== (editable = channel.missing !== 'unbound')) element.replaceChildren(...(editable ? [input] : texts))
+      if (editable !== (editable = channel.missing !== 'unlinked')) element.replaceChildren(...(editable ? [input] : texts))
       set(input, 'title', [channel.levelNote, t('levelHint')].filter(Boolean).join('\n'))
       set(input, 'aria-label', `${channel.title} dB`)
       input.disabled = isLocked(channel)

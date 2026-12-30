@@ -43,7 +43,8 @@
 ```rust,no_run
 use sf_protocol::plugin::{Notifier, Plugin, serve};
 use sf_protocol::{
-    Catalog, Connection, Db, Fader, Group, Set, Source, State, StateItem, Status, Text, Value, Watch,
+    Catalog, Connection, Db, Fader, Group, KnownRoute, Set, Source, State, StateItem, Status, Text,
+    Value, Watch,
 };
 
 struct MyPlugin {
@@ -71,7 +72,7 @@ impl MyPlugin {
 }
 
 impl Plugin for MyPlugin {
-    fn list(&mut self) -> Catalog {
+    fn list(&mut self, _: Vec<KnownRoute>) -> Catalog {
         Catalog {
             groups: vec![Group {
                 id: "main".into(),

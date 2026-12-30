@@ -16,8 +16,8 @@ use sf_plugin_matrix::system::System;
 use sf_plugin_matrix::{Target, page, target};
 use sf_protocol::plugin::Notifier;
 use sf_protocol::{
-    Availability, Catalog, ChannelPair, Db, Label, Resolve, Resolved, RpcError, Set, SetItem,
-    SettingValue, SettingValues, Text, Value, Watch,
+    Availability, Catalog, Configure, Db, Fader, KnownRoute, Label, Set, SetItem, SettingValue,
+    SettingValues, Value, Watch,
 };
 
 const GAIN: &str = "g:VAIO1.IN/1>ASIO32.OUT/1";
@@ -27,6 +27,12 @@ const NEW_GAIN: &str = "g:VAIO3.IN/1>ASIO32.OUT/1";
 /// 假的 Matrix 裡 `WIN1.OUT` 的裝置。
 const SCREEN: &str = "Monitor (Display Audio)";
 const RESTART: &str = "Command.Restart = 1;";
+
+/// 連到假的 Matrix。
+const FAKE: Target = Target {
+    port: 50123,
+    is_real: false,
+};
 
 #[derive(Default, Clone)]
 struct FakeWindows {
@@ -88,7 +94,7 @@ impl World {
         let windows = FakeWindows::default();
         let output = Output::default();
         Self {
-            engine: Engine::new(windows.clone(), Notifier::new(output.clone())),
+            engine: Engine::new(windows.clone(), Notifier::new(output.clone()), FAKE),
             matrix: Matrix {
                 delay: Duration::from_millis(5),
                 ..matrix
@@ -239,34 +245,57 @@ impl World {
             .collect()
     }
 
-    fn resolve(&mut self, source: &str, group: &str, channels: &[(&str, &str)]) -> Resolved {
-        self.try_resolve(source, group, channels).unwrap()
+    /// SoundFader 已經有這支推桿時，清單上的內容。
+    fn known(&mut self, source: &str, group: &str) -> Fader {
+        let catalog = self.list_known(&[(source, group)]);
+        let mut faders = catalog.faders.into_iter();
+        let fader = faders.find(|fader| fader.source == source && fader.group == group);
+        fader.expect("SoundFader 有的推桿都要列出")
     }
 
-    fn try_resolve(
-        &mut self,
-        source: &str,
-        group: &str,
-        channels: &[(&str, &str)],
-    ) -> Result<Resolved, RpcError> {
-        let route = Resolve {
-            source: source.to_owned(),
-            group: group.to_owned(),
-            channels: channels
+    fn list_known(&mut self, known: &[(&str, &str)]) -> Catalog {
+        let known = known.iter().map(|(source, group)| KnownRoute {
+            group: (*group).to_owned(),
+            source: (*source).to_owned(),
+        });
+        let (reply, result) = mpsc::channel();
+        let known = known.collect();
+        self.engine
+            .list(known, Box::new(move |catalog| reply.send(catalog).unwrap()));
+        self.wait_for(&result)
+    }
+
+    fn list(&mut self) -> Catalog {
+        self.list_known(&[])
+    }
+
+    /// 套用設定頁的值；`learned` 是上次判斷過的切分。
+    fn configure(&mut self, values: &[(&str, SettingValue)], learned: &[(&str, &str)]) {
+        let configure = Configure {
+            values: values
                 .iter()
-                .map(|(from, to)| ChannelPair {
-                    from: (*from).to_owned(),
-                    to: (*to).to_owned(),
-                })
+                .map(|(id, value)| ((*id).to_owned(), value.clone()))
+                .collect(),
+            learned: learned
+                .iter()
+                .map(|(id, text)| ((*id).to_owned(), (*text).to_owned()))
                 .collect(),
         };
-        let (reply, result) = mpsc::channel();
-        self.engine.resolve(
-            self.now,
-            &route,
-            Box::new(move |route| reply.send(route).unwrap()),
-        );
-        self.wait_for(&result)
+        let settings = page::settings(FAKE, &configure).unwrap();
+        self.engine.configure(settings);
+    }
+
+    fn recover(&mut self, enabled: bool) {
+        self.configure(&[("restartOnReturn", SettingValue::Switch(enabled))], &[]);
+    }
+
+    /// 直接在 Matrix 改路由，`links` 是 `1>1 2>2`。
+    fn connect(&mut self, input: &str, output: &str, links: &str, gain: f64) {
+        for link in links.split(' ') {
+            let (from, to) = link.split_once('>').unwrap();
+            let (from, to) = (format!("{input}[{from}]"), format!("{output}[{to}]"));
+            self.matrix.set_point(&from, &to, gain, false);
+        }
     }
 
     /// 前進到得到回覆為止。
@@ -281,11 +310,7 @@ impl World {
         panic!("一直沒有得到回覆");
     }
 
-    fn list(&self) -> Catalog {
-        self.engine.list()
-    }
-
-    fn group_name(&self, id: &str) -> Label {
+    fn group_name(&mut self, id: &str) -> Label {
         let groups = self.list().groups;
         groups
             .into_iter()
@@ -332,6 +357,27 @@ impl World {
     }
 }
 
+/// 清單上的代號。
+fn sources(catalog: &Catalog) -> Vec<&str> {
+    let sources = catalog.sources.iter();
+    sources.map(|source| source.id.as_str()).collect()
+}
+
+fn groups(catalog: &Catalog) -> Vec<&str> {
+    let groups = catalog.groups.iter();
+    groups.map(|group| group.id.as_str()).collect()
+}
+
+/// 每支推桿的代號、狀態與接點數。
+fn faders(catalog: &Catalog) -> Vec<(&str, Availability, usize)> {
+    let fader = |it: &'_ Fader| (it.availability, it.volumes.len());
+    let faders = catalog.faders.iter();
+    let faders = faders.map(|it| (it.id.as_str(), fader(it)));
+    faders
+        .map(|(id, (state, count))| (id, state, count))
+        .collect()
+}
+
 fn level(gain: f64) -> Value {
     Value::Level(Db(gain))
 }
@@ -347,15 +393,10 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
         [json!({"connection":"connected"})]
     );
     let catalog = world.list();
-    let ids: Vec<&str> = catalog
-        .groups
-        .iter()
-        .map(|group| group.id.as_str())
-        .collect();
+    // 沒有接過的 ASIO 不知道怎麼切，所以不列出
     assert_eq!(
-        ids,
+        groups(&catalog),
         [
-            "ASIO64A.OUT",
             "ASIO32.OUT",
             "WIN1.OUT",
             "VAIO1.OUT",
@@ -364,12 +405,20 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
             "VBAN1.OUT"
         ]
     );
-    let vaio = &catalog.sources[1];
-    assert_eq!((vaio.id.as_str(), vaio.channels.len()), ("VAIO1.IN", 8));
-    assert_eq!(vaio.meters[0], "i:VAIO1.IN/1");
-    let vaio = &catalog.groups[3];
-    assert_eq!(vaio.meters.len(), 8);
-    assert_eq!(vaio.meters[7], "o:VAIO1.OUT/8");
+    assert_eq!(
+        sources(&catalog),
+        ["VAIO1.IN", "VAIO2.IN", "VAIO3.IN", "VBAN1.IN"]
+    );
+    assert_eq!(catalog.sources[0].meters.len(), 8);
+    assert_eq!(catalog.sources[0].meters[0], "i:VAIO1.IN/1");
+    // 輸出只列有接線的
+    assert_eq!(
+        catalog.groups[0].meters,
+        ["o:ASIO32.OUT/1", "o:ASIO32.OUT/2"]
+    );
+    assert_eq!(catalog.groups[2].meters, [""; 0]);
+    assert!(catalog.groups.iter().all(|group| group.routable));
+    assert!(catalog.sources.iter().all(|source| source.routable));
     world.run(5000);
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
@@ -378,7 +427,7 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
 fn 名稱_依序採用Matrix的名稱_裝置名稱與插槽代號() {
     let mut matrix = Matrix::default();
     matrix.names.insert("ASIO32.OUT[1]".into(), "Desk".into());
-    let world = World::connected(matrix);
+    let mut world = World::connected(matrix);
     assert_eq!(world.group_name("ASIO32.OUT"), "Desk".into());
     assert_eq!(
         world.group_name("WIN1.OUT"),
@@ -398,75 +447,56 @@ fn 使用中在Matrix改名稱_清單跟著更新() {
 }
 
 #[test]
-fn 裝置移除後再出現_推桿跟著變成不存在與使用中() {
+fn 插槽移除後再出現_推桿跟著消失與出現() {
     let mut world = World::connected(Matrix::default());
-    let fader = world.resolve("VAIO1.IN", "ASIO32.OUT", &[]).fader;
     let slot = world.matrix.slots["ASIO32"].clone();
-    world
-        .matrix
-        .slots
-        .insert("ASIO32".into(), Slot::virtual_device(0));
+    let removed = Slot::virtual_device(0);
+    world.matrix.slots.insert("ASIO32".into(), removed);
     world.run(2500);
-    let states = world.notifications("state");
-    assert_eq!(
-        states[0]["faders"],
-        json!([{"id": fader.id, "availability": "absent"}])
-    );
-    assert!(
-        world
-            .list()
-            .groups
-            .iter()
-            .all(|group| group.id != "ASIO32.OUT")
-    );
-    assert_eq!(
-        world
-            .resolve("VAIO1.IN", "ASIO32.OUT", &[])
-            .fader
-            .availability,
-        Availability::Absent
-    );
+    assert_ne!(world.notifications("changed"), [Json::Null; 0]);
+    let catalog = world.list_known(&[("VAIO1.IN", "ASIO32.OUT")]);
+    assert!(!groups(&catalog).contains(&"ASIO32.OUT"));
+    assert_eq!(faders(&catalog), []);
     assert_eq!(world.set(&[(GAIN, level(-3.0), true)]), ["error.device"]);
 
     world.messages();
     world.matrix.slots.insert("ASIO32".into(), slot);
     world.run(2500);
-    let states = world.notifications("state");
-    assert_eq!(states[0]["faders"][0]["availability"], "active");
+    assert_ne!(world.notifications("changed"), [Json::Null; 0]);
+    let fader = world.known("VAIO1.IN", "ASIO32.OUT");
+    assert_eq!(fader.availability, Availability::Active);
 }
 
-/// 真機的螢幕還沒醒來時，`Info` 與裝置名稱都和執行中相同。
+/// 真機的螢幕還沒醒來時，`Info` 與裝置名稱都和執行中相同，路由讀起來像沒有接通。
 #[test]
-fn 裝置停止但仍在清單中_推桿與群組不存在且拒絕設定() {
+fn 裝置停止_來源_輸出與推桿都列為不在且拒絕設定_恢復後照常() {
     const SCREEN_GAIN: &str = "g:VAIO1.IN/1>WIN1.OUT/1";
     let mut matrix = Matrix::default();
     matrix.set_point("VAIO1.IN[1]", "WIN1.OUT[1]", -4.0, false);
-    matrix.stopped.insert("WIN1.OUT".into());
-    matrix.stopped.insert("ASIO64A".into());
+    matrix.set_point("ASIO64A.IN[1]", "ASIO32.OUT[1]", -4.0, false);
     let mut world = World::connected(matrix);
-    let availability = |world: &World, id: &str| {
-        let groups = world.list().groups;
-        groups
-            .into_iter()
-            .find(|group| group.id == id)
-            .unwrap()
-            .availability
+    world.run(3000);
+    world.matrix.stopped = ["WIN1.OUT".into(), "ASIO64A".into()].into();
+    world.run(2500);
+    let state = |world: &mut World| {
+        let catalog = world.list();
+        let group = catalog.groups.iter().find(|it| it.id == "WIN1.OUT");
+        let source = catalog.sources.iter().find(|it| it.id == "ASIO64A.IN");
+        let of = |id: &str| {
+            let fader = catalog.faders.iter().find(|fader| fader.id == id);
+            fader.unwrap().availability
+        };
+        [
+            group.unwrap().availability,
+            source.unwrap().availability,
+            of("VAIO1.IN>WIN1.OUT"),
+            of("ASIO64A.IN>ASIO32.OUT"),
+        ]
     };
-    let has_source = |world: &World| {
-        world
-            .list()
-            .sources
-            .iter()
-            .any(|source| source.id == "ASIO64A.IN")
-    };
-    assert_eq!(availability(&world, "WIN1.OUT"), Availability::Absent);
-    assert_eq!(availability(&world, "ASIO64A.OUT"), Availability::Absent);
-    assert_eq!(availability(&world, "ASIO32.OUT"), Availability::Active);
-    assert!(!has_source(&world));
-    for (source, group) in [("VAIO1.IN", "WIN1.OUT"), ("ASIO64A.IN", "ASIO32.OUT")] {
-        let route = world.resolve(source, group, &[("1", "1")]);
-        assert_eq!(route.fader.availability, Availability::Absent);
-    }
+    assert_eq!(state(&mut world), [Availability::Absent; 4]);
+    // 不能說成沒有接通，否則使用者會重新接一次
+    let known = world.known("VAIO3.IN", "WIN1.OUT");
+    assert_eq!(known.availability, Availability::Absent);
     assert_eq!(
         world.set(&[(SCREEN_GAIN, level(-3.0), true)]),
         ["error.device"]
@@ -475,27 +505,225 @@ fn 裝置停止但仍在清單中_推桿與群組不存在且拒絕設定() {
 
     world.matrix.stopped.clear();
     world.run(2500);
-    let messages = world.messages();
-    let states: Vec<&Json> = messages
-        .iter()
-        .filter(|message| message["method"] == "state")
-        .collect();
-    assert_eq!(states[0]["params"]["faders"].as_array().unwrap().len(), 2);
-    assert!(
-        messages
-            .iter()
-            .any(|message| message["method"] == "changed")
-    );
-    assert_eq!(availability(&world, "WIN1.OUT"), Availability::Active);
-    assert!(has_source(&world));
+    assert_ne!(world.notifications("changed"), [Json::Null; 0]);
+    assert_eq!(state(&mut world), [Availability::Active; 4]);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+// ---- 路由 ----
+
+#[test]
+fn 連上後_接通的路由都列出且找完時通知() {
+    let mut world = World::new(Matrix::default());
+    world.connect("VAIO3.IN", "VAIO1.OUT", "5>7 6>8", -3.0);
+    while world.connections().is_empty() {
+        world.run(1);
+    }
+    assert!(world.list().searching);
+    world.run(3000);
+    assert_ne!(world.notifications("changed"), [Json::Null; 0]);
+    let catalog = world.list();
+    assert!(!catalog.searching);
     assert_eq!(
-        world
-            .resolve("VAIO1.IN", "WIN1.OUT", &[("1", "1")])
-            .missing
-            .len(),
-        0
+        faders(&catalog),
+        [
+            ("VAIO1.IN>ASIO32.OUT", Availability::Active, 2),
+            ("VAIO2.IN>ASIO32.OUT", Availability::Active, 2),
+            ("VAIO3.IN>VAIO1.OUT", Availability::Active, 2),
+        ]
     );
-    assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 在Matrix接通與中斷_清單跟著變且不寫入() {
+    let mut world = World::connected(Matrix::default());
+    world.run(3000);
+    world.messages();
+    world.connect("VAIO3.IN", "WIN1.OUT", "1>1 2>2", -3.0);
+    world.run(10_000);
+    assert_ne!(world.notifications("changed"), [Json::Null; 0]);
+    let catalog = world.list();
+    let route = ("VAIO3.IN>WIN1.OUT", Availability::Active, 2);
+    assert!(faders(&catalog).contains(&route));
+    // SoundFader 列出後就會定時讀取
+    let gains = ["g:VAIO3.IN/1>WIN1.OUT/1", "g:VAIO3.IN/2>WIN1.OUT/2"];
+    world.watch(&gains, &[]);
+
+    // 只中斷一邊時，另一邊仍有聲音
+    world.connect("VAIO3.IN", "WIN1.OUT", "1>1", f64::NEG_INFINITY);
+    world.run(3000);
+    let fader = world.known("VAIO3.IN", "WIN1.OUT");
+    assert_eq!(fader.availability, Availability::Active);
+    assert_eq!(fader.volumes, ["g:VAIO3.IN/2>WIN1.OUT/2"]);
+
+    world.connect("VAIO3.IN", "WIN1.OUT", "2>2", f64::NEG_INFINITY);
+    world.run(3000);
+    assert_eq!(world.list().faders.len(), 2);
+    let fader = world.known("VAIO3.IN", "WIN1.OUT");
+    assert_eq!(fader.availability, Availability::Unlinked);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+/// 沒有接通的推桿，之後在 Matrix 接回來的點和新增時會接的不同。
+#[test]
+fn 未接通的推桿_在Matrix接回別的接孔也會恢復() {
+    let mut world = World::connected(Matrix::default());
+    world.run(3000);
+    let fader = world.known("VAIO3.IN", "WIN1.OUT");
+    let items: Vec<&str> = fader.volumes.iter().map(String::as_str).collect();
+    world.watch(&items, &[]);
+    world.messages();
+    world.connect("VAIO3.IN", "WIN1.OUT", "7>2", -3.0);
+    world.run(20_000);
+    assert_ne!(world.notifications("changed"), [Json::Null; 0]);
+    let fader = world.known("VAIO3.IN", "WIN1.OUT");
+    assert_eq!(fader.availability, Availability::Active);
+    assert_eq!(fader.volumes, ["g:VAIO3.IN/7>WIN1.OUT/2"]);
+}
+
+#[test]
+fn 要清單時_已有的推桿先向Matrix查過才回覆() {
+    let mut world = World::connected(Matrix::default());
+    world.run(3000);
+    // 剛接通，還沒輪到尋找
+    world.connect("VAIO3.IN", "WIN1.OUT", "8>2", -3.0);
+    let fader = world.known("VAIO3.IN", "WIN1.OUT");
+    assert_eq!(fader.availability, Availability::Active);
+    assert_eq!(fader.volumes, ["g:VAIO3.IN/8>WIN1.OUT/2"]);
+}
+
+#[test]
+fn 回覆遺失時_沒有查到就不回覆成未接通() {
+    let mut world = World::connected(Matrix::default());
+    world.run(3000);
+    world.connect("VAIO3.IN", "WIN1.OUT", "1>1", -3.0);
+    world.matrix.lose_replies = 2;
+    let fader = world.known("VAIO3.IN", "WIN1.OUT");
+    assert_eq!(fader.availability, Availability::Active);
+}
+
+/// 引擎停止時，每個接點讀起來都像沒有接通。
+#[test]
+fn 音訊引擎停止一段時間_不會把路由當成中斷() {
+    let mut matrix = Matrix::default();
+    matrix.set_point("ASIO64A.IN[1]", "ASIO32.OUT[1]", -4.0, false);
+    matrix.set_point("ASIO64A.IN[1]", "ASIO32.OUT[2]", -4.0, false);
+    let mut world = World::connected(matrix);
+    world.run(3000);
+    world.watch(&[GAIN], &[]);
+    world.run(1000);
+    let before = world.list().faders;
+    assert_eq!(before.len(), 3);
+    // 停止的時間點不固定，可能剛好在查詢途中
+    for offset in [0, 300, 700, 1100, 1500, 1900] {
+        world.run(offset);
+        world.matrix.running = false;
+        world.run(10_000);
+        assert_eq!(world.list().faders, before, "{offset}");
+        world.matrix.running = true;
+        world.run(5000);
+        assert_eq!(world.list().faders, before, "{offset}");
+        assert!(!world.list().searching);
+    }
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+// ---- 切分 ----
+
+fn text(text: &str) -> SettingValue {
+    SettingValue::Text(text.into())
+}
+
+/// 同一台錄音介面的兩支麥克風，與接到 3、4 的喇叭。
+fn interface() -> World {
+    let slot = Slot::asio(4, 4, 32, "Studio DAC ASIO");
+    let mut matrix = Matrix::default();
+    matrix.slots.insert("ASIO32".into(), slot);
+    let mut world = World::new(matrix);
+    world.connect("ASIO32.IN", "ASIO32.OUT", "1>1 1>2 2>3 2>4", -3.0);
+    world
+}
+
+/// 最後一次設定頁上，這個插槽自動的切法。
+fn auto(world: &mut World, id: &str) -> Json {
+    let form = world.notifications("settings").pop().unwrap();
+    let groups = form["groups"].as_array().unwrap().iter();
+    let mut fields = groups.flat_map(|group| group["fields"].as_array().unwrap());
+    fields.find(|field| field["id"] == id).unwrap()["auto"].clone()
+}
+
+#[test]
+fn ASIO依接法切開_名稱加上接孔且判斷結果放在設定頁() {
+    let mut world = interface();
+    world.run(3000);
+    let catalog = world.list();
+    let names: Vec<_> = catalog.groups[..2].iter().map(|it| &it.name).collect();
+    assert_eq!(
+        names,
+        [
+            &Label::from("Studio DAC ASIO 1/2"),
+            &"Studio DAC ASIO 3/4".into()
+        ]
+    );
+    let of_interface = |id: &&str| id.starts_with("ASIO32");
+    let sources = sources(&catalog).into_iter().filter(of_interface);
+    assert_eq!(sources.collect::<Vec<_>>(), ["ASIO32.IN", "ASIO32.IN/2"]);
+    assert_eq!(auto(&mut world, "split.ASIO32.IN"), "1,2");
+}
+
+#[test]
+fn 使用者改變切分_推桿合併或分開但代號與值不變且不寫入() {
+    let mut world = interface();
+    world.run(3000);
+    let count = |world: &mut World| {
+        let catalog = world.list();
+        let faders = faders(&catalog).into_iter();
+        let own = faders.filter(|(id, ..)| id.starts_with("ASIO32.IN"));
+        own.map(|(id, _, count)| (id.to_owned(), count))
+            .collect::<Vec<_>>()
+    };
+    let split = [
+        ("ASIO32.IN>ASIO32.OUT".to_owned(), 2),
+        ("ASIO32.IN/2>ASIO32.OUT/3".to_owned(), 2),
+    ];
+    let learned = [("split.ASIO32.IN", "1,2"), ("split.ASIO32.OUT", "1-2,3-4")];
+    assert_eq!(count(&mut world), split);
+    world.messages();
+    let values = [
+        ("split.ASIO32.IN", text("1-2")),
+        ("split.ASIO32.OUT", text("1-4")),
+    ];
+    world.configure(&values, &learned);
+    assert_eq!(world.notifications("changed").len(), 1);
+    assert_eq!(count(&mut world), [("ASIO32.IN>ASIO32.OUT".to_owned(), 4)]);
+
+    world.configure(&[], &learned);
+    assert_eq!(count(&mut world), split);
+    world.run(3000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
+#[test]
+fn 判斷過的切分_接法改變後不變_忘記後重新判斷() {
+    let mut world = interface();
+    world.configure(&[], &[("split.ASIO32.IN", "1-2")]);
+    world.run(3000);
+    assert_eq!(auto(&mut world, "split.ASIO32.IN"), "1-2");
+    assert!(!sources(&world.list()).contains(&"ASIO32.IN/2"));
+
+    world.configure(&[], &[]);
+    assert_eq!(auto(&mut world, "split.ASIO32.IN"), "1,2");
+    assert!(sources(&world.list()).contains(&"ASIO32.IN/2"));
+}
+
+#[test]
+fn 切分的寫法不對_拒絕() {
+    let configure = Configure {
+        values: [("split.ASIO32.IN".to_owned(), text("1-2,2"))].into(),
+        ..Configure::default()
+    };
+    assert!(page::settings(FAKE, &configure).is_err());
 }
 
 // ---- 雙向同步 ----
@@ -757,7 +985,9 @@ fn 離線期間的操作_拒絕且恢復後不補送() {
     let failed = world.set(&[(GAIN, level(-30.0), false)]);
     assert_eq!(failed, ["error.offline"]);
     assert!(world.engine.run(world.now, "restart").is_err());
-    assert!(world.try_resolve("VAIO1.IN", "ASIO32.OUT", &[]).is_err());
+    // 不知道有沒有接通
+    let fader = world.known("VAIO3.IN", "ASIO32.OUT");
+    assert_eq!(fader.availability, Availability::Absent);
     world.matrix.offline = false;
     world.run(2000);
     assert_eq!(world.connections(), ["offline", "connected"]);
@@ -767,7 +997,8 @@ fn 離線期間的操作_拒絕且恢復後不補送() {
 #[test]
 fn 剛送出操作就離線_恢復後不補送() {
     let mut world = World::connected(Matrix::default());
-    world.resolve("VAIO3.IN", "ASIO32.OUT", &[("1", "1")]);
+    world.watch(&[NEW_GAIN], &[]);
+    world.run(300);
     // 建立路由要先確認靜音，這時失去連線
     world.matrix.lose_replies = usize::MAX;
     world.set(&[(NEW_GAIN, level(-6.0), true)]);
@@ -796,7 +1027,8 @@ fn 重新連線_以Matrix目前的值重新回報() {
         .iter()
         .map(|message| message["method"].as_str().unwrap())
         .collect();
-    assert_eq!(methods, ["status", "info", "changed", "state"]);
+    // 最後一次是找完新的路由
+    assert_eq!(methods, ["status", "info", "changed", "state", "changed"]);
     assert_eq!(
         messages[3]["params"]["items"],
         json!([{"id":GAIN,"value":-40.0},{"id":MUTE,"value":false}])
@@ -806,25 +1038,28 @@ fn 重新連線_以Matrix目前的值重新回報() {
 // ---- 建立路由 ----
 
 #[test]
-fn 詢問還沒接通的路由_列出不存在的項目且不改變Matrix() {
-    let mut world = World::connected(Matrix::default());
-    let route = world.resolve("VAIO3.IN", "ASIO32.OUT", &[("1", "1"), ("2", "2")]);
+fn 還沒接通的推桿_列出接通後會有的項目且不改變Matrix() {
+    let mut matrix = Matrix::default();
+    matrix.set_point("ASIO64A.IN[1]", "WIN1.OUT[1]", 0.0, false);
+    let mut world = World::connected(matrix);
+    world.run(3000);
+    let fader = world.known("VAIO3.IN", "ASIO32.OUT");
+    assert_eq!(fader.availability, Availability::Unlinked);
     assert_eq!(
-        route.missing,
-        [
-            "g:VAIO3.IN/1>ASIO32.OUT/1",
-            "m:VAIO3.IN/1>ASIO32.OUT/1",
-            "g:VAIO3.IN/2>ASIO32.OUT/2",
-            "m:VAIO3.IN/2>ASIO32.OUT/2",
-        ]
+        fader.volumes,
+        ["g:VAIO3.IN/1>ASIO32.OUT/1", "g:VAIO3.IN/2>ASIO32.OUT/2"]
     );
-    let same = world.resolve("VAIO3.IN", "ASIO32.OUT", &[]);
-    assert_eq!(same.fader.id, route.fader.id);
     assert_eq!(
-        world.resolve("VAIO1.IN", "ASIO32.OUT", &[]).missing.len(),
-        0
+        fader.mutes,
+        ["m:VAIO3.IN/1>ASIO32.OUT/1", "m:VAIO3.IN/2>ASIO32.OUT/2"]
     );
-    assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
+    // 單聲道接到左右兩個接孔
+    let microphone = world.known("ASIO64A.IN", "VAIO1.OUT");
+    assert_eq!(
+        microphone.volumes,
+        ["g:ASIO64A.IN/1>VAIO1.OUT/1", "g:ASIO64A.IN/1>VAIO1.OUT/2"]
+    );
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
 }
 
 /// 裝置換成聲道較少的，但插件還沒發現；真的 Matrix 對沒有的聲道回覆空白。
@@ -838,26 +1073,12 @@ fn 音量與靜音都回覆空白的聲道_不算接通() {
         .into(),
         ..Matrix::default()
     });
-    for channel in 1..=8 {
-        let output = format!("WIN1.OUT[{channel}]");
-        world.matrix.set_point("VAIO1.IN[1]", &output, 0.0, false);
-    }
+    world.run(3000);
+    world.connect("VAIO1.IN", "WIN1.OUT", "1>2 1>3 1>8", 0.0);
     world.matrix.slots.get_mut("WIN1.OUT").unwrap().outputs = 2;
-    let route = world.resolve(
-        "VAIO1.IN",
-        "WIN1.OUT",
-        &[("1", "2"), ("1", "3"), ("1", "8")],
-    );
-    assert_eq!(route.fader.availability, Availability::Active);
-    assert_eq!(
-        route.missing,
-        [
-            "g:VAIO1.IN/1>WIN1.OUT/3",
-            "m:VAIO1.IN/1>WIN1.OUT/3",
-            "g:VAIO1.IN/1>WIN1.OUT/8",
-            "m:VAIO1.IN/1>WIN1.OUT/8",
-        ]
-    );
+    let fader = world.known("VAIO1.IN", "WIN1.OUT");
+    assert_eq!(fader.availability, Availability::Active);
+    assert_eq!(fader.volumes, ["g:VAIO1.IN/1>WIN1.OUT/2"]);
 }
 
 #[test]
@@ -910,7 +1131,13 @@ fn 代號夾帶其他指令_拒絕且不送出() {
     let mut world = World::connected(Matrix::default());
     let id = "g:VAIO1.IN/1>ASIO32.OUT/1]).Remove;Point(VAIO1.IN[1],ASIO32.OUT[1";
     assert_eq!(world.set(&[(id, level(0.0), true)]), ["error.unknown"]);
-    assert!(world.try_resolve("VAIO1;X.IN", "ASIO32.OUT", &[]).is_err());
+    assert_eq!(
+        world
+            .list_known(&[("VAIO1;X.IN", "ASIO32.OUT")])
+            .faders
+            .len(),
+        2
+    );
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
 
@@ -937,7 +1164,7 @@ fn Matrix限制增益_提醒並把上限降到0_重新檢查後恢復() {
         json!([{"batch":1,"id":GAIN,"value":0.0,"reason":{"key":"notice.limited.title"}}])
     );
     assert!(find("changed").is_some());
-    let max = |world: &mut World| world.resolve("VAIO1.IN", "ASIO32.OUT", &[]).fader.range.max;
+    let max = |world: &mut World| world.known("VAIO1.IN", "ASIO32.OUT").range.max;
     assert_eq!(max(&mut world), Db(0.0));
 
     world.matrix.limited = false;
@@ -983,8 +1210,8 @@ fn 沒有電平查詢的舊版本_停用音量表並說明原因() {
             .iter()
             .all(|source| source.meters.is_empty())
     );
-    let route = world.resolve("VAIO1.IN", "ASIO32.OUT", &[]);
-    assert_eq!(route.fader.meters, Vec::<String>::new());
+    let fader = world.known("VAIO1.IN", "ASIO32.OUT");
+    assert_eq!(fader.meters, Vec::<String>::new());
 }
 
 // ---- 電平 ----
@@ -1187,27 +1414,16 @@ fn 改連到另一個連接埠_先離線再重新連線且不送出指令() {
     assert_eq!(world.matrix.take_commands(), Vec::<String>::new());
 }
 
-#[test]
-fn 聲道名稱_沒有取名時顯示左右或編號() {
-    let world = World::connected(Matrix::default());
-    let channels = &world.list().sources[1].channels;
-    assert_eq!(channels[0].name, Text::new("channel.left").into());
-    assert_eq!(
-        channels[2].name,
-        Text::new("channel.number").arg("number", 3.0).into()
-    );
-}
-
 // ---- 裝置恢復時自動重啟 ----
 
 #[test]
 fn 螢幕關閉後重新亮起_穩定後重啟一次並恢復使用() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(60_000);
     assert_eq!(world.matrix.take_commands(), [""; 0]);
-    assert_eq!(world.list().groups[2].availability, Availability::Absent);
+    assert_eq!(world.list().groups[1].availability, Availability::Absent);
 
     world.return_device("WIN1.OUT", SCREEN);
     world.run(2900);
@@ -1216,14 +1432,14 @@ fn 螢幕關閉後重新亮起_穩定後重啟一次並恢復使用() {
     assert_eq!(world.matrix.take_commands(), [RESTART]);
     world.run(60_000);
     assert_eq!(world.connections(), ["restarting", "connected"]);
-    assert_eq!(world.list().groups[2].availability, Availability::Active);
+    assert_eq!(world.list().groups[1].availability, Availability::Active);
     assert_eq!(world.matrix.take_commands(), [""; 0]);
 }
 
 #[test]
 fn 自動重啟期間Matrix沒有回應_不顯示離線也不再次重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(5000);
     world.return_device("WIN1.OUT", SCREEN);
@@ -1237,7 +1453,7 @@ fn 自動重啟期間Matrix沒有回應_不顯示離線也不再次重啟() {
 #[test]
 fn 裝置斷續出現_穩定後才重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     for _ in 0..5 {
         world.remove_device("WIN1.OUT", SCREEN);
         world.run(2500);
@@ -1259,7 +1475,7 @@ fn 輸出與輸入先後回來_只重啟一次() {
     };
     matrix.slots.insert("WIN2.IN".into(), slot);
     let mut world = World::connected(matrix);
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.remove_device("WIN1.OUT", SCREEN);
     world.remove_device("WIN2.IN", MICROPHONE);
     world.run(5000);
@@ -1276,7 +1492,7 @@ fn 輸出與輸入先後回來_只重啟一次() {
 #[test]
 fn 重啟後仍沒有執行_說明一次_再次消失又回來才重試() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.restart_is_useless = true;
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(5000);
@@ -1307,7 +1523,7 @@ fn 重啟後仍沒有執行_說明一次_再次消失又回來才重試() {
 fn 名稱對不到或對到兩個裝置_不重啟() {
     for returned in [&["Monitor (Other Audio)"][..], &[SCREEN, SCREEN]] {
         let mut world = World::connected(Matrix::default());
-        world.engine.set_recovery(true);
+        world.recover(true);
         world.remove_device("WIN1.OUT", SCREEN);
         world.run(5000);
         for name in returned {
@@ -1328,7 +1544,7 @@ fn 名稱被截斷_只對應一個裝置時才重啟() {
         let slot = Slot::windows_output(2, "Speakers (High Definition Audio");
         matrix.slots.insert("WIN1.OUT".into(), slot);
         let mut world = World::connected(matrix);
-        world.engine.set_recovery(true);
+        world.recover(true);
         world.remove_device("WIN1.OUT", DEVICE);
         world.run(5000);
         for name in returned {
@@ -1353,12 +1569,12 @@ fn 沒有開啟自動重啟_不重啟也不查詢Windows裝置() {
 #[test]
 fn 等待穩定時關閉自動重啟_不重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(5000);
     world.return_device("WIN1.OUT", SCREEN);
     world.run(2100);
-    world.engine.set_recovery(false);
+    world.recover(false);
     world.run(60_000);
     assert_eq!(world.matrix.take_commands(), [""; 0]);
 }
@@ -1366,7 +1582,7 @@ fn 等待穩定時關閉自動重啟_不重啟() {
 #[test]
 fn 裝置都在執行_不查詢Windows裝置() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.run(60_000);
     assert_eq!(world.windows.device_queries.get(), 0);
 }
@@ -1374,7 +1590,7 @@ fn 裝置都在執行_不查詢Windows裝置() {
 #[test]
 fn 裝置回來時使用者手動重啟_不再自動重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.restart_is_useless = true;
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(5000);
@@ -1388,7 +1604,7 @@ fn 裝置回來時使用者手動重啟_不再自動重啟() {
 #[test]
 fn 裝置回來時Matrix離線_恢復連線並穩定後才重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(5000);
     world.return_device("WIN1.OUT", SCREEN);
@@ -1406,7 +1622,7 @@ fn 裝置回來時Matrix離線_恢復連線並穩定後才重啟() {
 #[test]
 fn 使用者停止音訊引擎_不重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.remove_device("WIN1.OUT", SCREEN);
     world.run(5000);
     world.matrix.running = false;
@@ -1418,7 +1634,7 @@ fn 使用者停止音訊引擎_不重啟() {
 #[test]
 fn 剛開啟時裝置在Windows但沒有執行_重啟一次() {
     let mut world = World::new(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.restart_is_useless = true;
     world.matrix.stopped.insert("WIN1.OUT".into());
     world.return_device("WIN1.OUT", SCREEN);
@@ -1430,7 +1646,7 @@ fn 剛開啟時裝置在Windows但沒有執行_重啟一次() {
 #[test]
 fn 裝置一直在Windows但停止執行_不重啟() {
     let mut world = World::connected(Matrix::default());
-    world.engine.set_recovery(true);
+    world.recover(true);
     world.run(5000);
     world.return_device("WIN1.OUT", SCREEN);
     world.matrix.stopped.insert("WIN1.OUT".into());
@@ -1450,11 +1666,17 @@ fn 自動重啟的設定_預設關閉_類型不對時拒絕() {
     };
     let read = |value: Option<SettingValue>| {
         let values = value.map(|value| ("restartOnReturn".to_owned(), value));
-        page::settings(real, &values.into_iter().collect()).ok()
+        let configure = Configure {
+            values: values.into_iter().collect(),
+            ..Configure::default()
+        };
+        page::settings(real, &configure).ok()
     };
     let settings = |recovers| {
-        let port = 6980;
-        Some(Settings { port, recovers })
+        Some(Settings {
+            recovers,
+            ..Settings::new(real)
+        })
     };
     assert_eq!(read(None), settings(false));
     assert_eq!(read(Some(SettingValue::Switch(true))), settings(true));

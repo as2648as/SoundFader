@@ -3,7 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Catalog, FieldKind, Form, Info, Label, Master, Notice, NoticeAction, Range, Scope, Text, Value,
+    Availability, Catalog, FieldKind, Form, Info, Label, Master, Notice, NoticeAction, Range,
+    Scope, Text, Value, parse_split,
 };
 
 /// 可以設定的項目，以及它能接受的值。
@@ -102,6 +103,14 @@ pub fn meters(catalog: &Catalog) -> BTreeSet<&str> {
         .collect()
 }
 
+/// 接通後才會有的項目，設定它們要加上 `create`。
+pub fn unlinked(catalog: &Catalog) -> Vec<String> {
+    let faders = catalog.faders.iter();
+    let faders = faders.filter(|fader| fader.availability == Availability::Unlinked);
+    let items = faders.flat_map(|fader| fader.volumes.iter().chain(&fader.mutes));
+    items.cloned().collect()
+}
+
 pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
     let mut problems = Vec::new();
     let mut check_ids = |kind: &str, ids: Vec<&str>| {
@@ -139,16 +148,6 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         }
         if fader.volumes.is_empty() && fader.mutes.is_empty() {
             problems.push(format!("推桿「{id}」沒有音量也沒有靜音"));
-        }
-    }
-    for source in &catalog.sources {
-        if !source.meters.is_empty() && source.meters.len() != source.channels.len() {
-            problems.push(format!(
-                "來源「{}」有 {} 個聲道，但有 {} 個電平",
-                source.id,
-                source.channels.len(),
-                source.meters.len()
-            ));
         }
     }
     for (id, kind) in self::settable(catalog) {
@@ -261,11 +260,9 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
     let mut labels: Vec<&Label> = Vec::new();
     for group in &catalog.groups {
         labels.push(&group.name);
-        labels.extend(group.channels.iter().map(|channel| &channel.name));
     }
     for source in &catalog.sources {
         labels.push(&source.name);
-        labels.extend(source.channels.iter().map(|channel| &channel.name));
     }
     for option in &catalog.options {
         labels.push(&option.name);
@@ -320,6 +317,13 @@ pub fn form_problems(form: &Form) -> Vec<String> {
             } else if !field.accepts(&field.default_value()) {
                 problems.push(format!("設定「{id}」的預設值不在可以選的範圍內"));
             }
+            if let FieldKind::Split {
+                auto: Some(auto), ..
+            } = &field.kind
+                && parse_split(auto).is_none()
+            {
+                problems.push(format!("設定「{id}」的 auto 要寫成 1,2,3-4 這種格式"));
+            }
         }
     }
     problems
@@ -351,7 +355,7 @@ pub fn page_texts<'a>(info: &'a Info, form: &'a Form) -> Vec<&'a Text> {
                 FieldKind::Number { unit, auto, .. } => {
                     labels.extend(unit.iter().chain(auto));
                 }
-                FieldKind::Switch { .. } | FieldKind::Text { .. } => {}
+                FieldKind::Switch { .. } | FieldKind::Text { .. } | FieldKind::Split { .. } => {}
             }
         }
     }

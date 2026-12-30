@@ -4,28 +4,71 @@ use std::collections::BTreeMap;
 
 use sf_protocol::plugin::Result;
 use sf_protocol::{
-    Field, FieldGroup, FieldKind, Form, Info, InfoRow, InfoSection, Label, RpcError, SettingValue,
-    SettingValues, Summary, Text,
+    Configure, Field, FieldGroup, FieldKind, Form, Info, InfoRow, InfoSection, Label, RpcError,
+    SettingValue, SettingValues, Summary, Text,
 };
 
 use crate::devices::Devices;
+use crate::split::{self, Spans, Splits};
 use crate::vban::{EngineInfo, Side};
 use crate::{MATRIX_PORT, Target};
 
 const PORT: &str = "port";
 const RECOVER: &str = "restartOnReturn";
+/// 後面接插槽的一側，例如 `split.ASIO32.OUT`
+const SPLIT: &str = "split.";
 
 /// 使用者的設定。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub port: u16,
     /// 裝置恢復時自動重啟音訊
     pub recovers: bool,
+    /// 接孔怎麼切成來源與輸出
+    pub splits: Splits,
 }
 
-pub fn form(target: Target) -> Form {
+impl Settings {
+    pub fn new(target: Target) -> Self {
+        Self {
+            port: target.port,
+            recovers: false,
+            splits: Splits::new(),
+        }
+    }
+}
+
+/// 沒有連線過時還不知道有哪些接孔可以切。
+pub fn form(target: Target, devices: &Devices, splits: &Splits) -> Form {
+    let fields: Vec<Field> = devices
+        .sides
+        .iter()
+        .map(|active| Field {
+            id: split_id(&active.side),
+            name: devices.side_name(active),
+            note: Some(
+                Text::new(if active.side.is_input {
+                    "settings.split.input"
+                } else {
+                    "settings.split.output"
+                })
+                .arg("slot", active.side.slot())
+                .into(),
+            ),
+            when: SettingValues::new(),
+            kind: FieldKind::Split {
+                size: active.channels,
+                auto: split::auto(active, splits).map(|spans| spans.to_string()),
+            },
+        })
+        .collect();
+    let splits = (!fields.is_empty()).then(|| FieldGroup {
+        title: Some(text("settings.split.title")),
+        button: Some(text("settings.split")),
+        fields,
+    });
     Form {
-        groups: vec![
+        groups: [
             FieldGroup {
                 fields: vec![Field {
                     id: RECOVER.into(),
@@ -55,13 +98,41 @@ pub fn form(target: Target) -> Form {
                     },
                 }],
             },
-        ],
+        ]
+        .into_iter()
+        .chain(splits)
+        .collect(),
         window: None,
     }
 }
 
+fn split_id(side: &Side) -> String {
+    format!("{SPLIT}{side}")
+}
+
+fn splits(configure: &Configure) -> Result<Splits> {
+    let mut splits = Splits::new();
+    let side = |id: &str| id.strip_prefix(SPLIT).and_then(Side::parse);
+    let parse = |id: &str, text: &str| {
+        let spans = Spans::parse(text);
+        spans.ok_or_else(|| RpcError::invalid_params(format!("{id} must look like 1,2,3-4")))
+    };
+    for (id, value) in &configure.values {
+        if let (Some(side), SettingValue::Text(text)) = (side(id), value) {
+            splits.entry(side).or_default().chosen = parse(id, text)?;
+        }
+    }
+    for (id, text) in &configure.learned {
+        if let Some(side) = side(id).filter(Side::is_asio) {
+            splits.entry(side).or_default().learned = Some(parse(id, text)?);
+        }
+    }
+    Ok(splits)
+}
+
 /// 有一項不能接受時全部不套用。
-pub fn settings(target: Target, values: &SettingValues) -> Result<Settings> {
+pub fn settings(target: Target, configure: &Configure) -> Result<Settings> {
+    let values = &configure.values;
     Ok(Settings {
         port: port(target, values)?,
         recovers: match values.get(RECOVER) {
@@ -73,6 +144,7 @@ pub fn settings(target: Target, values: &SettingValues) -> Result<Settings> {
                 )));
             }
         },
+        splits: splits(configure)?,
     })
 }
 

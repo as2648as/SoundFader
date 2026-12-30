@@ -107,6 +107,70 @@ fn 連續更改兩個設定_回覆順序顛倒也都保留() {
     assert_eq!(values(&rig.state()), [json!(true), json!("b"), json!(80.0)]);
 }
 
+/// 有切法的設定頁；`auto` 是插件判斷的。
+fn split_form(auto: Option<&str>) -> Form {
+    let mut field = json!({ "id": "jacks", "name": "接孔", "type": "split", "size": 8 });
+    if let Some(auto) = auto {
+        field["auto"] = auto.into();
+    }
+    serde_json::from_value(json!({ "groups": [{ "fields": [field] }] })).unwrap()
+}
+
+/// 最後一次送給插件的切法：使用者指定的，以及先前判斷的。
+fn split_sent(rig: &mut Rig) -> [Json; 2] {
+    match rig.asked.pop() {
+        Some(PluginRequest::Configure { request, .. }) => {
+            [json!(request.values), json!(request.learned)]
+        }
+        other => panic!("沒有送出設定：{other:?}"),
+    }
+}
+
+#[test]
+fn 插件判斷的切法_重新開啟後送回_使用者指定的另外存() {
+    let mut rig = Rig::new();
+    run_plugin(&mut rig);
+    rig.event(MIXER, PluginEvent::Form(split_form(Some("1-2,3"))));
+    let field = |rig: &mut Rig| {
+        let state = rig.state();
+        let field = &state["plugins"][MIXER]["settings"][0]["fields"][0];
+        json!([field["value"], field["auto"], field["size"]])
+    };
+    assert_eq!(field(&mut rig), json!(["", "1-2,3", 8]));
+    let ticket = configure(&mut rig, json!({ "jacks": "1,2" }));
+    answer(&mut rig, ticket, Ok(()));
+    assert_eq!(field(&mut rig), json!(["1,2", "1-2,3", 8]));
+
+    // 裝置停止時欄位不見，或還沒重新判斷，都不能忘記
+    rig.event(MIXER, PluginEvent::Form(split_form(None)));
+    rig.event(MIXER, PluginEvent::Form(Form::default()));
+    let mut rig = rig.reopen();
+    run_plugin(&mut rig);
+    let expected = [json!({ "jacks": "1,2" }), json!({ "jacks": "1-2,3" })];
+    assert_eq!(split_sent(&mut rig), expected);
+}
+
+#[test]
+fn 清空切法_連判斷過的一起忘記_插件重新判斷後存新的() {
+    let mut rig = Rig::new();
+    run_plugin(&mut rig);
+    rig.event(MIXER, PluginEvent::Form(split_form(Some("1-2,3"))));
+    let ticket = configure(&mut rig, json!({ "jacks": "1,2" }));
+    answer(&mut rig, ticket, Ok(()));
+
+    let ticket = configure(&mut rig, json!({ "jacks": "" }));
+    assert_eq!(split_sent(&mut rig), [json!({}), json!({})]);
+    // 新的判斷可能比回覆先到
+    rig.event(MIXER, PluginEvent::Form(split_form(Some("1,2-3"))));
+    answer(&mut rig, ticket, Ok(()));
+    let mut rig = rig.reopen();
+    run_plugin(&mut rig);
+    assert_eq!(
+        split_sent(&mut rig),
+        [json!({}), json!({ "jacks": "1,2-3" })]
+    );
+}
+
 #[test]
 fn 不正確的設定與外部連線_不送給插件() {
     let mut rig = Rig::new();

@@ -1,13 +1,14 @@
 //! 把 Matrix 的插槽換成群組、來源與推桿。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Availability, Catalog, Channel as CatalogChannel, ChannelPair, Command, Db, Fader, Group,
-    Label, Master, Range, Source, Text,
+    Availability, Catalog, Command, Db, Fader, Group, KnownRoute, Label, Master, Range, Source,
+    Text,
 };
 
-use crate::vban::{Channel, Point, Side, parse_channel_number};
+use crate::split::{Route, Sound, Sounds};
+use crate::vban::{Channel, Point, Side};
 
 /// Matrix 與 Matrix Coconut 可能有的插槽，順序和路由表相同。沒有的會回覆錯誤，不影響其他插槽。
 const SLOTS: [&str; 43] = [
@@ -137,12 +138,15 @@ impl Devices {
             .flat_map(|side| (1..=side.channels).map(|number| side.side.channel(number)))
     }
 
-    pub fn catalog(&self, features: Features) -> Catalog {
-        let sides = |is_input| {
-            self.sides
-                .iter()
-                .filter(move |active| active.side.is_input == is_input)
-        };
+    /// `known` 是 SoundFader 已經有的推桿；沒有接通的也要說明狀態。
+    /// `is_read` 是有沒有向 Matrix 查過；沒有查過的不能說成沒有接通。
+    pub fn catalog(
+        &self,
+        sounds: &Sounds,
+        known: &[KnownRoute],
+        is_read: bool,
+        features: Features,
+    ) -> Catalog {
         let mut commands = vec![Command {
             id: "restart".into(),
             name: Text::new("command.restart").into(),
@@ -155,137 +159,135 @@ impl Devices {
                 risky: false,
             });
         }
+        let is_active = |route: &KnownRoute| {
+            sounds
+                .ends(route)
+                .is_some_and(|(source, output)| source.is_active && output.is_active)
+        };
+        let linked = sounds.routes.iter().map(|route| {
+            let ends = KnownRoute {
+                group: route.output.clone(),
+                source: route.source.clone(),
+            };
+            let availability = if is_active(&ends) {
+                Availability::Active
+            } else {
+                Availability::Absent
+            };
+            fader(&ends, &route.points, availability, features)
+        });
+        let missing = known.iter().filter(|route| sounds.find(route).is_none());
+        let missing = missing.filter_map(|route| {
+            // 切分改變後可能沒有這個來源或輸出了
+            let (source, output) = sounds.ends(route)?;
+            let availability = if is_active(route) && is_read {
+                Availability::Unlinked
+            } else {
+                Availability::Absent
+            };
+            let points = source.connect(output);
+            Some(fader(route, &points, availability, features))
+        });
         Catalog {
-            groups: sides(false)
-                .map(|active| Group {
-                    id: active.side.to_string(),
-                    name: self.side_name(active),
+            groups: sounds
+                .outputs
+                .iter()
+                .map(|sound| Group {
+                    id: sound.id(),
+                    name: self.sound_name(sound),
                     master: Some(Master::Host),
-                    meters: meters("o", active, features),
-                    channels: self.catalog_channels(active),
-                    availability: if active.running {
-                        Availability::Active
-                    } else {
-                        Availability::Absent
-                    },
+                    meters: wired_meters(&sounds.routes, &sound.id(), features),
+                    routable: true,
+                    availability: availability(sound),
                     ..Group::default()
                 })
                 .collect(),
-            // 停止時不列出
-            sources: sides(true)
-                .filter(|active| active.running)
-                .map(|active| Source {
-                    id: active.side.to_string(),
-                    name: self.side_name(active),
-                    channels: self.catalog_channels(active),
-                    meters: meters("i", active, features),
+            sources: sounds
+                .sources
+                .iter()
+                .map(|sound| Source {
+                    id: sound.id(),
+                    name: self.sound_name(sound),
+                    routable: true,
+                    meters: if features.meters {
+                        let channels = sound.jacks().map(|jack| sound.side.channel(jack));
+                        channels.map(|channel| format!("i:{channel}")).collect()
+                    } else {
+                        Vec::new()
+                    },
+                    availability: availability(sound),
                     ..Source::default()
                 })
                 .collect(),
+            faders: linked.chain(missing).collect(),
             commands,
             ..Catalog::default()
         }
     }
 
-    /// 群組與來源的名稱，也用在設定頁。依序採用 Matrix 內的名稱、裝置名稱，都沒有時用插槽代號。
+    /// 在 Matrix 替第一個接孔取的名稱；沒有取名時是插槽的名稱，加上用到哪些接孔。
+    fn sound_name(&self, sound: &Sound) -> Label {
+        let first = sound.first();
+        if let Some(name) = self.names.get(&first) {
+            return name.clone().into();
+        }
+        let device = self
+            .find(&sound.side)
+            .and_then(|active| active.device.clone());
+        let name = device.unwrap_or_else(|| sound.side.to_string());
+        match &sound.suffix {
+            Some(suffix) => format!("{name} {suffix}").into(),
+            None => name.into(),
+        }
+    }
+
+    /// 設定頁上插槽的名稱。依序採用 Matrix 內的名稱、裝置名稱，都沒有時用插槽代號。
     pub fn side_name(&self, active: &ActiveSide) -> Label {
         let name = self.names.get(&active.side.channel(1));
         let name = name.or(active.device.as_ref()).cloned();
         name.unwrap_or_else(|| active.side.to_string()).into()
     }
+}
 
-    fn catalog_channels(&self, active: &ActiveSide) -> Vec<CatalogChannel> {
-        (1..=active.channels)
-            .map(|number| CatalogChannel {
-                id: number.to_string(),
-                name: match self.names.get(&active.side.channel(number)) {
-                    Some(name) => name.clone().into(),
-                    None if number == 1 && active.channels > 1 => Text::new("channel.left").into(),
-                    None if number == 2 => Text::new("channel.right").into(),
-                    None => Text::new("channel.number")
-                        .arg("number", f64::from(number))
-                        .into(),
-                },
-            })
-            .collect()
-    }
-
-    /// 把「來源 → 群組」換成一支推桿，以及它包含的路由。來源或群組不是 Matrix 的寫法時回傳 `None`。
-    pub fn fader(
-        &self,
-        source: &str,
-        group: &str,
-        channels: &[ChannelPair],
-        features: Features,
-    ) -> Option<(Fader, Vec<Point>)> {
-        let input = Side::parse(source).filter(|side| side.is_input)?;
-        let output = Side::parse(group).filter(|side| !side.is_input)?;
-        let count = |side: &Side| self.find(side).map_or(2, |active| active.channels);
-        let pairs: Vec<(u16, u16)> = if channels.is_empty() {
-            match (count(&input), count(&output)) {
-                (1, 1) => vec![(1, 1)],
-                (1, _) => vec![(1, 1), (1, 2)],
-                (_, 1) => vec![(1, 1), (2, 1)],
-                _ => vec![(1, 1), (2, 2)],
-            }
-        } else {
-            channels
-                .iter()
-                .map(|pair| {
-                    Some((
-                        parse_channel_number(&pair.from)?,
-                        parse_channel_number(&pair.to)?,
-                    ))
-                })
-                .collect::<Option<_>>()?
-        };
-        let mut points: Vec<Point> = pairs
-            .iter()
-            .map(|(from, to)| Point {
-                input: input.channel(*from),
-                output: output.channel(*to),
-            })
-            .collect();
-        // 順序不同的同一組聲道是同一支推桿
-        points.sort();
-        points.dedup();
-
-        let ids = |prefix: &str| -> Vec<String> {
-            points
-                .iter()
-                .map(|point| format!("{prefix}:{point}"))
-                .collect()
-        };
-        let routes: Vec<String> = points.iter().map(Point::to_string).collect();
-        let fader = Fader {
-            id: format!("r:{}", routes.join("+")),
-            group: output.to_string(),
-            source: input.to_string(),
-            channels: channels.to_vec(),
-            range: features.range(),
-            volumes: ids("g"),
-            mutes: ids("m"),
-            meters: if features.meters { ids("e") } else { vec![] },
-            availability: self.availability(&points),
-            ..Fader::default()
-        };
-        Some((fader, points))
-    }
-
-    pub fn availability(&self, points: &[Point]) -> Availability {
-        if points.iter().all(|point| self.has_point(point)) {
-            Availability::Active
-        } else {
-            Availability::Absent
-        }
+fn availability(sound: &Sound) -> Availability {
+    if sound.is_active {
+        Availability::Active
+    } else {
+        Availability::Absent
     }
 }
 
-fn meters(prefix: &str, active: &ActiveSide, features: Features) -> Vec<String> {
-    if !features.meters {
-        return Vec::new();
+/// 音量與靜音的代號只看接點，所以改變切分時，每個接點的值仍對得回來。
+fn fader(
+    route: &KnownRoute,
+    points: &[Point],
+    availability: Availability,
+    features: Features,
+) -> Fader {
+    let ids = |prefix: &str| -> Vec<String> {
+        let ids = points.iter().map(|point| format!("{prefix}:{point}"));
+        ids.collect()
+    };
+    Fader {
+        id: format!("{}>{}", route.source, route.group),
+        group: route.group.clone(),
+        source: route.source.clone(),
+        range: features.range(),
+        volumes: ids("g"),
+        mutes: ids("m"),
+        meters: if features.meters { ids("e") } else { vec![] },
+        availability,
+        ..Fader::default()
     }
-    (1..=active.channels)
-        .map(|number| format!("{prefix}:{}", active.side.channel(number)))
-        .collect()
+}
+
+/// 輸出只列有接線的接孔。
+fn wired_meters(routes: &[Route], output: &str, features: Features) -> Vec<String> {
+    let routes = routes.iter().filter(|route| route.output == output);
+    let wired: BTreeSet<&Channel> = routes
+        .flat_map(|route| &route.points)
+        .map(|point| &point.output)
+        .collect();
+    let wired = wired.into_iter().filter(|_| features.meters);
+    wired.map(|channel| format!("o:{channel}")).collect()
 }

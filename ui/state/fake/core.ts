@@ -2,7 +2,6 @@
 import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
 import { arrange, rearrange } from '../../layout/order.ts'
 import { isFree } from '../../layout/pads.ts'
-import { allPairs, overlap } from '../../layout/routes.ts'
 import { kindOf } from '../pad-rules.ts'
 import {
   ApiError,
@@ -25,7 +24,6 @@ import {
   type Plugin,
   type Pressed,
   type Result,
-  type Route,
   type Say,
   type Settings,
   type SettingValue,
@@ -59,7 +57,6 @@ import {
   padText,
   plugin,
   pluginTexts,
-  routeName,
   say,
   surround,
   talkPad,
@@ -138,8 +135,6 @@ export class FakeCore implements Connection {
   readonly unready = new Set<string>()
   /** 不照著移動推桿的選項。 */
   readonly refusing = new Set<string>()
-  /** 裝置不在的來源，查不到路由有沒有接通。 */
-  readonly absentSources = new Set<string>()
   /** 執行過的指令。 */
   readonly commands: string[] = []
   /** 開啟過幾次下載頁。 */
@@ -258,8 +253,8 @@ export class FakeCore implements Connection {
       groups: each(groups, ({ name, hidden, folded, layoutData }) => ({ name, hidden, folded, layoutData })),
       faders: each(
         faders,
-        ({ name, defaultNames, color, icon, title, style, hidden, slot, routes, channels, bound }) =>
-          ({ name, defaultNames, color, icon, title, style, hidden, slot, routes, channels, bound }),
+        ({ name, defaultNames, color, icon, title, style, hidden, slot, source, channels }) =>
+          ({ name, defaultNames, color, icon, title, style, hidden, slot, source, channels }),
       ),
       pads: each(
         pads,
@@ -329,7 +324,7 @@ export class FakeCore implements Connection {
           const percent = typeof fader.db === 'number' ? Math.round(10 ** (fader.db / (fader.master ? DEVICE_CURVE : 20)) * 100) : 0
           fader.display = say('windows', 'percent', { percent: `${percent}` })
         }
-        fader.enabled = group.online && fader.availability !== 'absent'
+        fader.enabled = group.online && ['active', 'idle'].includes(fader.availability)
         fader.silent =
           fader.mute === true || (!fader.master && (faders[group.id].mute === true || (soloing && !fader.solo)))
         fader.range = { min: '-inf', max: group.plugin === 'windows' || this.scenario.limited ? 0 : 12 }
@@ -708,30 +703,26 @@ export class FakeCore implements Connection {
     return { undo }
   }
 
-  /** 已經使用這條路由的推桿；同一條路由不能有兩支。 */
-  #routeUser(group: string, { source, channels }: Route, own?: string): string | null {
-    const ids = (channels: { id: string }[]) => channels.map(({ id }) => id)
-    const from = this.#state.sources.find(({ id }) => id === source)!.channels
-    const all = allPairs(ids(from), ids(this.#state.groups[group].channels))
-    const pairs = (route: Route['channels']) => (route.length > 0 ? route : all)
-    const user = Object.values(this.#state.faders).find(
-      (fader) =>
-        fader.group === group &&
-        fader.id !== own &&
-        fader.routes.some((route) => route.source === source && overlap(pairs(route.channels), pairs(channels))),
-    )
-    return user?.id ?? null
+  /** 這條路由的推桿；同一條不能有兩支。 */
+  #routeUser(group: string, source: string, own?: string): string | null {
+    const faders = Object.values(this.#state.faders)
+    return faders.find((fader) => fader.group === group && fader.source === source && fader.id !== own)?.id ?? null
   }
 
   #routed = (group: string, source: string) =>
     !UNROUTED.some(([toGroup, fromSource]) => toGroup === group && fromSource === source)
 
-  /** 換了接法後跟著改變的欄位。 */
-  #wired = (route: Route) => ({
-    routes: [route],
-    defaultNames: [routeName(route)],
-    channels: route.channels.length || 2,
-  })
+  /** 來源的裝置不在。 */
+  loseSource(id: string) {
+    this.#scene(() => {
+      this.#state.sources.find((source) => source.id === id)!.availability = 'absent'
+    })
+  }
+
+  /** 在軟體裡中斷路由；插件問到時列成沒有接通。 */
+  unlink(id: string) {
+    this.#scene(() => Object.assign(this.#state.faders[id], { availability: 'unlinked', removable: true }))
+  }
 
   #proposalItems(): Message['items'] {
     const name = { key: 'name.fader', args: { fader: 'Chat', group: '虛擬麥克風' } }
@@ -1114,34 +1105,31 @@ export class FakeCore implements Connection {
       this.#fader(id).heldBy = held ? 'window' : null
       return {}
     },
-    'route.probe': ({ routes }) => ({
-      results: routes.map(({ group, source, channels = [] }) => ({
-        exists: this.absentSources.has(source) ? null : this.#routed(group, source),
-        usedBy: this.#routeUser(group, { source, channels }),
-      })),
-    }),
-    'fader.add': ({ group, source, channels, name }) => {
-      const route = { source, channels }
-      const user = this.#routeUser(group, route)
+    'fader.add': ({ group, source, name }) => {
+      const user = this.#routeUser(group, source)
       if (user) throw new ApiError('conflict', user)
       const id = `f${100 + this.#nextId++}`
       this.#state.faders[id] = createFader(id, group, 'matrix', source as SourceId, 0, {
         name: name ?? null,
         mute: !this.#routed(group, source),
-        ...this.#wired(route),
       })
       this.#joinGroup(group, id)
       return { id }
     },
-    'fader.update': ({ id, hidden, locked, source, channels = [], name, color, icon, title, style }) => {
+    'fader.update': ({ id, hidden, locked, source, name, color, icon, title, style }) => {
       const { faders } = this.#state
       const fader = faders[id]
       if (!fader) throw new ApiError('notFound', id)
-      if (source !== undefined) {
-        const route = { source, channels }
-        const user = this.#routeUser(fader.group, route, id)
+      if (source !== undefined && (source !== fader.source || fader.removable)) {
+        const user = this.#routeUser(fader.group, source, id)
         if (user) throw new ApiError('conflict', user)
-        Object.assign(fader, this.#wired(route))
+        Object.assign(fader, {
+          source,
+          defaultNames: [SOURCES[source as SourceId].name],
+          mute: fader.removable || !this.#routed(fader.group, source),
+          availability: 'active',
+          removable: false,
+        })
       }
       if (name !== undefined) fader.name = name?.trim() || null
       if (color !== undefined) fader.color = color ?? (fader.master ? '#dfe6f2' : '#35e0c2')
@@ -1435,7 +1423,7 @@ export class FakeCore implements Connection {
       const { settings, plugins, faders, groups } = this.#state
       if (this.setupFails) throw new ApiError('failed', '')
       for (const fader of Object.values(faders)) {
-        if (fader.removable && kept[fader.plugin]?.includes(fader.id) === false) this.#removeFader(fader.id)
+        if (!fader.master && kept[fader.plugin]?.includes(fader.id) === false) fader.hidden = true
       }
       for (const [id, name] of Object.entries(names)) (groups[id] ?? faders[id]).name = name
       for (const { id, provides } of Object.values(plugins)) {
@@ -1486,8 +1474,8 @@ export class FakeCore implements Connection {
   }
 
   /** 程式用插件提供的圖示，其他的沒有預設圖示。 */
-  #originalIcon = ({ plugin, identity }: Fader) =>
-    plugin === 'windows' && identity !== null ? { plugin, id: identity } : null
+  #originalIcon = ({ plugin, source }: Fader) =>
+    plugin === 'windows' && source !== null ? { plugin, id: source } : null
 
   #translatePads() {
     for (const pad of Object.values(this.#state.pads)) {
@@ -1532,7 +1520,7 @@ export class FakeCore implements Connection {
     this.#later(MOVE_MS, () => {
       if (faders[id] !== app) return
       option.pending = false
-      const isOwn = app.identity === 'Discord'
+      const isOwn = app.source === 'Discord'
       if (isOwn || this.refusing.has(optionId)) {
         this.#post({
           kind: 'option.failed',
@@ -1548,7 +1536,7 @@ export class FakeCore implements Connection {
       if (target === app.group) return
       const [own] = id.split('@')
       const isSame = (other: Fader) =>
-        other.id.split('@')[0] === own || (app.identity !== null && other.identity === app.identity)
+        other.id.split('@')[0] === own || (app.plugin === 'windows' && other.source === app.source)
       let there = Object.values(faders).find((other) => other.group === target && isSame(other))?.id
       if (there === undefined) {
         there = `${own}@${target}`

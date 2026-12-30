@@ -4,10 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{Resolve, Run, Scope, Set, SetItem, Text, Value, Watch};
+use sf_protocol::{KnownRoute, Run, Scope, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
-use crate::catalog::{Lacking, Resolving};
 use crate::compute::{affects, props_of};
 use crate::layout::{Id, Layout, Level};
 use crate::level::same_value;
@@ -30,13 +29,11 @@ pub enum Effect {
     },
     /// 版面有變，稍後存檔即可
     LayoutChanged,
+    /// 回覆時附上同一個 `tag`
     List {
         plugin: String,
-    },
-    Resolve {
-        plugin: String,
         tag: u64,
-        request: Resolve,
+        known: Vec<KnownRoute>,
     },
     Watch {
         plugin: String,
@@ -82,10 +79,6 @@ pub enum Event {
         plugin: String,
         reason: Option<Text>,
     },
-    Probed {
-        ticket: u64,
-        results: Vec<ProbeResult>,
-    },
     /// [`Core::follow`] 等的項目全部有結果了
     Settled {
         ticket: u64,
@@ -109,14 +102,6 @@ pub enum Failed {
     /// 可以用 [`Core::retry_pad`] 重試
     Change(Prop, Shift),
     Command(Key),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProbeResult {
-    /// 軟體裡是否已經有這條路由；查不到時是 `None`
-    pub exists: Option<bool>,
-    /// 已經使用它的推桿
-    pub used_by: Option<Id>,
 }
 
 /// 還原需要的資料，寫入完成後才能送出指令。
@@ -208,9 +193,8 @@ pub struct Core {
     pub(crate) layout: Layout,
     pub(crate) layout_changed: bool,
     pub(crate) plugins: BTreeMap<String, Plugin>,
-    /// 剛新增、還沒取得路由的推桿；值代表是否由外部連線新增
+    /// 剛新增、插件還沒回覆軟體裡有沒有的推桿；值代表是否由外部連線新增
     pub(crate) fresh: BTreeMap<Id, bool>,
-    pub(crate) lacking: BTreeMap<Id, Lacking>,
     pub(crate) solo: BTreeSet<Id>,
     pub(crate) engaged: Vec<Engaged>,
     pub(crate) held: BTreeMap<Id, u64>,
@@ -237,8 +221,6 @@ pub struct Core {
     /// 正在疊加或解除按鈕的效果，送出前要記下還原紀錄
     pub(crate) stacking: bool,
     pub(crate) meters: BTreeSet<Key>,
-    pub(crate) resolving: BTreeMap<u64, Resolving>,
-    pub(crate) probes: BTreeMap<u64, Vec<ProbeResult>>,
     /// 最後一次要求存檔的內容
     saved: Session,
     /// 要求存檔幾次

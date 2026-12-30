@@ -267,10 +267,9 @@ pub fn translate(event: sf_host::PluginEvent) -> Option<PluginEvent> {
 /// 沒有回覆時是 `None`：插件已經結束或即將重新啟動，之後會收到插件管理員的事件。
 pub async fn ask(plugin: Plugin, request: PluginRequest) -> Option<PluginEvent> {
     Some(match request {
-        PluginRequest::List => PluginEvent::Listed(plugin.list().await.ok()?),
-        PluginRequest::Resolve { tag, request } => PluginEvent::Resolved {
+        PluginRequest::List { tag, request } => PluginEvent::Listed {
             tag,
-            result: settle(plugin.request(&request).await)?,
+            catalog: plugin.list(request.known).await.ok()?,
         },
         PluginRequest::Set(request) => PluginEvent::SetDone {
             batch: request.batch,

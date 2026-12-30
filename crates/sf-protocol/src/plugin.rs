@@ -13,9 +13,8 @@ use serde_json::value::RawValue;
 
 use crate::wire::{self, EncodeError, Incoming, Line, LineDecoder, MAX_MESSAGE_BYTES};
 use crate::{
-    Catalog, Configure, Done, GetIcon, Icon, Initialize, Initialized, List, Notification,
-    PROTOCOL_VERSION, Request, Resolve, Resolved, RpcError, Run, Set, SettingValues, Shutdown,
-    Watch,
+    Catalog, Configure, Done, GetIcon, Icon, Initialize, Initialized, KnownRoute, List,
+    Notification, PROTOCOL_VERSION, Request, RpcError, Run, Set, Shutdown, Watch,
 };
 
 pub type Result<T, E = RpcError> = std::result::Result<T, E>;
@@ -23,7 +22,8 @@ pub type Result<T, E = RpcError> = std::result::Result<T, E>;
 /// 插件要提供的功能。每個方法都要盡快返回，耗時的工作放到其他執行緒。
 pub trait Plugin {
     /// 目前可以控制的內容；內容改變時送出 [`crate::Changed`]，SoundFader 會再問一次。
-    fn list(&mut self) -> Catalog;
+    /// `known` 見 [`List::known`]。
+    fn list(&mut self, known: Vec<KnownRoute>) -> Catalog;
 
     /// 改變要回報的項目，並馬上用 [`crate::State`] 回報每個項目目前的值。
     fn watch(&mut self, watch: Watch);
@@ -40,13 +40,8 @@ pub trait Plugin {
     /// 套用設定，見 [`Configure`]。有送出 [`crate::Form`] 時才需要實作。
     ///
     /// 啟動後一定先呼叫一次；設定會影響怎麼連線時，在這裡才開始連線。
-    fn configure(&mut self, _values: SettingValues) -> Result<()> {
+    fn configure(&mut self, _configure: Configure) -> Result<()> {
         Ok(())
-    }
-
-    /// 有提供來源時才需要實作。
-    fn resolve(&mut self, _route: Resolve) -> Result<Resolved> {
-        Err(RpcError::method_not_found(Resolve::METHOD))
     }
 
     /// 有提供圖示代號時才需要實作。
@@ -259,8 +254,12 @@ fn dispatch(
     }
 
     match method {
-        List::METHOD => handle(notifier, id, params, |List {}| Ok(plugin.list())),
-        Resolve::METHOD => handle(notifier, id, params, |route| plugin.resolve(route)),
+        List::METHOD => handle(
+            notifier,
+            id,
+            params,
+            |List { known }| Ok(plugin.list(known)),
+        ),
         Watch::METHOD => handle(notifier, id, params, |watch| {
             plugin.watch(watch);
             Ok(Done {})
@@ -272,8 +271,8 @@ fn dispatch(
         Run::METHOD => handle(notifier, id, params, |Run { command }| {
             plugin.run(&command).map(|()| Done {})
         }),
-        Configure::METHOD => handle(notifier, id, params, |Configure { values }| {
-            plugin.configure(values).map(|()| Done {})
+        Configure::METHOD => handle(notifier, id, params, |configure| {
+            plugin.configure(configure).map(|()| Done {})
         }),
         GetIcon::METHOD => handle(notifier, id, params, |GetIcon { id }| plugin.icon(&id)),
         _ => notifier.reply::<Done>(id, Err(RpcError::method_not_found(method))),
@@ -291,7 +290,7 @@ mod tests {
     struct Fake;
 
     impl Plugin for Fake {
-        fn list(&mut self) -> Catalog {
+        fn list(&mut self, _: Vec<KnownRoute>) -> Catalog {
             Catalog::default()
         }
 

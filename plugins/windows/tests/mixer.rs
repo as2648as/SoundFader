@@ -732,7 +732,7 @@ fn 音量表_多條連線取最大值並套用各自的音量() {
 }
 
 #[test]
-fn 八聲道的裝置_每個聲道都有音量表() {
+fn 八聲道的裝置_總音量只顯示程式用到的聲道() {
     let mut windows = FakeWindows::default();
     windows.set_channels(HEADPHONES, 8);
     windows.device(HEADPHONES).peaks[5] = 1.0;
@@ -740,7 +740,7 @@ fn 八聲道的裝置_每個聲道都有音量表() {
     windows.session(30, HEADPHONES).status.channels = 6;
     let mut world = World::new(windows);
     let meters = world.list().groups[1].meters.clone();
-    assert_eq!(meters.len(), 8);
+    assert_eq!(meters.len(), 6);
     assert_eq!(
         world
             .fader(&on("game.exe", HEADPHONES))
@@ -773,6 +773,16 @@ fn 程式停止播放後讀不到聲道數_沿用原本的不更新清單() {
     world.play(10, SPEAKERS, false);
     assert_eq!(count(&world, BROWSER), 6);
     assert_eq!(world.notifications("changed").len(), 0);
+}
+
+#[test]
+fn 八聲道的裝置只播放立體聲或沒有程式_總音量顯示左右聲道() {
+    let mut windows = FakeWindows::default();
+    windows.set_channels(SPEAKERS, 8);
+    windows.set_channels(HEADPHONES, 8);
+    let groups = World::new(windows).list().groups;
+    assert_eq!(groups[0].meters.len(), 2);
+    assert_eq!(groups[1].meters.len(), 2);
 }
 
 #[test]

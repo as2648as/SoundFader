@@ -52,7 +52,8 @@
       >
         {t('setupCreate', { count: setup.picked.length })}
       </button>
-      <button type="button" disabled={setup.busy} onclick={() => setup.finish(false)}>{t('setupLater')}</button>
+      <!-- 還在找時，之後找到的不會跟著隱藏 -->
+      <button type="button" disabled={setup.busy || setup.searching} onclick={() => setup.finish(false)}>{t('setupLater')}</button>
     {:else}
       <button
         type="button"

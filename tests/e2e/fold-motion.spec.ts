@@ -55,7 +55,7 @@ test('推桿縮到最窄仍放不下_展開的動畫中與結束後都可以橫�
   await page.evaluate(async () => {
     window.fakeCore.addSurround()
     for (const { id, plugin } of window.panel.snapshot.sources) {
-      if (plugin === 'matrix') await window.fakeCore.request('fader.add', { group: 'dac', source: id, channels: [] }).catch(() => {})
+      if (plugin === 'matrix') await window.fakeCore.request('fader.add', { group: 'dac', source: id }).catch(() => {})
     }
   })
   await overview(page, 'vertical')

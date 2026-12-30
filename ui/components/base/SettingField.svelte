@@ -4,6 +4,7 @@
   import type { FieldShape, Say, SettingValue } from '../../state/api.ts'
   import FieldRow from './Field.svelte'
   import Segmented from './Segmented.svelte'
+  import SplitField from './SplitField.svelte'
   import SwitchRow from './SwitchRow.svelte'
 
   interface Props {
@@ -94,6 +95,8 @@
       </label>
     {/if}
   </div>
+{:else if field.type === 'split'}
+  <SplitField {label} {note} size={field.size} auto={field.auto} value={String(value)} {onchange} />
 {:else}
   <FieldRow {label} {note}>
     <input

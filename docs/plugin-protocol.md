@@ -47,8 +47,7 @@
 |---|---|---|
 | `initialize` | 第一個訊息，交換版本 | `{"protocol":"0.1"}` |
 | `configure` | 套用設定頁的設定，見 [plugin-page.md](plugin-page.md)「套用設定」 | `{}` |
-| `list` | 取得能控制的內容 | 群組、推桿、來源、開關、選項與指令 |
-| `resolve` | 把「來源 → 群組」換成一支推桿 | `{"fader":{…},"missing":[…]}` |
+| `list` | 取得能控制的內容；有路由的插件還要回答 `known`，見 [plugin-catalog.md](plugin-catalog.md)「路由」 | 群組、推桿、來源、開關、選項與指令 |
 | `watch` | 指定要回報的項目與電平，取代上一次的指定 | `{}` |
 | `set` | 設定一批項目 | `{"sent":1,"failed":[{"id":"…","reason":{…}}]}` |
 | `run` | 執行指令：`{"command":"…"}` | `{}` |
@@ -59,8 +58,8 @@
   - 耗時的工作在另外的執行緒做，先回覆；結果再用 `state` 或 `status` 通知，失敗時用 `notice` 說明原因。
 - `configure` 在 `initialize` 之後一定先送一次，內容是使用者改過的設定，沒改過時是空的。
   - 設定會影響怎麼連線時，收到後才開始連線。
-- `resolve` 只查詢，不能改變軟體。
-- 用不到 `configure`、`resolve` 或 `icon`，或收到不認得的方法時，回覆錯誤 `-32601`。
+- `list` 只查詢，不能改變軟體。同時只會有一個，回覆後才送下一個。
+- 用不到 `configure` 或 `icon`，或收到不認得的方法時，回覆錯誤 `-32601`。
 - `set` 的回覆只代表已經送給軟體，實際結果以 `state` 為準。
 - `set` 的項目有 `"create": true` 時，才能建立還不存在的路由，而且要先靜音再建立。
   - 例外：沒有 `"create": true` 時不能建立，要列入 `failed`。
@@ -145,7 +144,7 @@
   - 停止：5 分鐘內失敗 5 次就不再重啟，由使用者重新啟動。
 - 時限不計算電腦睡眠的時間；插件附加了 Windows 偵錯工具 (例如 Visual Studio、WinDbg) 時也不計算。
   - 其他語言自己的偵錯器 (例如 Node.js) 認不出來，停在中斷點超過 5 秒仍會被重新啟動。
-- 重啟後 SoundFader 會重新 `configure`、`list`、`resolve` 與 `watch`，不會補送先前的音量與開關。
+- 重啟後 SoundFader 會重新 `configure`、`list` 與 `watch`，不會補送先前的音量與開關。
 - 被控制的軟體沒有開啟時，插件要繼續執行並回報 `offline`，自己等它回來。
   - 停止：離線時收到的 `set` 要列入 `failed`，不能存起來等恢復後補送。
 - 標準輸入關閉代表 SoundFader 已經結束，插件也要結束。

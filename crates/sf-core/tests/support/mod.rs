@@ -7,12 +7,11 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sf_core::{
     Action, By, Core, Effect, Event, Id, Key, Layout, Mode, NewFader, Pad, PadStyle, Phase, Pick,
-    PluginEvent, RouteSpec, Session, Switching, Target,
+    PluginEvent, Session, Switching, Target,
 };
 use sf_protocol::{
-    Availability, Catalog, Channel, Choice, ChoiceItem, Command, Connection, Db, Fader, Group,
-    Master, Range, Resolve, Resolved, SetItem, Source, State, StateItem, Status, Switch, Text,
-    UnusableItem, Value,
+    Availability, Catalog, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, KnownRoute,
+    Master, Range, SetItem, Source, State, StateItem, Status, Switch, Text, UnusableItem, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -46,6 +45,10 @@ pub struct Software {
     pub values: BTreeMap<String, Value>,
     /// 改了前者時後者跟著改，除非同時指定了後者
     pub follows: Option<(&'static str, &'static str)>,
+    /// 還沒有人問，就已經找到的路由，寫成 `<來源>><群組>`；其他的問到才知道
+    pub found: BTreeSet<String>,
+    /// 剛中斷的項目，之後可以接回來
+    pub unlinked: BTreeMap<String, Value>,
     /// 裝置不在的來源
     pub absent: BTreeSet<String>,
     /// 收到設定也不會改變，而且一直不回答的項目
@@ -178,8 +181,7 @@ impl Desk {
                 self.saved_before_set.push(self.session.clone());
                 plugin.clone()
             }
-            Effect::List { plugin }
-            | Effect::Resolve { plugin, .. }
+            Effect::List { plugin, .. }
             | Effect::Watch { plugin, .. }
             | Effect::Run { plugin, .. } => plugin.clone(),
         };
@@ -329,7 +331,7 @@ impl Desk {
         let faders = &self.core.layout().faders;
         faders
             .iter()
-            .find(|(_, fader)| !fader.is_routed() && fader.last.id == id)
+            .find(|(_, fader)| fader.plugin == APPS && fader.last.id == id)
             .map(|(id, _)| id.clone())
             .unwrap()
     }
@@ -339,7 +341,6 @@ impl Desk {
         let new = NewFader {
             group,
             source: Key::new(MIXER, source),
-            channels: Vec::new(),
             name: None,
             color: None,
             icon: None,
@@ -384,16 +385,28 @@ impl Desk {
         self.relist(APPS);
     }
 
-    /// 列出已經接通的路由，不建立新的。
-    pub fn adopt(&mut self, source: &str, group: &str) -> Id {
+    /// 插件找到這條已經接通的路由，自動列出。
+    pub fn find(&mut self, source: &str, group: &str) -> Id {
+        let software = self.software.get_mut(MIXER).unwrap();
+        software.found.insert(format!("{source}>{group}"));
+        self.relist(MIXER);
+        self.route(source, group).unwrap()
+    }
+
+    /// 這條路由的推桿。
+    pub fn route(&self, source: &str, group: &str) -> Option<Id> {
         let group = self.group(MIXER, group);
-        let route = RouteSpec {
-            source: Key::new(MIXER, source),
-            channels: Vec::new(),
-        };
-        let id = self.core.adopt_routes(&group, route).unwrap();
-        self.run();
-        id
+        let mut faders = self.core.layout().faders.iter();
+        let found = faders.find(|(_, it)| it.group == group && it.source == source);
+        found.map(|(id, _)| id.clone())
+    }
+
+    /// 在軟體裡中斷路由。
+    pub fn unlink(&mut self, route: &str) {
+        let software = self.software.get_mut(MIXER).unwrap();
+        let prefix = format!("{route}.");
+        software.values.retain(|id, _| !id.starts_with(&prefix));
+        self.relist(MIXER);
     }
 
     pub fn volume(&mut self, id: &str, value: f64) {
@@ -477,6 +490,8 @@ impl Software {
                 .map(|(id, value)| ((*id).to_owned(), value.clone()))
                 .collect(),
             follows: None,
+            found: BTreeSet::new(),
+            unlinked: BTreeMap::new(),
             absent: BTreeSet::new(),
             stuck: BTreeSet::new(),
             refused: BTreeSet::new(),
@@ -513,11 +528,10 @@ impl Software {
 
     pub fn answer(&mut self, effect: Effect) -> Vec<PluginEvent> {
         match effect {
-            Effect::List { .. } => vec![PluginEvent::Listed(self.catalog.clone())],
-            Effect::Resolve { tag, request, .. } => vec![PluginEvent::Resolved {
-                tag,
-                result: Ok(self.resolve(&request)),
-            }],
+            Effect::List { tag, known, .. } => {
+                let catalog = self.list(&known);
+                vec![PluginEvent::Listed { tag, catalog }]
+            }
             Effect::Watch { request, .. } => vec![self.state(request.items.into_iter())],
             Effect::Set { request, .. } => {
                 let batch = request.batch;
@@ -594,47 +608,53 @@ impl Software {
         }
     }
 
-    fn resolve(&self, request: &Resolve) -> Resolved {
-        let id = format!("{}>{}", request.source, request.group);
-        let volumes = vec![format!("{id}.left"), format!("{id}.right")];
-        let mutes = vec![format!("{id}.mute")];
-        let is_absent = self.absent.contains(&request.source);
-        Resolved {
-            missing: volumes
-                .iter()
-                .chain(&mutes)
-                .filter(|id| !is_absent && !self.values.contains_key(*id))
-                .cloned()
-                .collect(),
-            fader: Fader {
-                id,
-                availability: if is_absent {
-                    Availability::Absent
-                } else {
-                    Availability::Active
-                },
-                group: request.group.clone(),
-                source: request.source.clone(),
-                channels: request.channels.clone(),
-                range: Range {
-                    max: Db(12.0),
-                    ..Range::default()
-                },
-                volumes,
-                mutes,
-                ..Fader::default()
+    pub fn list(&self, known: &[KnownRoute]) -> Catalog {
+        let known = known.iter().map(|it| (it.source.clone(), it.group.clone()));
+        let found = self.found.iter().filter_map(|route| route.split_once('>'));
+        let found = found.map(|(source, group)| (source.to_owned(), group.to_owned()));
+        let routes: BTreeSet<(String, String)> = found.chain(known).collect();
+        let mut catalog = self.catalog.clone();
+        let routes = routes
+            .iter()
+            .map(|(source, group)| self.route(source, group));
+        catalog.faders.extend(routes);
+        catalog
+    }
+
+    fn route(&self, source: &str, group: &str) -> Fader {
+        let id = format!("{source}>{group}");
+        let prefix = format!("{id}.");
+        let linked = self.values.keys().filter(|item| item.starts_with(&prefix));
+        let linked: Vec<String> = linked.cloned().collect();
+        let availability = if self.absent.contains(source) {
+            Availability::Absent
+        } else if linked.is_empty() {
+            Availability::Unlinked
+        } else {
+            Availability::Active
+        };
+        let items = if linked.is_empty() {
+            ["left", "right", "mute"]
+                .map(|it| format!("{id}.{it}"))
+                .to_vec()
+        } else {
+            linked
+        };
+        let (mutes, volumes) = items.into_iter().partition(|item| item.ends_with("mute"));
+        Fader {
+            id,
+            availability,
+            group: group.to_owned(),
+            source: source.to_owned(),
+            range: Range {
+                max: Db(12.0),
+                ..Range::default()
             },
+            volumes,
+            mutes,
+            ..Fader::default()
         }
     }
-}
-
-fn channels() -> Vec<Channel> {
-    ["left", "right"]
-        .map(|id| Channel {
-            id: id.to_owned(),
-            name: id.into(),
-        })
-        .to_vec()
 }
 
 pub fn mixer() -> Software {
@@ -642,13 +662,13 @@ pub fn mixer() -> Software {
         id: id.to_owned(),
         name: id.into(),
         master: Some(Master::Host),
-        channels: channels(),
+        routable: true,
         ..Group::default()
     };
     let source = |id: &str| Source {
         id: id.to_owned(),
         name: id.into(),
-        channels: channels(),
+        routable: true,
         ..Source::default()
     };
     let catalog = Catalog {
@@ -706,7 +726,7 @@ pub fn app_on(program: &str, device: &str) -> Fader {
     }
 }
 
-/// 沒有聲道的來源。
+/// 不能接到群組的來源。
 pub fn program(id: &str) -> Source {
     Source {
         id: id.to_owned(),

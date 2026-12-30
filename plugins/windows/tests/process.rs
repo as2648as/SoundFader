@@ -75,7 +75,7 @@ async fn 讀音量表比間隔慢_設定與監看仍很快回覆_恢復後音量
         }
     });
     plugin.request(&Configure::default()).await.unwrap();
-    let speakers = plugin.list().await.unwrap().groups.swap_remove(0);
+    let speakers = plugin.list(Vec::new()).await.unwrap().groups.swap_remove(0);
     let Some(sf_protocol::Master::Plugin { volume, .. }) = speakers.master else {
         panic!("裝置要有總音量");
     };

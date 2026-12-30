@@ -7,7 +7,7 @@ import { accepts, checkShared, nearest, optionsOf, runLook, shownActions, textOf
 import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
-import { lanes, wiredChannels } from '../layout/lanes.ts'
+import { lanes } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
@@ -544,20 +544,6 @@ export class Panel {
     return title ?? this.settings.title ?? (icon !== null && 'plugin' in icon ? 'both' : 'text')
   }
 
-  /** 群組底下的推桿用到的聲道，包含隱藏的推桿。 */
-  #wired(id: string): Set<number> {
-    const { groups, faders, sources } = this.#data
-    const { channels, faders: members } = groups[id]
-    const own = members.map((member) => faders[member]).filter((fader) => fader && !fader.master)
-    // 不支援路由的群組不知道怎麼接，以聲道最多的推桿為準
-    if (channels.length === 0) return new Set(lanes(Math.max(0, ...own.map((fader) => fader.channels))))
-    return wiredChannels(
-      channels.map((channel) => channel.id),
-      own.flatMap((fader) => fader.routes),
-      (source) => sources.find((other) => other.id === source)?.channels.map((channel) => channel.id) ?? [],
-    )
-  }
-
   /** 編輯版面時只能選取與移動，所有會改變聲音的操作都沒有作用。 */
   #isOperable = (enabled: boolean) => enabled && !this.editor.active
 
@@ -579,7 +565,7 @@ export class Panel {
       // 還沒送達的音量，軟體的文字仍是上一個
       levelNote: adjusting === undefined && fader.display !== null ? this.#texts.say(fader.display) : '',
       maxDb: fader.range ? fromDb(fader.range.max) : 0,
-      lanes: lanes(fader.channels, fader.master ? this.#wired(fader.group) : undefined),
+      lanes: lanes(fader.channels),
       muted: fader.mute,
       soloed: fader.solo,
       silent: fader.silent,
@@ -587,7 +573,7 @@ export class Panel {
       operable: this.#isOperable(fader.enabled),
       idle: fader.availability === 'idle',
       pending: this.#optionsOf(fader.id).some((option) => option.pending),
-      missing: fader.availability === 'absent' ? 'removed' : fader.bound ? null : 'unbound',
+      missing: fader.availability === 'absent' ? 'removed' : fader.availability === 'unlinked' ? 'unlinked' : null,
       // 隱藏群組時整組一起變淡，總推桿不算隱藏
       hidden: fader.hidden && !fader.master,
       locked: fader.slot !== null,
@@ -1248,8 +1234,8 @@ export class Panel {
   #revealChange = (before: Snapshot) => {
     const now = this.#data
     const differs = (pick: (from: Snapshot) => unknown) => JSON.stringify(pick(before)) !== JSON.stringify(pick(now))
-    const looks = ({ name, color, icon, title, style, hidden, slot, routes }: Fader) =>
-      [name, color, icon, title, style, hidden, slot, routes]
+    const looks = ({ name, color, icon, title, style, hidden, slot, source }: Fader) =>
+      [name, color, icon, title, style, hidden, slot, source]
     const isChanged = (id: string) =>
       differs(({ groups, faders }) => {
         const group = groups[id]

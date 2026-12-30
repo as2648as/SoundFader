@@ -4,10 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{Core, FaderLayout, Id, Key, Lamp, Layout, Pad, Phase, SourceLayout, Title};
+use sf_core::{Core, FaderLayout, Id, Key, Lamp, Layout, Pad, Phase, Title};
 use sf_protocol::{
-    Ability, Availability, Catalog, ChannelPair, Db, ItemMark, Label, Range, SettingValues, Text,
-    Value,
+    Ability, Availability, Catalog, Db, ItemMark, Label, Range, SettingValues, Text, Value,
 };
 
 use crate::api::PluginInfo;
@@ -110,13 +109,8 @@ pub struct GroupView {
     pub availability: Availability,
     pub online: bool,
     pub faders: Vec<Id>,
-    pub channels: Vec<ChannelView>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct ChannelView {
-    pub id: String,
-    pub name: Say,
+    /// 使用者可以把來源接到這裡
+    pub routable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -151,10 +145,10 @@ pub struct FaderView {
     pub hidden: bool,
     pub listed: bool,
     pub slot: Option<usize>,
-    pub identity: Option<String>,
+    /// 總推桿沒有來源
+    pub source: Option<String>,
+    /// 軟體裡沒有這條路由，所以可以刪除
     pub removable: bool,
-    pub routes: Vec<RouteView>,
-    pub bound: bool,
     pub channels: usize,
     pub held_by: Option<String>,
     pub guarded: bool,
@@ -177,12 +171,6 @@ impl From<Range> for RangeView {
             max: range.max,
         }
     }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct RouteView {
-    pub source: String,
-    pub channels: Vec<ChannelPair>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -302,7 +290,7 @@ pub struct SourceView {
     pub id: String,
     pub plugin: String,
     pub name: Say,
-    pub channels: Vec<ChannelView>,
+    pub availability: Availability,
     pub meters: usize,
 }
 
@@ -314,7 +302,6 @@ pub(crate) struct Inputs<'a> {
     pub configured: &'a BTreeMap<String, SettingValues>,
     /// 啟動時不接受設定的插件，以及它說明的原因
     pub refused: &'a BTreeMap<String, Option<Text>>,
-    pub searching: &'a BTreeSet<String>,
     pub messages: &'a BTreeMap<String, Message>,
     pub settings: &'a Settings,
     pub access: &'a BTreeMap<String, AccessLevel>,
@@ -372,7 +359,8 @@ impl Snapshot {
                     .notices(id)
                     .any(|notice| notice.level == sf_protocol::Level::Warning),
                 listed: core.is_listed(id),
-                searching: from.searching.contains(id),
+                searching: core.is_listed(id)
+                    && core.catalog(id).is_some_and(|catalog| catalog.searching),
                 layouts,
                 styles,
                 widgets,
@@ -413,7 +401,7 @@ impl Snapshot {
                 availability: state.availability,
                 online: online(&group.plugin),
                 faders: core.strip_order(id),
-                channels: channels(&group.plugin, &group.last.channels),
+                routable: group.last.routable,
             };
             if group.last.master.is_some() {
                 let master = FaderView {
@@ -582,15 +570,17 @@ impl Snapshot {
                 };
                 snapshot.commands.insert(id, view);
             }
-            snapshot
-                .sources
-                .extend(routable(catalog).map(|source| SourceView {
-                    id: Key::new(plugin, &source.id).to_string(),
+            for source in catalog.sources.iter().filter(|source| source.routable) {
+                let key = Key::new(plugin, &source.id);
+                let last = layout.sources.get(&key).map_or(source, |own| &own.last);
+                snapshot.sources.push(SourceView {
+                    id: key.to_string(),
                     plugin: plugin.to_owned(),
                     name: Say::label(plugin, &source.name),
-                    channels: channels(plugin, &source.channels),
+                    availability: last.availability,
                     meters: source.meters.len(),
-                }));
+                });
+            }
         }
         snapshot
     }
@@ -678,22 +668,6 @@ fn mark_view(plugin: &str, catalog: &Catalog, mark: &ItemMark) -> ItemMarkView {
     }
 }
 
-/// 使用者可以接到群組的來源；其他的由插件決定出現在哪裡。
-fn routable(catalog: &Catalog) -> impl Iterator<Item = &sf_protocol::Source> {
-    let sources = catalog.sources.iter();
-    sources.filter(|source| !source.channels.is_empty())
-}
-
-fn channels(plugin: &str, channels: &[sf_protocol::Channel]) -> Vec<ChannelView> {
-    channels
-        .iter()
-        .map(|channel| ChannelView {
-            id: channel.id.clone(),
-            name: Say::label(plugin, &channel.name),
-        })
-        .collect()
-}
-
 fn builtin_icon(icon: Option<&String>) -> Option<IconView> {
     icon.map(|icon| IconView::Builtin {
         builtin: icon.clone(),
@@ -712,35 +686,7 @@ pub(crate) fn default_name(layout: &Layout, fader: &FaderLayout) -> Say {
     let Some(source) = layout.sources.get(&fader.source_key()) else {
         return fader.source.clone().into();
     };
-    let name = Say::label(&fader.plugin, &source.last.name);
-    match channel_suffix(&channel_numbers(source, fader)) {
-        Some(channels) => Say::key("name.channels")
-            .with("source", name)
-            .with("channels", channels),
-        None => name,
-    }
-}
-
-/// 用到來源的第幾個聲道，由 1 開始。
-fn channel_numbers(source: &SourceLayout, fader: &FaderLayout) -> Vec<usize> {
-    let channels = source.last.channels.iter().enumerate();
-    let used = channels.filter(|(_, it)| fader.channels.iter().any(|pair| pair.from == it.id));
-    used.map(|(at, _)| at + 1).collect()
-}
-
-/// 只用第 1、2 聲道時不必標示。例如 `3+4`，連續三個以上寫成 `1–8`。
-/// `ui/layout/routes.ts` 的 `channelSuffix` 要跟著改。
-fn channel_suffix(numbers: &[usize]) -> Option<String> {
-    if numbers.iter().all(|number| *number <= 2) {
-        return None;
-    }
-    let runs = numbers
-        .chunk_by(|a, b| a + 1 == *b)
-        .flat_map(|run| match run {
-            [first, .., last] if run.len() > 2 => vec![format!("{first}–{last}")],
-            _ => run.iter().map(usize::to_string).collect(),
-        });
-    Some(runs.collect::<Vec<_>>().join("+"))
+    Say::label(&fader.plugin, &source.last.name)
 }
 
 fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
@@ -763,15 +709,12 @@ fn strip_view(from: &Inputs, id: &str, group: &str, plugin: &str) -> FaderView {
         solo: state.solo,
         silent: state.silent,
         enabled: state.ready,
-        // 畫面還分不出沒有接通與裝置不在，兩者都顯示虛線框
-        availability: state.availability.min(Availability::Absent),
+        availability: state.availability,
         hidden: state.hidden,
         listed: state.listed,
         slot: None,
-        identity: None,
+        source: None,
         removable: false,
-        routes: Vec::new(),
-        bound: state.bound,
         channels: state.channels,
         held_by: state.held_by.and_then(from.clients),
         guarded: false,
@@ -795,16 +738,8 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         title: look.title,
         style: look.style,
         slot: fader.slot,
-        identity: (!fader.is_routed()).then(|| source_key.to_string()),
-        removable: fader.is_routed(),
-        routes: if fader.is_routed() {
-            vec![RouteView {
-                source: source_key.to_string(),
-                channels: fader.channels.clone(),
-            }]
-        } else {
-            Vec::new()
-        },
+        source: Some(source_key.to_string()),
+        removable: fader.is_unlinked(),
         guarded: fader.guarded,
         ..strip_view(from, id, &fader.group, &fader.plugin)
     }

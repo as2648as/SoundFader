@@ -99,7 +99,7 @@ test('改名與取消勾選_來源改一次套用到所有輸出，只送出改�
   expect(methods.filter((method) => /^(fader|option|switch|command|scene)\./.test(method))).toEqual([])
 })
 
-test('先不建立_只移除需要挑選的推桿；全部取消勾選時不能建立', async ({ page, panel }) => {
+test('先不建立_只隱藏需要挑選的推桿；全部取消勾選時不能建立', async ({ page, panel }) => {
   await plugin(page, 'Windows').click()
   await button(page, '下一步').click()
   for (const box of await page.locator('[data-setup-fader] input').all()) await box.uncheck()
@@ -107,7 +107,7 @@ test('先不建立_只移除需要挑選的推桿；全部取消勾選時不能�
   await button(page, '先不建立').click()
   await expect(main(page)).toBeVisible()
   const { faders } = await panel.core()
-  const left = Object.values(faders).filter(({ master }) => !master).map(({ plugin }) => plugin)
+  const left = Object.values(faders).filter(({ master, hidden }) => !master && !hidden).map(({ plugin }) => plugin)
   expect(new Set(left)).toEqual(new Set(['windows']))
 })
 
@@ -132,12 +132,14 @@ test('第二頁中途離線與恢復_更新狀態，保留輸入的名稱與勾�
   await expect(button(page, '建立 12 支推桿')).toBeEnabled()
 })
 
-test('還在尋找路由_說明正在尋找，找到後補上', async ({ page }) => {
+test('還在尋找路由_說明正在尋找，找到前不能先不建立', async ({ page }) => {
   await change(page, 'matrix', { searching: true })
   await button(page, '下一步').click()
   await expect(page.getByText('正在尋找已接通的路由')).toBeVisible()
+  await expect(button(page, '先不建立')).toBeDisabled()
   await change(page, 'matrix', { searching: false })
   await expect(page.getByText('正在尋找已接通的路由')).toHaveCount(0)
+  await expect(button(page, '先不建立')).toBeEnabled()
 })
 
 test('外部插件_加入後要先同意才啟用並選取', async ({ page }) => {

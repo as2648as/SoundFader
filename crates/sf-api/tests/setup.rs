@@ -5,42 +5,40 @@ mod support;
 
 use serde_json::{Value as Json, json};
 use sf_api::{AppAction, ErrorCode, Files, SettingsFile};
-use sf_core::{Key, RouteSpec};
 use support::*;
 
 /// 兩個插件都連線，並列出軟體裡已經接通的路由；回傳各路由的推桿。
 fn first_run() -> (Rig, [String; 3]) {
     let mut rig = Rig::new();
+    let routes = [("main", "mic"), ("main", "music"), ("phones", "mic")];
+    let found = routes.map(|(group, source)| format!("{source}>{group}"));
+    rig.software.get_mut(MIXER).unwrap().found.extend(found);
     rig.start(MIXER);
     rig.start(APPS);
-    let faders = [("main", "mic"), ("main", "music"), ("phones", "mic")].map(|(group, source)| {
-        let id = rig.group(group);
-        let route = RouteSpec {
-            source: Key::new(MIXER, source),
-            channels: Vec::new(),
-        };
-        let outputs = rig.api.adopt_routes([(id.clone(), route)], rig.time);
-        rig.perform(outputs);
-        let faders = rig.state()["groups"][&id]["faders"].clone();
-        let mut added = faders.as_array().unwrap().iter().rev();
-        // 總推桿排在最後
-        added.nth(1).unwrap().as_str().unwrap().to_owned()
+    let faders = routes.map(|(group, source)| {
+        let group = rig.group(group);
+        let source = format!("{MIXER}/{source}");
+        let state = rig.state();
+        let faders = state["faders"].as_object().unwrap();
+        let mut faders = faders.iter();
+        let found = faders.find(|(_, it)| it["group"] == *group && it["source"] == *source);
+        found.unwrap().0.clone()
     });
     (rig, faders)
 }
 
-/// 主程式要做的事；回覆要等它做完。
+/// 主程式要做的事。
 fn finish(rig: &mut Rig, params: Json) -> Vec<AppAction> {
-    assert_eq!(rig.send(rig.window, "setup.finish", params), None);
+    rig.run("setup.finish", params);
     rig.app.drain(..).map(|(_, action)| action).collect()
 }
 
-fn exists(rig: &mut Rig, id: &str) -> bool {
-    rig.state()["faders"].get(id).is_some()
+fn is_hidden(rig: &mut Rig, id: &str) -> bool {
+    rig.state()["faders"][id]["hidden"] == true
 }
 
 #[test]
-fn 挑選推桿並改名_只留下選的_沒選的插件停用_不送出任何設定() {
+fn 挑選推桿並改名_隱藏沒選的_沒選的插件停用_不送出任何設定() {
     let (mut rig, [mic, music, phones]) = first_run();
     assert_eq!(rig.state()["settings"]["firstRun"], true);
     assert_eq!(rig.state()["plugins"][MIXER]["listed"], true);
@@ -54,8 +52,9 @@ fn 挑選推桿並改名_只留下選的_沒選的插件停用_不送出任何�
         }),
     );
     let disabled = AppAction::DisablePlugin(APPS.to_owned());
-    assert_eq!(done, [disabled, AppAction::DeclineRoutes(Vec::new())]);
-    assert!(!exists(&mut rig, &music));
+    assert_eq!(done, [disabled]);
+    let hidden = [&mic, &music, &phones].map(|id| is_hidden(&mut rig, id));
+    assert_eq!(hidden, [false, true, false]);
     let state = rig.state();
     assert_eq!(state["settings"]["firstRun"], false);
     assert_eq!(state["settings"]["tourSeen"], false);
@@ -73,16 +72,16 @@ fn 挑選推桿並改名_只留下選的_沒選的插件停用_不送出任何�
 }
 
 #[test]
-fn 先不建立_移除需要挑選的推桿_自動列出的不受影響() {
+fn 先不建立_隱藏找到的推桿_其他插件的不受影響() {
     let (mut rig, chosen) = first_run();
     let params = json!({ "plugins": [MIXER, APPS], "faders": { (MIXER): [] } });
     let done = finish(&mut rig, params);
-    assert_eq!(done, [AppAction::DeclineRoutes(vec![MIXER.to_owned()])]);
+    assert_eq!(done, []);
+    assert!(chosen.iter().all(|id| is_hidden(&mut rig, id)));
     let state = rig.state();
     let faders = state["faders"].as_object().unwrap();
-    assert!(chosen.iter().all(|id| !faders.contains_key(id)));
     let apps = faders.values().filter(|fader| fader["plugin"] == APPS);
-    let apps = apps.filter(|fader| fader["master"] == false);
+    let apps = apps.filter(|fader| fader["master"] == false && fader["hidden"] == false);
     assert_eq!(apps.count(), 2);
     assert_eq!(rig.undo_before_set.len(), 0, "送出了設定");
 }
@@ -110,10 +109,10 @@ fn 內容不正確或不是視窗送出_維持第一次開啟且版面不變() {
             json!({ "plugins": [APPS], "faders": { (MIXER): [] } }),
             ErrorCode::InvalidParams,
         ),
-        // 前面的推桿已經移除，最後一項才失敗
+        // 前面的推桿已經隱藏，最後一項才失敗
         (
             rig.window,
-            json!({ "plugins": [MIXER], "faders": { (MIXER): [] }, "names": { (&mic): "a" } }),
+            json!({ "plugins": [MIXER], "faders": { (MIXER): [] }, "names": { (&mic): "a", "f99": "b" } }),
             ErrorCode::NotFound,
         ),
     ] {

@@ -7,7 +7,8 @@ export type Db = number | '-inf'
 /** 要顯示的文字：原文，或代號與參數。有 `plugin` 時用該插件的語言檔。 */
 export type Say = string | { key: string; args?: Record<string, number | Say>; plugin?: string } | Text
 
-export type Availability = 'active' | 'idle' | 'absent'
+/** `absent` 是裝置或來源不在；`unlinked` 是裝置都在，但軟體裡沒有這條路由。 */
+export type Availability = 'active' | 'idle' | 'absent' | 'unlinked'
 export type Direction = 'vertical' | 'horizontal'
 export type ApiIcon = { builtin: string } | { plugin: string; id: string }
 
@@ -111,6 +112,8 @@ export type FieldShape = { id: string; name: Say; note?: Say | null; when?: Reco
       measure?: 'faderHeight'
     }
   | { type: 'text'; maxLength?: number }
+  /** 把 1 到 `size` 切成幾段；值是使用者指定的，`auto` 是插件判斷的，寫法見 `layout/split.ts`。 */
+  | { type: 'split'; size: number; auto: string | null }
 )
 
 export type Field = FieldShape & { value: SettingValue }
@@ -130,7 +133,8 @@ export interface Group {
   availability: Availability
   online: boolean
   faders: string[]
-  channels: { id: string; name: Say }[]
+  /** 使用者可以把來源接到這裡。 */
+  routable: boolean
 }
 
 /** 包含總推桿；總推桿的識別碼就是群組的識別碼。 */
@@ -158,10 +162,10 @@ export interface Fader {
   hidden: boolean
   listed: boolean
   slot: number | null
-  identity: string | null
+  /** 總推桿沒有來源。 */
+  source: string | null
+  /** 軟體裡沒有這條路由，所以可以刪除。 */
   removable: boolean
-  routes: Route[]
-  bound: boolean
   channels: number
   heldBy: string | null
   guarded: boolean
@@ -291,7 +295,7 @@ export interface Source {
   id: string
   plugin: string
   name: Say
-  channels: { id: string; name: Say }[]
+  availability: Availability
   meters: number
 }
 
@@ -439,12 +443,6 @@ export type ErrorCode =
 type Nothing = Record<string, never>
 type ById = { id: string }
 
-/** 來源的聲道接到群組的聲道；空的代表由插件決定。 */
-export interface Route {
-  source: string
-  channels: { from: string; to: string }[]
-}
-
 /** 可以設定的按鈕欄位；其餘由核心計算。 */
 export type PadSetup = Omit<Pad, 'id' | 'lamp' | 'current' | 'armed' | 'enabled' | 'risky' | 'broken'>
 
@@ -462,9 +460,8 @@ export interface FaderChange {
   style?: string | null
   hidden?: boolean
   locked?: boolean
-  /** 只有使用者接的推桿可以換。 */
+  /** 只有可以接收來源的群組能換；和目前相同時是重新接通。 */
   source?: string
-  channels?: Route['channels']
 }
 
 /** 目前畫面用到的操作與結果。 */
@@ -482,11 +479,7 @@ export interface Methods {
   'fader.mute': [params: ById & { mute: boolean }, result: Nothing]
   'fader.solo': [params: ById & { solo: boolean }, result: Nothing]
   'fader.hold': [params: ById & { held: boolean }, result: Nothing]
-  'route.probe': [
-    params: { routes: { group: string; source: string; channels?: Route['channels'] }[] },
-    result: { results: { exists: boolean | null; usedBy: string | null }[] },
-  ]
-  'fader.add': [params: { group: string; name?: string } & Route, result: ById]
+  'fader.add': [params: { group: string; source: string; name?: string }, result: ById]
   'fader.update': [params: ById & FaderChange, result: Nothing]
   'fader.remove': [params: ById, result: { undo: string }]
   /** 只要列出畫面上的推桿，沒列出的留在原位。 */

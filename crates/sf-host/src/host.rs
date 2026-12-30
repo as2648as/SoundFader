@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use sf_protocol::{Catalog, List, Request};
+use sf_protocol::{Catalog, KnownRoute, List, Request};
 use tokio::sync::oneshot;
 use tokio::task::{JoinHandle, JoinSet};
 
@@ -162,9 +162,9 @@ impl Plugin {
     }
 
     /// 取得清單。沒有清單就不能使用，所以拒絕或內容不正確時，和當掉一樣重新啟動。
-    pub async fn list(&self) -> Result<Catalog, RequestError> {
+    pub async fn list(&self, known: Vec<KnownRoute>) -> Result<Catalog, RequestError> {
         let connection = self.connection()?;
-        let result = self.ask(&connection, &List {}).await;
+        let result = self.ask(&connection, &List { known }).await;
         if let Err(error @ (RequestError::Rejected(_) | RequestError::InvalidReply(_))) = &result {
             connection.fail(Failure::NoCatalog(error.to_string()));
         }

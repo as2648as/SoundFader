@@ -39,14 +39,16 @@
 - `fader.set`：`{"id", "db"}`
   - 設定音量。總推桿用輸出的識別碼。
 - `fader.mute`：`{"id", "mute": true}`
-- `fader.add`：`{"group": 輸出, "source": 來源, "channels"?, "name"?, "color"?: "#rrggbb"}`
-  - 新增推桿。路由還不存在時會建立，並先保持靜音。
-- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "source"?, "channels"?}`
+- `fader.add`：`{"group": 輸出, "source": 來源, "name"?, "color"?: "#rrggbb"}`
+  - 新增推桿。已經接通的路由都會自動列出，所以沒有推桿的就是還沒接通；會建立路由，並先保持靜音。
+  - 復原後推桿改成隱藏，軟體裡的路由仍在。
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "source"?}`
   - 名稱、顏色、圖示與隱藏都只改這一支。同一個來源的每一支要一起改時用 `source.update`。
-  - `source` 換成控制別的來源，只限 `removable` 的推桿。
+  - `source` 換成控制別的來源，只限 `can_add_faders` 是 `true` 的輸出。原本的來源仍然接通，會另外列出一支推桿。
+  - `removable` 的推桿寫上原本的 `source` 是重新接通，並先保持靜音。
   - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用全部推桿的樣式。可以用的樣式見 `settings.update`。
 - `fader.remove`：`{"id"}`
-  - 只限 `removable` 的推桿，其他的改用 `hidden`。
+  - 只限 `removable` 的推桿，也就是軟體裡沒有這條路由的。其他的改用 `hidden`，刪了也會再列出來。
 - `source.update`：`{"id": 來源, "name"?, "color"?, "icon"?, "title"?, "style"?}`
   - 改這個來源在每個輸出的推桿，推桿自己設定過的不變。來源在推桿的 `source`。`null` 恢復預設。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`

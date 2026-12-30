@@ -138,8 +138,6 @@ pub struct Finder {
     asked: Vec<Entry>,
     /// 沒有接通的不記
     blocks: BTreeMap<Block, State>,
-    /// 剛連上的第一輪不限制頻率
-    is_first: bool,
     is_searching: bool,
     has_changed: bool,
     sent_at: Option<Duration>,
@@ -157,7 +155,6 @@ impl Default for Finder {
             turn: 0,
             asked: Vec::new(),
             blocks: BTreeMap::new(),
-            is_first: true,
             is_searching: true,
             has_changed: false,
             sent_at: None,
@@ -174,11 +171,6 @@ impl Finder {
     /// 上次呼叫到現在，接通的路由或 [`Finder::is_searching`] 有沒有改變。
     pub fn take_changed(&mut self) -> bool {
         std::mem::take(&mut self.has_changed)
-    }
-
-    pub fn is_linked(&self, point: &Point) -> bool {
-        let state = self.blocks.get(&Block::of(point));
-        state.is_some_and(|state| state.linked.contains(point))
     }
 
     /// 確定接通的點，包含停止的裝置，不含已經移除的。怎麼分成推桿見 [`crate::split`]。
@@ -264,7 +256,10 @@ impl Finder {
     }
 
     fn due(&self, is_visible: bool, is_busy: bool) -> Duration {
-        let interval = if self.is_first {
+        let has_unread =
+            !self.urgent.is_empty() || !self.fresh.is_empty() || !self.review.is_empty();
+        let interval = if self.is_searching && has_unread {
+            // 剛連上或裝置剛出現，使用者在等結果
             Duration::ZERO
         } else if is_visible {
             VISIBLE_INTERVAL
@@ -453,7 +448,7 @@ impl Finder {
         }
     }
 
-    /// 沒查過的都查完時，結束第一輪與尋找中的狀態。
+    /// 沒查過的都查完時，結束尋找中的狀態。
     fn settle(&mut self) {
         // 還沒掃描過裝置
         if self.available.is_empty() {
@@ -469,12 +464,11 @@ impl Finder {
             && self.fresh.is_empty()
             && self.asked.is_empty()
             && self.review.is_empty()
+            && self.is_searching
+            && self.blocks.values().all(|state| state.doubt.is_none())
         {
-            self.is_first = false;
-            if self.is_searching && self.blocks.values().all(|state| state.doubt.is_none()) {
-                self.is_searching = false;
-                self.has_changed = true;
-            }
+            self.is_searching = false;
+            self.has_changed = true;
         }
     }
 }

@@ -1,7 +1,5 @@
 <script lang="ts">
   import { t } from '../../i18n/index.svelte.ts'
-  import { channelSuffix } from '../../layout/routes.ts'
-  import type { Route } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
   import TextInput from '../base/TextInput.svelte'
   import Section from './Section.svelte'
@@ -10,16 +8,16 @@
   let { editor }: { editor: Editor } = $props()
 
   const { host } = $derived(editor)
-  /** 有聲道的群組才能接收來源；其他的由插件自動列出推桿。 */
+  /** 不能接收來源的群組，推桿都由插件自動列出。 */
   const groups = $derived(
     host
       .data()
       .groupOrder.map((id) => host.data().groups[id])
-      .filter((group) => group.online && group.availability !== 'absent' && group.channels.length > 0),
+      .filter((group) => group.online && group.availability !== 'absent' && group.routable),
   )
 
   let chosen = $state<string | null>(null)
-  let route = $state.raw<Route | null>(null)
+  let source = $state<string | null>(null)
   let name = $state('')
 
   const group = $derived(
@@ -27,17 +25,14 @@
   )
   /** 沒有取名時，加入後會顯示的名稱。 */
   const defaultName = $derived.by(() => {
-    const picked = host.data().sources.find(({ id }) => id === route?.source)
-    if (!route || !picked) return ''
-    const source = host.say(picked.name)
-    const suffix = channelSuffix(picked.channels.map(({ id }) => id), route.channels)
-    return suffix ? t('name.channels', { source, channels: suffix }) : source
+    const picked = host.data().sources.find(({ id }) => id === source)
+    return picked ? host.say(picked.name) : ''
   })
 
   function chooseGroup(id: string) {
     chosen = id
-    // 每個群組的聲道與已有的推桿都不同，所以重新選來源
-    route = null
+    // 每個群組已有的推桿不同，所以重新選來源
+    source = null
   }
 </script>
 
@@ -52,7 +47,7 @@
     </div>
   </Section>
   <Section title={t('chooseSource')} note={t('chooseSourceHint')}>
-    <SourcePicker {editor} {group} {route} onchange={(to) => (route = to)} />
+    <SourcePicker {editor} {group} {source} onchange={(to) => (source = to)} />
   </Section>
   <Section title={t('chooseName')}>
     <TextInput label={t('chooseName')} value={name} placeholder={defaultName || t('optional')} oninput={(to) => (name = to)} />
@@ -61,8 +56,8 @@
     <button
       type="button"
       class="primary"
-      disabled={!route}
-      onclick={() => void editor.addFader(group.id, route!, name)}
+      disabled={!source}
+      onclick={() => void editor.addFader(group.id, source!, name)}
     >
       {t('add')}
     </button>

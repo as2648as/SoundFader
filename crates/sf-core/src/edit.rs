@@ -3,12 +3,12 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Deserializer, Serialize};
-use sf_protocol::{Availability, ChannelPair, Fader, Value};
+use sf_protocol::{Availability, Fader, Value};
 
 use crate::arrange::is_item_id;
-use crate::catalog::{RouteRequest, route_taken};
+use crate::catalog::route_taken;
 use crate::core::Core;
-use crate::layout::{Id, Layout, Level, Look, Scene, SceneValue, Title};
+use crate::layout::{FaderLayout, Id, Layout, Level, Look, Scene, SceneValue, Title};
 use crate::level::{same, same_value};
 use crate::operate::By;
 use crate::pad::{Action, Mode, Pad, Prop, Shift, Subject, check_color, check_name};
@@ -21,24 +21,12 @@ use crate::{Error, Key};
 pub struct NewFader {
     pub group: Id,
     pub source: Key,
-    /// 沒寫時用第一對聲道
-    #[serde(default)]
-    pub channels: Vec<ChannelPair>,
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
     pub color: Option<String>,
     #[serde(default)]
     pub icon: Option<String>,
-}
-
-/// 要控制的來源與聲道。
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct RouteSpec {
-    pub source: Key,
-    #[serde(default)]
-    pub channels: Vec<ChannelPair>,
 }
 
 /// 沒寫的欄位不變，寫 `null` 恢復預設。
@@ -57,8 +45,8 @@ pub struct FaderPatch {
     pub style: Option<Option<String>>,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
+    /// 和目前相同時，軟體裡沒有這條路由就重新接通
     pub source: Option<Key>,
-    pub channels: Option<Vec<ChannelPair>>,
 }
 
 /// 來源的外觀，沒有自己設定的每一支推桿都跟著變。沒寫的欄位不變，寫 `null` 恢復預設。
@@ -130,50 +118,29 @@ impl Core {
             style: None,
         };
         check_look(&look)?;
-        let route = RouteSpec {
-            source: new.source,
-            channels: new.channels,
-        };
-        let id = self.place_route(&new.group, route)?;
-        if let Some(fader) = self.layout.faders.get_mut(&id) {
-            fader.look = look;
+        self.check_route(&new.group, &new.source, None)?;
+        let id = self.layout.new_id('f');
+        let mut fader = self.new_fader(&new.source.plugin, &new.group, &new.source.id);
+        fader.look = look;
+        self.layout.faders.insert(id.clone(), fader);
+        if let Some(group) = self.layout.groups.get_mut(&new.group) {
+            group.add(&new.group, &id);
         }
+        self.layout_changed = true;
         self.start_route(&id, by);
         Ok(id)
     }
 
-    /// 列出軟體裡已經接通的路由，不會建立新的；加入前就已經中斷時，顯示成不存在。
-    pub fn adopt_routes(&mut self, group: &str, route: RouteSpec) -> Result<Id, Error> {
-        let id = self.place_route(group, route)?;
-        if let Some(fader) = self.layout.faders.get_mut(&id) {
-            fader.last.availability = Availability::Unlinked;
-        }
-        self.resolve_fader(&id);
-        Ok(id)
-    }
-
-    fn place_route(&mut self, group: &str, route: RouteSpec) -> Result<Id, Error> {
-        let RouteSpec { source, channels } = self.check_route(group, route, None)?;
-        let id = self.layout.new_id('f');
-        let fader = self.new_fader(&source.plugin, group, &source.id, channels);
-        self.layout.faders.insert(id.clone(), fader);
-        self.join_group(group, &id);
-        self.layout_changed = true;
-        Ok(id)
-    }
-
+    /// 請插件查軟體裡有沒有這條路由；沒有時才建立。
     fn start_route(&mut self, id: &str, by: By) {
         self.fresh.insert(id.to_owned(), !by.local);
-        self.resolve_fader(id);
+        if let Some(plugin) = self.plugin_of(id).map(str::to_owned) {
+            self.request_list(&plugin);
+        }
     }
 
-    /// 確認可以接，並補上沒寫的聲道。
-    fn check_route(
-        &self,
-        group_id: &str,
-        route: RouteSpec,
-        own: Option<&str>,
-    ) -> Result<RouteSpec, Error> {
+    /// 確認可以接，而且還沒有推桿。
+    fn check_route(&self, group_id: &str, source: &Key, own: Option<&str>) -> Result<(), Error> {
         let groups = &self.layout.groups;
         let group = groups
             .get(group_id)
@@ -183,35 +150,23 @@ impl Core {
             .get(&group.plugin)
             .filter(|plugin| plugin.connected() && self.availability(group_id).is_present())
             .ok_or_else(|| Error::Offline(group_id.to_owned()))?;
-        if group.last.channels.is_empty() {
+        if !group.last.routable {
             return Err(Error::Unsupported("這個群組不能新增推桿"));
         }
         let mut sources = plugin.catalog.sources.iter();
-        let source = sources
-            .find(|source| route.source.is(&group.plugin, &source.id))
-            .ok_or_else(|| Error::NotFound(route.source.to_string()))?;
-        let mut wanted = RouteRequest {
-            group: group_id.to_owned(),
-            source: route.source,
-            channels: route.channels,
-        };
-        wanted.channels = self.channels_of(&wanted);
-        if wanted.channels.is_empty() {
+        let found = sources
+            .find(|it| source.is(&group.plugin, &it.id))
+            .ok_or_else(|| Error::NotFound(source.to_string()))?;
+        if !found.routable {
             return Err(Error::Unsupported("這個來源不能接到群組"));
         }
-        for pair in &wanted.channels {
-            let has_from = source.channels.iter().any(|it| it.id == pair.from);
-            let has_to = group.last.channels.iter().any(|it| it.id == pair.to);
-            if !has_from || !has_to {
-                return Err(Error::Invalid("沒有這個聲道"));
-            }
+        let state = self.layout.sources.get(source);
+        if state.is_some_and(|source| !source.last.availability.is_present()) {
+            return Err(Error::Offline(source.to_string()));
         }
-        match self.route_user(&wanted, own) {
+        match self.route_user(group_id, source, own) {
             Some(user) => Err(Error::Conflict(user)),
-            None => Ok(RouteSpec {
-                source: wanted.source,
-                channels: wanted.channels,
-            }),
+            None => Ok(()),
         }
     }
 
@@ -247,30 +202,20 @@ impl Core {
         };
         looks.apply(&mut look)?;
 
-        let is_rerouted = patch.source.is_some() || patch.channels.is_some();
         if let Some(fader) = self.layout.faders.get(id) {
-            if is_rerouted && !fader.is_routed() {
-                return Err(Error::Unsupported("插件自動列出的推桿不能變更來源"));
+            // 已經接通而且來源相同時，沒有要改的
+            let source = patch.source;
+            let source = source.filter(|it| fader.is_unlinked() || *it != fader.source_key());
+            if let Some(source) = &source {
+                self.check_route(&fader.group, source, Some(id))?;
             }
-            let route = if is_rerouted {
-                let channels = match (&patch.source, patch.channels) {
-                    (_, Some(channels)) => channels,
-                    (Some(_), None) => Vec::new(),
-                    (None, None) => fader.channels.clone(),
-                };
-                let source = patch.source.unwrap_or_else(|| fader.source_key());
-                let route = RouteSpec { source, channels };
-                Some(self.check_route(&fader.group, route, Some(id))?)
-            } else {
-                None
-            };
             if let Some(hidden) = patch.hidden {
                 self.hide_fader(id, hidden);
             }
-            if let Some(route) = route {
-                self.reroute(id, route, by);
+            if let Some(source) = source {
+                self.reroute(id, &source, by);
             }
-        } else if patch.hidden.is_some() || is_rerouted {
+        } else if patch.hidden.is_some() || patch.source.is_some() {
             return Err(Error::Unsupported("總推桿不能隱藏，也沒有來源"));
         }
 
@@ -286,18 +231,16 @@ impl Core {
         Ok(())
     }
 
-    fn reroute(&mut self, id: &str, route: RouteSpec, by: By) {
+    fn reroute(&mut self, id: &str, source: &Key, by: By) {
         self.unbind(id);
-        let RouteSpec { source, channels } = route;
-        // 讓新的來源有顏色
         let Some(old) = self.layout.faders.get(id) else {
             return;
         };
         let group = old.group.clone();
-        let new = self.new_fader(&source.plugin, &group, &source.id, channels);
+        // 讓新的來源有顏色
+        let new = self.new_fader(&source.plugin, &group, &source.id);
         if let Some(fader) = self.layout.faders.get_mut(id) {
             fader.source = new.source;
-            fader.channels = new.channels;
             fader.level = Level::default();
             fader.last = Fader::default();
             fader.guarded = false;
@@ -342,8 +285,8 @@ impl Core {
     pub fn remove_fader(&mut self, id: &str) -> Result<(), Error> {
         match self.layout.faders.get(id) {
             None => Err(Error::NotFound(id.to_owned())),
-            Some(fader) if !fader.is_routed() => {
-                Err(Error::Unsupported("插件自動列出的推桿只能隱藏"))
+            Some(fader) if !fader.is_unlinked() => {
+                Err(Error::Unsupported("軟體裡還有的推桿只能隱藏"))
             }
             Some(_) => {
                 self.discard_fader(id);
@@ -366,7 +309,6 @@ impl Core {
     /// 不再控制這支推桿：先恢復被獨奏與按鈕改掉的部分，否則路由會一直沒有聲音。
     fn unbind(&mut self, id: &str) {
         self.fresh.remove(id);
-        self.lacking.remove(id);
         self.release_strip(id);
         let is_own = |target: &Subject| matches!(target, Subject::Fader(fader) if fader == id);
         for engaged in &mut self.engaged {
@@ -631,14 +573,8 @@ impl Core {
             pad.check()?;
         }
         check_overlaps(layout.pads.iter())?;
-        for (id, fader) in &layout.faders {
-            let current = self.layout.faders.get(id);
-            if !current.is_some_and(|current| current.is_same(fader))
-                && let Some(user) = route_taken(&layout, id)
-            {
-                return Err(Error::Conflict(user.clone()));
-            }
-        }
+        self.make_room(&mut layout)?;
+        self.keep_linked(&mut layout);
 
         let pads: Vec<Id> = self
             .layout
@@ -667,7 +603,6 @@ impl Core {
             self.unbind(id);
         }
         let mut plugins = BTreeSet::new();
-        let mut routed = Vec::new();
         for (id, fader) in &mut layout.faders {
             match self.layout.faders.get(id) {
                 Some(current) if current.is_same(fader) => {
@@ -678,8 +613,9 @@ impl Core {
                 }
                 _ => {
                     plugins.insert(fader.plugin.clone());
+                    // 還不知道軟體裡有沒有，由接著要的清單決定
                     fader.last.availability = Availability::Unlinked;
-                    routed.push(id.clone());
+                    fader.listed = true;
                 }
             }
         }
@@ -721,18 +657,59 @@ impl Core {
         }
         for plugin in plugins {
             self.rebind(&plugin, false);
+            // 只查詢，不重新建立
+            self.request_list(&plugin);
         }
-        // 只查詢，不重新建立；復原刪除時路由仍在軟體裡
-        for id in routed {
-            let connected = self
-                .plugin_of(&id)
-                .and_then(|plugin| self.plugins.get(plugin))
-                .is_some_and(|plugin| plugin.connected());
-            if connected {
-                self.resolve_fader(&id);
+        Ok(())
+    }
+
+    /// 放回的推桿和目前的重複時：對方是後來自動列出、使用者沒有改過外觀的，就讓出位置；否則不能復原。
+    fn make_room(&self, layout: &mut Layout) -> Result<(), Error> {
+        let is_restored = |id: &Id, fader: &FaderLayout| {
+            let current = self.layout.faders.get(id);
+            !current.is_some_and(|current| current.is_same(fader))
+        };
+        let restored = layout.faders.iter().filter(|(id, it)| is_restored(id, it));
+        let taken: Vec<Id> = restored
+            .filter_map(|(id, _)| route_taken(layout, id).cloned())
+            .collect();
+        for id in taken {
+            let is_untouched = layout.faders.get(&id).is_some_and(|fader| {
+                !is_restored(&id, fader)
+                    && fader.look == Look::default()
+                    && fader.shown != Some(true)
+                    && fader.slot.is_none()
+            });
+            if !is_untouched {
+                return Err(Error::Conflict(id));
+            }
+            layout.faders.remove(&id);
+            for group in layout.groups.values_mut() {
+                group.order.retain(|other| *other != id);
             }
         }
         Ok(())
+    }
+
+    /// 復原新增的推桿時，軟體裡還有的只能隱藏：刪掉的話，插件會再列出來。
+    fn keep_linked(&self, layout: &mut Layout) {
+        for (id, fader) in &self.layout.faders {
+            let is_gone = !layout.faders.contains_key(id)
+                && !fader.is_unlinked()
+                && !self.fresh.contains_key(id)
+                && !layout.faders.values().any(|other| other.is_same(fader));
+            if !is_gone {
+                continue;
+            }
+            if let Some(group) = layout.groups.get_mut(&fader.group) {
+                group.add(&fader.group, id);
+                let shown = Some(false);
+                let fader = fader.clone();
+                layout
+                    .faders
+                    .insert(id.clone(), FaderLayout { shown, ..fader });
+            }
+        }
     }
 
     /// 使用者看到的音量與靜音，用於整批操作的復原。

@@ -4,8 +4,8 @@ use serde_json::{Map, Value as Json, json};
 
 use crate::{
     Changed, Configure, Form, GetIcon, Info, Initialize, List, Manifest, Meter, Notice,
-    Notification, PROTOCOL_VERSION, Request, Resolve, RpcError, Run, Set, Shutdown, State, Status,
-    Watch, Withdraw,
+    Notification, PROTOCOL_VERSION, Request, RpcError, Run, Set, Shutdown, State, Status, Watch,
+    Withdraw,
 };
 
 /// 插件協定的 JSON Schema (draft-07)：一行訊息要符合根節點，`plugin.json` 要符合 `Manifest`。
@@ -19,7 +19,6 @@ pub fn schema() -> Json {
         builder.request::<Initialize>(),
         builder.request::<Configure>(),
         builder.request::<List>(),
-        builder.request::<Resolve>(),
         builder.request::<Watch>(),
         builder.request::<Set>(),
         builder.request::<Run>(),
@@ -38,7 +37,6 @@ pub fn schema() -> Json {
         builder.reply::<Initialize>(),
         builder.reply::<Configure>(),
         builder.reply::<List>(),
-        builder.reply::<Resolve>(),
         builder.reply::<Watch>(),
         builder.reply::<Set>(),
         builder.reply::<Run>(),

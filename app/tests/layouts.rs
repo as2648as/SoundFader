@@ -4,7 +4,6 @@
 mod support;
 
 use std::fs;
-use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use sf_api::ErrorCode;
@@ -479,9 +478,7 @@ fn 先不載入的排法_可以只重新啟動其中一個() {
 
 #[test]
 fn 畫面停住時被強制結束_下次不載入_恢復顯示後才結束的照常載入() {
-    let mut world = World::new("views-killed");
-    // 重查路由後也會存檔，會蓋掉恢復時漏存的問題，所以不讓它發生
-    world.recheck = Duration::from_secs(60 * 60);
+    let world = World::new("views-killed");
     let mut app = open_with_views(&world);
     assert!(app.fail_page(false));
     // 先等停住的紀錄存好，接著等到的才是恢復後存的

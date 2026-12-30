@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Beat, Notifier, Plugin, Ticker};
-use sf_protocol::{Catalog, Icon, Set, SettingValues, Watch};
+use sf_protocol::{Catalog, Configure, Icon, KnownRoute, Set, Watch};
 
 use crate::audio::Audio;
 use crate::mixer::Mixer;
@@ -94,7 +94,7 @@ impl<A: Audio + 'static> WindowsPlugin<A> {
 }
 
 impl<A: Audio + 'static> Plugin for WindowsPlugin<A> {
-    fn list(&mut self) -> Catalog {
+    fn list(&mut self, _: Vec<KnownRoute>) -> Catalog {
         self.call(|mixer, _| mixer.list())
     }
 
@@ -122,7 +122,7 @@ impl<A: Audio + 'static> Plugin for WindowsPlugin<A> {
         Ok(())
     }
 
-    fn configure(&mut self, values: SettingValues) -> plugin::Result<()> {
+    fn configure(&mut self, Configure { values, .. }: Configure) -> plugin::Result<()> {
         self.call(move |mixer, _| mixer.configure(&values))
     }
 

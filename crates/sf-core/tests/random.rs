@@ -170,9 +170,21 @@ fn connect_route(scene: &mut Scene) {
     for (kind, value) in [("left", db(-7.0)), ("right", db(-7.0)), ("mute", on(false))] {
         software.values.insert(format!("chat>main.{kind}"), value);
     }
-    let chat = scene.desk.adopt("chat", "main");
+    let chat = scene.desk.find("chat", "main");
     scene.strips.push(chat.clone());
     scene.faders.push(chat);
+}
+
+/// 已經有的路由多接通一個接孔，獨奏與按鈕開啟期間也會發生。
+fn connect_jack(desk: &mut Desk) {
+    let software = desk.software.get_mut(MIXER).unwrap();
+    for (id, value) in [
+        ("music>main.third", db(-2.0)),
+        ("music>main.third.mute", on(false)),
+    ] {
+        software.values.entry(id.to_owned()).or_insert(value);
+    }
+    desk.relist(MIXER);
 }
 
 /// 之後才出現的項目原本的值。
@@ -181,6 +193,8 @@ fn with_later(mut original: BTreeMap<String, Value>) -> BTreeMap<String, Value> 
         original.insert(format!("{MIXER}/chat>main.{kind}"), db(-7.0));
     }
     original.insert(format!("{MIXER}/chat>main.mute"), on(false));
+    original.insert(format!("{MIXER}/music>main.third"), db(-2.0));
+    original.insert(format!("{MIXER}/music>main.third.mute"), on(false));
     original.insert(format!("{APPS}/game@headset.volume"), db(-5.0));
     original.insert(format!("{APPS}/game@headset.mute"), on(false));
     original
@@ -273,11 +287,12 @@ fn 獨奏與按鈕任意交錯_全部解除後恢復原狀() {
         scene.desk.forget_sent();
         for _ in 0..40 {
             let desk = &mut scene.desk;
-            match random.below(6) {
+            match random.below(7) {
                 0 | 1 => press(desk, random.pick(&scene.pads)),
                 2 => desk.release(random.pick(&scene.pads)),
                 3 => solo(desk, random.pick(&scene.faders), random.chance()),
                 4 => move_game(desk, &mut random),
+                5 => connect_jack(desk),
                 _ => connect_route(&mut scene),
             }
         }
@@ -356,7 +371,7 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
         for _ in 0..60 {
             let desk = &mut scene.desk;
             let strip = random.pick(&scene.strips).clone();
-            match random.below(14) {
+            match random.below(15) {
                 0..=2 => press(desk, random.pick(&scene.pads)),
                 3 => desk.release(random.pick(&scene.pads)),
                 4 => {
@@ -387,6 +402,7 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
                 }
                 11 => move_game(desk, &mut random),
                 12 => connect_route(&mut scene),
+                13 => connect_jack(desk),
                 _ => desk.wait(random.below(1_000) as u64),
             }
             scene.desk.run();

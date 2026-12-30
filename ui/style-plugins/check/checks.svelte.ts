@@ -252,7 +252,7 @@ export class StyleChecks {
     const states: [string, Partial<ChannelView>][] = [
       ['停用', { enabled: false, missing: 'removed' }],
       ['還沒有音量', { db: null }],
-      ['沒有綁定', { missing: 'unbound', enabled: false, db: null }],
+      ['沒有綁定', { missing: 'unlinked', enabled: false, db: null }],
       ['沒有靜音', { muted: null }],
       ['沒有執行', { idle: true }],
       ['有上限', { maxDb: 0 }],

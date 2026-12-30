@@ -495,7 +495,7 @@ fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) ->
     let mut body = look_changes(&old.look, &fader.look, old.slot, fader.slot);
     body.extend(shown_change(old.shown, fader.shown));
     if !old.is_same(fader) {
-        body.push(Say::key("field.routes"));
+        body.push(Say::key("field.source"));
     }
     body
 }

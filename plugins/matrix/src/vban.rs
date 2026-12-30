@@ -239,6 +239,8 @@ pub enum Query {
     Name(Channel),
     Gain(Point),
     Mute(Point),
+    /// 一條對角線的音量，只用來知道有沒有接通
+    Links(Diagonal),
     /// 同一側連續聲道的電平
     Levels(Side, u16, u16),
 }
@@ -272,6 +274,7 @@ impl Query {
             ),
             Self::Gain(point) => format!("{}.dBGain", point.target()),
             Self::Mute(point) => format!("{}.Mute", point.target()),
+            Self::Links(diagonal) => diagonal.gain_target(),
             Self::Levels(side, first, last) => {
                 format!("{}({side}[{first}..{last}]).Level", direction(side))
             }
@@ -281,6 +284,7 @@ impl Query {
     /// 估計回覆的長度，用來決定一個封包放幾個查詢。
     fn reply_bytes(&self) -> usize {
         let value = match self {
+            Self::Links(diagonal) => return diagonal.reply_bytes(),
             Self::Version | Self::Engine | Self::Device(_) => 80,
             Self::Info(_) => 50,
             Self::Name(_) => 40,

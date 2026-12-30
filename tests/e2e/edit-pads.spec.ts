@@ -275,11 +275,11 @@ test.describe('動作', () => {
     await add(panel, '靜音')
     await card(panel, '靜音').getByRole('combobox').selectOption({ label: 'Chat：所有輸出' })
     await panel.page.evaluate(() =>
-      window.fakeCore.request('fader.add', { group: 'vmic', source: 'chat', channels: [], name: '新的' }),
+      window.fakeCore.request('fader.add', { group: 'vmic', source: 'chat', name: '新的' }),
     )
     await finish(panel)
     await panel.pad(id).click()
-    const chats = Object.values((await panel.core()).faders).filter(({ routes }) => routes[0]?.source === 'chat')
+    const chats = Object.values((await panel.core()).faders).filter(({ source }) => source === 'chat')
     expect(chats).toHaveLength(4)
     expect(chats.every(({ mute }) => mute)).toBe(true)
   })
@@ -318,9 +318,10 @@ test.describe('動作', () => {
     await expect(panel.pad(id)).toContainText('Windows Sonic')
   })
 
-  test('用到的推桿被刪除_標示找不到目標，可以改選別的', async ({ panel }) => {
+  test('用到的推桿被刪除_標示找不到目標，可以改選別的', async ({ panel, page }) => {
     const id = await newPad(panel, '夜間音量')
     await card(panel, '設定音量').getByRole('combobox').selectOption({ label: 'System → Topping DAC' })
+    await page.evaluate(() => window.fakeCore.unlink('f2'))
     await panel.editChannel('f2')
     await panel.inspector().getByRole('button', { name: '刪除' }).click()
     await expect(panel.pad(id)).toHaveCSS('border-style', 'dashed')

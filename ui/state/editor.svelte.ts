@@ -10,7 +10,6 @@ import {
   type Pad,
   type PadChange,
   type Params,
-  type Route,
   type Say,
   type Snapshot,
 } from './api.ts'
@@ -245,9 +244,9 @@ export class Editor {
     return id in this.host.data().groups ? this.updateGroup(id, { hidden }) : this.updateFader(id, { hidden })
   }
 
-  async addFader(group: string, route: Route, name: string) {
+  async addFader(group: string, source: string, name: string) {
     const added = await this.run(
-      this.host.request('fader.add', { group, ...route, ...(name.trim() && { name: name.trim() }) }),
+      this.host.request('fader.add', { group, source, ...(name.trim() && { name: name.trim() }) }),
     )
     if (added) this.openChannel(added.id)
   }

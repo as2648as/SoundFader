@@ -65,7 +65,7 @@ export const canControl = (fader: Fader, type: 'mute' | 'volume' | 'adjust') =>
   type === 'mute' ? fader.mute !== null : fader.range !== null
 
 /** 推桿的來源，也就是它屬於哪一類；總推桿沒有。 */
-export const kindOf = ({ identity, routes }: Fader): string | null => identity ?? routes[0]?.source ?? null
+export const kindOf = ({ source }: Fader): string | null => source
 
 /** 選單的值；還沒有選擇時是空的。 */
 export function targetKey(target: Target): string {

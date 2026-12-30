@@ -187,17 +187,12 @@ fn 開會模式_從找出來源到同意套用與復原() {
     // 只有遊戲在播放，麥克風只有底噪
     matrix.levels.insert("VAIO2.IN[1]".to_owned(), -18.0);
     matrix.levels.insert("ASIO64A.IN[1]".to_owned(), -72.0);
-    let mut world = World::with("ai-meeting", matrix);
-    world.recheck = Duration::ZERO;
+    // 接過的 ASIO 接孔才知道怎麼切，才會列為來源
+    matrix.set_point("ASIO64A.IN[1]", "WIN1.OUT[1]", 0.0, false);
+    let world = World::with("ai-meeting", matrix);
     let mut app = world.open();
-    app.until_ready(ROUTES);
-    // 第一次開啟時還在找既有的路由，找完後新增的才不會被當成原本就有的
-    app.until(|_| {
-        let session = std::fs::read(world.dir.join("data/session.json")).unwrap_or_default();
-        let session: Json = serde_json::from_slice(&session).unwrap_or_default();
-        let asked = session["queried"]["asked"][MATRIX]["VAIO3.OUT"].as_array();
-        asked.is_some_and(|sources| sources.contains(&json!("ASIO64A.IN")))
-    });
+    app.until_ready(ROUTES + 1);
+    app.until_searched();
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
 
@@ -268,7 +263,10 @@ fn 開會模式_從找出來源到同意套用與復原() {
     assert_eq!(ai.end_tool(undo)["status"], "undone");
     let state = ai.tool("get_state", json!({}));
     assert_eq!(state["pads"], json!([]));
-    assert_eq!(named(&state["outputs"], "VAIO3.OUT")["faders"], json!([]));
+    // 路由還在 Matrix 裡，所以是隱藏，不是刪除
+    let faders = named(&state["outputs"], "VAIO3.OUT")["faders"].clone();
+    assert_eq!(faders.as_array().unwrap().len(), 1);
+    assert_eq!(faders[0]["hidden"], true);
     app.close();
 }
 
@@ -536,6 +534,16 @@ fn 等待同意時推桿不見了_不套用並請AI重新讀取() {
     let system = app.fader("VAIO1.IN", DAC);
     let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
     app.until(|state| proposals(state).len() == 1);
+    // 在 Matrix 中斷以後才能刪除
+    for side in 1..=2 {
+        world.server.matrix().set_point(
+            &format!("VAIO1.IN[{side}]"),
+            &format!("ASIO32.OUT[{side}]"),
+            f64::NEG_INFINITY,
+            false,
+        );
+    }
+    app.until(|state| state["faders"][&system]["removable"] == true);
     app.run("fader.remove", json!({ "id": system }));
     let proposal = proposals(&app.state)[0]["id"].clone();
     let accept = json!({ "id": proposal, "button": "accept" });

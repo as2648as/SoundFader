@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 
 use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
 use sf_protocol::{
-    Catalog, Changed, Connection, Icon, Level, Meter, MeterItem, Notice, NoticeAction,
-    NoticeButton, NoticeItem, Resolve, Resolved, RpcError, Scope, Set, SettingValues, State,
-    StateItem, Status, Text, Watch, Withdraw,
+    Catalog, Changed, Configure, Connection, Icon, KnownRoute, Level, Meter, MeterItem, Notice,
+    NoticeAction, NoticeButton, NoticeItem, RpcError, Scope, Set, State, StateItem, Status, Text,
+    Watch, Withdraw,
 };
 
 use software::{MUSIC_ICON, MUSIC_OUTPUT, SAMPLE_RATE, Software, WINDOW};
@@ -133,8 +133,8 @@ impl Demo {
 }
 
 impl Plugin for Demo {
-    fn list(&mut self) -> Catalog {
-        self.shared.lock().software.catalog()
+    fn list(&mut self, known: Vec<KnownRoute>) -> Catalog {
+        self.shared.lock().software.catalog(&known)
     }
 
     fn watch(&mut self, watch: Watch) {
@@ -194,7 +194,7 @@ impl Plugin for Demo {
         Ok(())
     }
 
-    fn configure(&mut self, values: SettingValues) -> plugin::Result<()> {
+    fn configure(&mut self, Configure { values, .. }: Configure) -> plugin::Result<()> {
         let mut state = self.shared.lock();
         state
             .software
@@ -202,14 +202,6 @@ impl Plugin for Demo {
             .map_err(|reason| RpcError::failed("invalid settings", reason))?;
         self.notifier.send(&state.software.info());
         Ok(())
-    }
-
-    fn resolve(&mut self, route: Resolve) -> plugin::Result<Resolved> {
-        if (route.source.as_str(), route.group.as_str()) != ("guitar", "stream") {
-            return Err(RpcError::invalid_params("unknown source or group"));
-        }
-        let (fader, missing) = self.shared.lock().software.guitar_route(route.channels);
-        Ok(Resolved { fader, missing })
     }
 
     fn icon(&mut self, id: &str) -> plugin::Result<Icon> {
