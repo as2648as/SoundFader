@@ -3,6 +3,7 @@
 use std::io::{self, BufRead, Write};
 use std::panic::{self, AssertUnwindSafe};
 use std::process;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -100,7 +101,19 @@ pub fn spawn_worker(work: impl FnOnce() + Send + 'static) {
 }
 
 /// 固定間隔的節拍，用來送出電平。暫停時執行緒完全停下來，不耗用 CPU。
+///
+/// 還沒處理完的節拍最多一個：上一個 [`Beat`] 還在時略過這一次，之後也不補送。
+/// 讀電平比間隔慢時才不會愈積愈多，擋住後面的要求。
 pub struct Ticker(Arc<(Mutex<Tick>, Condvar)>);
+
+/// 一次節拍。處理完才能丟棄；交給其他執行緒處理時，要和工作一起送過去。
+pub struct Beat(Arc<AtomicBool>);
+
+impl Drop for Beat {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Relaxed);
+    }
+}
 
 #[derive(PartialEq)]
 enum Tick {
@@ -111,13 +124,14 @@ enum Tick {
 
 impl Ticker {
     /// 建立時是暫停的，用 [`Ticker::set_running`] 開始。
-    pub fn new(interval: Duration, mut tick: impl FnMut() + Send + 'static) -> Self {
+    pub fn new(interval: Duration, mut tick: impl FnMut(Beat) + Send + 'static) -> Self {
         let shared = Arc::new((Mutex::new(Tick::Paused), Condvar::new()));
         thread::spawn({
             let shared = shared.clone();
             move || {
                 let (state, changed) = &*shared;
                 let mut next = Instant::now();
+                let is_pending = Arc::new(AtomicBool::new(false));
                 loop {
                     let state = changed
                         .wait_while(
@@ -129,7 +143,9 @@ impl Ticker {
                         return;
                     }
                     drop(state);
-                    tick();
+                    if !is_pending.swap(true, Ordering::Relaxed) {
+                        tick(Beat(is_pending.clone()));
+                    }
                     // 暫停過或來不及時，從現在重新算起，不連續補送
                     next = (next + interval).max(Instant::now());
                     thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -270,6 +286,8 @@ fn dispatch(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+
     use serde_json::{Value as Json, json};
 
     use super::*;
@@ -315,6 +333,20 @@ mod tests {
             Some(json!({"jsonrpc":"2.0","id":1,"result":{"protocol":"0.1"}}))
         );
         replies.collect()
+    }
+
+    #[test]
+    fn 上一次節拍還沒處理完_不送出下一次_處理完後繼續() {
+        const INTERVAL: Duration = Duration::from_millis(5);
+        const WATCHDOG: Duration = Duration::from_secs(20);
+        let (sender, beats) = mpsc::channel();
+        let ticker = Ticker::new(INTERVAL, move |beat| drop(sender.send(beat)));
+        ticker.set_running(true);
+        for _ in 0..2 {
+            let beat = beats.recv_timeout(WATCHDOG).unwrap();
+            assert!(beats.recv_timeout(INTERVAL * 10).is_err());
+            drop(beat);
+        }
     }
 
     #[test]

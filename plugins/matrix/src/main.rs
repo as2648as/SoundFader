@@ -9,7 +9,7 @@ use sf_plugin_matrix::engine::Engine;
 use sf_plugin_matrix::page::Settings;
 use sf_plugin_matrix::system::Windows;
 use sf_plugin_matrix::{Target, page, target};
-use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
+use sf_protocol::plugin::{self, Beat, Notifier, Plugin, Ticker};
 use sf_protocol::{Catalog, Resolve, Resolved, SetFailure, SetItem, SettingValues, Watch};
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
@@ -39,7 +39,7 @@ type Call = Box<dyn FnOnce(&mut Engine<Windows>, Duration) + Send>;
 
 enum Event {
     Packet(Vec<u8>),
-    MeterTick,
+    MeterTick(Beat),
     Call(Call),
     Configure(Settings),
 }
@@ -63,7 +63,7 @@ impl MatrixPlugin {
         let meters = Ticker::new(METER_INTERVAL, {
             let events = events.clone();
             // 工作執行緒只會和整個插件一起結束
-            move || drop(events.send(Event::MeterTick))
+            move |beat| drop(events.send(Event::MeterTick(beat)))
         });
         Self {
             target,
@@ -172,7 +172,7 @@ fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
                 current = connect(socket, settings.port);
             }
             Ok(Event::Call(call)) => call(&mut engine, started.elapsed()),
-            Ok(Event::Packet(_) | Event::MeterTick) => {}
+            Ok(Event::Packet(_) | Event::MeterTick(_)) => {}
             Err(_) => return,
         }
     }
@@ -185,7 +185,7 @@ fn work(events: &Receiver<Event>, socket: &UdpSocket, notifier: Notifier) {
         let wait = engine.next_deadline().saturating_sub(started.elapsed());
         match events.recv_timeout(wait) {
             Ok(Event::Packet(packet)) => engine.receive(started.elapsed(), &packet),
-            Ok(Event::MeterTick) => engine.tick_meters(started.elapsed()),
+            Ok(Event::MeterTick(_beat)) => engine.tick_meters(started.elapsed()),
             Ok(Event::Call(call)) => call(&mut engine, started.elapsed()),
             Ok(Event::Configure(Settings { port, recovers })) => {
                 engine.set_recovery(recovers);

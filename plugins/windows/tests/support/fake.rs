@@ -62,6 +62,8 @@ pub struct FakeWindows {
     pub on_write: Option<OnWrite>,
     /// 開啟 App 時，過這麼久才失敗
     pub open_failure: Option<std::time::Duration>,
+    /// 每次讀裝置的音量表要花多久
+    pub meter_time: std::time::Duration,
 }
 
 impl Default for FakeWindows {
@@ -88,6 +90,7 @@ impl Default for FakeWindows {
             writes: Vec::new(),
             on_write: None,
             open_failure: None,
+            meter_time: std::time::Duration::ZERO,
         };
         windows.add_device(SPEAKERS, "Speakers");
         windows.add_device(HEADPHONES, "Headphones");
@@ -307,6 +310,8 @@ impl Audio for FakeAudio {
     }
 
     fn device_peaks(&self, id: &str) -> Vec<f32> {
+        let time = self.lock().meter_time;
+        std::thread::sleep(time);
         let mut windows = self.lock();
         if windows.check(id).is_err() {
             return Vec::new();

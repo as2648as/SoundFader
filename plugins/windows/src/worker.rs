@@ -5,7 +5,7 @@ use std::process;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use sf_protocol::plugin::{self, Notifier, Plugin, Ticker};
+use sf_protocol::plugin::{self, Beat, Notifier, Plugin, Ticker};
 use sf_protocol::{Catalog, Icon, SetFailure, SetItem, Watch};
 
 use crate::audio::Audio;
@@ -19,7 +19,7 @@ type Call<A> = Box<dyn FnOnce(&mut Mixer<A>, Duration) + Send>;
 
 enum Message<A: Audio> {
     Signal(A::Signal),
-    MeterTick,
+    MeterTick(Beat),
     Call(Call<A>),
 }
 
@@ -72,7 +72,7 @@ impl<A: Audio + 'static> WindowsPlugin<A> {
         });
         let meters = Ticker::new(METER_INTERVAL, {
             let messages = messages.clone();
-            move || drop(messages.send(Message::MeterTick))
+            move |beat| drop(messages.send(Message::MeterTick(beat)))
         });
         Self { messages, meters }
     }
@@ -136,7 +136,7 @@ fn work<A: Audio>(messages: &Receiver<Message<A>>, mut mixer: Mixer<A>) {
             .map_or(IDLE, |deadline| deadline.saturating_sub(started.elapsed()));
         match messages.recv_timeout(wait) {
             Ok(Message::Signal(signal)) => mixer.signal(started.elapsed(), signal),
-            Ok(Message::MeterTick) => mixer.tick_meters(),
+            Ok(Message::MeterTick(_beat)) => mixer.tick_meters(),
             Ok(Message::Call(call)) => call(&mut mixer, started.elapsed()),
             Err(RecvTimeoutError::Timeout) => mixer.advance(started.elapsed()),
             Err(RecvTimeoutError::Disconnected) => return,

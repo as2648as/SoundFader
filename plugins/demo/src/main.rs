@@ -59,7 +59,7 @@ impl Demo {
         let meters = Ticker::new(METER_INTERVAL, {
             let (shared, notifier) = (shared.clone(), notifier.clone());
             let started = Instant::now();
-            move || send_meters(&shared, &notifier, started.elapsed())
+            move |_beat| send_meters(&shared, &notifier, started.elapsed())
         });
         Self {
             shared,

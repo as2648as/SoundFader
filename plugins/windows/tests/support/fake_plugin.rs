@@ -9,6 +9,7 @@
 //! event<tab>rebuild<tab>裝置
 //! event<tab>crash
 //! event<tab>freeze<tab>毫秒
+//! event<tab>meters<tab>毫秒
 //! event<tab>app<tab>名稱<tab>毫秒
 //! ```
 
@@ -124,6 +125,10 @@ fn replay(
             ["event", "freeze", time] if !is_starting => {
                 let _frozen = lock(windows);
                 thread::sleep(Duration::from_millis(time.parse().unwrap()));
+            }
+            // 讀音量表變慢，之後的事件可以改回 0
+            ["event", "meters", time] => {
+                lock(windows).meter_time = Duration::from_millis(time.parse().unwrap());
             }
             // 提供一個 App，按下開啟後過這麼久才失敗
             ["event", "app", name, time] => {

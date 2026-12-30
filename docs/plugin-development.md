@@ -19,6 +19,7 @@
 
 2. 實作 `Plugin`，見「最小範例」。
    - 定時送出電平用 `Ticker`，主要工作另開執行緒時用 `spawn_worker`。暫停時不耗用 CPU，出錯時會重新啟動插件。
+     - `Ticker` 每次交出一個 `Beat`，丟棄後才會有下一次。交給其他執行緒讀電平時，要連同 `Beat` 一起送過去，讀完才丟棄。
    - 要讓使用者調整設定時，送出 `Form` 並實作 `configure`。SoundFader 會存檔，不必自己存。
    - 偵錯文字用 `eprintln!`，會寫進 SoundFader 的紀錄檔。
    - 停止：不要用 `println!`，標準輸出只能傳訊息。

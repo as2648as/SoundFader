@@ -81,6 +81,8 @@
 - 插件不能送出要求，只能回覆與通知。
 - `status` 的 `connection` 是 `connected`、`offline` 或 `restarting`。
   - 可附原因 `reason`。取樣率這類資訊用 `info` 送出。
+- `meter` 來不及送時直接略過，之後也不補送：還沒處理的最多留一次。
+  - 讀電平比間隔慢時，排隊會愈積愈多，擋住後面的 `set` 與 `watch`，最後超過 5 秒而被重新啟動。
 - `state` 的 `items` 在三種時候送出：
   - 收到 `watch` 後，馬上回報每個項目目前的值。
   - `watch` 的項目改變時。
