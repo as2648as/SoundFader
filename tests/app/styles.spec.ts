@@ -66,8 +66,8 @@ test('外部樣式_同意後使用，重新開啟後直接使用，停用後移�
 test('外部樣式放到畫面後無窮迴圈_仍能結束程式，重新開啟後用預設樣式並說明', async () => {
   world = new World('styles-loop')
   // 選好的樣式存檔之後才停住
-  const loop = `export default [{ api: 1, id: 'loop', name: { en: 'Loop' },
-    size: () => ({ min: [60, 200], natural: [90, 240] }), mount() { setTimeout(() => { for (;;); }, 1500); } }]`
+  const loop = `export default [{ api: 1, id: 'loop', name: { en: 'Loop' }, solo: 'button',
+    full: { size: () => ({ min: [60, 200], natural: [90, 240] }), mount() { setTimeout(() => { for (;;); }, 1500); } } }]`
   world.addPlugin('com.example.loop', 'Loop', 'styles', loop)
   const app = await world.open()
   await app.page.locator('[data-channel]').first().waitFor()
