@@ -5,12 +5,23 @@ type Fields = Record<string, unknown>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const isFields = (value: unknown): value is Fields => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** 第 1 層是推桿、按鈕等分類，第 2 層是一支推桿或一顆按鈕，再往下是欄位。 */
+const WHOLE = 2
+
 /** 還原後的內容；沒有可以還原的部分時和 `current` 相同。undefined 是不存在。 */
-export function revert<T>(before: T, after: T, current: T): T {
+export function revert<T>(before: T, after: T, current: T, depth = 0): T {
   if (same(before, after)) return current
+  // 當時新增的推桿或按鈕整個拿掉；欄位只拿掉之後沒有再改的
+  if (before === undefined && depth <= WHOLE) return before
+  if (before === undefined && isFields(after) && isFields(current)) {
+    const left = Object.entries(current)
+      .map(([name, value]) => [name, revert(undefined, after[name], value, depth + 1)] as const)
+      .filter(([, value]) => value !== undefined)
+    return (left.length > 0 ? Object.fromEntries(left) : undefined) as T
+  }
   if (isFields(before) && isFields(after) && isFields(current)) {
     const names = new Set([...Object.keys(before), ...Object.keys(current)])
-    const entries = [...names].map((name) => [name, revert(before[name], after[name], current[name])] as const)
+    const entries = [...names].map((name) => [name, revert(before[name], after[name], current[name], depth + 1)] as const)
     return Object.fromEntries(entries.filter(([, value]) => value !== undefined)) as T
   }
   return same(after, current) ? before : current

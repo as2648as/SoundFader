@@ -77,6 +77,9 @@ const LICENSE_MS = 300
 const HOT_BOOST = 20
 
 const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches', 'commands', 'messages'] as const
+/** 裝置用自己的曲線回報百分比，和程式的振幅不同；-10 dB 大約是 50%。 */
+const DEVICE_CURVE = 34
+
 const WHOLES = ['groupOrder', 'layoutShared', 'scenes', 'sources', 'settings', 'access', 'update', 'undoSteps'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
@@ -312,7 +315,7 @@ export class FakeCore implements Connection {
       const soloing = members.some((fader) => fader.solo)
       for (const fader of members) {
         if (group.plugin === 'windows') {
-          const percent = typeof fader.db === 'number' ? Math.round(10 ** (fader.db / 20) * 100) : 0
+          const percent = typeof fader.db === 'number' ? Math.round(10 ** (fader.db / (fader.master ? DEVICE_CURVE : 20)) * 100) : 0
           fader.display = say('windows', 'percent', { percent: `${percent}` })
         }
         fader.enabled = group.online && fader.availability !== 'absent'
