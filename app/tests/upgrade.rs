@@ -244,6 +244,33 @@ fn 單聲道麥克風多出來的接孔_先隱藏_按鈕仍控制全部() {
     );
 }
 
+#[test]
+fn 舊的預設名稱是插槽代號_換成插件現在的預設名稱_取過的名稱不變() {
+    let slots = ["VAIO1.OUT", "VBAN2.OUT", "WIN1.OUT", "ASIO32.OUT"];
+    let ids = ["g1", "g2", "g3", "g4"];
+    let groups: serde_json::Map<String, Json> = std::iter::zip(ids, slots)
+        .map(|(id, slot)| (id.to_owned(), group(MATRIX, slot, &[id])))
+        .collect();
+    let mut layout = json!({
+        "version": 1, "nextId": 9, "groupOrder": ids, "groups": groups,
+        "faders": { "f9": routed("g1", 0.0, &[route("VAIO3.IN", "VAIO1.OUT", &[(1, 1)])]) },
+    });
+    // 在 Matrix 取的名稱、裝置的名稱，以及使用者自己打的
+    layout["groups"]["g5"] = group(MATRIX, "VAIO4.OUT", &["g5"]);
+    layout["groups"]["g5"]["last"]["name"] = "直播".into();
+    layout["groups"]["g1"]["name"] = "VAIO1.OUT".into();
+    let layout = convert(layout).layout;
+    for (id, slot) in std::iter::zip(ids, slots) {
+        let expected = Side::parse(slot).unwrap().default_name();
+        assert_eq!(layout.groups[id].last.name, expected.as_str().into());
+    }
+    assert_eq!(layout.groups["g1"].last.name, "Matrix Out 1".into());
+    assert_eq!(layout.groups["g5"].last.name, "直播".into());
+    assert_eq!(layout.groups["g1"].name.as_deref(), Some("VAIO1.OUT"));
+    let source = layout.sources.values().next().unwrap();
+    assert_eq!(source.last.name, "Matrix In 3".into());
+}
+
 /// 同一個來源在同一個輸出有兩支。
 fn doubled(look: Json, second: &[(u16, u16)], other: &[(u16, u16)]) -> Json {
     let mut named = routed("g1", -20.0, &[route("VAIO1.IN", "WIN1.OUT", second)]);

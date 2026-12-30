@@ -184,7 +184,7 @@ fn 停止的輸出_顯示離線且操作不會送出() {
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
     let (screen, total) = (app.group(SCREEN), app.master(SCREEN));
-    let game = app.fader("VAIO2.IN", SCREEN);
+    let game = app.fader("Matrix In 2", SCREEN);
 
     stop(&world, SCREEN_SLOT);
     until_gone(&mut app, SCREEN);
@@ -255,7 +255,7 @@ fn 裝置恢復與再次開啟_隱藏的推桿仍然隱藏() {
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
     app.finish_setup();
-    let hidden = app.fader("VAIO2.IN", SCREEN);
+    let hidden = app.fader("Matrix In 2", SCREEN);
     app.run("fader.update", json!({ "id": hidden, "hidden": true }));
 
     stop(&world, SCREEN_SLOT);
@@ -281,7 +281,7 @@ fn 在Matrix中斷路由後刪除推桿_再次開啟不出現_接回來時自動
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
     app.finish_setup();
-    let game = app.fader("VAIO2.IN", SCREEN);
+    let game = app.fader("Matrix In 2", SCREEN);
     assert!(app.call("fader.remove", json!({ "id": game })).is_err());
     for side in 1..=2 {
         let (from, to) = (format!("VAIO2.IN[{side}]"), format!("WIN1.OUT[{side}]"));
@@ -355,8 +355,8 @@ fn 調整過的裝置停止再恢復_音量與靜音不變且不寫入() {
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
     let master = app.master(SCREEN);
-    let system = app.fader("VAIO1.IN", SCREEN);
-    let game = app.fader("VAIO2.IN", SCREEN);
+    let system = app.fader("Matrix In 1", SCREEN);
+    let game = app.fader("Matrix In 2", SCREEN);
     app.run("fader.set", json!({ "id": master, "db": -6 }));
     app.run("fader.mute", json!({ "id": game, "mute": true }));
     app.run("fader.mute", json!({ "id": master, "mute": true }));

@@ -544,8 +544,8 @@ export function extraSections(): Section[] {
       'matrix',
       [
         ['m1', 'ASIO4ALL v2', 'speaker', 0],
-        ['m2', 'VAIO2.OUT', 'volume-high', 0],
-        ['m3', 'VAIO3.OUT', 'volume-high', 0],
+        ['m2', 'Matrix Out 2', 'volume-high', 0],
+        ['m3', 'Matrix Out 3', 'volume-high', 0],
       ],
       [fader('f14', 'm2', 'matrix', 'sys', -6), fader('f15', 'm3', 'matrix', 'chat', -6)],
     ),
@@ -591,8 +591,8 @@ export function surround(): Section & { sources: Source[] } {
 export const DEVICE_NAMES: Record<string, [name: string, icon: IconName]> = {
   dac: ['Topping USB Audio Device', 'headphones'],
   win: ['XV272U (NVIDIA High Definition Audio)', 'monitor'],
-  vmic: ['VAIO1.OUT', 'microphone'],
-  phone: ['VBAN1.OUT', 'cellphone'],
+  vmic: ['Matrix Out 1', 'microphone'],
+  phone: ['VBAN Out 1', 'cellphone'],
   ws: ['XV272U (NVIDIA High Definition Audio)', 'monitor'],
   ws2: ['VBMatrix In 1 (VB-Audio Matrix VAIO)', 'volume-high'],
   ws3: ['VBMatrix In 2 (VB-Audio Matrix VAIO)', 'volume-high'],

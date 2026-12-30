@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use sf_protocol::Label;
+
 pub const PLUGIN: &str = "soundfader.matrix";
 
 /// 一條接線：來源的第幾個接孔接到輸出的第幾個。
@@ -209,6 +211,26 @@ pub fn code(side: &str, span: Span) -> String {
 }
 
 /// 不是從第 1 個接孔開始時，離線期間也要分得出來。插件連上後改用它的名稱。
+/// 以前沒有名稱時用插槽的代號，改成插件現在的預設名稱；使用者取的名稱不在這裡，不受影響。
+pub fn default_name(name: &Label, code: &str) -> Label {
+    let is_code = matches!(name, Label::Literal(name) if name == code);
+    let new = code.split_once('.').filter(|_| is_code);
+    let new = new.and_then(|(slot, direction)| {
+        let direction = match direction {
+            "IN" => "In",
+            "OUT" => "Out",
+            _ => return None,
+        };
+        let names = [("VAIO", "Matrix"), ("VBAN", "VBAN"), ("WIN", "WIN")];
+        let numbered = names.iter().find_map(|(prefix, name)| {
+            let number: u16 = slot.strip_prefix(prefix)?.parse().ok()?;
+            Some(format!("{name} {direction} {number}"))
+        });
+        Some(numbered.unwrap_or_else(|| format!("{slot} {direction}")))
+    });
+    new.map_or_else(|| name.clone(), Label::from)
+}
+
 pub fn suffix(span: Span) -> Option<String> {
     (span.first > 1).then(|| span.suffix())
 }

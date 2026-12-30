@@ -95,7 +95,7 @@ fn 各權限等級_由核心決定能做什麼() {
     let world = World::new("pipe-levels");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let denied = || Err("denied".to_owned());
     for level in ["view", "control", "ask"] {
         allow(&mut app, level);
@@ -153,7 +153,7 @@ fn 拖曳推桿的程式突然結束_推桿自動放開() {
     let world = World::new("pipe-hold");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     allow(&mut app, "control");
     let mut ai = Outside::connect(&world).unwrap();
     ai.call("fader.hold", json!({ "id": system, "held": true }))
@@ -169,7 +169,7 @@ fn 多個程式同時連線_各自收到自己的回覆() {
     let world = World::new("pipe-many");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     allow(&mut app, "control");
     let mut first = Outside::connect(&world).unwrap();
     let mut second = Outside::connect(&world).unwrap();
@@ -194,7 +194,7 @@ fn 程式一直不讀取_中斷它而視窗照常使用() {
     let world = World::new("pipe-stuck");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     allow(&mut app, "view");
     let mut ai = Outside::connect(&world).unwrap();
     let request = json!({ "id": 1, "method": "state.get" });

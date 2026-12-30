@@ -31,7 +31,7 @@ fn 更新_還原獨奏並存檔後才安裝_重開後版面與音量不變() {
     world.updater = Some(updater.clone());
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.set", json!({ "id": system, "db": -9 }));
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.until(|_| is_muted(&world, "VAIO2"));
@@ -80,7 +80,7 @@ fn 簽章不符_不安裝並繼續使用目前的版本() {
     let failed = message(&app, "update.failed").unwrap();
     assert_eq!(failed["body"]["key"], "update.invalid");
 
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.set", json!({ "id": system, "db": -9 }));
     app.until(|state| state["faders"][&system]["db"] == -9.0);
     assert_eq!(*updater.restarts.lock().unwrap(), 0);

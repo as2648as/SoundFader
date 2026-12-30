@@ -265,7 +265,7 @@ impl Upgrade {
             order: Vec::new(),
             last: Group {
                 id: code.to_owned(),
-                name: named(&last.name, suffix),
+                name: named(&jacks::default_name(&last.name, &last.id), suffix),
                 icon: last.icon.clone(),
                 routable: is_routable,
                 availability: last.availability,
@@ -775,7 +775,7 @@ fn bindings(old: &old::Layout) -> Vec<Bound<'_>> {
                 id,
                 fader,
                 source: route.source.clone(),
-                name: route.name.clone(),
+                name: jacks::default_name(&route.name, &route.source),
                 part: route.fader.clone(),
                 is_route: true,
                 wiring,

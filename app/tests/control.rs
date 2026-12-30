@@ -28,8 +28,8 @@ fn 推桿總推桿靜音與獨奏_都送到Matrix() {
     let mut app = world.open();
     app.until_ready(ROUTES);
     let master = app.master(DAC);
-    let system = app.fader("VAIO1.IN", DAC);
-    let game = app.fader("VAIO2.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
+    let game = app.fader("Matrix In 2", DAC);
 
     app.run("fader.set", json!({ "id": system, "db": -9 }));
     app.until(|_| point(&world, "VAIO1", 1) == (-9.0, false));
@@ -57,7 +57,7 @@ fn 在Matrix改音量與靜音_半秒內更新面板() {
     let world = World::new("sync");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     // 平常開著時音量表也在更新
     app.watch_meters();
     app.frames(3);
@@ -87,7 +87,7 @@ fn 獨奏中關閉_還原靜音且音量不變() {
     let world = World::new("close-solo");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.until(|_| point(&world, "VAIO2", 1).1 && point(&world, "VAIO2", 2).1);
     app.close();
@@ -103,7 +103,7 @@ fn 獨奏後馬上關閉_還沒確認的靜音也會還原() {
     world.server.matrix().delay = Duration::from_millis(60);
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.close();
     assert_eq!(point(&world, "VAIO2", 1), (-6.0, false));
@@ -115,7 +115,7 @@ fn Matrix關閉再開啟_自動重新連線且不補送操作() {
     let world = World::new("reconnect");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let browser = app.fader("browser", "Speakers");
     world.server.matrix().offline = true;
     app.until(|state| state["plugins"][MATRIX]["state"] == "offline");
@@ -146,7 +146,7 @@ fn 斷線期間關閉程式_獨奏的靜音留到下次連線才還原() {
     let world = World::new("offline-solo");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.until(|_| point(&world, "VAIO2", 1).1);
     app.until(|state| {
@@ -198,8 +198,8 @@ fn 訂閱即時音量_每秒約30次且對應到推桿() {
             .unwrap();
         f32::from_le_bytes(levels[at * 4..at * 4 + 4].try_into().unwrap())
     };
-    assert_eq!(level(&app.fader("VAIO1.IN", DAC), 0), -20.0);
-    assert_eq!(level(&app.fader("VAIO2.IN", DAC), 0), f32::NEG_INFINITY);
+    assert_eq!(level(&app.fader("Matrix In 1", DAC), 0), -20.0);
+    assert_eq!(level(&app.fader("Matrix In 2", DAC), 0), f32::NEG_INFINITY);
     assert_eq!(level(&app.master(DAC), 1), 1.5);
     app.close();
 }
@@ -209,7 +209,7 @@ fn 取消訂閱即時音量_不再送出也不再查詢() {
     let world = World::new("unwatch");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.watch_meters();
     app.frames(5);
     app.run("meters.unsubscribe", json!({}));
@@ -239,7 +239,7 @@ fn 停用插件_先還原獨奏再停止() {
     let world = World::new("disable");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.until(|_| point(&world, "VAIO2", 1).1 && point(&world, "VAIO2", 2).1);
 
@@ -274,8 +274,8 @@ fn 重新載入畫面_獨奏與切換按鈕不變_按住的放開且恢復音量
     let world = World::new("reload");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
-    let game = app.fader("VAIO2.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
+    let game = app.fader("Matrix In 2", DAC);
     let master = app.master(DAC);
     let mut pad = |x: u8, mode: &str, fader: &str| {
         let items = json!([{ "faders": [fader], "mute": true }]);
@@ -394,7 +394,7 @@ fn Matrix限制增益時調到0以上_只有Matrix的提醒_不另外說明失�
         );
         let mut app = world.open();
         app.until_ready(ROUTES);
-        let system = app.fader("VAIO1.IN", DAC);
+        let system = app.fader("Matrix In 1", DAC);
         if is_dragged {
             app.run("fader.hold", json!({ "id": system, "held": true }));
         }

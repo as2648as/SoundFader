@@ -49,6 +49,21 @@ impl Side {
         &self.slot
     }
 
+    /// 沒有自訂名稱也沒有裝置時顯示的名稱。VAIO 是 Matrix 自己的虛擬裝置，
+    /// Windows 也叫它「VBMatrix In 1」，所以寫成 Matrix。
+    pub fn default_name(&self) -> String {
+        let direction = if self.is_input { "In" } else { "Out" };
+        let numbered = [("VAIO", "Matrix"), ("VBAN", "VBAN"), ("WIN", "WIN")];
+        let number = numbered.iter().find_map(|(slot, name)| {
+            let number = self.slot.strip_prefix(slot)?;
+            Some((*name, number.parse::<u16>().ok()?))
+        });
+        match number {
+            Some((name, number)) => format!("{name} {direction} {number}"),
+            None => format!("{} {direction}", self.slot),
+        }
+    }
+
     /// ASIO 的每個接孔可能是不同的東西；VAIO、Windows 與 VBAN 的插槽是一個裝置。
     pub fn is_asio(&self) -> bool {
         self.slot.contains("ASIO")
