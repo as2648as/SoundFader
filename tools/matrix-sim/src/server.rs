@@ -56,8 +56,8 @@ impl Drop for Server {
     }
 }
 
-fn lock(matrix: &Mutex<Matrix>) -> MutexGuard<'_, Matrix> {
-    matrix.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn serve(socket: &UdpSocket, matrix: &Mutex<Matrix>, stopped: &AtomicBool) {
@@ -65,27 +65,28 @@ fn serve(socket: &UdpSocket, matrix: &Mutex<Matrix>, stopped: &AtomicBool) {
     const CHECK_INTERVAL: Duration = Duration::from_millis(50);
 
     let started = Instant::now();
-    let mut client: Option<SocketAddr> = None;
+    let client = Mutex::new(None);
     let (sender, received) = mpsc::channel();
     thread::scope(|scope| {
-        scope.spawn(|| receive(socket, &sender, stopped));
+        scope.spawn(|| receive(socket, matrix, &client, started, &sender, stopped));
         while !stopped.load(Ordering::Relaxed) {
             let next = {
                 let mut matrix = lock(matrix);
                 while let Some(reply) = matrix.reply(started.elapsed()) {
-                    if let Some(client) = client {
+                    if let Some(client) = *lock(&client) {
                         // 對方已經關閉時會失敗，和真的網路一樣不處理
                         let _ = socket.send_to(&reply, client);
                     }
                 }
                 matrix.next_reply()
             };
-            let wait = next.map_or(CHECK_INTERVAL, |at| {
-                at.saturating_sub(started.elapsed()).min(CHECK_INTERVAL)
-            });
-            if let Ok((from, datagram)) = received.recv_timeout(wait) {
-                client = Some(from);
-                lock(matrix).receive(started.elapsed(), &datagram);
+            match next {
+                // 有期限的等待最多會晚 16 毫秒，延遲會不準；sleep 的誤差在 1 毫秒內
+                Some(at) => {
+                    let wait = at.saturating_sub(started.elapsed());
+                    thread::sleep(wait.min(CHECK_INTERVAL));
+                }
+                None => drop(received.recv_timeout(CHECK_INTERVAL)),
             }
         }
         // 接收沒有逾時，要送一個封包給自己才會醒來
@@ -96,12 +97,21 @@ fn serve(socket: &UdpSocket, matrix: &Mutex<Matrix>, stopped: &AtomicBool) {
 }
 
 /// 在另一個執行緒一直接收。Windows 的接收設定逾時後，剛好在逾時的瞬間到達的封包可能遺失。
-fn receive(socket: &UdpSocket, sender: &Sender<(SocketAddr, Vec<u8>)>, stopped: &AtomicBool) {
+fn receive(
+    socket: &UdpSocket,
+    matrix: &Mutex<Matrix>,
+    client: &Mutex<Option<SocketAddr>>,
+    started: Instant,
+    sender: &Sender<()>,
+    stopped: &AtomicBool,
+) {
     let mut buffer = [0; 2048];
     while !stopped.load(Ordering::Relaxed) {
         match socket.recv_from(&mut buffer) {
             Ok((length, from)) => {
-                let _ = sender.send((from, buffer[..length].to_vec()));
+                *lock(client) = Some(from);
+                lock(matrix).receive(started.elapsed(), &buffer[..length]);
+                let _ = sender.send(());
             }
             // Windows 用這個錯誤表示上一次的對象已經關閉
             Err(error) if error.kind() == ErrorKind::ConnectionReset => {}
@@ -110,5 +120,39 @@ fn receive(socket: &UdpSocket, sender: &Sender<(SocketAddr, Vec<u8>)>, stopped: 
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(non_snake_case)]
+mod tests {
+    use super::*;
+
+    /// 用其中最快的一次，電腦忙碌時才不會誤判。
+    #[test]
+    fn 設定延遲20毫秒_回覆不會拖到下一個系統計時() {
+        let matrix = Matrix {
+            delay: Duration::from_millis(20),
+            ..Matrix::default()
+        };
+        let server = Server::start(matrix).unwrap();
+        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        socket
+            .connect((Ipv4Addr::LOCALHOST, server.port()))
+            .unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut query = b"VBAN\x52\0\0\x10Command1\0\0\0\0\0\0\0\0\x01\0\0\0".to_vec();
+        query.extend_from_slice(b"Command.Engine = ?;");
+        let fastest = (0..20).map(|_| {
+            let sent = Instant::now();
+            socket.send(&query).unwrap();
+            socket.recv(&mut [0; 2048]).unwrap();
+            sent.elapsed()
+        });
+        let fastest = fastest.min().unwrap();
+        let expected = Duration::from_millis(20)..Duration::from_millis(25);
+        assert!(expected.contains(&fastest), "{fastest:?}");
     }
 }
