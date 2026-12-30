@@ -24,6 +24,8 @@ export const zhCN: Messages = {
   pressAgainFor: '再按一次确认“{name}”',
   checklistHint: '勾选的会出现在菜单，所有设备都适用',
   optionPending: '切换中…',
+  itemUnusable: '不可用',
+  itemNeedsAction: '需要处理',
   optionUnavailable: '目前不能切换',
   customOption: '自定义',
   switchLayout: '切换排法',

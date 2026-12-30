@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
-use sf_core::{Action, Id, Key, NewFader, Pad, PadPlace};
+use sf_core::{Function, Id, Key, NewFader, Pad, PadPlace};
 use sf_protocol::{Ability, Db, SettingValues};
 
 use crate::meters::MeterFormat;
@@ -92,13 +92,17 @@ operations! {
     "fader.mute" Control FaderMute { id: Id, mute: bool }
     "fader.solo" Control FaderSolo { id: Id, solo: bool }
     "fader.hold" Control FaderHold { id: Id, held: bool }
-    "pad.press" Control PadPress { id: Id }
+    // `at` 是選單的哪一項；沒寫是按鈕本身
+    "pad.press" Control PadPress {
+        id: Id,
+        #[serde(default)]
+        at: sf_core::Path,
+    }
     "pad.release" Control PadRelease { id: Id }
-    "pad.choose" Control PadChoose { id: Id, option: usize }
-    "scene.apply" Control SceneApply { id: Id }
-    "option.set" Control OptionSet { id: Key, item: String }
-    "switch.set" Control SwitchSet { id: Key, on: bool }
-    "command.run" Control CommandRun { id: Key }
+    // 選單關掉而沒有選
+    "pad.close" Control PadClose { id: Id }
+    // 等於按一顆沒有畫面的按鈕，格式和按鈕的功能相同；內容相同就是同一顆
+    "function.run" Control FunctionRun { function: Function }
     "message.act" Control MessageAct { id: String, button: String }
     "changes.apply" Control ChangesApply { ops: Vec<Op> }
     "changes.undo" Control ChangesUndo {
@@ -134,15 +138,6 @@ operations! {
     }
     "pad.place" Edit PadsPlace { pads: Vec<PadPlace> }
     "pad.remove" Edit PadRemove { id: Id }
-    "scene.add" Edit SceneAdd { name: String }
-    "scene.update" Edit SceneUpdate {
-        id: Id,
-        #[serde(default)]
-        name: Option<String>,
-        #[serde(default)]
-        capture: bool,
-    }
-    "scene.remove" Edit SceneRemove { id: Id }
     "plugin.enable" Edit PluginEnable { id: String }
     "plugin.disable" Edit PluginDisable { id: String }
 
@@ -153,8 +148,6 @@ operations! {
     }
     "message.dismiss" Window MessageDismiss { id: String }
     "message.clear" Window MessageClear {}
-    // 排法等在畫面裡執行的插件要做的事，格式和按鈕的動作相同
-    "action.run" Window ActionRun { action: Action }
     "plugin.restart" Window PluginRestart { id: String }
     "plugin.add" Window PluginAdd {}
     "plugin.remove" Window PluginRemove { id: String }
@@ -226,10 +219,7 @@ impl Operation {
     pub fn batchable(method: &str) -> bool {
         match Level::of(method) {
             Some(Level::Edit) => !method.starts_with("plugin."),
-            Some(Level::Control) => matches!(
-                method,
-                "fader.set" | "fader.mute" | "scene.apply" | "option.set"
-            ),
+            Some(Level::Control) => matches!(method, "fader.set" | "fader.mute" | "function.run"),
             _ => false,
         }
     }

@@ -23,12 +23,14 @@
     "method": "pad.add",
     "params": {
       "text": "開會模式",
-      "mode": "toggle",
-      "actions": [
-        { "type": "mute", "target": { "faders": ["<瀏覽器的推桿>", "<遊戲的推桿>"] }, "value": "on" },
-        { "type": "volume", "target": { "faders": ["$mic"] }, "db": 0 },
-        { "type": "mute", "target": { "faders": ["$mic"] }, "value": "off" }
-      ]
+      "function": {
+        "type": "set",
+        "until": "press",
+        "items": [
+          { "faders": ["<瀏覽器的推桿>", "<遊戲的推桿>"], "mute": true },
+          { "faders": ["$mic"], "db": 0, "mute": false }
+        ]
+      }
     }
   }
 ]
@@ -48,10 +50,11 @@
     "method": "pad.add",
     "params": {
       "text": "按住說話",
-      "mode": "hold",
-      "actions": [
-        { "type": "mute", "target": { "faders": ["<麥克風的推桿>"] }, "value": "off" }
-      ]
+      "function": {
+        "type": "set",
+        "until": "release",
+        "items": [{ "faders": ["<麥克風的推桿>"], "mute": false }]
+      }
     }
   }
 ]
@@ -67,10 +70,11 @@
     "method": "pad.add",
     "params": {
       "text": "壓低音樂",
-      "mode": "hold",
-      "actions": [
-        { "type": "adjust", "target": { "faders": ["<音樂的推桿>"] }, "by": -12 }
-      ]
+      "function": {
+        "type": "set",
+        "until": "release",
+        "items": [{ "faders": ["<音樂的推桿>"], "by": -12 }]
+      }
     }
   }
 ]

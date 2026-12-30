@@ -15,6 +15,8 @@
   "command.restart": "Restart the demo engine",
   "command.limit": "Limit gain",
   "command.unlimit": "Remove the gain limit",
+  "command.talkback": "Talkback",
+  "command.talkback.on": "Talking",
   "notice.limited.title": "The demo software is limiting gain",
   "notice.limited.item": "Cannot go above {max} dB",
   "error.missing": "This route does not exist yet",

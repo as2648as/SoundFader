@@ -3,7 +3,7 @@
 
 mod support;
 
-use sf_core::{FaderPatch, Id, Lamp, Mode};
+use sf_core::{FaderPatch, Id, Lamp, Until};
 use sf_protocol::Scope;
 use support::*;
 
@@ -196,7 +196,7 @@ fn 按鈕造成的總靜音在軟體裡解除_按鈕不再生效() {
     let mut group = Group::new();
     let pad = group
         .desk
-        .pad(Mode::Toggle, vec![mute_action(&[&group.master])]);
+        .pad(Until::Press, vec![mute_action(&[&group.master])]);
     group.desk.press(&pad);
     assert_eq!(group.actual(), [true; 3]);
     group.desk.forget_sent();

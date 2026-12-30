@@ -6,12 +6,13 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use sf_core::{
-    Action, By, Core, Effect, Event, Id, Key, Layout, Mode, NewFader, Pad, PadStyle, Phase, Pick,
-    PluginEvent, Session, Switching, Target,
+    Amount, By, Core, Effect, Event, Function, Id, Item, Key, Layout, NewFader, Pad, PadStyle,
+    Phase, PluginEvent, Session, Target, Until,
 };
 use sf_protocol::{
-    Availability, Catalog, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, KnownRoute,
-    Range, SetItem, Source, State, StateItem, Status, Switch, Text, UnusableItem, Value,
+    Availability, Catalog, Choice, ChoiceItem, ChoiceState, Command, Connection, Db, Fader, Group,
+    ItemState, KnownRoute, Range, RunEvent, SetItem, Source, State, StateItem, Status, Switch,
+    Text, Usability, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -22,10 +23,12 @@ pub const APPS: &str = "test.apps";
 pub const ME: By = By {
     actor: 1,
     local: true,
+    can_hold: true,
 };
 pub const REMOTE: By = By {
     actor: 2,
     local: false,
+    can_hold: false,
 };
 
 pub fn db(value: f64) -> Value {
@@ -69,6 +72,8 @@ pub struct Software {
     pub sent: Vec<SetItem>,
     /// 收到的設定與指令，依順序
     pub log: Vec<String>,
+    /// 收到的指令是按下、放開或結束，依順序
+    pub events: Vec<RunEvent>,
     /// 暫停處理，要求先留著
     pub paused: bool,
     waiting: Vec<Effect>,
@@ -428,15 +433,19 @@ impl Desk {
     }
 
     pub fn option(&mut self, id: &str, item: &str) {
-        self.core
-            .set_option(ME, &Key::new(APPS, id), item, self.now)
-            .unwrap();
+        let function = Function::option(Key::new(APPS, id), item.to_owned());
+        self.core.run_function(ME, function, self.now).unwrap();
         self.run();
     }
 
-    pub fn apply_scene(&mut self, id: &str) {
-        self.core.apply_scene(ME, id).unwrap();
-        self.run();
+    /// 記下目前狀態的按鈕。
+    pub fn capture(&mut self) -> Id {
+        self.function(Function::Set {
+            until: Until::Stay,
+            items: Vec::new(),
+            capture: true,
+            confirm: false,
+        })
     }
 
     pub fn solo(&mut self, id: &str, value: bool) {
@@ -444,7 +453,11 @@ impl Desk {
         self.run();
     }
 
-    pub fn pad(&mut self, mode: Mode, actions: Vec<Action>) -> Id {
+    pub fn pad(&mut self, until: Until, items: Vec<Item>) -> Id {
+        self.function(Function::set(until, items))
+    }
+
+    pub fn function(&mut self, function: Function) -> Id {
         let used = self.core.layout().pads.len() as u8;
         let id = self
             .core
@@ -455,19 +468,21 @@ impl Desk {
                 h: 1,
                 text: String::new(),
                 style: PadStyle::default(),
-                mode,
-                confirm: false,
-                actions,
-                pick: Pick::Menu,
-                options: Vec::new(),
+                function,
             })
             .unwrap();
         self.run();
         id
     }
 
+    /// 選多選一的一項。
+    pub fn choose(&mut self, id: &str, at: &[usize]) {
+        self.core.press_pad(ME, id, at, self.now).unwrap();
+        self.run();
+    }
+
     pub fn press(&mut self, id: &str) {
-        self.core.press_pad(ME, id, self.now).unwrap();
+        self.core.press_pad(ME, id, &[], self.now).unwrap();
         self.run();
     }
 
@@ -510,6 +525,7 @@ impl Software {
             unusable: BTreeSet::new(),
             sent: Vec::new(),
             log: Vec::new(),
+            events: Vec::new(),
             paused: false,
             waiting: Vec::new(),
             connected: false,
@@ -576,10 +592,7 @@ impl Software {
                     let reason = if self.refused.contains(&id) || is_missing {
                         Some("error.refused")
                     } else if let Some(choice) = unusable {
-                        state.unusable.push(UnusableItem {
-                            option: id.clone(),
-                            item: choice.clone(),
-                        });
+                        state.choices.push(unusable_item(&id, choice));
                         Some("error.license")
                     } else if let Some(max) = limit {
                         self.values.insert(id.clone(), Value::Level(max));
@@ -607,6 +620,7 @@ impl Software {
             }
             Effect::Run { batch, request, .. } => {
                 self.log.push(request.command);
+                self.events.push(request.event);
                 vec![PluginEvent::RunDone {
                     batch,
                     result: Ok(()),
@@ -687,11 +701,12 @@ pub fn mixer() -> Software {
                 id: "restart".to_owned(),
                 name: "Restart".into(),
                 risky: true,
+                ..Command::default()
             },
             Command {
                 id: "tap".to_owned(),
                 name: "Tap".into(),
-                risky: false,
+                ..Command::default()
             },
         ],
         ..Catalog::default()
@@ -818,16 +833,49 @@ pub fn kind(plugin: &str, source: &str) -> Target {
     Target::Kind(Key::new(plugin, source))
 }
 
-pub fn mute_action(ids: &[&Id]) -> Action {
-    Action::Mute {
-        target: faders(ids),
-        value: Switching::On,
+pub fn mute_item(target: Target, on: bool) -> Item {
+    Item::Faders {
+        target,
+        level: None,
+        mute: Some(on),
     }
 }
 
-pub fn level_action(id: &Id, value: f64) -> Action {
-    Action::Volume {
-        target: faders(&[id]),
-        db: Db(value),
+pub fn level_item(target: Target, value: f64) -> Item {
+    Item::Faders {
+        target,
+        level: Some(Amount::To(Db(value))),
+        mute: None,
     }
+}
+
+pub fn item_state(within: &str, item: &str, state: Usability) -> ChoiceState {
+    ChoiceState {
+        within: within.to_owned(),
+        item: item.to_owned(),
+        state: ItemState {
+            state,
+            ..ItemState::default()
+        },
+    }
+}
+
+pub fn unusable_item(option: &str, item: &str) -> ChoiceState {
+    item_state(option, item, Usability::Unusable)
+}
+
+pub fn adjust_item(target: Target, by: f64) -> Item {
+    Item::Faders {
+        target,
+        level: Some(Amount::By(by)),
+        mute: None,
+    }
+}
+
+pub fn mute_action(ids: &[&Id]) -> Item {
+    mute_item(faders(ids), true)
+}
+
+pub fn level_action(id: &Id, value: f64) -> Item {
+    level_item(faders(&[id]), value)
 }

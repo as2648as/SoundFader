@@ -1512,14 +1512,19 @@ fn 虛擬音效切換失敗_維持原本的格式並說明原因() {
 }
 
 #[test]
-fn 裝置不支援的格式_才回報這一項不能用() {
-    let unusable = json!([{"option":spatial(SPEAKERS),"item":SONIC}]);
+fn 切換格式的結果_不支援只算這個裝置_授權算所有裝置_成功就可以用() {
+    let unusable = json!([{
+        "in": spatial(SPEAKERS), "item": SONIC, "state": "unusable",
+        "note": {"key":"error.spatial.unsupported"},
+    }]);
+    let license = license(SONIC, None);
+    let usable = usable(SPEAKERS, SONIC);
     for (result, expected) in [
-        (Err(SpatialError::License), None),
+        (Err(SpatialError::License), Some(&license)),
         (Err(SpatialError::Unsupported), Some(&unusable)),
         (Err(SpatialError::Denied), None),
         (Err(SpatialError::Failed), None),
-        (Ok(()), None),
+        (Ok(()), Some(&usable)),
     ] {
         let mut world = World::new(FakeWindows {
             spatial_result: Some(result),
@@ -1529,7 +1534,7 @@ fn 裝置不支援的格式_才回報這一項不能用() {
         world.choose(&spatial(SPEAKERS), SONIC);
         world.run(1);
         let states = world.notifications("state");
-        assert_eq!(states[0].get("unusable"), expected, "{result:?}");
+        assert_eq!(states[0].get("choices"), expected, "{result:?}");
     }
 }
 
@@ -1550,13 +1555,30 @@ fn 改選別的才收到前一個格式的結果_只標示前一個且繼續等�
     ));
     assert_eq!(
         world.notifications("state"),
-        [json!({"marks":[{"option":spatial(SPEAKERS),"item":SONIC,"on":true}]})]
+        [json!({"choices": license(SONIC, None)})]
     );
     world.signal(Event::SpatialFinished(SPEAKERS.into(), None, Ok(())));
     assert_eq!(
         world.reported(),
         [json!({"batch":2,"id":spatial(SPEAKERS),"value":"off"})]
     );
+}
+
+/// 所有裝置都要先取得授權。
+fn license(item: &str, command: Option<&str>) -> Json {
+    let mut state = json!({
+        "in": "spatialFormats", "item": item, "state": "needsAction",
+        "label": {"key":"spatial.license"}, "note": {"key":"error.spatial.license"},
+    });
+    if let Some(command) = command {
+        state["command"] = command.into();
+    }
+    json!([state])
+}
+
+fn usable(device: &str, item: &str) -> Json {
+    let state = |within: String| json!({"in": within, "item": item, "state": "usable"});
+    json!([state("spatialFormats".into()), state(spatial(device))])
 }
 
 const ATMOS: &str = "{ATMOS}";
@@ -1611,18 +1633,20 @@ impl World {
         items.into_iter().map(|item| item.id).collect()
     }
 
-    /// 選一個格式；回傳說明原因的代號，以及標示的改變。
+    /// 選一個格式；回傳說明原因的代號，以及項目狀態的改變。
     fn try_format(&mut self, item: &str, result: Result<(), SpatialError>) -> (Json, Json) {
         self.windows().spatial_result = Some(result);
         self.messages();
         assert_eq!(self.choose(&spatial(SPEAKERS), item), [""; 0]);
         self.deliver();
         let states = self.notifications("state");
-        let marks = states.iter().find_map(|state| state.get("marks").cloned());
+        let choices = states
+            .iter()
+            .find_map(|state| state.get("choices").cloned());
         let reported = &states[0]["items"][0];
         (
             json!([reported["value"], reported["reason"]["key"]]),
-            marks.unwrap_or_default(),
+            choices.unwrap_or_default(),
         )
     }
 }
@@ -1660,45 +1684,44 @@ fn 執行中安裝與移除App_清單跟著改變且使用中的格式留著() {
 }
 
 #[test]
-fn 製造商才能授權的格式_預設不列在選單且沒有開啟App的按鈕() {
+fn 製造商才能授權的格式_預設不列在選單() {
     let world = with_formats(Some(vec![dts()]));
     let option = world.option(&spatial(SPEAKERS)).unwrap();
     let item = |id: &str| {
         let item = option.items.iter().find(|item| item.id == id).unwrap();
-        let command = item.mark.as_ref().unwrap().command.clone();
-        (item.hidden, command)
+        item.hidden
     };
-    assert_eq!(item(DTS), (false, Some("open:dts".into())));
-    assert_eq!(item(ULTRA), (true, None));
+    assert_eq!([item(DTS), item(ULTRA)], [false, true]);
     let other = world.option(&spatial(HEADPHONES)).unwrap();
     assert_eq!(option.display_set, other.display_set);
 }
 
 #[test]
-fn 沒有授權_維持原本的格式並標示_取得授權後再次選擇就取消標示() {
+fn 沒有授權_維持原本的格式並說明_取得授權後再次選擇就可以用() {
     let mut world = with_formats(Some(vec![dolby(), dts()]));
-    let mark = |item: &str, on: bool| json!([{"option":spatial(SPEAKERS),"item":item,"on":on}]);
     world.try_format(SONIC, Ok(()));
-    let license = Err(SpatialError::License);
+    let error = Err(SpatialError::License);
     assert_eq!(
-        world.try_format(DTS, license),
-        (json!([SONIC, "error.spatial.license"]), mark(DTS, true))
-    );
-    assert_eq!(
-        world.try_format(ULTRA, license),
+        world.try_format(DTS, error),
         (
-            json!([SONIC, "error.spatial.manufacturer"]),
-            mark(ULTRA, true)
+            json!([SONIC, "error.spatial.license"]),
+            license(DTS, Some("open:dts"))
         )
     );
-    // 裝置不支援不是授權問題
+    // 製造商的授權不能在 App 裡取得，所以沒有開啟 App 的按鈕
+    let mut manufacturer = license(ULTRA, None);
+    manufacturer[0]["note"] = json!({"key":"error.spatial.manufacturer"});
     assert_eq!(
-        world.try_format(ATMOS, Err(SpatialError::Unsupported)),
-        (json!([SONIC, "error.spatial.unsupported"]), Json::Null)
+        world.try_format(ULTRA, error),
+        (json!([SONIC, "error.spatial.manufacturer"]), manufacturer)
     );
+    // 裝置不支援不是授權問題
+    let (reason, state) = world.try_format(ATMOS, Err(SpatialError::Unsupported));
+    assert_eq!(reason, json!([SONIC, "error.spatial.unsupported"]));
+    assert_eq!(state[0]["state"], "unusable");
     assert_eq!(
         world.try_format(DTS, Ok(())),
-        (json!([DTS, null]), mark(DTS, false))
+        (json!([DTS, null]), usable(SPEAKERS, DTS))
     );
 }
 
@@ -1715,7 +1738,7 @@ fn 在Windows換成某個格式_取消它的標示_啟動時讀到的不算() {
     };
     assert_eq!(
         change(&mut world, ATMOS),
-        [json!({"marks":[{"option":spatial(HEADPHONES),"item":ATMOS,"on":false}]})]
+        [json!({"choices": usable(HEADPHONES, ATMOS)})]
     );
     // 通知到了，但格式沒有改變
     assert_eq!(change(&mut world, ATMOS), [Json::Null; 0]);
@@ -1736,8 +1759,6 @@ fn 開啟提供格式的App_打不開時說明原因且不再提供按鈕_重新
     assert_eq!(notices.len(), 1);
     assert_eq!(notices[0]["title"]["args"]["app"], "Dolby Access");
     assert_eq!(world.list().commands, []);
-    let option = world.option(&spatial(SPEAKERS)).unwrap();
-    assert_eq!(option.items[2].mark.as_ref().unwrap().command, None);
 
     world.signal(Event::ProvidersChanged);
     assert_eq!(

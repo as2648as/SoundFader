@@ -278,15 +278,16 @@ fn 重新載入畫面_獨奏與切換按鈕不變_按住的放開且恢復音量
     let game = app.fader("VAIO2.IN", DAC);
     let master = app.master(DAC);
     let mut pad = |x: u8, mode: &str, fader: &str| {
-        let action = json!({ "type": "mute", "target": { "faders": [fader] }, "value": "on" });
+        let items = json!([{ "faders": [fader], "mute": true }]);
+        let function = json!({ "type": "set", "until": mode, "items": items });
         let added = app.run(
             "pad.add",
-            json!({ "x": x, "y": 0, "w": 1, "h": 1, "text": mode, "mode": mode, "actions": [action] }),
+            json!({ "x": x, "y": 0, "w": 1, "h": 1, "text": mode, "function": function }),
         );
         added["id"].as_str().unwrap().to_owned()
     };
-    let toggle = pad(0, "toggle", &master);
-    let hold = pad(1, "hold", &game);
+    let toggle = pad(0, "press", &master);
+    let hold = pad(1, "release", &game);
     app.run("fader.solo", json!({ "id": game, "solo": true }));
     app.run("pad.press", json!({ "id": toggle }));
     app.until(|state| point(&world, "VAIO1", 1).1 && state["pads"][&toggle]["lamp"] == "on");
@@ -422,7 +423,9 @@ fn 調整總推桿時Matrix剛好重新啟動_最多說明一次() {
     let master = app.master(DAC);
     // 有風險，要再按一次才執行
     for _ in 0..2 {
-        app.send("command.run", json!({ "id": format!("{MATRIX}/restart") }));
+        let command = format!("{MATRIX}/restart");
+        let function = json!({ "type": "command", "command": command });
+        app.send("function.run", json!({ "function": function }));
     }
     // 總推桿會連帶改變兩支推桿的四條路由
     for db in [-10, -11, -12] {

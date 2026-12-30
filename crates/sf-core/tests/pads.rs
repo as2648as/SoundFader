@@ -4,12 +4,10 @@
 mod support;
 
 use sf_core::{
-    Action, Error, Event, Failed, Key, Lamp, Layout, Mode, Pad, PadChoice, Pick, PluginEvent,
-    Pressed, Prop, PropKind, Switching,
+    Amount, Error, Event, FaderPatch, Failed, Function, Item, Key, Lamp, Layout, Pad, PadChoice,
+    PluginEvent, Pressed, Prop, PropKind, Reason, Session, Until,
 };
-use sf_protocol::{
-    Choice, ChoiceItem, Connection, Db, Scope, State, StateItem, Text, UnusableItem, Value,
-};
+use sf_protocol::{Choice, ChoiceItem, Connection, Db, Scope, State, Text, Usability, Value};
 use support::*;
 
 fn lamp(desk: &Desk, pad: &str) -> Lamp {
@@ -23,32 +21,17 @@ fn volume_of(strip: &str) -> Prop {
     }
 }
 
-/// 三個選項：放鬆、會議、夜間。
-fn multi(desk: &mut Desk, pick: Pick, options: [Vec<Action>; 3]) -> String {
-    let id = desk
-        .core
-        .add_pad(Pad {
-            x: 0,
-            y: 3,
-            w: 1,
-            h: 1,
-            text: String::new(),
-            style: Default::default(),
-            mode: Mode::Multi,
-            confirm: false,
-            actions: Vec::new(),
-            pick,
-            options: options
-                .into_iter()
-                .map(|actions| PadChoice {
-                    name: String::new(),
-                    actions,
-                })
-                .collect(),
-        })
-        .unwrap();
-    desk.run();
-    id
+/// 每個選項是一個維持這樣的調整。
+fn choose(next: bool, choices: impl IntoIterator<Item = Vec<Item>>) -> Function {
+    let choices = choices.into_iter().map(|items| PadChoice {
+        name: String::new(),
+        function: Function::set(Until::Stay, items),
+    });
+    Function::Choose {
+        next,
+        choices: choices.collect(),
+        confirm: false,
+    }
 }
 
 #[test]
@@ -56,8 +39,8 @@ fn 兩顆按鈕靜音同一支推桿_都關閉才恢復() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let music = desk.add("music", "main");
-    let meeting = desk.pad(Mode::Toggle, vec![mute_action(&[&music])]);
-    let silence = desk.pad(Mode::Toggle, vec![mute_action(&[&music])]);
+    let meeting = desk.pad(Until::Press, vec![mute_action(&[&music])]);
+    let silence = desk.pad(Until::Press, vec![mute_action(&[&music])]);
 
     desk.press(&meeting);
     desk.press(&silence);
@@ -73,8 +56,8 @@ fn 兩顆按鈕設定不同音量_依開啟順序恢復到對的值() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let low = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
-    let high = desk.pad(Mode::Toggle, vec![level_action(&mic, 3.0)]);
+    let low = desk.pad(Until::Press, vec![level_action(&mic, -20.0)]);
+    let high = desk.pad(Until::Press, vec![level_action(&mic, 3.0)]);
 
     desk.press(&low);
     desk.press(&high);
@@ -91,7 +74,7 @@ fn 開啟期間使用者動過音量_關閉時保留使用者的值並恢復靜�
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let pad = desk.pad(
-        Mode::Toggle,
+        Until::Press,
         vec![level_action(&mic, -20.0), mute_action(&[&mic])],
     );
     desk.press(&pad);
@@ -109,7 +92,7 @@ fn 開啟期間在軟體裡改掉唯一的對象_按鈕變暗() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
     desk.press(&pad);
     assert_eq!(lamp(&desk, &pad), Lamp::On);
 
@@ -123,7 +106,7 @@ fn 使用者自己把所有對象靜音_按鈕亮起且按下後解除靜音() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
 
     desk.mute(&mic, true);
     assert_eq!(lamp(&desk, &pad), Lamp::On);
@@ -137,7 +120,7 @@ fn 使用者自己調成按鈕的內容_按下後只反轉靜音並說明音量�
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let actions = vec![level_action(&mic, -20.0), mute_action(&[&mic])];
-    let pad = desk.pad(Mode::Toggle, actions);
+    let pad = desk.pad(Until::Press, actions);
     desk.volume(&mic, -20.0);
     desk.mute(&mic, true);
     assert_eq!(lamp(&desk, &pad), Lamp::On);
@@ -154,10 +137,10 @@ fn 開啟期間套用內容相同的場景_關閉時說明沒有原本的值() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
+    let pad = desk.pad(Until::Press, vec![level_action(&mic, -20.0)]);
     desk.press(&pad);
-    let scene = desk.core.add_scene("夜間".to_owned()).unwrap();
-    desk.apply_scene(&scene);
+    let scene = desk.capture();
+    desk.press(&scene);
     assert_eq!(lamp(&desk, &pad), Lamp::On);
 
     desk.press(&pad);
@@ -172,7 +155,7 @@ fn 切換按鈕開啟後重新開啟程式_仍能關閉並恢復() {
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let pad = desk.pad(
-        Mode::Toggle,
+        Until::Press,
         vec![level_action(&mic, -20.0), mute_action(&[&mic])],
     );
     desk.press(&pad);
@@ -193,7 +176,7 @@ fn 切換按鈕影響選項_重新開啟程式後關閉仍恢復原本的項目(
     desk.connect(APPS);
     let option = Key::new(APPS, "effect");
     let item = "hall".to_owned();
-    let pad = desk.pad(Mode::Toggle, vec![Action::Option { option, item }]);
+    let pad = desk.pad(Until::Press, vec![Item::Option { option, item }]);
     desk.press(&pad);
     assert_eq!(*desk.value(APPS, "effect"), Value::Choice("hall".into()));
 
@@ -222,7 +205,7 @@ fn linked_options() -> Desk {
 
 #[test]
 fn 按鈕同時指定互相影響的選項_其中一個原本就是那個值_開啟與關閉都照指定的() {
-    let option = |id: &str, item: &str| Action::Option {
+    let option = |id: &str, item: &str| Item::Option {
         option: Key::new(APPS, id),
         item: item.to_owned(),
     };
@@ -232,7 +215,7 @@ fn 按鈕同時指定互相影響的選項_其中一個原本就是那個值_開
         if !is_output_first {
             actions.reverse();
         }
-        let pad = desk.pad(Mode::Toggle, actions);
+        let pad = desk.pad(Until::Press, actions);
         let both = |desk: &Desk| ["output", "voice"].map(|id| desk.value(APPS, id).clone());
         desk.press(&pad);
         assert_eq!(both(&desk), [choice("room"), choice("hall")]);
@@ -247,12 +230,12 @@ fn 切換按鈕_先存原本的值再送出() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
+    let pad = desk.pad(Until::Press, vec![level_action(&mic, -20.0)]);
     desk.forget_sent();
     desk.press(&pad);
 
     let saved = &desk.saved_before_set[0];
-    assert_eq!(saved.engaged[0].pad, pad);
+    assert_eq!(saved.engaged[0].owner, sf_core::Owner::Pad(pad));
     assert_eq!(saved.levels[&mic].db, Some(sf_protocol::Db(-12.0)));
 }
 
@@ -261,7 +244,7 @@ fn 按鈕只靜音推桿時調整音量_不必先存還原資料() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
     desk.press(&pad);
     let saved = desk.session.clone();
 
@@ -274,11 +257,8 @@ fn 按住降低音量_放開後恢復() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let music = desk.add("music", "main");
-    let duck = Action::Adjust {
-        target: faders(&[&music]),
-        by: -12.0,
-    };
-    let pad = desk.pad(Mode::Hold, vec![duck]);
+    let duck = adjust_item(faders(&[&music]), -12.0);
+    let pad = desk.pad(Until::Release, vec![duck]);
 
     desk.press(&pad);
     assert_eq!(*desk.value(MIXER, "music>main.left"), db(-18.0));
@@ -293,11 +273,8 @@ fn 按住期間連線中斷_自動放開() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let web = desk.add("web", "main");
-    let talk = Action::Mute {
-        target: faders(&[&web]),
-        value: Switching::Off,
-    };
-    let pad = desk.pad(Mode::Hold, vec![talk]);
+    let talk = mute_item(faders(&[&web]), false);
+    let pad = desk.pad(Until::Release, vec![talk]);
     desk.press(&pad);
     assert_eq!(*desk.value(MIXER, "web>main.mute"), on(false));
 
@@ -311,11 +288,8 @@ fn 按住期間異常結束_重新開啟後恢復() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let web = desk.add("web", "main");
-    let talk = Action::Mute {
-        target: faders(&[&web]),
-        value: Switching::Off,
-    };
-    let pad = desk.pad(Mode::Hold, vec![talk]);
+    let talk = mute_item(faders(&[&web]), false);
+    let pad = desk.pad(Until::Release, vec![talk]);
     desk.press(&pad);
 
     let mut desk = desk.reopen();
@@ -328,7 +302,7 @@ fn 按住期間異常結束後使用者改過音量_不還原() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Hold, vec![level_action(&mic, -20.0)]);
+    let pad = desk.pad(Until::Release, vec![level_action(&mic, -20.0)]);
     desk.press(&pad);
 
     let mut desk = desk.reopen();
@@ -348,12 +322,9 @@ fn 結束程式_解除獨奏與按住但保留切換() {
     let mic = desk.add("mic", "main");
     let music = desk.add("music", "main");
     let web = desk.add("web", "main");
-    let toggle = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
-    let talk = Action::Mute {
-        target: faders(&[&web]),
-        value: Switching::Off,
-    };
-    let hold = desk.pad(Mode::Hold, vec![talk]);
+    let toggle = desk.pad(Until::Press, vec![level_action(&mic, -20.0)]);
+    let talk = mute_item(faders(&[&web]), false);
+    let hold = desk.pad(Until::Release, vec![talk]);
     desk.press(&toggle);
     desk.press(&hold);
     desk.solo(&music, true);
@@ -370,22 +341,19 @@ fn 結束程式_解除獨奏與按住但保留切換() {
 fn 需要確認的按鈕_第一次不送出指令且逾時取消() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let restart = Action::Command {
-        command: Key::new(MIXER, "restart"),
-    };
-    let pad = desk.pad(Mode::Tap, vec![restart]);
+    let pad = desk.function(Function::command(Key::new(MIXER, "restart")));
     desk.forget_sent();
 
     assert_eq!(
-        desk.core.press_pad(ME, &pad, desk.now),
+        desk.core.press_pad(ME, &pad, &[], desk.now),
         Ok(Pressed::Confirm)
     );
     desk.run();
-    assert!(desk.core.pad(&pad).unwrap().armed);
+    assert_eq!(desk.core.pad(&pad).unwrap().armed, Some(Vec::new()));
     assert_eq!(desk.core.next_deadline(), Some(desk.now + 3_000));
 
     desk.wait(3_000);
-    assert!(!desk.core.pad(&pad).unwrap().armed);
+    assert_eq!(desk.core.pad(&pad).unwrap().armed, None);
     desk.press(&pad);
     assert!(desk.software[MIXER].log.is_empty());
 
@@ -399,14 +367,20 @@ fn 別人按過第一次_自己仍要按兩次才執行() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Tap, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Stay, vec![mute_action(&[&mic])]);
     let mut settings = desk.core.layout().pads[&pad].clone();
-    settings.confirm = true;
+    settings.function = Function::Set {
+        until: Until::Stay,
+        items: vec![mute_action(&[&mic])],
+        capture: false,
+        confirm: true,
+    };
     desk.core.update_pad(&pad, settings).unwrap();
 
-    desk.core.press_pad(REMOTE, &pad, desk.now).unwrap();
+    let other = sf_core::By { actor: 3, ..ME };
+    desk.core.press_pad(other, &pad, &[], desk.now).unwrap();
     assert_eq!(
-        desk.core.press_pad(ME, &pad, desk.now),
+        desk.core.press_pad(ME, &pad, &[], desk.now),
         Ok(Pressed::Confirm)
     );
 }
@@ -415,12 +389,9 @@ fn 別人按過第一次_自己仍要按兩次才執行() {
 fn 含有風險指令的按鈕_外部連線不能按() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
-    let restart = Action::Command {
-        command: Key::new(MIXER, "restart"),
-    };
-    let pad = desk.pad(Mode::Tap, vec![restart]);
+    let pad = desk.function(Function::command(Key::new(MIXER, "restart")));
     assert_eq!(
-        desk.core.press_pad(REMOTE, &pad, desk.now),
+        desk.core.press_pad(REMOTE, &pad, &[], desk.now),
         Err(Error::LocalOnly)
     );
 }
@@ -430,14 +401,13 @@ fn 動作依序執行_指令前後的設定不會顛倒() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let command = Action::Command {
-        command: Key::new(MIXER, "tap"),
-    };
-    let unmute = Action::Mute {
-        target: faders(&[&mic]),
-        value: Switching::Off,
-    };
-    let pad = desk.pad(Mode::Tap, vec![mute_action(&[&mic]), command, unmute]);
+    let command = Function::command(Key::new(MIXER, "tap"));
+    let unmute = mute_item(faders(&[&mic]), false);
+    let pad = desk.function(Function::sequence(vec![
+        Function::set(Until::Stay, vec![mute_action(&[&mic])]),
+        command,
+        Function::set(Until::Stay, vec![unmute]),
+    ]));
     desk.forget_sent();
 
     desk.press(&pad);
@@ -457,12 +427,14 @@ fn 多選項按鈕_依實際狀態顯示符合的選項() {
     desk.connect(MIXER);
     let master = desk.master(MIXER, "main");
     let options = [0.0, -6.0, -20.0].map(|value| vec![level_action(&master, value)]);
-    let pad = multi(&mut desk, Pick::Menu, options);
+    let pad = desk.function(choose(false, options));
     let current = |desk: &Desk| desk.core.pad(&pad).unwrap().current;
 
     assert_eq!(current(&desk), Some(0));
-    desk.core.choose_option(ME, &pad, 2, desk.now).unwrap();
-    desk.run();
+    desk.press(&pad);
+    assert_eq!(desk.core.pad(&pad).unwrap().menu, Some(Vec::new()));
+    desk.choose(&pad, &[2]);
+    assert_eq!(desk.core.pad(&pad).unwrap().menu, None);
     assert_eq!(current(&desk), Some(2));
     desk.volume(&master, -7.0);
     assert_eq!(current(&desk), None);
@@ -476,7 +448,7 @@ fn 多選項按鈕設為換下一個_從目前符合的往後換() {
     desk.connect(MIXER);
     let master = desk.master(MIXER, "main");
     let options = [0.0, -6.0, -20.0].map(|value| vec![level_action(&master, value)]);
-    let pad = multi(&mut desk, Pick::Next, options);
+    let pad = desk.function(choose(true, options));
     desk.volume(&master, -20.0);
 
     desk.press(&pad);
@@ -490,11 +462,8 @@ fn 對象是同一來源的所有推桿_每個輸出都靜音() {
     desk.add("mic", "main");
     desk.add("mic", "phones");
     desk.add("music", "main");
-    let action = Action::Mute {
-        target: kind(MIXER, "mic"),
-        value: Switching::On,
-    };
-    let pad = desk.pad(Mode::Toggle, vec![action]);
+    let action = mute_item(kind(MIXER, "mic"), true);
+    let pad = desk.pad(Until::Press, vec![action]);
 
     desk.press(&pad);
     assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(true));
@@ -509,7 +478,7 @@ fn 動作失敗_其他動作照常執行並回報失敗項目() {
     let mic = desk.add("mic", "main");
     let music = desk.add("music", "main");
     let pad = desk.pad(
-        Mode::Toggle,
+        Until::Press,
         vec![level_action(&mic, -20.0), mute_action(&[&music])],
     );
     let software = desk.software.get_mut(MIXER).unwrap();
@@ -545,7 +514,7 @@ fn 重試失敗的動作後關閉按鈕_全部恢復原狀() {
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let music = desk.add("music", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic, &music])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic, &music])]);
     let refused = "mic>main.mute".to_owned();
     let software = desk.software.get_mut(MIXER).unwrap();
     software.refused.insert(refused.clone());
@@ -578,7 +547,7 @@ fn limit_mic(desk: &mut Desk) {
 
 #[test]
 fn 按鈕的音量被軟體限制_推桿維持原本的音量() {
-    for mode in [Mode::Hold, Mode::Toggle] {
+    for mode in [Until::Release, Until::Press] {
         let mut desk = Desk::new();
         desk.connect(MIXER);
         let mic = desk.add("mic", "main");
@@ -594,7 +563,7 @@ fn 按鈕的音量被軟體限制_推桿維持原本的音量() {
 
 #[test]
 fn 按鈕的音量停在軟體的刻度_按鈕仍有效_關閉或異常結束後恢復原本的音量() {
-    for mode in [Mode::Hold, Mode::Toggle] {
+    for mode in [Until::Release, Until::Press] {
         for is_killed in [false, true] {
             let mut desk = Desk::new();
             desk.connect(APPS);
@@ -608,10 +577,10 @@ fn 按鈕的音量停在軟體的刻度_按鈕仍有效_關閉或異常結束後
             // 插件再回報一次同一個值，不是使用者另外改的
             desk.change(APPS, "browser.volume", db(-21.0));
             desk.software.get_mut(APPS).unwrap().steps.clear();
-            if is_killed && mode == Mode::Hold {
+            if is_killed && mode == Until::Release {
                 desk = desk.reopen();
                 desk.connect(APPS);
-            } else if mode == Mode::Hold {
+            } else if mode == Until::Release {
                 desk.release(&pad);
             } else {
                 desk.press(&pad);
@@ -627,8 +596,8 @@ fn 疊加的按鈕做不到_另一顆按鈕的效果照舊() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let quiet = desk.pad(Mode::Toggle, vec![level_action(&mic, -20.0)]);
-    let loud = desk.pad(Mode::Hold, vec![level_action(&mic, 6.0)]);
+    let quiet = desk.pad(Until::Press, vec![level_action(&mic, -20.0)]);
+    let loud = desk.pad(Until::Release, vec![level_action(&mic, 6.0)]);
     desk.press(&quiet);
     limit_mic(&mut desk);
     desk.press(&loud);
@@ -644,7 +613,7 @@ fn 按住失敗的按鈕放開後重試_不會變成一直生效() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Hold, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Release, vec![mute_action(&[&mic])]);
     let refused = &mut desk.software.get_mut(MIXER).unwrap().refused;
     refused.insert("mic>main.mute".to_owned());
     desk.press(&pad);
@@ -665,7 +634,7 @@ fn 部分對象離線時關閉按鈕_恢復連線後再關一次才恢復其餘�
     desk.connect(APPS);
     let mic = desk.add("mic", "main");
     let browser = desk.listed("browser");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic, &browser])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic, &browser])]);
     desk.press(&pad);
     desk.status(APPS, Connection::Offline);
 
@@ -685,7 +654,7 @@ fn 按下切換按鈕還沒確認就斷線_恢復連線後不補送() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
     desk.pause(MIXER);
     desk.press(&pad);
     desk.status(MIXER, Connection::Offline);
@@ -702,10 +671,11 @@ fn 指令送出前斷線_恢復連線後不執行() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let command = Action::Command {
-        command: Key::new(MIXER, "tap"),
-    };
-    let pad = desk.pad(Mode::Tap, vec![mute_action(&[&mic]), command]);
+    let command = Function::command(Key::new(MIXER, "tap"));
+    let pad = desk.function(Function::sequence(vec![
+        Function::set(Until::Stay, vec![mute_action(&[&mic])]),
+        command,
+    ]));
     desk.pause(MIXER);
     desk.press(&pad);
     desk.status(MIXER, Connection::Offline);
@@ -721,12 +691,12 @@ fn 對象全部離線_按鈕不能按() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
     desk.status(MIXER, Connection::Offline);
 
     assert!(!desk.core.pad(&pad).unwrap().enabled);
     assert!(matches!(
-        desk.core.press_pad(ME, &pad, desk.now),
+        desk.core.press_pad(ME, &pad, &[], desk.now),
         Err(Error::Offline(_))
     ));
 }
@@ -736,7 +706,7 @@ fn 按鈕開啟期間被刪除_恢復原狀() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Toggle, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Press, vec![mute_action(&[&mic])]);
     desk.press(&pad);
 
     desk.core.remove_pad(&pad).unwrap();
@@ -749,44 +719,19 @@ fn 對象的推桿被刪除_標示找不到且不影響其他推桿() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
-    let pad = desk.pad(Mode::Tap, vec![mute_action(&[&mic])]);
+    let pad = desk.pad(Until::Stay, vec![mute_action(&[&mic])]);
     desk.unlink("mic>main");
     desk.core.remove_fader(&mic).unwrap();
     desk.add("mic", "main");
     desk.forget_sent();
 
-    assert_eq!(desk.core.pad(&pad).unwrap().broken, [(None, 0)]);
+    let problems = desk.core.pad(&pad).unwrap().problems;
+    assert_eq!(
+        (problems[0].item, problems[0].reason),
+        (Some(0), Reason::Missing)
+    );
     desk.press(&pad);
     assert!(desk.sent(MIXER).is_empty());
-}
-
-#[test]
-fn 按法不支援的動作_拒絕() {
-    let mut desk = Desk::new();
-    desk.connect(MIXER);
-    let mic = desk.add("mic", "main");
-    let tap = desk.pad(Mode::Tap, vec![mute_action(&[&mic])]);
-    let base = desk.core.layout().pads[&tap].clone();
-    let command = Action::Command {
-        command: Key::new(MIXER, "tap"),
-    };
-    let flip = Action::Mute {
-        target: faders(&[&mic]),
-        value: Switching::Toggle,
-    };
-    for (mode, action) in [
-        (Mode::Toggle, command.clone()),
-        (Mode::Hold, command),
-        (Mode::Toggle, flip),
-    ] {
-        let pad = Pad {
-            mode,
-            actions: vec![action],
-            ..base.clone()
-        };
-        let result = desk.core.update_pad(&tap, pad);
-        assert!(matches!(result, Err(Error::Invalid(_))), "{mode:?}");
-    }
 }
 
 #[test]
@@ -797,13 +742,13 @@ fn 套用場景_音量與靜音都和存檔時一致() {
     let web = desk.add("web", "main");
     let master = desk.master(MIXER, "main");
     desk.volume(&master, -3.0);
-    let scene = desk.core.add_scene("日常".to_owned()).unwrap();
+    let scene = desk.capture();
 
     desk.volume(&mic, 5.0);
     desk.mute(&web, false);
     desk.volume(&master, 0.0);
     desk.mute(&master, true);
-    desk.apply_scene(&scene);
+    desk.press(&scene);
 
     assert_eq!(*desk.value(MIXER, "mic>main.left"), db(-15.0));
     assert_eq!(*desk.value(MIXER, "mic>main.mute"), on(false));
@@ -815,10 +760,10 @@ fn 套用場景_選項回到存檔時的項目() {
     let mut desk = Desk::new();
     desk.connect(APPS);
     desk.option("effect", "hall");
-    let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
+    let scene = desk.capture();
     desk.option("effect", "off");
 
-    desk.apply_scene(&scene);
+    desk.press(&scene);
 
     assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
 }
@@ -850,7 +795,7 @@ fn movable_browser() -> (Desk, String) {
         .values
         .insert("browser@headset.mute".to_owned(), on(false));
     desk.connect(APPS);
-    let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
+    let scene = desk.capture();
     desk.option("browser.output", "speakers");
     desk.leave("browser@headset");
     desk.play_on("browser", "speakers");
@@ -870,7 +815,7 @@ fn arrive_at_headset(desk: &mut Desk, volume: f64) {
 #[test]
 fn 場景把程式移到別的裝置_很久才移動完成也補上場景的音量一次() {
     let (mut desk, scene) = movable_browser();
-    desk.apply_scene(&scene);
+    desk.press(&scene);
     desk.wait(60_000);
 
     arrive_at_headset(&mut desk, -20.0);
@@ -886,7 +831,7 @@ fn 場景把程式移到別的裝置_很久才移動完成也補上場景的音�
 #[test]
 fn 套用場景後在軟體裡改原本裝置的音量_不影響場景在新裝置的音量() {
     let (mut desk, scene) = movable_browser();
-    desk.apply_scene(&scene);
+    desk.press(&scene);
 
     desk.change(APPS, "browser@speakers.volume", db(-20.0));
     assert_eq!(*desk.value(APPS, "browser@speakers.volume"), db(-20.0));
@@ -898,7 +843,7 @@ fn 套用場景後在軟體裡改原本裝置的音量_不影響場景在新裝�
 #[test]
 fn 套用場景後自己又換過輸出_之後移動時採用那個裝置的音量() {
     let (mut desk, scene) = movable_browser();
-    desk.apply_scene(&scene);
+    desk.press(&scene);
     desk.option("browser.output", "speakers");
 
     desk.option("browser.output", "headset");
@@ -911,16 +856,13 @@ fn 套用場景後自己又換過輸出_之後移動時採用那個裝置的音�
 fn 按鈕把程式移到別的裝置並設定音量_新的裝置也套用() {
     let (mut desk, _) = movable_browser();
     let actions = vec![
-        Action::Volume {
-            target: kind(APPS, "browser"),
-            db: Db(-12.0),
-        },
-        Action::Option {
+        level_item(kind(APPS, "browser"), -12.0),
+        Item::Option {
             option: Key::new(APPS, "browser.output"),
             item: "headset".to_owned(),
         },
     ];
-    let pad = desk.pad(Mode::Tap, actions);
+    let pad = desk.pad(Until::Stay, actions);
     desk.press(&pad);
     assert_eq!(*desk.value(APPS, "browser@speakers.volume"), db(-12.0));
     arrive_at_headset(&mut desk, -20.0);
@@ -934,7 +876,7 @@ fn 選項沒有成功_程式之後自己換裝置時不套用指定的音量() {
     let (mut desk, scene) = movable_browser();
     let software = desk.software.get_mut(APPS).unwrap();
     software.refused.insert("browser.output".to_owned());
-    desk.apply_scene(&scene);
+    desk.press(&scene);
     arrive_at_headset(&mut desk, -20.0);
     assert_eq!(*desk.value(APPS, ON_HEADSET), db(-20.0));
 }
@@ -945,9 +887,9 @@ fn 場景改了不會移動推桿的選項_馬上在軟體裡改音量_採用新
     desk.connect(APPS);
     let browser = desk.listed("browser");
     desk.option("effect", "hall");
-    let scene = desk.core.add_scene("看電影".to_owned()).unwrap();
+    let scene = desk.capture();
     desk.option("effect", "off");
-    desk.apply_scene(&scene);
+    desk.press(&scene);
 
     desk.change(APPS, "browser.volume", db(-20.0));
 
@@ -961,55 +903,59 @@ fn 選項有風險_不隨場景改變() {
     let software = desk.software.get_mut(APPS).unwrap();
     software.catalog.options[0].risky = true;
     desk.connect(APPS);
-    let scene = desk.core.add_scene("日常".to_owned()).unwrap();
+    let scene = desk.capture();
     desk.change(APPS, "effect", choice("hall"));
 
-    desk.apply_scene(&scene);
+    desk.press(&scene);
 
     assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
 }
 
 #[test]
-fn 選項存檔後才變成有風險_套用場景時不改變() {
+fn 選項記下後才變成有風險_要再按一次才改變() {
     let mut desk = Desk::new();
     desk.connect(APPS);
-    let scene = desk.core.add_scene("日常".to_owned()).unwrap();
+    let pad = desk.capture();
     desk.change(APPS, "effect", choice("hall"));
     let software = desk.software.get_mut(APPS).unwrap();
     software.catalog.options[0].risky = true;
     desk.relist(APPS);
 
-    desk.apply_scene(&scene);
-
+    desk.press(&pad);
     assert_eq!(*desk.value(APPS, "effect"), choice("hall"));
+    desk.press(&pad);
+    assert_eq!(*desk.value(APPS, "effect"), choice("off"));
 }
 
 #[test]
-fn 舊版存檔的場景沒有選項_音量仍讀得出來() {
-    let scene: sf_core::Scene = serde_json::from_str(
-        r#"{ "name": "日常", "values": { "f1": { "db": -3.0, "mute": true } } }"#,
-    )
-    .unwrap();
-    assert_eq!(scene.values["f1"].db, Some(sf_protocol::Db(-3.0)));
-    assert!(scene.options.is_empty());
-}
-
-#[test]
-fn 更新場景時有軟體離線_保留它原本存的值() {
+fn 重新記下狀態時有軟體離線_保留它原本的內容() {
     let mut desk = Desk::new();
     desk.connect(MIXER);
     desk.connect(APPS);
     let mic = desk.add("mic", "main");
     let browser = desk.listed("browser");
-    let scene = desk.core.add_scene("日常".to_owned()).unwrap();
+    let id = desk.capture();
     desk.volume(&mic, 0.0);
     desk.volume(&browser, -30.0);
     desk.status(APPS, Connection::Offline);
 
-    desk.core.update_scene(&scene, None, true).unwrap();
-    let values = &desk.core.layout().scenes[&scene].values;
-    assert_eq!(values[&mic].db, Some(sf_protocol::Db(0.0)));
-    assert_eq!(values[&browser].db, Some(sf_protocol::Db(-3.0)));
+    let mut pad = desk.core.layout().pads[&id].clone();
+    if let Function::Set { capture, .. } = &mut pad.function {
+        *capture = true;
+    }
+    desk.core.update_pad(&id, pad).unwrap();
+    let Function::Set { items, .. } = &desk.core.layout().pads[&id].function else {
+        panic!("要是調整");
+    };
+    let level = |id: &sf_core::Id| {
+        let mut items = items.iter();
+        items.find_map(|item| match item {
+            Item::Faders { target, level, .. } if *target == faders(&[id]) => *level,
+            _ => None,
+        })
+    };
+    assert_eq!(level(&mic), Some(Amount::To(Db(0.0))));
+    assert_eq!(level(&browser), Some(Amount::To(Db(-3.0))));
 }
 
 #[test]
@@ -1020,7 +966,13 @@ fn 選項沒有照設定改變_恢復原本的顯示並回報原因() {
     software.refused.insert("effect".to_owned());
     let option = Key::new(APPS, "effect");
 
-    desk.core.set_option(ME, &option, "hall", desk.now).unwrap();
+    desk.core
+        .run_function(
+            ME,
+            Function::option(option.clone(), "hall".to_owned()),
+            desk.now,
+        )
+        .unwrap();
     desk.run();
 
     assert_eq!(
@@ -1048,7 +1000,13 @@ fn unusable_hall() -> (Desk, Key) {
 #[test]
 fn 選了不能用的項目_隱藏並回報_存檔重開後仍隱藏() {
     let (mut desk, option) = unusable_hall();
-    desk.core.set_option(ME, &option, "hall", desk.now).unwrap();
+    desk.core
+        .run_function(
+            ME,
+            Function::option(option.clone(), "hall".to_owned()),
+            desk.now,
+        )
+        .unwrap();
     desk.run();
     assert_eq!(
         desk.events,
@@ -1058,58 +1016,66 @@ fn 選了不能用的項目_隱藏並回報_存檔重開後仍隱藏() {
             hidden: Some("hall".into()),
         }]
     );
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
     let saved = serde_json::to_string(desk.core.layout()).unwrap();
     let layout: Layout = serde_json::from_str(&saved).unwrap();
-    assert!(layout.is_item_hidden(&option, "hall"));
-    assert!(!layout.is_item_hidden(&option, "room"));
+    let mut desk = Desk::open(layout, Session::default());
+    desk.connect(APPS);
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
+}
+
+/// 選項裡不列在選單的項目。
+fn hidden_items(desk: &Desk, option: &Key) -> Vec<String> {
+    let items = desk.core.option(option).unwrap().items.iter();
+    items
+        .map(|item| item.id.clone())
+        .filter(|item| desk.core.is_item_hidden(option, item))
+        .collect()
 }
 
 #[test]
-fn 隱藏的項目仍可嘗試_成功或在別處選用就取消隱藏() {
+fn 不能用的項目_插件說可以用或使用者選擇顯示後就列出() {
     let (mut desk, option) = unusable_hall();
-    let choose = |desk: &mut Desk| {
-        desk.core.set_option(ME, &option, "hall", desk.now).unwrap();
-        desk.run();
+    let tell = |desk: &mut Desk, state: Usability| {
+        let state = State {
+            choices: vec![item_state("effect", "hall", state)],
+            ..State::default()
+        };
+        desk.event(APPS, PluginEvent::State(state));
     };
-    choose(&mut desk);
-    choose(&mut desk);
-    assert!(desk.core.layout().is_item_hidden(&option, "hall"));
-    desk.software.get_mut(APPS).unwrap().unusable.clear();
-    choose(&mut desk);
-    assert!(!desk.core.layout().is_item_hidden(&option, "hall"));
-
-    let (mut desk, _) = unusable_hall();
-    choose(&mut desk);
-    let state = State {
-        items: vec![StateItem {
-            id: "effect".into(),
-            value: Some(Value::Choice("hall".into())),
-            ..StateItem::default()
-        }],
-        ..State::default()
-    };
+    tell(&mut desk, Usability::Unusable);
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
+    tell(&mut desk, Usability::Usable);
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
+    tell(&mut desk, Usability::Unusable);
     desk.core
-        .plugin_event(APPS, PluginEvent::State(state), desk.now);
-    assert!(!desk.core.layout().is_item_hidden(&option, "hall"));
+        .update_option_item(&option, "hall", false)
+        .unwrap();
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
+    // 之後又說不能用，仍以使用者選的為準
+    tell(&mut desk, Usability::Unusable);
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
 }
 
 #[test]
 fn 改選別的之後才知道前一個不能用_只隱藏前一個() {
     let (mut desk, option) = unusable_hall();
     desk.software.get_mut(APPS).unwrap().paused = true;
-    desk.core.set_option(ME, &option, "room", desk.now).unwrap();
+    desk.core
+        .run_function(
+            ME,
+            Function::option(option.clone(), "room".to_owned()),
+            desk.now,
+        )
+        .unwrap();
     desk.run();
     let state = State {
-        unusable: vec![UnusableItem {
-            option: "effect".into(),
-            item: "hall".into(),
-        }],
+        choices: vec![unusable_item("effect", "hall")],
         ..State::default()
     };
     desk.core
         .plugin_event(APPS, PluginEvent::State(state), desk.now);
-    let layout = desk.core.layout();
-    assert!(layout.is_item_hidden(&option, "hall") && !layout.is_item_hidden(&option, "room"));
+    assert_eq!(hidden_items(&desk, &option), ["hall"]);
     assert_eq!(
         desk.core.tuning(&option).value,
         Some(Value::Choice("room".into()))
@@ -1117,12 +1083,83 @@ fn 改選別的之後才知道前一個不能用_只隱藏前一個() {
 }
 
 #[test]
-fn 使用中與不存在的項目不能隱藏() {
+fn 輸出_推桿_總推桿與項目_使用中一定顯示_再看使用者的選擇與預設() {
+    // 依序是預設隱藏、使用者的選擇、使用中，以及應不應該顯示
+    let cases = [
+        (false, None, false, true),
+        (true, None, false, false),
+        (false, Some(false), false, false),
+        (true, Some(true), false, true),
+        (true, None, true, true),
+        (false, Some(false), true, true),
+    ];
+    for (default_hidden, chosen, in_use, expected) in cases {
+        let case = format!("{default_hidden} {chosen:?} {in_use}");
+        let mut desk = Desk::new();
+        let mixer = &mut desk.software.get_mut(MIXER).unwrap().catalog;
+        mixer
+            .groups
+            .iter_mut()
+            .for_each(|it| it.hidden = default_hidden);
+        mixer
+            .faders
+            .iter_mut()
+            .for_each(|it| it.hidden = default_hidden);
+        let effect = &mut desk.software.get_mut(APPS).unwrap().catalog.options[0];
+        effect
+            .items
+            .iter_mut()
+            .for_each(|it| it.hidden = default_hidden);
+        desk.connect(MIXER);
+        desk.connect(APPS);
+        let (mic, total) = (desk.add("mic", "main"), desk.master(MIXER, "main"));
+        desk.add("music", "main");
+        let group = desk.group(MIXER, "main");
+        // 新增的推桿沒有插件的預設可以看，由輸出、總推桿與項目確認
+        let patch = |hidden| FaderPatch {
+            hidden: Some(hidden),
+            ..FaderPatch::default()
+        };
+        if let Some(shown) = chosen {
+            let core = &mut desk.core;
+            core.update_group(&group, None, Some(!shown), None).unwrap();
+            core.update_fader(ME, &mic, patch(!shown)).unwrap();
+            core.update_fader(ME, &total, patch(!shown)).unwrap();
+        }
+        let effect = Key::new(APPS, "effect");
+        if let Some(shown) = chosen {
+            desk.core
+                .update_option_item(&effect, "room", !shown)
+                .unwrap();
+        }
+        if in_use {
+            desk.solo(&mic, true);
+            desk.mute(&total, true);
+            let room = Function::option(effect.clone(), "room".to_owned());
+            desk.core.run_function(ME, room, desk.now).unwrap();
+            desk.run();
+        }
+        assert_eq!(!desk.core.is_group_hidden(&group), expected, "輸出 {case}");
+        assert_eq!(!desk.core.hidden(&total), expected, "總推桿 {case}");
+        assert_eq!(
+            !desk.core.is_item_hidden(&effect, "room"),
+            expected,
+            "項目 {case}"
+        );
+        if chosen.is_some() {
+            assert_eq!(!desk.core.hidden(&mic), expected, "推桿 {case}");
+        }
+    }
+}
+
+#[test]
+fn 不存在的項目不能隱藏_使用中與代表關閉的可以() {
     let (mut desk, option) = unusable_hall();
     let mut hide = |item: &str| desk.core.update_option_item(&option, item, true);
-    assert!(hide("off").is_err());
     assert!(hide("missing").is_err());
-    assert!(hide("room").is_ok());
+    assert!(hide("off").is_ok());
+    // 使用中的仍列出
+    assert_eq!(hidden_items(&desk, &option), [""; 0]);
 }
 
 #[test]
@@ -1131,7 +1168,7 @@ fn 切換按鈕降低總音量還沒確認就斷線_當作沒按_恢復連線後
     desk.connect(MIXER);
     let mic = desk.add("mic", "main");
     let main = desk.master(MIXER, "main");
-    let pad = desk.pad(Mode::Toggle, vec![level_action(&main, -20.0)]);
+    let pad = desk.pad(Until::Press, vec![level_action(&main, -20.0)]);
     desk.pause(MIXER);
     desk.press(&pad);
     desk.event(MIXER, sf_core::PluginEvent::Restarting);
@@ -1146,7 +1183,7 @@ fn 切換按鈕降低總音量還沒確認就斷線_當作沒按_恢復連線後
 
 #[test]
 fn 按鈕調整總音量失敗_重試時再調整總音量() {
-    for mode in [Mode::Tap, Mode::Toggle] {
+    for mode in [Until::Stay, Until::Press] {
         let mut desk = Desk::new();
         desk.connect(MIXER);
         let mic = desk.add("mic", "main");
@@ -1178,11 +1215,11 @@ fn 套用場景還沒確認就斷線_恢復連線後不補送場景的音量() {
     let browser = desk.listed("browser");
     desk.volume(&browser, -30.0);
     desk.option("effect", "hall");
-    let scene = desk.core.add_scene("夜間".to_owned()).unwrap();
+    let scene = desk.capture();
     desk.volume(&browser, -3.0);
     desk.option("effect", "off");
     desk.pause(APPS);
-    desk.apply_scene(&scene);
+    desk.press(&scene);
     desk.event(APPS, sf_core::PluginEvent::Restarting);
     desk.software.get_mut(APPS).unwrap().paused = false;
     desk.forget_sent();
@@ -1192,4 +1229,30 @@ fn 套用場景還沒確認就斷線_恢復連線後不補送場景的音量() {
     desk.change(APPS, "browser.volume", db(-8.0));
     assert_eq!(desk.shown(&browser), Some(-8.0));
     assert!(desk.sent(APPS).is_empty(), "{:?}", desk.sent(APPS));
+}
+
+#[test]
+fn 插件說不能放到按鈕的指令_不能存成按鈕但仍可執行() {
+    let mut desk = Desk::new();
+    let commands = &mut desk.software.get_mut(MIXER).unwrap().catalog.commands;
+    let tap = commands.iter_mut().find(|command| command.id == "tap");
+    tap.unwrap().assignable = false;
+    desk.connect(MIXER);
+    let command = Function::command(Key::new(MIXER, "tap"));
+    let pad = Pad {
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+        text: String::new(),
+        style: Default::default(),
+        function: command.clone(),
+    };
+    assert_eq!(
+        desk.core.add_pad(pad),
+        Err(Error::Unsupported("這個指令不能放到按鈕"))
+    );
+    desk.core.run_function(ME, command, desk.now).unwrap();
+    desk.run();
+    assert_eq!(desk.software[MIXER].log, ["tap"]);
 }

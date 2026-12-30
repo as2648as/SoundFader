@@ -4,8 +4,8 @@
 - 內容索引：
   - 「格式」：每一項的寫法與代號。
   - 「套用的結果」：什麼時候算成功，以及沒有生效時怎麼看是哪幾項。
-  - 「推桿與輸出」「按鈕」「場景、選項與設定」：每個操作的參數。
-  - 「動作」「對象」：按鈕按下時做什麼、對誰做。
+  - 「推桿與輸出」「按鈕」「選項與設定」：每個操作的參數。
+  - 「功能」：按鈕按下時做什麼，以及可以直接用的例子。
 
 `?` 代表可以省略。
 
@@ -71,27 +71,20 @@
 
 ## 按鈕
 
-- `pad.add`：`{"text", "mode", "actions", "x"?, "y"?, "w"?, "h"?, "confirm"?, "style"?}`
+- `pad.add`：`{"text", "function", "x"?, "y"?, "w"?, "h"?, "style"?}`
   - 按鈕區是 8 欄 4 列，`x` 與 `y` 從 0 開始。沒寫位置時自動找空位，預設寬 2 高 1。
-  - `multi` 不寫 `actions`，改寫 `"options": [{"name", "actions"}]`。
-  - `multi` 可加上 `"pick": "menu"` 開啟選單，或 `"next"` 換到下一個。
-  - `confirm` 只能用在 `tap`，按下後要再按一次才執行。
+  - `function` 是按下時做什麼，見「功能」。
 - `pad.update`：`{"id", …要改的欄位}`
+  - `function` 要整個寫出來，不能只寫其中一部分。
 - `pad.place`：`{"pads": [{"id", "x", "y", "w"?, "h"?}]}`
   - 一次移動多顆，可以互換位置。
 - `pad.remove`：`{"id"}`
 
-## 場景、選項與設定
+## 選項與設定
 
-- `scene.add`：`{"name"}`
-  - 存下目前的音量、靜音與插件的選項。
-- `scene.update`：`{"id", "name"?, "capture"?: true}`
-  - `capture` 改存目前的狀態。
-- `scene.remove`：`{"id"}`
-- `scene.apply`：`{"id"}`
-- `option.set`：`{"id": 選項, "item": 項目}`
-  - 例如更換輸出裝置。
-  - `get_state` 的項目有 `status` 時是目前的狀態，例如需要授權，`status_detail` 是說明。仍可再試一次；沒有成功時維持原本的項目，請使用者先處理原因。
+- `function.run`：`{"function": 功能}`
+  - 馬上執行，不必有按鈕。整批裡只能是 `until` 為 `stay` 的 `set`，例如更換輸出裝置：`{"function": {"type": "set", "items": [{"option": 選項, "item": 項目}]}}`。
+  - `get_state` 的項目有 `state` 時不是可以直接使用：`needsAction` 要先處理，`unusable` 不能用。`status` 是短的說明，例如需要授權，`status_detail` 是完整的說明。仍可再試一次；沒有成功時維持原本的項目，請使用者先處理原因。
   - 項目有 `hidden` 時沒有列在使用者的選單，仍可選擇。
 - `option.item.update`：`{"id": 選項, "item": 項目, "hidden"}`
   - 項目要不要列在選單。有些選項共用一份設定，例如每個裝置的虛擬音效格式，改一個就全部改變。
@@ -136,21 +129,42 @@
     - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂。
     - `can_install` 是 `false` 時是免安裝版，要請使用者自己下載。
 
-## 動作
+## 功能
 
-- `{"type": "mute", "target": 對象, "value": "on"}`
-  - `value` 是 `on`、`off` 或 `toggle`。`toggle` 只能用在 `tap`。
-- `{"type": "volume", "target": 對象, "db": -20}`
-- `{"type": "adjust", "target": 對象, "by": -12}`
-  - 增減音量，不能用在 `multi`。
-- `{"type": "scene", "scene": 場景}`
-- `{"type": "option", "option": 選項, "item": 項目}`
-- `{"type": "switch", "switch": 開關, "value": "on"}`
-- `{"type": "command", "command": 指令}`
-  - 只能用在 `tap`。
+一顆按鈕接上一個功能。功能有五種，`sequence` 與 `choose` 裡可以放任何功能，包含彼此。
 
-## 對象
+| `type` | 做什麼 | 欄位 |
+|---|---|---|
+| `set` | 讓選到的東西變成指定的樣子 | `items`、`until`、`capture` |
+| `sequence` | 由上到下執行 | `steps`: [功能] |
+| `choose` | 選一個 | `choices`: [{`name`, `function`}]，至少一個；`next`: `true` 是換到下一個，沒寫是開啟選單 |
+| `wait` | 等時間到才繼續後面的步驟 | `seconds`: 1 到 86400 |
+| `command` | 執行插件的指令 | `command`: 指令 |
 
-- `{"faders": ["f1", "f2"]}`：指定的推桿，可以包含總輸出。
-- `{"kind": 來源}`：這個來源或程式在所有輸出的推桿，之後才出現的也算。來源寫在推桿的 `source`。
-- `{"kind": "soundfader/master"}`：所有總輸出。
+- 每一種都可以加上 `"confirm": true`，要再按一次才執行。有 `user_only` 的指令與選項不必寫，一定要再按一次。
+- `until` 是維持到什麼時候：
+  - `stay` (沒寫就是這個)：維持這樣。
+  - `press`：再按一次恢復原狀。
+  - `release`：放開就恢復原狀。
+- `items` 的每一項是下列其中一種：
+  - 推桿：`{"faders": ["f1", "f2"]}` 或 `{"kind": 來源}`，加上 `"db": -20` 或 `"by": -12`、`"mute": true`，至少寫一個，沒寫的不變。
+    - `faders` 可以包含總輸出。
+    - `kind` 是這個來源或程式在所有輸出的推桿，之後才出現的也算，寫法和推桿的 `source` 相同。`"soundfader/master"` 是所有總輸出。
+  - 選項：`{"option": 選項, "item": 項目}`
+  - 開關：`{"switch": 開關, "on": true}`
+- `"capture": true` 寫在 `set`，`items` 會換成目前的音量、靜音與選項，也就是「記下目前的狀態」。
+- 按鈕亮著或還沒做完時，再按一次就結束，並恢復 `press` 與 `release` 改過的內容。
+- `wait` 之後沒有人在場，所以後面不能放 `release`、開啟選單的 `choose`、有 `confirm` 或 `user_only` 的內容。`get_state` 的 `problems` 會列出哪一步不能執行。
+- 一顆按鈕最多 500 項、10 層。
+
+### 例子
+
+```json
+{"type": "set", "until": "press", "items": [{"kind": "<麥克風的來源>", "mute": true}]}
+```
+
+- 按住說話：`{"type": "set", "until": "release", "items": [{"faders": ["f1"], "mute": false}]}`
+- 開會模式：`{"type": "set", "until": "press", "items": [{"faders": ["f2"], "mute": true}, {"faders": ["f3"], "db": -20}]}`
+- 記下目前的狀態，之後一按就回來：`{"type": "set", "capture": true}`
+- 切換輸出裝置：`{"type": "choose", "choices": [{"name": "喇叭", "function": {"type": "set", "items": [{"option": "<選項>", "item": "<喇叭>"}]}}, {"name": "耳機", "function": {"type": "set", "items": [{"option": "<選項>", "item": "<耳機>"}]}}]}`
+- 先調小聲，30 分鐘後全部靜音：`{"type": "sequence", "steps": [{"type": "set", "items": [{"faders": ["f9"], "db": -20}]}, {"type": "wait", "seconds": 1800}, {"type": "set", "items": [{"kind": "soundfader/master", "mute": true}]}]}`

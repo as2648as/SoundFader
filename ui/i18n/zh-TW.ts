@@ -24,6 +24,8 @@ export const zhTW = {
   pressAgainFor: '再按一次確認「{name}」',
   checklistHint: '勾選的會出現在選單，所有裝置都套用',
   optionPending: '切換中…',
+  itemUnusable: '不能用',
+  itemNeedsAction: '需要處理',
   optionUnavailable: '目前不能切換',
   customOption: '自訂',
   switchLayout: '切換排法',

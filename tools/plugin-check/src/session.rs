@@ -4,7 +4,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use sf_host::{End, Plugin, PluginEvent, PluginEvents, PluginMessage};
-use sf_protocol::{Db, Form, Info, Label, Notice, Set, SetItem, StateItem, Status, Text, Value};
+use sf_protocol::{
+    ChoiceState, Db, Form, Info, Label, Notice, Set, SetItem, StateItem, Status, Text, Value,
+};
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -19,6 +21,8 @@ pub struct Observed {
     pub values: HashMap<String, Value>,
     /// 每個項目最後一次對設定的回答
     pub answers: HashMap<String, StateItem>,
+    /// 說過的項目狀態，恢復可以用的也保留下來檢查
+    pub choices: Vec<ChoiceState>,
     pub meters: HashMap<String, Db>,
     pub meter_messages: usize,
     /// 出現過的提醒，收回的也保留下來檢查
@@ -36,6 +40,7 @@ impl Observed {
             PluginEvent::Ended(end) => self.end = Some(end),
             PluginEvent::Message(message) => match message {
                 PluginMessage::State(state) => {
+                    self.choices.extend(state.choices);
                     for item in state.items {
                         self.texts.extend(item.reason.clone());
                         if let Some(Label::Text(text)) = &item.display {

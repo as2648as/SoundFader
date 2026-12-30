@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Availability, Catalog, FieldKind, Form, Info, Label, Notice, NoticeAction, Range, Scope, Text,
-    Value, parse_split,
+    Availability, Catalog, ChoiceState, FieldKind, Form, Info, ItemState, Label, Notice,
+    NoticeAction, Range, Scope, Text, Value, parse_split,
 };
 
 /// 可以設定的項目，以及它能接受的值。
@@ -147,6 +147,13 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
     }
     for option in &catalog.options {
         let id = &option.id;
+        let mut sets = catalog
+            .options
+            .iter()
+            .filter_map(|it| it.display_set.as_ref());
+        if sets.any(|set| set.id == *id) {
+            problems.push(format!("選項「{id}」和 displaySet 用了相同代號"));
+        }
         let mut items = BTreeSet::new();
         if option.items.is_empty() {
             problems.push(format!("選項「{id}」沒有項目"));
@@ -160,20 +167,6 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
                 problems.push(format!("選項「{id}」的項目代號不能是空的或 -inf"));
             } else if !items.insert(&item.id) {
                 problems.push(format!("選項「{id}」的項目「{}」重複", item.id));
-            }
-            if item.hidden && option.display_set.is_none() {
-                problems.push(format!(
-                    "選項「{id}」的項目「{}」預設隱藏，但選項沒有 displaySet",
-                    item.id
-                ));
-            }
-            if let Some(command) = item.mark.as_ref().and_then(|mark| mark.command.as_ref())
-                && !catalog.commands.iter().any(|other| other.id == *command)
-            {
-                problems.push(format!(
-                    "選項「{id}」的項目「{}」指向不存在的指令「{command}」",
-                    item.id
-                ));
             }
             if let Some(group) = &item.group {
                 if !catalog.groups.iter().any(|other| other.id == *group) {
@@ -205,6 +198,35 @@ fn scope_exists(catalog: &Catalog, scope: &Scope) -> bool {
         Scope::Fader { id } => catalog.faders.iter().any(|fader| fader.id == *id),
         Scope::Source { id } => catalog.sources.iter().any(|source| source.id == *id),
     }
+}
+
+pub fn choice_problems(choice: &ChoiceState, catalog: &Catalog) -> Vec<String> {
+    let ChoiceState {
+        within,
+        item,
+        state,
+    } = choice;
+    let mut problems = Vec::new();
+    let mut options = catalog.options.iter().filter(|option| {
+        let set = option.display_set.as_ref();
+        option.id == *within || set.is_some_and(|set| set.id == *within)
+    });
+    if !options.any(|option| option.items.iter().any(|other| other.id == *item)) {
+        problems.push(format!("「{within}」沒有項目「{item}」"));
+    }
+    if let Some(command) = &state.command
+        && !catalog.commands.iter().any(|other| other.id == *command)
+    {
+        problems.push(format!(
+            "「{within}」的項目「{item}」指向不存在的指令「{command}」"
+        ));
+    }
+    problems
+}
+
+pub fn choice_texts(choice: &ChoiceState) -> Vec<&Text> {
+    let ItemState { label, note, .. } = &choice.state;
+    texts(label.iter().chain(note).collect())
 }
 
 pub fn notice_problems(notice: &Notice, catalog: &Catalog) -> Vec<String> {
@@ -259,10 +281,6 @@ pub fn catalog_texts(catalog: &Catalog) -> Vec<&Text> {
         for item in &option.items {
             labels.push(&item.name);
             labels.extend(item.short_name.iter().chain(&item.note));
-            if let Some(mark) = &item.mark {
-                labels.push(&mark.label);
-                labels.extend(&mark.body);
-            }
         }
     }
     labels.extend(catalog.switches.iter().map(|switch| &switch.name));

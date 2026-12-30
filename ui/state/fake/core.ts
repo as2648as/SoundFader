@@ -2,12 +2,10 @@
 import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
 import { arrange, rearrange } from '../../layout/order.ts'
 import { isFree } from '../../layout/pads.ts'
-import { kindOf } from '../pad-rules.ts'
 import {
   ApiError,
   changeBackground,
   EDITS,
-  MASTERS,
   MODULES,
   type Ability,
   type Action,
@@ -190,6 +188,7 @@ export class FakeCore implements Connection {
           plugin: 'matrix',
           name: say('matrix', 'restart'),
           risky: true,
+          assignable: true,
           enabled: true,
         },
       },
@@ -475,7 +474,7 @@ export class FakeCore implements Connection {
     return Object.values(this.#state.faders)
       .filter((fader) => {
         if ('faders' in target) return target.faders.includes(fader.id)
-        return target.kind === MASTERS ? fader.master : kindOf(fader) === target.kind
+        return fader.kinds.includes(target.kind)
       })
       .map((fader) => fader.id)
   }
@@ -1137,6 +1136,7 @@ export class FakeCore implements Connection {
         if (user) throw new ApiError('conflict', user)
         Object.assign(fader, {
           source,
+          kinds: [source],
           defaultNames: [SOURCES[source as SourceId].name],
           mute: fader.removable || !this.#routed(fader.group, source),
           availability: 'active',
@@ -1161,7 +1161,7 @@ export class FakeCore implements Connection {
         this.#order.set(fader.group, [...shown])
         fader.slot = locked ? shown.indexOf(id) : null
       }
-      if (hidden !== undefined) Object.assign(fader, { hidden, solo: false })
+      if (hidden !== undefined) fader.hidden = hidden
       return {}
     },
     'fader.remove': ({ id }) => {
@@ -1193,10 +1193,7 @@ export class FakeCore implements Connection {
       const group = this.#state.groups[id]
       if (folded !== undefined) group.folded = folded
       if (name !== undefined) group.name = name?.trim() || null
-      if (hidden !== undefined) {
-        group.hidden = hidden
-        for (const member of group.faders) this.#state.faders[member].solo = false
-      }
+      if (hidden !== undefined) group.hidden = hidden
       return {}
     },
     'edit.begin': () => {
@@ -1301,7 +1298,7 @@ export class FakeCore implements Connection {
       else if (this.unlicensed.has(item)) this.#refuseLicense(id, item)
       else {
         option.value = item
-        for (const entry of this.#sameItems(id, item)) entry.mark = null
+        for (const entry of this.#sameItems(id, item)) Object.assign(entry, { state: 'usable', mark: null })
       }
       return { status: 'done' }
     },
@@ -1556,12 +1553,12 @@ export class FakeCore implements Connection {
     this.#later(LICENSE_MS, () => {
       Object.assign(option, { value: before, pending: false })
       const mark = licenseMark(item)!
-      for (const entry of this.#sameItems(id, item)) entry.mark = mark
+      for (const entry of this.#sameItems(id, item)) Object.assign(entry, { state: 'needsAction', mark })
       this.#post({
         kind: 'option.failed',
         level: 'warning',
         title: { key: 'option.failed', args: { option: option.name } },
-        body: mark.body,
+        body: mark.note,
         attention: true,
       })
     })

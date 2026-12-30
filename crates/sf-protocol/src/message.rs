@@ -135,6 +135,23 @@ pub struct SetItem {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Run {
     pub command: String,
+    /// 只有 `hold` 或 `stateful` 的指令會收到 `start` 以外的
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub event: RunEvent,
+}
+
+/// 按鈕怎麼了。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum RunEvent {
+    /// 按下，而且指令不亮、也沒有還沒做完的事
+    #[default]
+    Start,
+    /// 手放開了，或沒有人能繼續按著；只有 `hold` 的指令會收到
+    Release,
+    /// 按下，而且指令亮著或還沒做完；按鈕被修改或刪除時也會收到
+    End,
 }
 
 /// 完成，沒有其他內容。
@@ -238,29 +255,76 @@ pub struct State {
     /// 不受 `watch` 限制，改變時就回報
     #[serde(skip_serializing_if = "is_default")]
     pub sources: Vec<AvailabilityItem>,
-    /// 剛才嘗試後才知道在這裡不能用的項目，例如裝置不支援
+    /// 選項的項目能不能用；只列出有變動的，SoundFader 會記住
     #[serde(skip_serializing_if = "is_default")]
-    pub unusable: Vec<UnusableItem>,
-    /// 標示或取消項目的狀態，內容寫在項目的 `mark`；只列出有變動的
+    pub choices: Vec<ChoiceState>,
+    /// `stateful` 的指令目前的狀態，不受 `watch` 限制，改變時就回報
     #[serde(skip_serializing_if = "is_default")]
-    pub marks: Vec<MarkedItem>,
+    pub commands: Vec<CommandState>,
 }
 
-/// 標示或取消選項的一個項目。有 `displaySet` 時套用到共用的所有選項。
+/// 指令的狀態。執行指令後，先送出狀態再回覆 `run`，「依序執行」才知道要不要等它做完。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct MarkedItem {
-    pub option: String,
-    pub item: String,
-    pub on: bool,
+#[serde(rename_all = "camelCase")]
+pub struct CommandState {
+    pub id: String,
+    /// 亮燈；代表再按一次會關掉
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub lit: bool,
+    /// 還沒做完
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub busy: bool,
+    /// 按鈕上的第二行
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub text: Option<Label>,
+    /// 還剩多久 (毫秒)，由畫面倒數
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub left_ms: Option<u64>,
+    /// 目前不能按的原因
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub blocked: Option<Text>,
 }
 
-/// 選項的一個項目在這裡不能用。SoundFader 會把它從清單隱藏，使用者可以重新顯示。
+/// 選項的一個項目目前能不能用。
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-pub struct UnusableItem {
-    pub option: String,
+pub struct ChoiceState {
+    /// 選項的代號，或 `displaySet` 的代號 (套用到共用的全部選項)；選項自己的狀態優先
+    #[serde(rename = "in")]
+    pub within: String,
     pub item: String,
+    #[serde(flatten)]
+    pub state: ItemState,
+}
+
+/// 項目的狀態，以及要顯示給使用者的說明。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ItemState {
+    pub state: Usability,
+    /// 名稱旁的短字
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub label: Option<Label>,
+    /// 選擇後沒有成功時，顯示在項目下方的說明
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub note: Option<Label>,
+    /// 說明下方的按鈕，內容是 `commands` 裡的指令代號；按鈕的文字是指令的名稱
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub command: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum Usability {
+    /// 可以用；清掉之前記住的狀態
+    #[default]
+    Usable,
+    /// 要先處理才能用，例如取得授權；仍列在選單，也可以選
+    NeedsAction,
+    /// 不能用，例如裝置不支援；使用者沒有選過要不要顯示時，不列在選單
+    Unusable,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

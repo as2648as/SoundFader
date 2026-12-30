@@ -98,10 +98,10 @@ fn 還原紀錄存不進去時按住說話_恢復後補存_強制結束仍會恢
     };
     app.run("fader.mute", json!({ "id": system, "mute": true }));
     app.until(|_| is_muted());
-    let action = json!({
-        "type": "mute", "target": { "faders": [system] }, "value": "off",
+    let function = json!({
+        "type": "set", "until": "release", "items": [{ "faders": [system], "mute": false }],
     });
-    let pad = json!({ "x": 0, "y": 0, "w": 1, "h": 1, "mode": "hold", "actions": [action] });
+    let pad = json!({ "x": 0, "y": 0, "w": 1, "h": 1, "function": function });
     let pad = app.run("pad.add", pad)["id"].clone();
 
     let blocked = block(&world, "session");
@@ -163,7 +163,11 @@ fn 存檔停住時連續調整_恢復後存的是最後的內容() {
     drop(stall);
     let path = world.dir.join("data/layout.json");
     app.until(|_| {
-        let layout: Json = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        // 還沒存過時沒有這個檔案
+        let Ok(text) = fs::read(&path) else {
+            return false;
+        };
+        let layout: Json = serde_json::from_slice(&text).unwrap();
         layout["faders"][&system]["level"]["db"] == -20.0
     });
     app.close();

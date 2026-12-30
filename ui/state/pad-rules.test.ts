@@ -12,7 +12,7 @@ const option = (id: string, risky: boolean, items = 2): Option => ({
   id,
   plugin: 'app',
   name: id,
-  items: Array.from({ length: items }, (_, index) => ({ id: `i${index}`, name: `項目 ${index}`, shortName: null, off: false, hidden: false, listed: true, note: null, mark: null, group: null })),
+  items: Array.from({ length: items }, (_, index) => ({ id: `i${index}`, name: `項目 ${index}`, shortName: null, off: false, hidden: false, listed: true, note: null, state: 'usable', mark: null, group: null })),
   value: null,
   pending: false,
   targets: [],
@@ -22,6 +22,7 @@ const option = (id: string, risky: boolean, items = 2): Option => ({
   accent: false,
   displaySet: null,
   moves: false,
+  owned: false,
   risky,
   enabled: true,
 })

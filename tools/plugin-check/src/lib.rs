@@ -244,9 +244,20 @@ async fn check_running(
         problems.collect::<Vec<_>>().into()
     };
     report.add("提醒", outcome);
+    let choices = observed.choices.iter();
+    let outcome = if observed.choices.is_empty() {
+        Outcome::Skipped("檢查期間沒有回報項目的狀態".to_owned())
+    } else {
+        let problems = choices
+            .clone()
+            .flat_map(|choice| rules::choice_problems(choice, &catalog));
+        problems.collect::<Vec<_>>().into()
+    };
+    report.add("項目的狀態", outcome);
     let texts = rules::catalog_texts(&catalog)
         .into_iter()
         .chain(notices.flat_map(rules::notice_texts))
+        .chain(choices.flat_map(rules::choice_texts))
         .chain(rules::page_texts(&observed.info, &observed.form))
         .chain(&observed.texts);
     let problems: BTreeSet<String> = texts.filter_map(|text| locales.problem(text)).collect();
@@ -472,6 +483,7 @@ async fn check_unknown(session: &mut Session) -> Vec<String> {
     }
     let command = Run {
         command: UNKNOWN.to_owned(),
+        ..Run::default()
     };
     if !matches!(
         session.plugin.request(&command).await,

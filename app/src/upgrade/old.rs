@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::Value as Json;
-use sf_core::{Id, ItemDisplay, Key, Level, Look, Prop, Restore, SceneValue, Shift};
-use sf_protocol::{Availability, Label, Range, Value};
+use sf_core::{Id, Key, Level, Look, Prop, Restore, Shift};
+use sf_protocol::{Availability, Db, Label, Range, Value};
 
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,6 +24,13 @@ pub struct Layout {
     pub unusable_items: BTreeMap<Key, BTreeSet<String>>,
     pub marked_items: BTreeMap<Key, BTreeSet<String>>,
     pub layout_shared: BTreeMap<String, Json>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct ItemDisplay {
+    pub shown: BTreeSet<String>,
+    pub hidden: BTreeSet<String>,
 }
 
 /// 總推桿的外觀、位置與音量存在群組裡。
@@ -157,6 +164,13 @@ pub struct Scene {
     pub values: BTreeMap<Id, SceneValue>,
     #[serde(default)]
     pub options: BTreeMap<Key, String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(default)]
+pub struct SceneValue {
+    pub db: Option<Db>,
+    pub mute: Option<bool>,
 }
 
 /// `session.json` 的 `core`。

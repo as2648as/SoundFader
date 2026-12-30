@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
-use sf_core::{Core, Id, Key, Layout, SceneValue};
+use sf_core::{Core, Id, Key, Layout, ShownLevel};
 use sf_protocol::Value;
 
 use crate::ApiError;
@@ -32,8 +32,8 @@ pub struct Difference {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LevelChange {
     pub strip: Id,
-    pub before: SceneValue,
-    pub after: SceneValue,
+    pub before: ShownLevel,
+    pub after: ShownLevel,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

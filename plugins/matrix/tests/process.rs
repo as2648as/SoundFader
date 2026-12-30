@@ -174,7 +174,7 @@ async fn 更改連接埠_改連到新的Matrix_不能接受時維持原本的() 
 }
 
 #[tokio::test]
-async fn 用檢查工具執行_只略過圖示與提醒_其他都通過() {
+async fn 用檢查工具執行_只略過圖示_提醒與項目狀態_其他都通過() {
     // 檢查工具會問第一個來源接到第一個群組；麥克風沒有接到那裡，才能檢查不擅自建立
     let mut matrix = Matrix::default();
     matrix.set_point("ASIO64A.IN[1]", "WIN1.OUT[1]", -3.0, false);
@@ -186,6 +186,6 @@ async fn 用檢查工具執行_只略過圖示與提醒_其他都通過() {
     };
     let report = sf_plugin_check::check(&plugin_folder("check", server.port()), &options).await;
     assert!(report.passed(), "{report}");
-    // 沒有圖示，也沒有出現提醒
-    assert_eq!(report.skipped(), 2, "{report}");
+    // 沒有圖示，也沒有出現提醒與項目狀態
+    assert_eq!(report.skipped(), 3, "{report}");
 }

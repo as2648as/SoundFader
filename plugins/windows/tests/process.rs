@@ -41,7 +41,7 @@ fn plugin_folder(test: &str, arguments: &[&str]) -> PathBuf {
 }
 
 #[tokio::test]
-async fn 用檢查工具執行_只略過路由與提醒_其他都通過() {
+async fn 用檢查工具執行_只略過路由_提醒與項目狀態_其他都通過() {
     let options = sf_plugin_check::Options {
         change_values: true,
         builtin: true,
@@ -50,7 +50,7 @@ async fn 用檢查工具執行_只略過路由與提醒_其他都通過() {
     let report = sf_plugin_check::check(&plugin_folder("check", &[]), &options).await;
     assert!(report.passed(), "{report}");
     // 沒有來源，所以沒有路由可以檢查，也不會建立路由
-    assert_eq!(report.skipped(), 3, "{report}");
+    assert_eq!(report.skipped(), 4, "{report}");
 }
 
 /// 讀一次音量表要 100 毫秒，比間隔的 33 毫秒慢；累積的次數不能擋住其他要求。

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{By, Core, FaderPatch, Key, Layout, Pad, Pressed, SourcePatch};
+use sf_core::{By, Core, FaderPatch, Function, Key, Layout, Pad, Pressed, SourcePatch, Until};
 use sf_protocol::Db;
 
 use crate::ApiError;
@@ -44,9 +44,21 @@ impl State {
                 return Ok(json!({ "db": db }));
             }
             Operation::FaderMute { id, mute } => core.set_mute(by, &id, mute)?,
-            Operation::SceneApply { id } => core.apply_scene(by, &id)?,
-            Operation::OptionSet { id, item } => {
-                let pressed = core.set_option(by, &id, &item, time.ticks)?;
+            Operation::FunctionRun { function } => {
+                // 會恢復的內容與等待沒有辦法放進整批的結果與復原
+                let is_plain = matches!(
+                    function,
+                    Function::Set {
+                        until: Until::Stay,
+                        ..
+                    }
+                );
+                if !is_plain {
+                    return Err(ApiError::invalid(
+                        "整批裡的 function.run 只能是 until 為 stay 的 set",
+                    ));
+                }
+                let pressed = core.run_function(by, function, time.ticks)?;
                 return Ok(press_result(pressed));
             }
             Operation::FaderAdd(new) => return Ok(json!({ "id": core.add_fader(by, new)? })),
@@ -104,11 +116,6 @@ impl State {
             }
             Operation::PadsPlace { pads } => core.place_pads(&pads)?,
             Operation::PadRemove { id } => core.remove_pad(&id)?,
-            Operation::SceneAdd { name } => return Ok(json!({ "id": core.add_scene(name)? })),
-            Operation::SceneUpdate { id, name, capture } => {
-                core.update_scene(&id, name, capture)?;
-            }
-            Operation::SceneRemove { id } => core.remove_scene(&id)?,
             Operation::SettingsUpdate(patch) => {
                 self.settings = self.settings.patched(&patch, &self.declared)?;
                 if !self.settings.solo_button {
@@ -134,6 +141,7 @@ pub(crate) fn press_result(pressed: Pressed) -> Json {
     json!({ "status": match pressed {
         Pressed::Done => "done",
         Pressed::Confirm => "confirm",
+        Pressed::Menu => "menu",
     }})
 }
 
@@ -154,7 +162,9 @@ fn patch_pad(pad: &Pad, patch: Map<String, Json>) -> Result<Pad, ApiError> {
     for (name, value) in patch {
         match (json.get_mut(&name), value) {
             // 外觀也只要寫要改的欄位
-            (Some(Json::Object(style)), Json::Object(patch)) => style.extend(patch),
+            (Some(Json::Object(style)), Json::Object(patch)) if name == "style" => {
+                style.extend(patch);
+            }
             (_, value) => json[name] = value,
         }
     }

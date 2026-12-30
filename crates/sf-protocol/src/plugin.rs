@@ -14,7 +14,7 @@ use serde_json::value::RawValue;
 use crate::wire::{self, EncodeError, Incoming, Line, LineDecoder, MAX_MESSAGE_BYTES};
 use crate::{
     Catalog, Configure, Done, GetIcon, Icon, Initialize, Initialized, KnownRoute, List,
-    Notification, PROTOCOL_VERSION, Request, RpcError, Run, Set, Shutdown, Watch,
+    Notification, PROTOCOL_VERSION, Request, RpcError, Run, RunEvent, Set, Shutdown, Watch,
 };
 
 pub type Result<T, E = RpcError> = std::result::Result<T, E>;
@@ -31,7 +31,8 @@ pub trait Plugin {
     /// 設定項目。之後每個項目都要用 [`crate::State`] 回答一次，寫上同一個 `batch`；做不到時附上原因。
     fn set(&mut self, set: Set);
 
-    fn run(&mut self, command: &str) -> Result<()> {
+    /// 執行指令。沒有宣告 `hold` 或 `stateful` 的指令，`event` 一定是 [`RunEvent::Start`]。
+    fn run(&mut self, command: &str, _event: RunEvent) -> Result<()> {
         Err(RpcError::invalid_params(format!(
             "unknown command {command}"
         )))
@@ -268,8 +269,8 @@ fn dispatch(
             plugin.set(set);
             Ok(Done {})
         }),
-        Run::METHOD => handle(notifier, id, params, |Run { command }| {
-            plugin.run(&command).map(|()| Done {})
+        Run::METHOD => handle(notifier, id, params, |Run { command, event }| {
+            plugin.run(&command, event).map(|()| Done {})
         }),
         Configure::METHOD => handle(notifier, id, params, |configure| {
             plugin.configure(configure).map(|()| Done {})
