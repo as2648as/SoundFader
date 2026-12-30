@@ -28,6 +28,8 @@ export const settingsEn = {
   accent: 'Accent color',
   customColor: 'Custom color',
   faderTitle: 'Title',
+  titleAuto: 'Automatic',
+  titleAutoHint: 'Faders with an icon from a plugin show the icon and text. Others show text only.',
   faderStyle: 'Fader style',
   noStyles: 'No styles are available, so a backup style is shown. You can turn on a plugin in Settings.',
   showSolo: 'Show solo button (S)',

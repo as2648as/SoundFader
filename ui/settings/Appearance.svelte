@@ -13,6 +13,8 @@
   const settings = $derived(panel.settings)
   const update = (change: SettingsChange) => panel.updateSettings(change)
 
+  /** 沒有指定標題的樣子。 */
+  const AUTO = 'auto'
   const ACCENTS = ['#35e0c2', '#58a6ff', '#a78bfa', '#ff7ad9', '#ffb454', '#8fd14f']
 </script>
 
@@ -29,11 +31,13 @@
 <Segmented
   label={t('faderTitle')}
   options={[
+    { value: AUTO, label: t('titleAuto') },
     { value: 'text', label: t('titleText') },
     { value: 'icon', label: t('titleIcon') },
     { value: 'both', label: t('titleBoth') },
   ]}
-  value={settings.title ?? 'text'}
-  onchange={(title) => update({ title })}
+  value={settings.title ?? AUTO}
+  onchange={(title) => update({ title: title === AUTO ? null : title })}
 />
+{#if settings.title === null}<small class="note">{t('titleAutoHint')}</small>{/if}
 <SwitchRow label={t('showSolo')} checked={settings.soloButton} onchange={(soloButton) => update({ soloButton })} />

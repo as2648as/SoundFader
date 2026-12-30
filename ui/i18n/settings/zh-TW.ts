@@ -29,6 +29,8 @@ export const settingsZhTW = {
   accent: '輔助色',
   customColor: '自訂顏色',
   faderTitle: '標題',
+  titleAuto: '自動',
+  titleAutoHint: '插件提供圖示的推桿同時顯示圖示與文字，其他推桿顯示文字。',
   faderStyle: '推桿樣式',
   noStyles: '目前沒有可用的樣式，先用備用的樣式顯示。可以到「設定」的插件啟用。',
   showSolo: '顯示獨奏按鈕 (S)',

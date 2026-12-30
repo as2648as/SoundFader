@@ -120,6 +120,18 @@ test('在插件頁更改輸出位置_回到面板就換了擺法', async ({ page
   await expect(page.getByRole('tablist', { name: '選擇輸出' })).not.toHaveAttribute('aria-orientation', 'vertical')
 })
 
+test('標題沒有設定過_顯示為自動，改過後可以改回來', async ({ page, panel }) => {
+  await openSettings(page, '外觀')
+  const titles = page.getByRole('group', { name: '標題' })
+  const chosen = titles.locator('[aria-pressed=true]')
+  await expect(chosen).toHaveText('自動')
+  await titles.getByRole('button', { name: '兩者' }).click()
+  await expect.poll(async () => (await panel.core()).settings.title).toBe('both')
+  await titles.getByRole('button', { name: '自動' }).click()
+  await expect(chosen).toHaveText('自動')
+  await expect.poll(async () => (await panel.core()).settings.title).toBeNull()
+})
+
 test('外觀頁_只有視窗背景、輔助色、標題與獨奏按鈕', async ({ page }) => {
   await openSettings(page, '外觀')
   const pane = page.getByRole('tabpanel')

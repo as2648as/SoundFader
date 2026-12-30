@@ -28,6 +28,8 @@ export const settingsJa = {
   accent: 'アクセントカラー',
   customColor: 'カスタム',
   faderTitle: '見出し',
+  titleAuto: '自動',
+  titleAutoHint: 'プラグインがアイコンを提供するフェーダーはアイコンと文字、それ以外は文字を表示します。',
   faderStyle: 'フェーダーのスタイル',
   noStyles: '使えるスタイルがないため、予備のスタイルで表示しています。「設定」のプラグインで有効にできます。',
   showSolo: 'ソロボタンを表示 (S)',
