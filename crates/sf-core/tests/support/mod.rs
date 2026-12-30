@@ -10,8 +10,9 @@ use sf_core::{
     PluginEvent, Session, Switching, Target,
 };
 use sf_protocol::{
-    Availability, Catalog, Choice, ChoiceItem, Command, Connection, Db, Fader, Group, KnownRoute,
-    Range, SetItem, Source, State, StateItem, Status, Switch, Text, UnusableItem, Value,
+    Availability, Catalog, Choice, ChoiceItem, ChoiceState, Command, Connection, Db, Fader, Group,
+    ItemState, KnownRoute, Range, SetItem, Source, State, StateItem, Status, Switch, Text,
+    Usability, Value,
 };
 
 /// 支援路由的軟體，總音量由 SoundFader 計算。
@@ -576,10 +577,7 @@ impl Software {
                     let reason = if self.refused.contains(&id) || is_missing {
                         Some("error.refused")
                     } else if let Some(choice) = unusable {
-                        state.unusable.push(UnusableItem {
-                            option: id.clone(),
-                            item: choice.clone(),
-                        });
+                        state.choices.push(unusable_item(&id, choice));
                         Some("error.license")
                     } else if let Some(max) = limit {
                         self.values.insert(id.clone(), Value::Level(max));
@@ -687,11 +685,12 @@ pub fn mixer() -> Software {
                 id: "restart".to_owned(),
                 name: "Restart".into(),
                 risky: true,
+                ..Command::default()
             },
             Command {
                 id: "tap".to_owned(),
                 name: "Tap".into(),
-                risky: false,
+                ..Command::default()
             },
         ],
         ..Catalog::default()
@@ -830,4 +829,19 @@ pub fn level_action(id: &Id, value: f64) -> Action {
         target: faders(&[id]),
         db: Db(value),
     }
+}
+
+pub fn item_state(within: &str, item: &str, state: Usability) -> ChoiceState {
+    ChoiceState {
+        within: within.to_owned(),
+        item: item.to_owned(),
+        state: ItemState {
+            state,
+            ..ItemState::default()
+        },
+    }
+}
+
+pub fn unusable_item(option: &str, item: &str) -> ChoiceState {
+    item_state(option, item, Usability::Unusable)
 }

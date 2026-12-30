@@ -4,9 +4,8 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::Files;
-use sf_core::{Layout, PluginEvent};
-use sf_protocol::{Choice, DisplaySet, ItemMark, MarkedItem, State, Text};
+use sf_core::PluginEvent;
+use sf_protocol::{Choice, ChoiceState, DisplaySet, ItemState, State, Text, Usability};
 use support::*;
 
 /// 兩個裝置各有一個選項，共用一份顯示設定；`room` 預設不列出，`hall` 可能需要授權。
@@ -21,11 +20,6 @@ fn share(rig: &mut Rig) {
     let software = rig.software.get_mut(APPS).unwrap();
     let mut effect = software.catalog.options.remove(0);
     effect.items[0].off = true;
-    effect.items[1].mark = Some(ItemMark {
-        label: Text::new("license").into(),
-        body: Some(Text::new("license.body").into()),
-        command: Some("open".into()),
-    });
     effect.items[2].hidden = true;
     effect.display_set = Some(DisplaySet {
         id: "formats".into(),
@@ -39,7 +33,7 @@ fn share(rig: &mut Rig) {
     software.catalog.commands = vec![sf_protocol::Command {
         id: "open".into(),
         name: "Open".into(),
-        risky: false,
+        ..Default::default()
     }];
     let off = software.values["effect"].clone();
     software.values.insert("other".into(), off);
@@ -73,12 +67,23 @@ fn choose(rig: &mut Rig, option: &str, item: &str) {
     rig.run("option.set", json!({ "id": id(option), "item": item }));
 }
 
-fn mark(rig: &mut Rig, option: &str, on: bool) {
+/// 插件說 `hall` 需要授權，或已經可以用。
+fn mark(rig: &mut Rig, within: &str, on: bool) {
+    let needs_license = ItemState {
+        state: Usability::NeedsAction,
+        label: Some(Text::new("license").into()),
+        note: Some(Text::new("license.body").into()),
+        command: Some("open".into()),
+    };
     let state = State {
-        marks: vec![MarkedItem {
-            option: option.into(),
+        choices: vec![ChoiceState {
+            within: within.into(),
             item: "hall".into(),
-            on,
+            state: if on {
+                needs_license
+            } else {
+                ItemState::default()
+            },
         }],
         ..State::default()
     };
@@ -109,19 +114,16 @@ fn 使用中的項目_沒有勾選仍顯示_其他選項不受影響() {
     choose(&mut rig, "effect", "hall");
     hide(&mut rig, "effect", "hall", true);
     assert_eq!(shown(&mut rig, "hall"), [true, false]);
-    let window = rig.window;
-    let off = json!({ "id": id("effect"), "item": "off", "hidden": true });
-    assert!(rig.call(window, "option.item.update", off).is_err());
 }
 
 #[test]
 fn 插件標示需要授權_套用到共用的選項並保留_取消後消失() {
     let mut rig = shared();
     assert_eq!(item(&mut rig, "effect", "hall")["mark"], Json::Null);
-    mark(&mut rig, "effect", true);
+    mark(&mut rig, "formats", true);
     let expected = json!({
         "label": { "key": "license", "plugin": APPS },
-        "body": { "key": "license.body", "plugin": APPS },
+        "note": { "key": "license.body", "plugin": APPS },
         "command": { "id": id("open"), "name": "Open" },
     });
     let mut rig = rig.reopen();
@@ -131,16 +133,24 @@ fn 插件標示需要授權_套用到共用的選項並保留_取消後消失() 
     software.values.insert("effect".into(), hall);
     rig.start(APPS);
     for option in ["effect", "other"] {
-        assert_eq!(item(&mut rig, option, "hall")["mark"], expected);
+        let hall = item(&mut rig, option, "hall");
+        assert_eq!(
+            (&hall["state"], &hall["mark"]),
+            (&json!("needsAction"), &expected)
+        );
     }
     assert_eq!(shown(&mut rig, "hall"), [true, true]);
     // 標示後仍會送給插件再試一次
     choose(&mut rig, "other", "hall");
     let sent = &rig.software[APPS].sent.last().unwrap();
     assert_eq!(sent.id, "other");
-    mark(&mut rig, "other", false);
+    mark(&mut rig, "formats", false);
     for option in ["effect", "other"] {
-        assert_eq!(item(&mut rig, option, "hall")["mark"], Json::Null);
+        let hall = item(&mut rig, option, "hall");
+        assert_eq!(
+            (&hall["state"], &hall["mark"]),
+            (&json!("usable"), &Json::Null)
+        );
     }
 }
 
@@ -159,31 +169,11 @@ fn 裝置不支援的項目_只在那個選項隱藏_重新顯示後恢復() {
 }
 
 #[test]
-fn 舊的存檔在每個選項各自隱藏_改用預設_沒有共用的選項不受影響() {
-    let hidden = json!({ "hiddenItems": { id("effect"): ["hall"], id("plain"): ["hall"] } });
-    let mut rig = Rig::new();
-    let settings = rig.api.settings_file();
-    share(&mut rig);
-    let mut software = rig.software;
-    let apps = software.get_mut(APPS).unwrap();
-    let plain = Choice {
-        id: "plain".into(),
-        display_set: None,
-        ..apps.catalog.options[0].clone()
-    };
-    apps.catalog.options.push(plain);
-    let mut rig = Rig::open(Files {
-        layout: serde_json::from_value::<Layout>(hidden).unwrap(),
-        settings,
-        ..Files::default()
-    });
-    rig.software = software;
-    rig.start(APPS);
-    assert_eq!(shown(&mut rig, "hall"), [true, true]);
-    assert_eq!(shown(&mut rig, "room"), [false, false]);
-    assert_eq!(item(&mut rig, "plain", "hall")["hidden"], true);
-    let saved = serde_json::to_value(rig.api.layout()).unwrap();
-    assert_eq!(saved["hiddenItems"], json!({ id("plain"): ["hall"] }));
+fn 只有一個裝置要先處理_以那個選項的狀態為準() {
+    let mut rig = shared();
+    mark(&mut rig, "effect", true);
+    let states = ["effect", "other"].map(|option| item(&mut rig, option, "hall")["state"].clone());
+    assert_eq!(states, ["needsAction", "usable"]);
 }
 
 #[test]
@@ -203,7 +193,7 @@ fn 編輯版面時標示需要授權_復原只還原勾選() {
     let mut rig = shared();
     rig.run("edit.begin", json!({}));
     hide(&mut rig, "effect", "hall", true);
-    mark(&mut rig, "effect", true);
+    mark(&mut rig, "formats", true);
     rig.run("edit.step", json!({}));
     hide(&mut rig, "effect", "room", false);
     for _ in 0..2 {

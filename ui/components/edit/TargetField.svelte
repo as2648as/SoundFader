@@ -2,7 +2,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import { MASTERS, type Fader, type Group, type Target } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
-  import { canControl, kindOf, parseTarget, targetKey } from '../../state/pad-rules.ts'
+  import { canControl, parseTarget, targetKey } from '../../state/pad-rules.ts'
 
   interface Props {
     editor: Editor
@@ -50,8 +50,8 @@
     // 可以接到輸出的來源，名稱不帶聲道
     const names = new Map(sources.map(({ id, name }) => [id, host.say(name)]))
     for (const fader of Object.values(faders)) {
-      const kind = canControl(fader, type) ? kindOf(fader) : null
-      if (kind !== null) found.set(kind, names.get(kind) ?? host.channelName({ ...fader, name: null }))
+      if (fader.master || !canControl(fader, type)) continue
+      for (const kind of fader.kinds) found.set(kind, names.get(kind) ?? host.channelName({ ...fader, name: null }))
     }
     return [...found].map(([id, name]) => ({ key: `kind:${id}`, name }))
   })

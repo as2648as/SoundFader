@@ -3,7 +3,7 @@
 use sf_protocol::{Availability, Db, Label, Range, Scope, Value};
 
 use crate::core::{Core, Engaged};
-use crate::layout::{FaderLayout, Id, Layout, Level};
+use crate::layout::{FaderLayout, Id, Layout, Level, is_shown};
 use crate::level::{FULL, add, clamp, from_user, same, same_value};
 use crate::operate::Hit;
 use crate::pad::{Action, Change, Mode, Pad, Prop, PropKind, Shift, Subject, Target};
@@ -396,16 +396,23 @@ impl Core {
         }
     }
 
-    /// 推桿是不是隱藏，不含整個群組隱藏的情況。
+    /// 推桿是不是隱藏，不含整個群組隱藏的情況。正在讓別支沒有聲音的一定顯示。
     pub fn hidden(&self, strip: &str) -> bool {
-        let fader = self.layout.faders.get(strip);
-        fader.is_some_and(|it| it.shown.map_or(it.last.hidden, |shown| !shown))
+        self.layout.faders.get(strip).is_some_and(|fader| {
+            let is_silencing = fader.is_master() && self.mute(strip, true) == Some(true);
+            let in_use = self.solo.contains(strip) || is_silencing;
+            !is_shown(in_use, fader.shown, !fader.last.hidden)
+        })
     }
 
-    /// 舊存檔轉換來的總推桿和群組代號相同，所以要分開查。
+    /// 舊存檔轉換來的總推桿和群組代號相同，所以要分開查。裡面有獨奏時一定顯示，才找得到怎麼解除。
     pub fn is_group_hidden(&self, group: &str) -> bool {
+        let has_solo = self.solo.iter().any(|id| {
+            let fader = self.layout.faders.get(id);
+            fader.is_some_and(|fader| fader.group == group)
+        });
         let group = self.layout.groups.get(group);
-        group.is_some_and(|it| it.shown.map_or(it.last.hidden, |shown| !shown))
+        group.is_some_and(|it| !is_shown(has_solo, it.shown, !it.last.hidden))
     }
 
     /// 插件有沒有列出這支推桿；沒有時主畫面與編輯版面都不顯示。

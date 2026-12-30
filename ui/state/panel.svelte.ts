@@ -957,10 +957,10 @@ export class Panel {
     return Object.values(this.#data.options).filter((option) => option.targets.includes(own))
   }
 
-  /** 代表這個群組的項目，例如預設輸出。移動某支推桿的選項是那支推桿的，項目代表它能換到哪裡，不標示在群組。 */
+  /** 代表這個群組的項目，例如預設輸出。有擁有者的選項只顯示在擁有者身上。 */
   #itemsOf(group: Group) {
     return Object.values(this.#data.options).flatMap((option) => {
-      if (option.moves && option.targets.some((id) => this.#data.faders[id]?.master === false)) return []
+      if (option.owned) return []
       const item = option.items.find((item) => item.group === group.id && !item.hidden)
       return item ? [{ option, item }] : []
     })
@@ -1091,15 +1091,15 @@ export class Panel {
   #choicesOf(option: Option): MenuPage {
     const { say } = this.#texts
     const enabled = this.#isOperable(option.enabled)
-    const choices = option.items.filter(({ hidden }) => !hidden).map(({ id, name, mark }): MenuItem => ({
-      id: `${MENU.option}\n${option.id}\n${id}`,
-      label: say(name),
+    const choices = option.items.filter(({ hidden }) => !hidden).map((item): MenuItem => ({
+      id: `${MENU.option}\n${option.id}\n${item.id}`,
+      label: say(item.name),
       note: '',
       kind: 'radio',
-      checked: id === option.value,
+      checked: item.id === option.value,
       enabled,
       ...(option.displaySet && { waiting: option.pending }),
-      ...(mark && { mark: this.#markView(mark) }),
+      ...(item.state !== 'usable' && { mark: this.#markView(item) }),
     }))
     return {
       heading: { text: say(option.name), source: say(this.#data.plugins[option.plugin].name) },
@@ -1107,11 +1107,12 @@ export class Panel {
     }
   }
 
-  #markView({ label, body, command }: NonNullable<OptionItem['mark']>): MenuItem['mark'] {
+  #markView({ state, mark }: OptionItem): MenuItem['mark'] {
     const { say } = this.#texts
+    const { label, note, command } = mark ?? { label: null, note: null, command: null }
     return {
-      label: say(label),
-      body: body === null ? '' : say(body),
+      label: label === null ? t(state === 'unusable' ? 'itemUnusable' : 'itemNeedsAction') : say(label),
+      body: note === null ? '' : say(note),
       action: command && { id: `${MENU.command}\n${command.id}`, label: say(command.name) },
     }
   }

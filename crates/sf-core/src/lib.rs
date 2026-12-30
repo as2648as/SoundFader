@@ -28,8 +28,7 @@ pub use edit::{FaderPatch, NewFader, PadPlace, SourcePatch};
 pub use items::display_key;
 pub use key::Key;
 pub use layout::{
-    FaderLayout, GroupLayout, Id, ItemDisplay, Layout, Level, Look, Scene, SceneValue,
-    SourceLayout, Title,
+    FaderLayout, GroupLayout, Id, Layout, Level, Look, Scene, SceneValue, SourceLayout, Title,
 };
 pub use level::MAX_DB;
 pub use operate::{By, Pressed};

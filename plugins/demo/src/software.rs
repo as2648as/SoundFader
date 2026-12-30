@@ -466,16 +466,17 @@ impl Software {
                     id: "restart".into(),
                     name: Text::new("command.restart").into(),
                     risky: true,
+                    ..Command::default()
                 },
                 Command {
                     id: "limit".into(),
                     name: Text::new("command.limit").into(),
-                    risky: false,
+                    ..Command::default()
                 },
                 Command {
                     id: "unlimit".into(),
                     name: Text::new("command.unlimit").into(),
-                    risky: false,
+                    ..Command::default()
                 },
             ],
             searching: false,

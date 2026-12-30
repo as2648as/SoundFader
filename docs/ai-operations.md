@@ -88,7 +88,7 @@
 - `scene.apply`：`{"id"}`
 - `option.set`：`{"id": 選項, "item": 項目}`
   - 例如更換輸出裝置。
-  - `get_state` 的項目有 `status` 時是目前的狀態，例如需要授權，`status_detail` 是說明。仍可再試一次；沒有成功時維持原本的項目，請使用者先處理原因。
+  - `get_state` 的項目有 `state` 時不是可以直接使用：`needsAction` 要先處理，`unusable` 不能用。`status` 是短的說明，例如需要授權，`status_detail` 是完整的說明。仍可再試一次；沒有成功時維持原本的項目，請使用者先處理原因。
   - 項目有 `hidden` 時沒有列在使用者的選單，仍可選擇。
 - `option.item.update`：`{"id": 選項, "item": 項目, "hidden"}`
   - 項目要不要列在選單。有些選項共用一份設定，例如每個裝置的虛擬音效格式，改一個就全部改變。

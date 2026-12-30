@@ -252,9 +252,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
             for item in &option.items {
                 let hidden = !core.is_item_listed(&key, &item.id);
                 if hidden == before.core.is_item_listed(&key, &item.id)
-                    && set
-                        .as_ref()
-                        .is_none_or(|set| described.insert((set.clone(), &item.id)))
+                    && described.insert((set.clone(), &item.id))
                 {
                     let name = if hidden {
                         "field.item.hidden"

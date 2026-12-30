@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::Value as Json;
-use sf_core::{Id, ItemDisplay, Key, Level, Look, Prop, Restore, SceneValue, Shift};
+use sf_core::{Id, Key, Level, Look, Prop, Restore, SceneValue, Shift};
 use sf_protocol::{Availability, Label, Range, Value};
 
 #[derive(Default, Deserialize)]
@@ -24,6 +24,13 @@ pub struct Layout {
     pub unusable_items: BTreeMap<Key, BTreeSet<String>>,
     pub marked_items: BTreeMap<Key, BTreeSet<String>>,
     pub layout_shared: BTreeMap<String, Json>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct ItemDisplay {
+    pub shown: BTreeSet<String>,
+    pub hidden: BTreeSet<String>,
 }
 
 /// 總推桿的外觀、位置與音量存在群組裡。

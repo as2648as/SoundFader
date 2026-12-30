@@ -157,12 +157,8 @@ fn main() -> Result<(), String> {
         println!("{:?}", option.scope);
         for item in &option.items {
             println!(
-                "  {} {:?} 說明={:?} 預設隱藏={} 按鈕={:?}",
-                item.id,
-                item.name,
-                item.note,
-                item.hidden,
-                item.mark.as_ref().and_then(|mark| mark.command.as_ref())
+                "  {} {:?} 說明={:?} 預設隱藏={}",
+                item.id, item.name, item.note, item.hidden
             );
         }
     }

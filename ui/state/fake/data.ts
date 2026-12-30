@@ -375,6 +375,7 @@ export const fader = (
   icon: { builtin: SOURCES[source].icon },
   title: null,
   style: null,
+  ownLook: false,
   db,
   display: null,
   range: { min: '-inf', max: MAX_DB[plugin] },
@@ -387,6 +388,7 @@ export const fader = (
   listed: true,
   slot: null,
   source,
+  kinds: [source],
   removable: false,
   channels: 2,
   heldBy: null,
@@ -411,6 +413,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       color: '#dfe6f2',
       icon: { builtin: icon },
       source: null,
+      kinds: [MASTERS],
     }),
   )
   return {
@@ -588,10 +591,11 @@ export const createOption = ({ items, ...option }: Declared): Option => ({
   accent: false,
   displaySet: null,
   moves: false,
+  owned: option.targets.length > 0,
   risky: false,
   enabled: true,
   ...option,
-  items: items.map((item) => ({ shortName: null, off: false, hidden: false, listed: true, note: null, mark: null, group: null, ...item })),
+  items: items.map((item) => ({ shortName: null, off: false, hidden: false, listed: true, note: null, state: 'usable' as const, mark: null, group: null, ...item })),
 })
 
 export function windowsOptions({ groups, faders }: Section): Option[] {
@@ -651,6 +655,7 @@ export const extraFormats = (): OptionItem[] =>
     hidden: !listed,
     listed,
     note: listed ? say('windows', 'from', { app: 'DTS Sound Unbound' }) : say('windows', 'manufacturer'),
+    state: 'usable' as const,
     mark: null,
     group: null,
   }))
@@ -658,7 +663,7 @@ export const extraFormats = (): OptionItem[] =>
 /** 沒有授權時的標示；製造商的授權不能在 App 裡取得。 */
 export const licenseMark = (item: string): OptionItem['mark'] => ({
   label: say('windows', 'license'),
-  body: say('windows', item === 'dts' || item === 'dolby' ? 'noLicense' : 'noManufacturer'),
+  note: say('windows', item === 'dts' || item === 'dolby' ? 'noLicense' : 'noManufacturer'),
   command: { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }[item]
     ? { id: `windows/open-${item}`, name: say('windows', 'open', { app: { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }[item]! }) }
     : null,

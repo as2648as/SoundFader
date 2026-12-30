@@ -150,12 +150,14 @@ impl Devices {
             id: "restart".into(),
             name: Text::new("command.restart").into(),
             risky: true,
+            ..Command::default()
         }];
         if features.limited {
             commands.push(Command {
                 id: "recheckLimit".into(),
                 name: Text::new("command.recheckLimit").into(),
-                risky: false,
+                assignable: false,
+                ..Command::default()
             });
         }
         let is_active = |route: &KnownRoute| {

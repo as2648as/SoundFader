@@ -207,8 +207,10 @@ impl Core {
         if let Some(source) = &source {
             self.check_route(&fader.group, source, Some(id))?;
         }
-        if let Some(hidden) = patch.hidden {
-            self.hide_fader(id, hidden);
+        if let Some(hidden) = patch.hidden
+            && let Some(fader) = self.layout.faders.get_mut(id)
+        {
+            fader.shown = Some(!hidden);
         }
         if let Some(source) = source {
             self.reroute(id, &source, by);
@@ -238,16 +240,6 @@ impl Core {
             fader.guarded = false;
         }
         self.start_route(id, by);
-    }
-
-    /// 隱藏只影響畫面；先解除獨奏，避免找不到聲音消失的原因。
-    fn hide_fader(&mut self, id: &str, hidden: bool) {
-        if let Some(fader) = self.layout.faders.get_mut(id) {
-            fader.shown = Some(!hidden);
-        }
-        if hidden {
-            self.solo.remove(id);
-        }
     }
 
     fn lock(&mut self, id: &str, locked: bool) {
@@ -376,11 +368,6 @@ impl Core {
         }
         if let Some(hidden) = hidden {
             group.shown = Some(!hidden);
-            if hidden {
-                let faders = &self.layout.faders;
-                self.solo
-                    .retain(|solo| faders.get(solo).is_none_or(|fader| fader.group != id));
-            }
         }
         if let Some(folded) = folded {
             group.folded = folded;
@@ -622,25 +609,12 @@ impl Core {
                 plugins.insert(old.plugin.clone());
             }
         }
+        layout.item_states.clone_from(&self.layout.item_states);
         layout.next_id = layout.next_id.max(self.layout.next_id);
         self.layout = layout;
         self.layout_changed = true;
-        let hidden: Vec<Id> = self
-            .solo
-            .iter()
-            .filter(|id| {
-                self.hidden(id)
-                    || self
-                        .layout
-                        .faders
-                        .get(*id)
-                        .is_none_or(|fader| self.is_group_hidden(&fader.group))
-            })
-            .cloned()
-            .collect();
-        for id in hidden {
-            self.solo.remove(&id);
-        }
+        let faders = &self.layout.faders;
+        self.solo.retain(|id| faders.contains_key(id));
         for plugin in plugins {
             self.rebind(&plugin, false);
             // 只查詢，不重新建立

@@ -2,12 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use sf_protocol::{Connection, Db, Form, Info, Label, State, Status, Text, UnusableItem, Value};
+use sf_protocol::{Connection, Db, Form, Info, Label, State, Status, Text, Value};
 
 use crate::Key;
 use crate::compute::affects;
 use crate::core::{ANSWER_MS, Core, Effect, Event, Failed, Failure, Kept};
-use crate::items::is_shared;
 use crate::layout::Id;
 use crate::level::{add, same, same_value, subtract};
 use crate::operate::By;
@@ -225,24 +224,24 @@ impl Core {
 
     fn state(&mut self, name: &str, state: State) {
         self.set_availability(name, &state);
-        self.read(
-            name,
-            state.items.into_iter().map(|item| Reading {
-                id: item.id,
-                value: item.value,
-                display: item.display,
-                reason: item.reason,
-                batch: item.batch,
-                copied_from: item.copied_from,
-                is_lost: false,
-            }),
-            &state.unusable,
-        );
-        self.set_marks(name, state.marks);
-        for UnusableItem { option, item } in state.unusable {
-            let option = Key::new(name, &option);
-            // 已經改選別的才失敗時，剛才的讀取沒有回報，另外通知
-            if self.hide_unusable(&option, &item) {
+        let mut hidden = self.set_choices(name, state.choices);
+        let readings = state.items.into_iter().map(|item| Reading {
+            id: item.id,
+            value: item.value,
+            display: item.display,
+            reason: item.reason,
+            batch: item.batch,
+            copied_from: item.copied_from,
+            is_lost: false,
+        });
+        self.read(name, readings, &mut hidden);
+        // 已經改選別的才失敗時，剛才的讀取沒有回報，另外通知
+        for (option, item) in hidden {
+            let Some(state) = self.item(&option) else {
+                continue;
+            };
+            let value = state.latest.as_ref().or(state.actual.as_ref());
+            if value.is_some_and(|value| *value != Value::Choice(item.clone())) {
                 self.push_once(Event::OptionFailed {
                     option,
                     reason: None,
@@ -252,24 +251,6 @@ impl Core {
         }
     }
 
-    /// 不能用的項目從清單隱藏；使用中的一律顯示。回傳是不是剛隱藏的。
-    fn hide_unusable(&mut self, option: &Key, item: &str) -> bool {
-        let in_use = self.item(option).and_then(|state| {
-            let value = state.latest.as_ref().or(state.actual.as_ref())?;
-            Some(*value == Value::Choice(item.to_owned()))
-        });
-        if in_use != Some(false)
-            || !self.has_item(option, item)
-            || !self.is_item_listed(option, item)
-        {
-            return false;
-        }
-        let catalog = self.catalog(&option.plugin);
-        let is_shared = catalog.is_some_and(|catalog| is_shared(catalog, &option.id));
-        self.set_unusable(option, item, is_shared);
-        true
-    }
-
     /// 插件一直沒有回答，視為沒有成功。
     pub(crate) fn give_up(&mut self, name: &str, ids: Vec<String>) {
         let lost = ids.into_iter().map(|id| Reading {
@@ -277,14 +258,15 @@ impl Core {
             is_lost: true,
             ..Reading::default()
         });
-        self.read(name, lost, &[]);
+        self.read(name, lost, &mut Vec::new());
     }
 
+    /// `newly_hidden` 是剛知道不能用而不再列出的項目，在這裡說明過的會拿掉。
     fn read(
         &mut self,
         name: &str,
         readings: impl Iterator<Item = Reading>,
-        unusable: &[UnusableItem],
+        newly_hidden: &mut Vec<(Key, String)>,
     ) {
         let Some(mut plugin) = self.plugins.remove(name) else {
             return;
@@ -320,9 +302,6 @@ impl Core {
                 if !self.kept.is_empty() {
                     seen.extend(item.prop(name, &id));
                 }
-            }
-            if let Some(Value::Choice(choice)) = &reading.value {
-                self.show_item(&Key::new(name, &id), choice);
             }
             // 只有回答目前這次設定的才算結果；更早的設定或外部的改變先記著，
             // 剛好相同也不算完成，否則最後會停在前一個設定
@@ -370,16 +349,10 @@ impl Core {
                     self.note_applied(name, &id, item);
                     continue;
                 }
-                let hidden = unusable.iter().find(|other| {
-                    other.option == id && pending.value == Value::Choice(other.item.clone())
+                let hidden = newly_hidden.iter().position(|(option, item)| {
+                    option.is(name, &id) && pending.value == Value::Choice(item.clone())
                 });
-                let hidden = hidden
-                    .map(|other| other.item.clone())
-                    .filter(|_| item.kind == Kind::Free);
-                if let Some(choice) = &hidden {
-                    let is_shared = is_shared(&plugin.catalog, &id);
-                    self.set_unusable(&Key::new(name, &id), choice, is_shared);
-                }
+                let hidden = hidden.map(|at| newly_hidden.remove(at).1);
                 let shift = self.intended(item, &pending.value);
                 let prop = item.prop(name, &id);
                 let stacked = prop.clone().filter(|prop| self.is_stacked(prop));
@@ -821,7 +794,7 @@ impl Core {
                 }),
             }
         }
-        self.read(name, failed.into_iter(), &[]);
+        self.read(name, failed.into_iter(), &mut Vec::new());
     }
 
     fn run_done(&mut self, name: &str, batch: u64, result: Result<(), Option<Text>>) {
@@ -903,6 +876,6 @@ impl Core {
                 ..Reading::default()
             });
         }
-        self.read(&name, settled.into_iter(), &[]);
+        self.read(&name, settled.into_iter(), &mut Vec::new());
     }
 }

@@ -4,11 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use sf_protocol::{Availability, Db, Fader, Group, Source};
+use sf_protocol::{Availability, Db, Fader, Group, ItemState, Source};
 
 use crate::Key;
 use crate::level::add;
-use crate::pad::Pad;
+use crate::pad::{Pad, Target};
 
 /// 推桿 `f1`、群組 `g1`、按鈕 `p1`、場景 `s1`。總推桿和其他推桿相同，舊存檔轉換來的沿用群組的識別碼。
 pub type Id = String;
@@ -25,18 +25,10 @@ pub struct Layout {
     pub pads: BTreeMap<Id, Pad>,
     pub scenes: BTreeMap<Id, Scene>,
     pub scene_order: Vec<Id>,
-    /// 每個選項隱藏的項目；插件回報不能用，或使用者選的。
-    /// 有 `displaySet` 的選項不使用：0.1.0 存在這裡的紀錄會在讀到清單時清掉
-    pub hidden_items: BTreeMap<Key, BTreeSet<String>>,
-    /// 使用者替共用的項目勾選過的顯示或隱藏；鍵是插件與 `displaySet` 的代號
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub item_display: BTreeMap<Key, ItemDisplay>,
-    /// 有 `displaySet` 的選項裡，插件回報在那個選項不能用的項目
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub unusable_items: BTreeMap<Key, BTreeSet<String>>,
-    /// 插件標示的項目；鍵是插件與 `displaySet` 的代號，沒有時是選項的代號
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub marked_items: BTreeMap<Key, BTreeSet<String>>,
+    /// 使用者選的顯示或隱藏；鍵是選項的代號，有 `displaySet` 時是共用的代號
+    pub items: BTreeMap<Key, BTreeMap<String, bool>>,
+    /// 插件最後一次說的狀態，沒有的就是可以用；鍵是選項或 `displaySet` 的代號
+    pub item_states: BTreeMap<Key, BTreeMap<String, ItemState>>,
     /// 總覽的各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_shared: BTreeMap<String, Json>,
@@ -84,20 +76,11 @@ impl Layout {
                 .is_none_or(|sources| sources.contains(source))
         })
     }
-
-    pub fn is_item_hidden(&self, option: &Key, item: &str) -> bool {
-        self.hidden_items
-            .get(option)
-            .is_some_and(|items| items.contains(item))
-    }
 }
 
-/// 只記使用者動過的項目，其他的用插件的預設。
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ItemDisplay {
-    pub shown: BTreeSet<String>,
-    pub hidden: BTreeSet<String>,
+/// 要不要顯示：使用中的一定顯示，再看使用者的選擇，沒選過時用插件的預設。
+pub(crate) fn is_shown(in_use: bool, chosen: Option<bool>, by_default: bool) -> bool {
+    in_use || chosen.unwrap_or(by_default)
 }
 
 /// 使用者自訂的外觀，每一項依序看推桿、來源與插件提供的。
@@ -190,6 +173,12 @@ pub struct SourceLayout {
 impl FaderLayout {
     pub fn source_key(&self) -> Option<Key> {
         Some(Key::new(&self.plugin, self.source.as_ref()?))
+    }
+
+    /// 動作可以指定的那一類：來源，或總推桿。
+    pub fn kind(&self) -> Key {
+        let (master, id) = Target::MASTER;
+        self.source_key().unwrap_or_else(|| Key::new(master, id))
     }
 
     pub fn is_master(&self) -> bool {

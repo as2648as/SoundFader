@@ -150,6 +150,8 @@ export interface Fader {
   title: 'text' | 'icon' | 'both' | null
   /** 單獨指定的樣式；null 是跟著全部推桿。 */
   style: string | null
+  /** 有只屬於這一支的外觀，沒有時全部跟著來源。 */
+  ownLook: boolean
   db: Db | null
   /** 軟體自己怎麼顯示這個音量；插件沒有提供時是 null。 */
   display: Say | null
@@ -164,6 +166,8 @@ export interface Fader {
   slot: number | null
   /** 總推桿沒有來源。 */
   source: string | null
+  /** 屬於哪幾類，也就是 Target 的 `kind`。 */
+  kinds: string[]
   /** 軟體裡沒有這條路由，所以可以刪除。 */
   removable: boolean
   channels: number
@@ -185,8 +189,10 @@ export interface OptionItem {
   /** 設定成列在選單；使用中的即使是 false 也會顯示。 */
   listed: boolean
   note: Say | null
-  /** 狀態標示，例如需要授權；仍可選擇。`command` 用 `command.run` 執行。 */
-  mark: { label: Say; body: Say | null; command: { id: string; name: Say } | null } | null
+  /** `needsAction` 要先處理，例如取得授權；兩種都仍可選擇。 */
+  state: 'usable' | 'needsAction' | 'unusable'
+  /** 插件對狀態的說明；`command` 用 `command.run` 執行。 */
+  mark: { label: Say | null; note: Say | null; command: { id: string; name: Say } | null } | null
   /** 這一項代表的群組；那個群組會直接顯示這一項。 */
   group: string | null
 }
@@ -208,6 +214,8 @@ export interface Option {
   /** `id` 相同的選項共用一份「要顯示哪些項目」；`label` 是開啟勾選清單的文字。 */
   displaySet: { id: string; label: Say } | null
   moves: boolean
+  /** 屬於 `targets`，只顯示在那裡；沒有擁有者的才顯示在項目的 `group`。 */
+  owned: boolean
   risky: boolean
   enabled: boolean
 }
@@ -225,6 +233,8 @@ export interface Command {
   plugin: string
   name: Say
   risky: boolean
+  /** 能不能放到按鈕。 */
+  assignable: boolean
   enabled: boolean
 }
 
