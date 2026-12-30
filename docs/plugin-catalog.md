@@ -149,6 +149,7 @@
   - 訊息：`{"key":"notice.limited","args":{"max":0}}`
   - 語言檔：`{"notice.limited":"Cannot go above {max} dB"}`
 - 依序使用介面語言、插件的預設語言、文字代號本身。
+- 名稱也可以直接寫出各種語言：`{"en":"Speakers","zh-TW":"喇叭"}`。至少要有 `en`，沒有寫的語言改用英文。
 - 至少要有 `en.json`。SoundFader 支援 `en`、`zh-TW`、`zh-CN`、`ja`。
 - 數字直接傳數字，不要先轉成文字。一律當成純文字顯示，不支援 HTML。
 

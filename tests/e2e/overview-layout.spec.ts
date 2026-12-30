@@ -571,7 +571,7 @@ test.describe('外部插件的排法', () => {
         id,
         name: { en: name },
         icon: 'M1 1h32v20H1z',
-        options: [{ key: 'gap', label: { en: 'Gap' }, type: 'number', min: 0, max: 40, step: 10, default: 0 }],
+        options: [{ id: 'gap', name: { en: 'Gap' }, type: 'number', min: 0, max: 40, step: 10, default: 0 }],
         edit: { move: 'order' },
         arrange({ area, options, groups }) {
           let y = 0

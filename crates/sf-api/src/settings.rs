@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json, json};
 use sf_core::{Title, is_item_id};
 
+use sf_protocol::Ability;
+
 use crate::ApiError;
+use crate::module::Declared;
 
 macro_rules! choices {
     ($($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $variant:ident),* $(,)? })*) => {
@@ -224,7 +227,7 @@ impl Settings {
     }
 
     /// 只改有寫的欄位，並檢查範圍；不正確時原本的設定不變。
-    pub(crate) fn patched(&self, patch: &Json) -> Result<Self, ApiError> {
+    pub(crate) fn patched(&self, patch: &Json, declared: &Declared) -> Result<Self, ApiError> {
         let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
         // 還沒選過的小工具沒有欄位可以合併，先補上
         if let (Some(shown), Some(changed)) = (
@@ -255,12 +258,36 @@ impl Settings {
         settings.check()?;
         check_id("排法", &self.layout, &settings.layout)?;
         check_id("樣式", &self.style, &settings.style)?;
-        for (name, before, after) in [
-            ("排法", &self.layout_options, &settings.layout_options),
-            ("樣式", &self.style_options, &settings.style_options),
-            ("小工具", &self.widget_options, &settings.widget_options),
+        for (name, ability, before, after) in [
+            (
+                "排法",
+                Ability::Layouts,
+                &self.layout_options,
+                &settings.layout_options,
+            ),
+            (
+                "樣式",
+                Ability::Styles,
+                &self.style_options,
+                &settings.style_options,
+            ),
+            (
+                "小工具",
+                Ability::Widgets,
+                &self.widget_options,
+                &settings.widget_options,
+            ),
         ] {
             check_options(name, before, after)?;
+            // 只檢查這次改的；存檔裡不認得的內容照舊保留
+            for (item, options) in after {
+                let saved = before.get(item);
+                for (option, value) in options {
+                    if saved.and_then(|saved| saved.get(option)) != Some(value) {
+                        declared.check(ability, item, option, value)?;
+                    }
+                }
+            }
         }
         check_added("小工具", &self.widgets, &settings.widgets)?;
         if settings.widgets.len() > MAX_WIDGETS {

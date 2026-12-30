@@ -282,10 +282,10 @@ fn AI列出排法並選擇_使用者同意後才改變() {
         "id": "soundfader.layouts/grid",
         "name": { "en": "Grid", "zh-TW": "格子" },
         "options": [{
-            "key": "size", "label": { "en": "Size" }, "type": "choice", "default": "s", "bar": true,
-            "choices": [{ "value": "s", "label": { "en": "Small" }, "icon": "M0 0" }],
+            "id": "size", "name": { "en": "Size" }, "type": "choice", "default": "s", "bar": true,
+            "items": [{ "id": "s", "name": { "en": "Small" }, "icon": "M0 0" }],
         }, {
-            "key": "height", "label": { "en": "Height" }, "type": "number", "min": 80, "max": 600, "step": 1,
+            "id": "height", "name": { "en": "Height" }, "type": "number", "min": 80, "max": 600, "step": 1,
             "default": "auto", "auto": { "en": "Fill the window" }, "when": { "size": "s" },
         }],
     });
@@ -299,10 +299,10 @@ fn AI列出排法並選擇_使用者同意後才改變() {
     assert_eq!(
         state["layouts"],
         json!([{ "id": grid["id"], "name": "格子", "options": [{
-            "key": "size", "name": "Size", "type": "choice", "default": "s",
-            "choices": [{ "value": "s", "name": "Small" }],
+            "id": "size", "name": "Size", "type": "choice", "default": "s",
+            "items": [{ "id": "s", "name": "Small" }],
         }, {
-            "key": "height", "name": "Height", "type": "number", "min": 80, "max": 600, "step": 1,
+            "id": "height", "name": "Height", "type": "number", "min": 80, "max": 600, "step": 1,
             "default": "auto", "auto": "Fill the window", "when": { "size": "s" },
         }] }])
     );

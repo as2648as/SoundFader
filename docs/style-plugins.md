@@ -158,12 +158,11 @@
 |---|---|
 | `id` | 小寫英數與連字號，最多 32 個字，在同一個插件裡不重複。存檔用「插件的 `id`/樣式的 `id`」找回樣式與選項，兩者發布後都不可更改 |
 | `name` | 至少要有英文，其他語言沒寫時改用英文 |
-| `options` | 選項，格式和[排法](layout-plugins.md) 的「排法的欄位」相同，另外可以寫 `preview`。沒有選項時不寫 |
+| `options` | 選項，寫法見[插件設定頁參考](plugin-page.md)的「設定」，另外可以寫 `preview`。沒有選項時不寫 |
 | `previews` | 插件頁的預覽可以切換的狀態，見「預覽的狀態」。沒寫時只有「正常」 |
 | `size` | 需要多大，見「大小」 |
 | `component` | Svelte 元件 |
 
-- 每個選擇可以加上 `note`，選中時顯示在下方。
 - 狀態特效 (完整、簡約、關) 有共用的定義：從 `ui/style-plugins/kit/effects.ts` 匯入 `EFFECTS` 放進 `options`。使用者改它時，預覽要切換到靜音與過載，所以同時把 `ALERTS` 放進 `previews`。
 - 選項由使用同一種樣式的推桿共用，每種樣式各記一份。
 
@@ -176,7 +175,7 @@ previews: [
   { key: 'loud', name: { en: 'Clipping', 'zh-TW': '過載' }, master: { sound: 3 } },
 ],
 options: [
-  { key: 'glow', label: { en: 'Glow' }, type: 'toggle', default: true, preview: 'loud' },
+  { id: 'glow', name: { en: 'Glow' }, type: 'switch', default: true, preview: 'loud' },
 ],
 ```
 

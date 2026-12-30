@@ -30,7 +30,7 @@
     justify-content: space-between;
     gap: 20px;
     min-height: var(--field-height, 48px);
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--field-line, var(--line));
   }
 
   .control {

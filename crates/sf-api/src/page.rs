@@ -58,6 +58,7 @@ pub struct FieldView {
     pub id: String,
     pub name: Say,
     pub note: Option<Say>,
+    pub when: SettingValues,
     pub value: SettingValue,
     #[serde(flatten)]
     pub kind: FieldKindView,
@@ -75,6 +76,7 @@ pub enum FieldKindView {
         max: f64,
         step: f64,
         unit: Option<Say>,
+        auto: Option<Say>,
     },
     Text {
         #[serde(rename = "maxLength")]
@@ -86,6 +88,8 @@ pub enum FieldKindView {
 pub struct FieldChoiceView {
     pub id: String,
     pub name: Say,
+    pub note: Option<Say>,
+    pub icon: Option<String>,
 }
 
 impl PageView {
@@ -113,6 +117,7 @@ impl PageView {
             id: field.id.clone(),
             name: say(&field.name),
             note: maybe(&field.note),
+            when: field.when.clone(),
             // 插件更新後，存檔的值可能已經不適用
             value: configured
                 .and_then(|values| values.get(&field.id))
@@ -127,6 +132,8 @@ impl PageView {
                         .map(|item| FieldChoiceView {
                             id: item.id.clone(),
                             name: say(&item.name),
+                            note: maybe(&item.note),
+                            icon: item.icon.clone(),
                         })
                         .collect(),
                 },
@@ -135,12 +142,14 @@ impl PageView {
                     max,
                     step,
                     unit,
+                    auto,
                     ..
                 } => FieldKindView::Number {
                     min: *min,
                     max: *max,
                     step: *step,
                     unit: maybe(unit),
+                    auto: maybe(auto),
                 },
                 FieldKind::Text { max_length, .. } => FieldKindView::Text {
                     max_length: *max_length,

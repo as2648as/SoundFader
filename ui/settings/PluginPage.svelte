@@ -2,7 +2,7 @@
   import Field from '../components/base/Field.svelte'
   import SwitchRow from '../components/base/SwitchRow.svelte'
   import LayoutChoices from '../components/LayoutChoices.svelte'
-  import LayoutOptions from '../components/LayoutOptions.svelte'
+  import SettingFields from '../components/SettingFields.svelte'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
   import { hasDevice, MODULES, type Plugin } from '../state/api.ts'
   import { hiddenItems } from '../state/hidden.ts'
@@ -127,6 +127,7 @@
         {layouts}
         {layout}
         options={panel.layoutOptions}
+        {say}
         pinned={panel.settings.pinnedLayouts}
         onlayout={panel.chooseLayout}
         onpin={panel.togglePinned}
@@ -141,10 +142,12 @@
         {#if widget.shown && 'module' in widget && widget.module.options?.length}
           {const { module } = $derived(widget)}
           <div class="widget-options">
-            <LayoutOptions
-              layout={module}
-              options={panel.widgetOptionsOf(module)}
-              onoption={(key, value) => panel.setWidgetOption(module, key, value)}
+            <SettingFields
+              fields={module.options}
+              values={panel.widgetOptionsOf(module)}
+              {say}
+              live
+              onchange={(id, value) => panel.setWidgetOption(module, id, value)}
             />
           </div>
         {/if}

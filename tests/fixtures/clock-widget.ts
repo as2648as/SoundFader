@@ -3,7 +3,7 @@
 /** 自己走的時鐘。`window.clockTicks` 是走了幾次，用來確認沒有顯示時不執行。 */
 export const clockWidget = `{
   api: 1, id: 'clock', name: { en: 'Clock', 'zh-TW': '時鐘' },
-  options: [{ key: 'seconds', label: { en: 'Seconds', 'zh-TW': '顯示秒' }, type: 'toggle', default: true }],
+  options: [{ id: 'seconds', name: { en: 'Seconds', 'zh-TW': '顯示秒' }, type: 'switch', default: true }],
   mount(target, { host, options }) {
     const draw = () => {
       const [hours, minutes, seconds] = new Date().toTimeString().slice(0, 8).split(':')

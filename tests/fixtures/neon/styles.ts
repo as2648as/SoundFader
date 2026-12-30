@@ -7,7 +7,7 @@ export default [
     api: 1,
     id: 'neon',
     name: { en: 'Neon' },
-    options: [{ key: 'breaks', label: { en: 'Breaks' }, type: 'toggle', default: false }],
+    options: [{ id: 'breaks', name: { en: 'Breaks' }, type: 'switch', default: false }],
     size: ({ horizontal }) => (horizontal ? { min: [200, 40], natural: [320, 40] } : { min: [70, 190], natural: [90, 240] }),
     component: Neon,
   },

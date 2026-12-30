@@ -160,9 +160,9 @@ test('釘選 20 種外部排法並宣告各種按鈕_放不下的收起來，目
       name: label(`Many ${index}`),
       icon: 'M1 1h32v20H1z',
       options: [
-        { key: 'size', label: label('Size of every group'), type: 'choice', bar: true, default: 'a', choices: [{ value: 'a', label: label('Small') }, { value: 'b', label: label('Large') }] },
-        { key: 'wide', label: label('A very long name that never fits'), type: 'toggle', bar: true, default: false },
-        { key: 'count', label: label('Count'), type: 'number', bar: true, min: 1, max: 9, step: 1, default: 3 },
+        { id: 'size', name: label('Size of every group'), type: 'choice', bar: true, default: 'a', items: [{ id: 'a', name: label('Small') }, { id: 'b', name: label('Large') }] },
+        { id: 'wide', name: label('A very long name that never fits'), type: 'switch', bar: true, default: false },
+        { id: 'count', name: label('Count'), type: 'number', bar: true, min: 1, max: 9, step: 1, default: 3 },
       ],
       actions: [{ key: 'tidy', label: label('Tidy up'), scope: 'overview', bar: true }],
       change: () => ({ shared: { tidied: true } }),

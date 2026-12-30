@@ -77,13 +77,16 @@ function looksOf(root: Element): string {
 
 /** 每次只改一個選項，才不會因為組合太多而要等很久。 */
 function optionSets(options: Option[] = []): { name: string; values: FaderStyleProps['options'] }[] {
-  const usual = Object.fromEntries(options.map((option) => [option.key, option.default]))
-  const valuesOf = (option: Option): OptionValue[] =>
-    option.type === 'choice' ? option.choices.map(({ value }) => value) : option.type === 'toggle' ? [true, false] : [option.min, option.max]
+  const usual = Object.fromEntries(options.map((option) => [option.id, option.default]))
+  const valuesOf = (option: Option): OptionValue[] => {
+    if (option.type === 'choice') return option.items.map(({ id }) => id)
+    if (option.type === 'switch') return [true, false]
+    return option.type === 'text' ? [''] : [option.min, option.max]
+  }
   const others = options.flatMap((option) =>
     valuesOf(option)
       .filter((value) => value !== option.default)
-      .map((value) => ({ name: `${option.key} 是 ${value}`, values: { ...usual, [option.key]: value } })),
+      .map((value) => ({ name: `${option.id} 是 ${value}`, values: { ...usual, [option.id]: value } })),
   )
   return [{ name: '預設選項', values: usual }, ...others]
 }

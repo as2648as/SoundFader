@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use sf_core::is_item_id;
 
+use sf_protocol::{Ability, Field, SettingValue};
+
 use crate::ApiError;
 
 const MAX_ITEMS: usize = 32;
@@ -52,7 +54,7 @@ pub struct ModuleItem {
     pub id: String,
     /// 語言 → 名稱
     pub name: BTreeMap<String, String>,
-    /// 有哪些選項與可以選的值；內容由畫面檢查
+    /// 有哪些選項與可以選的值，寫法和裝置的設定相同，另外可能有畫面才用到的欄位
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub options: Vec<Json>,
 }
@@ -63,6 +65,45 @@ pub struct ModuleView {
     pub load: Option<u64>,
     pub problem: Option<ModuleProblem>,
     pub items: Vec<ModuleItem>,
+}
+
+fn fields(item: &ModuleItem) -> serde_json::Result<Vec<Field>> {
+    item.options.iter().map(Field::deserialize).collect()
+}
+
+/// 目前的排法、樣式與小工具宣告的選項；停用或還沒載入的不在裡面。
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Declared(BTreeMap<(Ability, String), Vec<Field>>);
+
+impl Declared {
+    pub fn new<'a>(modules: impl Iterator<Item = (Ability, &'a ModuleView)>) -> Self {
+        let items = modules.flat_map(|(ability, module)| {
+            let items = module.items.iter();
+            items.filter_map(move |item| Some(((ability, item.id.clone()), fields(item).ok()?)))
+        });
+        Self(items.collect())
+    }
+
+    /// 這個選項可不可以改成這個值；不知道宣告時都可以。
+    pub fn check(
+        &self,
+        ability: Ability,
+        item: &str,
+        option: &str,
+        value: &Json,
+    ) -> Result<(), ApiError> {
+        let Some(fields) = self.0.get(&(ability, item.to_owned())) else {
+            return Ok(());
+        };
+        let field = fields.iter().find(|field| field.id == option);
+        let field = field.ok_or_else(|| ApiError::invalid(format!("{item} 沒有選項 {option}")))?;
+        let accepted = SettingValue::deserialize(value).is_ok_and(|value| field.accepts(&value));
+        accepted.then_some(()).ok_or_else(|| {
+            ApiError::invalid(format!(
+                "{item} 的選項 {option} 不能是 {value}，請查看可以填的值"
+            ))
+        })
+    }
 }
 
 impl ModuleView {
@@ -97,6 +138,9 @@ impl ModuleView {
         };
         if ids.len() != items.len() || !ids.into_iter().all(|id| is_own(id)) {
             return Err(ApiError::invalid("項目的識別碼不正確或重複"));
+        }
+        for item in &items {
+            fields(item).map_err(ApiError::invalid)?;
         }
         if items.len() > MAX_ITEMS || json!(items).to_string().len() > MAX_SIZE {
             return Err(ApiError::invalid("項目太多"));

@@ -358,6 +358,7 @@
       <LayoutBar
         layout={panel.layout}
         options={panel.layoutOptions}
+        say={panel.say}
         pinned={panel.pinnedLayouts}
         editing={panel.editor.active}
         open={popup?.kind === 'layout'}
@@ -418,6 +419,7 @@
         layouts={panel.layouts}
         layout={panel.layout}
         options={panel.layoutOptions}
+        say={panel.say}
         pinned={settings.pinnedLayouts}
         source={panel.layoutSource}
         measure={() => measureHeight(root)}

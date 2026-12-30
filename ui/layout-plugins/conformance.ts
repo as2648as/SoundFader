@@ -92,16 +92,18 @@ export const selectInputOf = ({ options, shared, groups }: Unsized): SelectInput
 /** 選項的每一種組合；數字用兩端與預設值。沒有列出來的選項用預設值，不必再各試一次。 */
 function optionSets(plugin: LayoutPlugin): Record<string, OptionValue>[] {
   const { options = [] } = plugin
-  const usual = Object.fromEntries(options.map((option) => [option.key, option.default]))
+  const usual = Object.fromEntries(options.map((option) => [option.id, option.default]))
   return options.reduce<Record<string, OptionValue>[]>(
     (sets, option) => {
       const values: OptionValue[] =
         option.type === 'choice'
-          ? option.choices.map(({ value }) => value)
-          : option.type === 'toggle'
+          ? option.items.map(({ id }) => id)
+          : option.type === 'switch'
             ? [false, true]
-            : [option.min, option.default, option.max]
-      return sets.flatMap((set) => (shownOptions(plugin, set).includes(option) ? values.map((value) => ({ ...set, [option.key]: value })) : [set]))
+            : option.type === 'text'
+              ? ['', option.default]
+              : [option.min, option.default, option.max]
+      return sets.flatMap((set) => (shownOptions(options, set).includes(option) ? values.map((value) => ({ ...set, [option.id]: value })) : [set]))
     },
     [usual],
   )

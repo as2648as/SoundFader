@@ -15,12 +15,12 @@ function install(cells: LayoutPlugin) {
     icon: '',
     options: [
       {
-        key: 'direction',
-        label: { en: 'Direction', 'zh-TW': '方向' },
+        id: 'direction',
+        name: { en: 'Direction', 'zh-TW': '方向' },
         type: 'choice',
-        choices: [
-          { value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向' } },
-          { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向' } },
+        items: [
+          { id: 'vertical', name: { en: 'Vertical', 'zh-TW': '直向' } },
+          { id: 'horizontal', name: { en: 'Horizontal', 'zh-TW': '橫向' } },
         ],
         default: 'horizontal',
       },

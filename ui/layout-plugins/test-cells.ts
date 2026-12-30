@@ -38,11 +38,11 @@ export function createTestCells(): LayoutPlugin {
     icon: 'M1 1h32v20H1z',
     options: [
       {
-        key: 'direction', label: { en: 'Direction', 'zh-TW': '方向' }, type: 'choice', default: 'horizontal', bar: true,
-        choices: [{ value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向' } }, { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向' } }],
+        id: 'direction', name: { en: 'Direction', 'zh-TW': '方向' }, type: 'choice', default: 'horizontal', bar: true,
+        items: [{ id: 'vertical', name: { en: 'Vertical', 'zh-TW': '直向' } }, { id: 'horizontal', name: { en: 'Horizontal', 'zh-TW': '橫向' } }],
       },
-      { key: 'reverse', label: { en: 'Reverse', 'zh-TW': '反過來' }, type: 'toggle', default: false },
-      { key: 'indent', label: { en: 'Indent', 'zh-TW': '內縮' }, type: 'number', min: 0, max: 40, step: 10, default: 0 },
+      { id: 'reverse', name: { en: 'Reverse', 'zh-TW': '反過來' }, type: 'switch', default: false },
+      { id: 'indent', name: { en: 'Indent', 'zh-TW': '內縮' }, type: 'number', min: 0, max: 40, step: 10, default: 0 },
     ],
     edit: { move: 'free', resize: true, direction: true },
     actions: [{ key: 'reset', label: { en: 'Start over', 'zh-TW': '重新開始排列' }, scope: 'overview', edit: true }],

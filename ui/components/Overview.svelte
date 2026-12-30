@@ -148,7 +148,7 @@
   })
 
   /** 推桿高度以外的選項。 */
-  const moving = $derived((plugin.options ?? []).filter((option) => !('measure' in option)).map(({ key }) => options[key]))
+  const moving = $derived((plugin.options ?? []).filter((option) => !('measure' in option)).map(({ id }) => options[id]))
   /** 排法自己放按鈕區時，有沒有東西要放。 */
   const hasPads = $derived(plugin.pads === 'own' && (panel.pads.length > 0 || editor.active))
   /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗與推桿高度時不播。 */

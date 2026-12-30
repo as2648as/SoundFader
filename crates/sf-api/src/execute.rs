@@ -1,5 +1,7 @@
 //! 執行可以放進整批的操作。直接操作與整批走同一段程式，檢查才會一致。
 
+use std::sync::Arc;
+
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
@@ -8,6 +10,7 @@ use sf_protocol::Db;
 
 use crate::ApiError;
 use crate::api::Time;
+use crate::module::Declared;
 use crate::operation::Operation;
 use crate::settings::Settings;
 
@@ -16,6 +19,8 @@ use crate::settings::Settings;
 pub(crate) struct State {
     pub core: Core,
     pub settings: Settings,
+    /// 檢查排法、樣式與小工具的選項用
+    pub declared: Arc<Declared>,
     /// 有視窗正在編輯版面，隱藏的推桿也看得到
     pub editing: bool,
     /// 有群組不能折疊，所以略過了；沒有其他改變時也不算錯誤
@@ -94,7 +99,7 @@ impl State {
             }
             Operation::SceneRemove { id } => core.remove_scene(&id)?,
             Operation::SettingsUpdate(patch) => {
-                self.settings = self.settings.patched(&patch)?;
+                self.settings = self.settings.patched(&patch, &self.declared)?;
                 if !self.settings.solo_button {
                     // 看不到 S 按鈕就無法解除獨奏
                     core.clear_solos();

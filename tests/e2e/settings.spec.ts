@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures.ts'
+import { expect, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -430,11 +430,29 @@ test.describe('插件', () => {
     await expect(port).toHaveValue('65535')
   })
 
+  test('設定的拉桿_位置等於目前的值，放開後才送出', async ({ page }) => {
+    await enableExternal(page)
+    const slider = page.getByRole('slider', { name: '前級增益' })
+    const typed = page.getByRole('spinbutton', { name: '前級增益' })
+    await expect(slider).toHaveValue(await typed.inputValue())
+    const sent = await recordRequests(page)
+    await slider.evaluate((one: HTMLInputElement) => {
+      for (const value of ['0.25', '0.5']) {
+        one.value = value
+        one.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      one.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await expect(typed).toHaveValue('0.5')
+    const configured = (await sent.jsonValue()).filter(({ method }) => method === 'plugin.configure')
+    expect(configured.map(({ params }) => (params as { values: object }).values)).toEqual([{ gain: 0.5 }])
+  })
+
   test('直接列出的設定_改了就送出，不能接受時回到原本的值', async ({ page }) => {
     await enableExternal(page)
     await page.getByLabel('暫停電平').click()
-    await page.getByLabel('電平速度').selectOption('快')
-    const gain = page.getByLabel('前級增益')
+    await page.getByRole('group', { name: '電平速度' }).getByRole('button', { name: '快', exact: true }).click()
+    const gain = page.getByRole('spinbutton', { name: '前級增益' })
     // 對齊每一格的間隔
     await gain.fill('0.3')
     await gain.press('Enter')

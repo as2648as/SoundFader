@@ -32,6 +32,7 @@ pub fn form(target: Target) -> Form {
                     name: text("settings.restartOnReturn"),
                     note: Some(text("settings.restartOnReturn.note")),
                     // 直播或通話時不能自行中斷聲音，由使用者決定
+                    when: SettingValues::new(),
                     kind: FieldKind::Switch { default: false },
                 }],
                 ..FieldGroup::default()
@@ -43,12 +44,14 @@ pub fn form(target: Target) -> Form {
                     id: PORT.into(),
                     name: text("settings.port"),
                     note: Some(text("settings.port.note")),
+                    when: SettingValues::new(),
                     kind: FieldKind::Number {
                         default: target.port.into(),
                         min: 1.0,
                         max: u16::MAX.into(),
                         step: 1.0,
                         unit: None,
+                        auto: None,
                     },
                 }],
             },

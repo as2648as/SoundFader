@@ -17,6 +17,7 @@ pub fn form() -> Form {
                 id: FOLLOW.into(),
                 name: Text::new("settings.followDefault").into(),
                 note: Some(Text::new("settings.followDefault.note").into()),
+                when: SettingValues::new(),
                 kind: FieldKind::Switch {
                     default: FOLLOWS_DEFAULT,
                 },

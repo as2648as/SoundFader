@@ -6,7 +6,8 @@
   import { shownActions, textOf } from '../layout/arranging.ts'
   import type { ReadyStyle } from '../style-plugins/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
-  import LayoutOptions from './LayoutOptions.svelte'
+  import type { Say } from '../state/api.ts'
+  import SettingFields from './SettingFields.svelte'
   import StyleChoices from './StyleChoices.svelte'
 
   interface Props {
@@ -15,6 +16,7 @@
     layout: Layout
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
+    say: (say: Say) => string
     pinned: readonly string[]
     /** 提供目前的排法的插件。 */
     source: string | null
@@ -40,6 +42,7 @@
     layouts,
     layout,
     options,
+    say,
     pinned,
     source,
     measure,
@@ -73,9 +76,9 @@
   </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
-    <div class="options"><LayoutOptions {layout} {options} {faderHeight} {onoption} /></div>
+    <div class="options"><SettingFields fields={layout.options} values={options} {say} live {faderHeight} onchange={onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {options} {pinned} {faderHeight} {onlayout} {onpin} {onoption} />
+    <LayoutChoices {layouts} {layout} {options} {say} {pinned} {faderHeight} {onlayout} {onpin} {onoption} />
   {/if}
   {#if actions.length > 0}
     <div class="actions">
@@ -103,6 +106,9 @@
 <style>
   .popup {
     --segment-height: 28px;
+    --field-height: 28px;
+    --field-padding: 2px;
+    --field-line: transparent;
 
     position: absolute;
     right: 10px;
@@ -139,8 +145,6 @@
   }
 
   .options {
-    display: grid;
-    gap: 10px;
     margin-top: 10px;
   }
 

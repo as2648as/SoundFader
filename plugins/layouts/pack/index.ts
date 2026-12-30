@@ -1,4 +1,4 @@
-import type { Input, LayoutPlugin, Text } from '../../../ui/layout-plugins/api.ts'
+import type { Choice, Input, LayoutPlugin } from '../../../ui/layout-plugins/api.ts'
 import { direction, directionOf, faderAlign, faderHeight, look } from '../../../ui/layout-plugins/kit/options.ts'
 import {
   bottomOf,
@@ -14,9 +14,9 @@ import {
   type Item,
 } from '../shared/flow.ts'
 
-const count = (number: number): { value: string; label: Text } => ({
-  value: String(number),
-  label: { en: String(number) },
+const count = (number: number): Choice => ({
+  id: String(number),
+  name: { en: String(number) },
 })
 
 /** 靠左貼齊：依內容的大小一個接一個放，不放大。 */
@@ -28,22 +28,22 @@ export const pack: LayoutPlugin = {
   options: [
     direction('horizontal'),
     {
-      key: 'align',
-      label: { en: 'Align', 'zh-TW': '對齊', 'zh-CN': '对齐', ja: '配置' },
+      id: 'align',
+      name: { en: 'Align', 'zh-TW': '對齊', 'zh-CN': '对齐', ja: '配置' },
       type: 'choice',
-      choices: [
-        { value: 'left', label: { en: 'Left', 'zh-TW': '靠左', 'zh-CN': '靠左', ja: '左' } },
-        { value: 'center', label: { en: 'Center', 'zh-TW': '置中', 'zh-CN': '居中', ja: '中央' } },
-        { value: 'right', label: { en: 'Right', 'zh-TW': '靠右', 'zh-CN': '靠右', ja: '右' } },
+      items: [
+        { id: 'left', name: { en: 'Left', 'zh-TW': '靠左', 'zh-CN': '靠左', ja: '左' } },
+        { id: 'center', name: { en: 'Center', 'zh-TW': '置中', 'zh-CN': '居中', ja: '中央' } },
+        { id: 'right', name: { en: 'Right', 'zh-TW': '靠右', 'zh-CN': '靠右', ja: '右' } },
       ],
       default: 'left',
     },
     {
-      key: 'columns',
-      label: { en: 'Outputs per row', 'zh-TW': '每列幾個輸出', 'zh-CN': '每行几个输出', ja: '横に並べる出力の数' },
+      id: 'columns',
+      name: { en: 'Outputs per row', 'zh-TW': '每列幾個輸出', 'zh-CN': '每行几个输出', ja: '横に並べる出力の数' },
       type: 'choice',
-      choices: [
-        { value: 'auto', label: { en: 'Auto', 'zh-TW': '自動', 'zh-CN': '自动', ja: '自動' } },
+      items: [
+        { id: 'auto', name: { en: 'Auto', 'zh-TW': '自動', 'zh-CN': '自动', ja: '自動' } },
         ...[1, 2, 3, 4].map(count),
       ],
       default: 'auto',

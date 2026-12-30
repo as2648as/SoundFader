@@ -4,13 +4,16 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value as Json, json};
 
-use crate::language;
-
 /// 名稱太長時截斷；正常的名稱不會這麼長。
 const MAX_NAME: usize = 100;
 
-/// 插件識別碼對應到它的文字。
-pub type Texts = HashMap<String, Json>;
+/// 換成看得懂的文字需要的內容。
+#[derive(Clone, Debug, Default)]
+pub struct Texts {
+    pub language: String,
+    /// 插件識別碼對應到它的文字
+    pub plugins: HashMap<String, Json>,
+}
 
 /// 名稱來自裝置與程式，去掉會破壞格式或改變顯示方向的字元。
 fn clean(text: &str) -> String {
@@ -25,7 +28,9 @@ fn clean(text: &str) -> String {
 /// 換成看得懂的文字；SoundFader 自己的句子只列出代號與內容。
 pub fn say(text: &Json, texts: &Texts) -> String {
     let Some(key) = text["key"].as_str() else {
-        return text.as_str().map(clean).unwrap_or_default();
+        // 插件也可以直接寫各種語言，沒有這種語言時用英文
+        let own = text[&texts.language].as_str().or(text["en"].as_str());
+        return text.as_str().or(own).map(clean).unwrap_or_default();
     };
     let arguments: BTreeMap<&str, String> = text["args"]
         .as_object()
@@ -42,7 +47,10 @@ pub fn say(text: &Json, texts: &Texts) -> String {
         .collect();
     let argument = |name: &str| arguments.get(name).cloned().unwrap_or_default();
     if let Some(plugin) = text["plugin"].as_str() {
-        let sentence = texts.get(plugin).and_then(|texts| texts[key].as_str());
+        let sentence = texts
+            .plugins
+            .get(plugin)
+            .and_then(|texts| texts[key].as_str());
         let mut sentence = sentence.unwrap_or(key).to_owned();
         for (name, value) in &arguments {
             sentence = sentence.replace(&format!("{{{name}}}"), value);
@@ -238,42 +246,38 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
     );
     if with_settings {
         summary["settings"] = state["settings"].clone();
-        summary["layouts"] = choices(state, "layouts");
-        summary["styles"] = choices(state, "styles");
-        summary["widgets"] = choices(state, "widgets");
+        summary["layouts"] = choices(state, "layouts", texts);
+        summary["styles"] = choices(state, "styles", texts);
+        summary["widgets"] = choices(state, "widgets", texts);
     }
     summary
 }
 
 /// 插件提供、可以在設定選用的排法、推桿樣式或小工具，以及各自的選項。
-fn choices(state: &Json, ability: &str) -> Json {
-    let language = language::of(state);
+fn choices(state: &Json, ability: &str, texts: &Texts) -> Json {
     let list = |json: &Json| json.as_array().cloned().unwrap_or_default();
-    // 插件自己提供的名稱，沒有這種語言時用英文
-    let text = |name: &Json| {
-        let name = name[language].as_str().or(name["en"].as_str());
-        name.map(clean).unwrap_or_default()
-    };
     let option = |option: Json| {
-        let mut entry = json!({ "key": option["key"], "name": text(&option["label"]) });
-        for name in ["type", "min", "max", "step", "default", "when"] {
+        let mut entry = json!({ "id": option["id"], "name": say(&option["name"], texts) });
+        for name in ["type", "min", "max", "step", "maxLength", "default", "when"] {
             set(&mut entry, name, &option[name], &Json::Null);
         }
-        // 可以填 "auto"，內容是它的說明
-        if option["auto"].is_object() {
-            entry["auto"] = text(&option["auto"]).into();
+        // `auto` 是可以填 "auto"，內容是它的說明
+        for name in ["note", "auto"] {
+            if !option[name].is_null() {
+                entry[name] = say(&option[name], texts).into();
+            }
         }
-        let choices = list(&option["choices"]).into_iter();
-        let choices = choices
-            .map(|choice| json!({ "value": choice["value"], "name": text(&choice["label"]) }));
-        set(&mut entry, "choices", &choices.collect(), &json!([]));
+        let items = list(&option["items"]).into_iter();
+        let items =
+            items.map(|item| json!({ "id": item["id"], "name": say(&item["name"], texts) }));
+        set(&mut entry, "items", &items.collect(), &json!([]));
         entry
     };
     let items = entries(state, "plugins").flat_map(|plugin| list(&plugin[ability]["items"]));
     items
         .map(|item| {
             let options: Vec<_> = list(&item["options"]).into_iter().map(option).collect();
-            json!({ "id": item["id"], "name": text(&item["name"]), "options": options })
+            json!({ "id": item["id"], "name": say(&item["name"], texts), "options": options })
         })
         .collect()
 }
@@ -328,19 +332,23 @@ mod tests {
 
     use super::*;
 
+    fn texts(plugin: Json) -> Texts {
+        Texts {
+            language: "zh-TW".into(),
+            plugins: HashMap::from([("p".to_owned(), plugin)]),
+        }
+    }
+
     #[test]
     fn 插件的文字_使用語言檔並代入內容() {
-        let texts = Texts::from([("p".to_owned(), json!({ "hi": "你好 {name}" }))]);
+        let texts = texts(json!({ "hi": "你好 {name}" }));
         let text = json!({ "key": "hi", "args": { "name": "世界" }, "plugin": "p" });
         assert_eq!(say(&text, &texts), "你好 世界");
     }
 
     #[test]
     fn 選項的項目有狀態標示_列出標示與說明_其他項目只有名稱() {
-        let texts = Texts::from([(
-            "p".to_owned(),
-            json!({ "license": "需要授權", "body": "再次選擇即可使用。" }),
-        )]);
+        let texts = texts(json!({ "license": "需要授權", "body": "再次選擇即可使用。" }));
         let text = |key: &str| json!({ "key": key, "plugin": "p" });
         let mark = json!({ "label": text("license"), "body": text("body"), "command": null });
         let shown = state(
@@ -369,7 +377,7 @@ mod tests {
     #[test]
     fn 名稱含有換行與改變方向的字元_去掉並限制長度() {
         let name = format!("Mic\n\u{202e}{}", "x".repeat(200));
-        let shown = say(&json!(name), &Texts::new());
+        let shown = say(&json!(name), &Texts::default());
         assert!(shown.starts_with("Micxxx"));
         assert_eq!(shown.chars().count(), MAX_NAME);
     }

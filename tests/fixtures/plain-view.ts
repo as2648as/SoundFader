@@ -23,7 +23,7 @@ interface View {
  */
 export const plainView = ({ id = 'plain', name = 'Plain', before = '', each = '', update = '', careless = false, more = '' }: View = {}) => `{
   api: 1, id: '${id}', name: { en: '${name}' }, icon: 'M1 1h32v20H1z',
-  options: [{ key: 'wide', label: { en: 'Wide' }, type: 'toggle', default: true }],
+  options: [{ id: 'wide', name: { en: 'Wide' }, type: 'switch', default: true }],
   ${more}
   mount(target, { host, options }, onerror) {
     window.viewHost = host

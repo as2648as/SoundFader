@@ -22,21 +22,35 @@ export function optionsOf(
   saved: Readonly<Record<string, unknown>> = {},
 ): Record<string, OptionValue> {
   return Object.fromEntries(
-    options.map((option) => [option.key, accepts(option, saved[option.key]) ? saved[option.key] : option.default]),
+    options.map((option) => [option.id, accepts(option, saved[option.id]) ? saved[option.id] : option.default]),
   ) as Record<string, OptionValue>
 }
 
-/** 這個值符合選項的宣告。 */
+/** 存檔的值可不可以用。數字不看間隔，才不會因為插件改了間隔就變回預設值；之後改的都會對齊。 */
 export function accepts(option: Option, value: unknown): boolean {
-  if (option.type === 'choice') return option.choices.some((choice) => choice.value === value)
-  if (option.type === 'toggle') return typeof value === 'boolean'
-  if (value === 'auto') return option.auto !== undefined
-  return Number.isFinite(value) && (value as number) >= option.min && (value as number) <= option.max
+  switch (option.type) {
+    case 'choice':
+      return option.items.some(({ id }) => id === value)
+    case 'switch':
+      return typeof value === 'boolean'
+    case 'text':
+      return typeof value === 'string' && [...value].length <= (option.maxLength ?? 1000)
+    case 'number':
+      if (value === 'auto') return option.auto !== undefined
+      return Number.isFinite(value) && (value as number) >= option.min && (value as number) <= option.max
+  }
+}
+
+/** 最接近而且符合範圍與間隔的數字；核心只接受這種。 */
+export function nearest({ min, max, step = 1 }: { min: number; max: number; step?: number }, wanted: number): number {
+  const steps = Math.round((Math.min(max, Math.max(min, wanted)) - min) / step)
+  // 去掉小數相加的誤差
+  return Number((min + Math.min(steps, Math.floor((max - min) / step + 1e-6)) * step).toFixed(6))
 }
 
 /** 依其他選項目前的值，要列出來的選項。 */
-export const shownOptions = ({ options = [] }: Pick<LayoutPlugin, 'options'>, values: Readonly<Record<string, OptionValue>>): Option[] =>
-  options.filter(({ when = {} }) => Object.entries(when).every(([key, value]) => values[key] === value))
+export const shownOptions = <One extends Pick<Option, 'when'>>(options: readonly One[] = [], values: Readonly<Record<string, unknown>>): One[] =>
+  options.filter(({ when = {} }) => Object.entries(when).every(([id, value]) => values[id] === value))
 
 /** 這個範圍現在可以執行的動作；有些只在編輯版面時列出來。 */
 export const shownActions = ({ actions = [] }: Pick<Layout, 'actions'>, scope: ActionItem['scope'], editing: boolean): ActionItem[] =>

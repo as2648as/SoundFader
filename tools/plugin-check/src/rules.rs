@@ -259,7 +259,7 @@ fn texts(labels: Vec<&Label>) -> Vec<&Text> {
         .into_iter()
         .filter_map(|label| match label {
             Label::Text(text) => Some(text),
-            Label::Literal(_) => None,
+            Label::Literal(_) | Label::Languages(_) => None,
         })
         .collect()
 }
@@ -315,8 +315,11 @@ pub fn page_texts<'a>(info: &'a Info, form: &'a Form) -> Vec<&'a Text> {
             match &field.kind {
                 FieldKind::Choice { items, .. } => {
                     labels.extend(items.iter().map(|item| &item.name));
+                    labels.extend(items.iter().filter_map(|item| item.note.as_ref()));
                 }
-                FieldKind::Number { unit, .. } => labels.extend(unit),
+                FieldKind::Number { unit, auto, .. } => {
+                    labels.extend(unit.iter().chain(auto));
+                }
                 FieldKind::Switch { .. } | FieldKind::Text { .. } => {}
             }
         }

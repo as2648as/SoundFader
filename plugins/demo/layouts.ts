@@ -12,9 +12,9 @@ const stack: LayoutPlugin = {
     direction('horizontal'),
     ...faderHeight(),
     {
-      key: 'wide',
-      label: { en: 'Full width', 'zh-TW': '填滿寬度', 'zh-CN': '填满宽度', ja: '幅いっぱい' },
-      type: 'toggle',
+      id: 'wide',
+      name: { en: 'Full width', 'zh-TW': '填滿寬度', 'zh-CN': '填满宽度', ja: '幅いっぱい' },
+      type: 'switch',
       default: true,
     },
   ],
@@ -55,14 +55,14 @@ const favorites: LayoutPlugin = {
     direction('horizontal'),
     ...faderHeight(),
     {
-      key: 'idle',
-      label: {
+      id: 'idle',
+      name: {
         en: 'Show programs that are not running',
         'zh-TW': '顯示沒有執行的程式',
         'zh-CN': '显示没有运行的程序',
         ja: '起動していないアプリも表示',
       },
-      type: 'toggle',
+      type: 'switch',
       default: false,
     },
   ],

@@ -77,38 +77,46 @@ export interface ActionItem {
   edit?: true
 }
 
+/** 選項的文字：直接寫文字、直接寫各種語言，或寫語言檔的代號。 */
+export type Words = string | Text | { key: string }
+
 export interface Choice {
-  value: string
-  label: Text
+  id: string
+  name: Words
   /** 選中時顯示在下方的一句說明。 */
-  note?: Text
+  note?: Words
   /** 16 x 16 的 SVG path，用線條畫。每一項都有時，只顯示圖示。 */
   icon?: string
 }
 
-/** 主程式只依宣告畫出選項並存檔，不認得它們的意思。 */
+/** 主程式只依宣告畫出選項並存檔，不認得它們的意思。寫法和裝置插件的設定頁相同。 */
 export type Option = {
-  /** 在同一種排法裡不重複。 */
-  key: string
-  label: Text
+  /** 存檔用，在同一種排法裡不重複。 */
+  id: string
+  name: Words
+  /** 顯示在名稱下方的說明。 */
+  note?: Words
   /** 排法面板一定會列出選項；`true` 也放在工具列，`edit` 只在編輯版面時放。放不下時先收起來。 */
   bar?: true | 'edit'
   /** 其他選項是這些值時才列出來，例如 `{ direction: 'vertical' }`。沒列出來的仍保留原本的值。 */
   when?: Record<string, OptionValue>
 } & (
-  | { type: 'choice'; choices: Choice[]; default: string }
-  | { type: 'toggle'; default: boolean }
+  | { type: 'choice'; items: Choice[]; default: string }
+  | { type: 'switch'; default: boolean }
+  /** 最多 `maxLength` 個字，預設 1000。 */
+  | { type: 'text'; default: string; maxLength?: number }
   | {
       type: 'number'
       min: number
       max: number
-      step: number
+      /** 從 `min` 開始，每一格差多少；預設 1。 */
+      step?: number
       /** 有 `auto` 時可以是 `'auto'`。 */
       default: number | 'auto'
       /** 可以改成自動，值是 `'auto'`；內容是勾選框的文字。 */
-      auto?: Text
+      auto?: Words
       /** 接在數字後面，例如 `px`。 */
-      unit?: string
+      unit?: Words
       /** 自動時，拉桿從畫面上量到的推桿高度開始；沒寫時從最小值開始。 */
       measure?: 'faderHeight'
     }

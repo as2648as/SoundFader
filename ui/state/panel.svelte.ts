@@ -3,7 +3,7 @@ import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
 import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
 import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
-import { accepts, checkShared, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
+import { accepts, checkShared, nearest, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import { MIN_DB } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
@@ -646,7 +646,7 @@ export class Panel {
         const notice = plugin.warning
           ? Object.values(this.#data.messages).find(
               ({ kind, level, title }) =>
-                kind === 'plugin.notice' && level === 'warning' && typeof title !== 'string' && title.plugin === id,
+                kind === 'plugin.notice' && level === 'warning' && typeof title !== 'string' && 'key' in title && title.plugin === id,
             )
           : undefined
         if (!notice) return lamp('ok', t('connected', { name }))
@@ -776,8 +776,9 @@ export class Panel {
 
   setWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.#setOption('widgetOptions', widget, key, value)
 
-  #setOption(saved: 'layoutOptions' | 'widgetOptions', { id, options }: Pick<Widget, 'id' | 'options'>, key: string, value: OptionValue) {
-    const option = options?.find((one) => one.key === key)
+  #setOption(saved: 'layoutOptions' | 'styleOptions' | 'widgetOptions', { id, options }: Pick<Widget, 'id' | 'options'>, key: string, value: OptionValue) {
+    const option = options?.find((one) => one.id === key)
+    if (option?.type === 'number' && typeof value === 'number' && accepts(option, value)) value = nearest(option, value)
     if (option && accepts(option, value)) this.updateSettings({ [saved]: { [id]: { [key]: value } } })
     else console.warn(`${id} 的選項 ${key} 不能設成`, value)
   }
@@ -805,8 +806,7 @@ export class Panel {
   chooseStyle = (style: string) => this.updateSettings({ style })
 
   /** 改全部推桿目前這種樣式的選項；每種樣式各記一份。 */
-  setStyleOption = (key: string, value: OptionValue) =>
-    this.updateSettings({ styleOptions: { [this.style.id]: { [key]: value } } })
+  setStyleOption = (key: string, value: OptionValue) => this.#setOption('styleOptions', this.style, key, value)
 
   /** 不能折疊的群組略過。 */
   setFolded(ids: readonly string[], folded: boolean) {

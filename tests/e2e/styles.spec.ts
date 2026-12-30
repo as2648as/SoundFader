@@ -109,7 +109,7 @@ test('在各自的插件頁選外部樣式與它的選項_預覽跟著變，選�
   await expect(page.getByRole('button', { name: '預覽' })).toHaveCount(0)
   await styles.getByRole('button', { name: '音量表在內' }).click()
   await expect(panel.channel('f1').locator('.cap').first()).toBeVisible()
-  await expect(page.getByRole('heading', { name: '推桿帽' })).toBeVisible()
+  await expect(page.getByRole('group', { name: '推桿帽' })).toBeVisible()
   const { style, styleOptions } = (await panel.core()).settings
   expect(style).toBe(INSIDE)
   expect(styleOptions).toEqual({ 'external/neon': { breaks: true } })
@@ -120,8 +120,8 @@ test('外部樣式宣告自己的預覽狀態_改選項時切過去，也能自�
   const style = plainStyle().replace(
     'size:',
     `options: [
-      { key: 'lit', label: ${label('Lit')}, type: 'toggle', default: false, preview: 'loud' },
-      { key: 'calm', label: ${label('Calm')}, type: 'toggle', default: false },
+      { id: 'lit', name: ${label('Lit')}, type: 'switch', default: false, preview: 'loud' },
+      { id: 'calm', name: ${label('Calm')}, type: 'switch', default: false },
     ],
     previews: [
       { key: 'loud', name: ${label('Loud')}, fader: { sound: 3, db: -20 }, master: { muted: true } },

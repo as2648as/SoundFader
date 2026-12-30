@@ -7,7 +7,7 @@
   import IconPicker from '../../components/base/IconPicker.svelte'
   import Segmented from '../../components/base/Segmented.svelte'
   import SwitchRow from '../../components/base/SwitchRow.svelte'
-  import StyleOptions from '../../settings/StyleOptions.svelte'
+  import SettingFields from '../../components/SettingFields.svelte'
   import type { Settings } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
@@ -160,7 +160,7 @@
   <aside class="scroll">
     {@render choice('語言', LANGUAGES, settings.language, (language) => panel.updateSettings({ language }))}
     {@render choice('推桿樣式', styles, panel.style.id, panel.chooseStyle)}
-    <StyleOptions style={panel.style} options={panel.styleOptionsOf(panel.style)} onoption={panel.setStyleOption} />
+    <SettingFields fields={panel.style.options} values={panel.styleOptionsOf(panel.style)} say={panel.say} live onchange={panel.setStyleOption} />
     {@render choice('標題', TITLES, settings.title ?? 'text', (title) => panel.updateSettings({ title }))}
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     <SwitchRow

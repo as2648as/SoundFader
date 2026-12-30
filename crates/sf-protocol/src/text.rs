@@ -56,13 +56,27 @@ impl From<String> for Arg {
     }
 }
 
-/// 名稱：軟體裡本來就有的名稱 (程式、裝置) 直接寫文字，其他用文字代號。
+/// 直接寫出各種語言；沒有寫的語言改用英文。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct Languages {
+    pub en: String,
+    #[serde(rename = "zh-TW", default, skip_serializing_if = "is_default")]
+    pub zh_tw: Option<String>,
+    #[serde(rename = "zh-CN", default, skip_serializing_if = "is_default")]
+    pub zh_cn: Option<String>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub ja: Option<String>,
+}
+
+/// 名稱：軟體裡本來就有的名稱 (程式、裝置) 直接寫文字，其他用文字代號，或直接寫各種語言。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum Label {
     Literal(String),
     Text(Text),
+    Languages(Languages),
 }
 
 impl Default for Label {

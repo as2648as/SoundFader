@@ -1,5 +1,5 @@
 /** 讀取插件的小工具檔案：先檢查宣告的內容，主程式之後就不必再判斷。 */
-import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject, readItems } from '../layout-plugins/declared.ts'
+import { checkText, CODE, CODE_RULE, fail, isObject, readItems, readOptions } from '../layout-plugins/declared.ts'
 import type { Widget } from './api.ts'
 
 function readWidget(plugin: string, value: unknown): Widget {
@@ -9,12 +9,13 @@ function readWidget(plugin: string, value: unknown): Widget {
   const where = `小工具 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
-  checkOptions(where, options)
+  const own = readOptions(plugin, where, options)
   if (typeof mount !== 'function') fail(`${where}的 mount 要是函式`)
   const widget = value as unknown as Widget
   return {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name, options })) as Widget),
+    ...(JSON.parse(JSON.stringify({ api, name })) as Widget),
+    options: own,
     id: `${plugin}/${id}`,
     mount: (target, props, onerror) => widget.mount(target, props, onerror),
   }

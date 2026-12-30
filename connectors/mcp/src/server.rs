@@ -98,7 +98,6 @@ pub struct Server {
 struct Session {
     link: Option<Arc<Link>>,
     texts: Texts,
-    language: String,
 }
 
 #[derive(Default)]
@@ -229,18 +228,23 @@ impl Server {
         let state = link.call("state.get", json!({})).await?;
         let language = language::of(&state);
         let mut session = self.session.lock().await;
-        if session.language != language {
-            session.language = language.to_owned();
-            session.texts.clear();
+        if session.texts.language != language {
+            session.texts = Texts {
+                language: language.to_owned(),
+                ..Texts::default()
+            };
         }
         for (id, plugin) in state["plugins"].as_object().into_iter().flatten() {
-            if plugin["enabled"] != true || session.texts.contains_key(id) {
+            if plugin["enabled"] != true || session.texts.plugins.contains_key(id) {
                 continue;
             }
             let params = json!({ "plugin": id, "language": language });
             // 讀不到時顯示文字代號，下次再試
             if let Ok(result) = link.call("plugin.texts", params).await {
-                session.texts.insert(id.clone(), result["texts"].clone());
+                session
+                    .texts
+                    .plugins
+                    .insert(id.clone(), result["texts"].clone());
             }
         }
         Ok((state, session.texts.clone()))
@@ -448,7 +452,7 @@ impl Changing {
         // 撤回後一定會收到結果；連線中斷時不會有
         if let Ok(decision) = pending.link.decision(&pending.message).await {
             // 內容已經換成新的，舊的有沒有生效不必再說
-            let _ = self.settle(&pending, &decision, &Texts::new());
+            let _ = self.settle(&pending, &decision, &Texts::default());
         }
     }
 

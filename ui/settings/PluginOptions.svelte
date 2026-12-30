@@ -1,9 +1,9 @@
 <script lang="ts">
   import Dialog from '../components/base/Dialog.svelte'
+  import SettingFields from '../components/SettingFields.svelte'
   import { t } from '../i18n/index.svelte.ts'
   import type { FieldGroup, Plugin, SettingValue } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
-  import PluginField from './PluginField.svelte'
 
   let { panel, plugin }: { panel: Panel; plugin: Plugin } = $props()
 
@@ -12,6 +12,9 @@
   const { say } = $derived(panel)
   const inline = $derived(plugin.settings.filter((group) => group.button === null))
   const dialogs = $derived(plugin.settings.filter((group) => group.button !== null))
+
+  /** 全部設定目前的值；有些設定依別組的值才列出來。 */
+  const values: Values = $derived(Object.fromEntries(plugin.settings.flatMap(({ fields }) => fields.map(({ id, value }) => [id, value]))))
 
   /** 正在填寫的對話框，以及改過還沒套用的值。 */
   let editing = $state.raw<FieldGroup | null>(null)
@@ -57,9 +60,7 @@
   {#key attempt}
     {#each inline as group, index (index)}
       {#if group.title}<h4>{say(group.title)}</h4>{/if}
-      {#each group.fields as field (field.id)}
-        <PluginField {field} value={field.value} {say} onchange={(value) => change({ [field.id]: value })} />
-      {/each}
+      <SettingFields fields={group.fields} {values} {say} onchange={(id, value) => change({ [id]: value })} />
     {/each}
   {/key}
   {#if failure && !editing}<small class="note failed" role="alert">{failure}</small>{/if}
@@ -80,14 +81,12 @@
 {#if editing}
   <Dialog title={say(editing.title ?? editing.button!)} onclose={() => edit(null)}>
     <form id={formId} class="fields" novalidate onsubmit={apply}>
-      {#each editing.fields as field (field.id)}
-        <PluginField
-          {field}
-          value={draft[field.id] ?? field.value}
-          {say}
-          onchange={(value) => (draft = { ...draft, [field.id]: value })}
-        />
-      {/each}
+      <SettingFields
+        fields={editing.fields}
+        values={{ ...values, ...draft }}
+        {say}
+        onchange={(id, value) => (draft = { ...draft, [id]: value })}
+      />
     </form>
     {#if failure}<small class="failed" role="alert">{failure}</small>{/if}
     {#snippet actions()}
@@ -116,8 +115,8 @@
     color: var(--warn);
   }
 
-  .fields :global(.field) {
-    border: 0;
+  .fields {
+    --field-line: transparent;
   }
 
   .fields :global(small) {

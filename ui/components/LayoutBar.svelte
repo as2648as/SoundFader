@@ -1,8 +1,9 @@
 <!-- 工具列右側：目前的排法要放在這裡的按鈕，以及切換排法。放不下時先收起來，見 fit-tools.ts；排法面板裡都找得到 -->
 <script lang="ts">
-  import { locale, t } from '../i18n/index.svelte.ts'
-  import type { Action, Layout, Option, OptionValue, Text } from '../layout-plugins/api.ts'
-  import { shownActions, shownOptions, textOf } from '../layout/arranging.ts'
+  import { t } from '../i18n/index.svelte.ts'
+  import type { Action, Layout, Option, OptionValue } from '../layout-plugins/api.ts'
+  import { shownActions, shownOptions } from '../layout/arranging.ts'
+  import type { Say } from '../state/api.ts'
   import Segmented from './base/Segmented.svelte'
 
   interface Props {
@@ -10,6 +11,7 @@
     layout: Layout
     /** 已經補上預設值。 */
     options: Record<string, OptionValue>
+    say: (say: Say) => string
     /** 一按就切換的排法。 */
     pinned: readonly Layout[]
     editing: boolean
@@ -21,37 +23,36 @@
     onopen: () => void
   }
 
-  let { layout, options, pinned, editing, open, onoption, onlayout, onaction, onopen }: Props = $props()
+  let { layout, options, say, pinned, editing, open, onoption, onlayout, onaction, onopen }: Props = $props()
 
-  const say = (text: Text) => textOf(text, locale.current)
-  const shown = $derived(shownOptions(layout, options))
+  const shown = $derived(shownOptions(layout.options, options))
   const usual = $derived(shown.filter(({ bar }) => bar === true))
   const whenEditing = $derived(editing ? shown.filter(({ bar }) => bar === 'edit') : [])
   const actions = $derived(shownActions(layout, 'overview', editing).filter(({ bar }) => bar))
 </script>
 
 {#snippet tool(option: Option, order: number)}
-  {const label = $derived(say(option.label))}
-  {const value = $derived(options[option.key])}
+  {const label = $derived(say(option.name))}
+  {const value = $derived(options[option.id])}
   <span class="option" data-optional={order} data-tour={order === 1 ? 'view' : undefined}>
-    {#if option.type === 'choice' && option.choices.every(({ icon }) => icon)}
+    {#if option.type === 'choice' && option.items.every(({ icon }) => icon)}
       <Segmented
         {label}
-        options={option.choices.map((choice) => ({ value: choice.value, label: say(choice.label) }))}
+        options={option.items.map(({ id, name }) => ({ value: id, label: say(name) }))}
         value={String(value)}
-        onchange={(to) => onoption(option.key, to)}
+        onchange={(to) => onoption(option.id, to)}
       >
         {#snippet icon(value)}
-          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={option.choices.find((choice) => choice.value === value)!.icon} /></svg>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={option.items.find(({ id }) => id === value)!.icon} /></svg>
         {/snippet}
       </Segmented>
     {:else if option.type === 'choice'}
-      <select aria-label={label} title={label} value={String(value)} onchange={(event) => onoption(option.key, event.currentTarget.value)}>
-        {#each option.choices as choice (choice.value)}<option value={choice.value}>{say(choice.label)}</option>{/each}
+      <select aria-label={label} title={label} value={String(value)} onchange={(event) => onoption(option.id, event.currentTarget.value)}>
+        {#each option.items as { id, name } (id)}<option value={id}>{say(name)}</option>{/each}
       </select>
-    {:else if option.type === 'toggle'}
-      <button type="button" class="text" aria-pressed={value === true} title={label} onclick={() => onoption(option.key, value !== true)}>{label}</button>
-    {:else}
+    {:else if option.type === 'switch'}
+      <button type="button" class="text" aria-pressed={value === true} title={label} onclick={() => onoption(option.id, value !== true)}>{label}</button>
+    {:else if option.type === 'number'}
       <input
         type="number"
         min={option.min}
@@ -60,14 +61,14 @@
         value={value === 'auto' ? '' : Number(value)}
         aria-label={label}
         title={label}
-        onchange={({ currentTarget }) => (currentTarget.validity.valid && currentTarget.value !== '' ? onoption(option.key, currentTarget.valueAsNumber) : (currentTarget.value = value === 'auto' ? '' : String(value)))}
+        onchange={({ currentTarget }) => (currentTarget.validity.valid && currentTarget.value !== '' ? onoption(option.id, currentTarget.valueAsNumber) : (currentTarget.value = value === 'auto' ? '' : String(value)))}
       />
     {/if}
   </span>
 {/snippet}
 
 <div class="bar">
-  {#each usual as option (`${layout.id} ${option.key}`)}{@render tool(option, 1)}{/each}
+  {#each usual as option (`${layout.id} ${option.id}`)}{@render tool(option, 1)}{/each}
   {#each actions as { key, label } (`${layout.id} ${key}`)}
     <span class="option" data-optional="1">
       <button type="button" class="text" title={say(label)} onclick={() => onaction({ kind: 'action', key })}>{say(label)}</button>
@@ -101,7 +102,7 @@
   </button>
 </div>
 <span class="line" aria-hidden="true"></span>
-{#each whenEditing as option (`${layout.id} ${option.key}`)}{@render tool(option, 3)}{/each}
+{#each whenEditing as option (`${layout.id} ${option.id}`)}{@render tool(option, 3)}{/each}
 
 <style>
   .bar,

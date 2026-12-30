@@ -1,6 +1,6 @@
 /** 讀取插件的排法檔案：先檢查宣告的內容，主程式之後就不必再判斷。 */
 import type { ActionItem, Edit, Layout, LayoutPlugin } from './api.ts'
-import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject, readItems } from './declared.ts'
+import { checkText, CODE, CODE_RULE, fail, isObject, readItems, readOptions } from './declared.ts'
 import type { ReadyView } from './view.ts'
 
 function checkAction(where: string, action: unknown): asserts action is ActionItem {
@@ -21,18 +21,18 @@ function readLayout(plugin: string, value: unknown): Layout {
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
   if (typeof icon !== 'string') fail(`${where}的 icon 要是 SVG path`)
-  checkOptions(where, options)
+  const own = readOptions(plugin, where, options)
   if (!Array.isArray(actions)) fail(`${where}的 actions 要是陣列`)
   for (const action of actions as unknown[]) checkAction(where, action)
   if (new Set((actions as ActionItem[]).map(({ key }) => key)).size !== actions.length) fail(`${where}的動作 key 重複`)
   // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-  const declared = JSON.parse(JSON.stringify({ api, name, icon, options, actions })) as Pick<LayoutPlugin, 'api' | 'name' | 'icon' | 'options' | 'actions'>
+  const declared = JSON.parse(JSON.stringify({ api, name, icon, actions })) as Pick<LayoutPlugin, 'api' | 'name' | 'icon' | 'actions'>
   if (value.pads !== undefined && value.pads !== 'own') fail(`${where}的 pads 只能是 own`)
-  const own = { ...declared, id: `${plugin}/${id}`, ...(value.pads === 'own' && { pads: 'own' as const }) }
+  const layout = { ...declared, options: own, id: `${plugin}/${id}`, ...(value.pads === 'own' && { pads: 'own' as const }) }
   if (value.component !== undefined) fail(`${where}的 component 要先打包成 mount`)
-  if (value.mount === undefined) return { ...own, ...readArranged(where, value) }
+  if (value.mount === undefined) return { ...layout, ...readArranged(where, value) }
   if (value.arrange !== undefined) fail(`${where}的 arrange 和 mount 只能有一個`)
-  return { ...own, ...readView(where, value) }
+  return { ...layout, ...readView(where, value) }
 }
 
 function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'folds' | 'faders' | 'look'> {

@@ -32,7 +32,7 @@ test.each<[string, unknown, string]>([
   ['代號有大寫', { default: [{ ...clock, id: 'Clock' }] }, '小寫'],
   ['接口版本不同', { default: [{ ...clock, api: 2 }] }, 'api'],
   ['沒有英文名稱', { default: [{ ...clock, name: { ja: '時計' } }] }, '英文'],
-  ['選項不完整', { default: [{ ...clock, options: [{ key: 'a' }] }] }, 'label'],
+  ['選項不完整', { default: [{ ...clock, options: [{ id: 'a' }] }] }, 'name'],
   ['沒有 mount', { default: [{ ...clock, mount: undefined }] }, 'mount'],
 ])('%s_說明原因並且不使用', (_, module, reason) => {
   expect(() => readWidgets('com.example.a', module)).toThrow(reason)

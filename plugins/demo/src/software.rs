@@ -139,6 +139,7 @@ impl Software {
                             id: PAUSED.into(),
                             name: Text::new("settings.paused").into(),
                             note: None,
+                            when: SettingValues::new(),
                             kind: FieldKind::Switch {
                                 default: engine.paused,
                             },
@@ -147,12 +148,14 @@ impl Software {
                             id: SPEED.into(),
                             name: Text::new("settings.speed").into(),
                             note: None,
+                            when: SettingValues::new(),
                             kind: FieldKind::Choice {
                                 default: engine.speed,
                                 items: ["slow", "normal", "fast"]
                                     .map(|id| FieldChoice {
                                         id: id.into(),
                                         name: Text::new(format!("settings.speed.{id}")).into(),
+                                        ..FieldChoice::default()
                                     })
                                     .to_vec(),
                             },
@@ -169,6 +172,7 @@ impl Software {
                             id: NAME.into(),
                             name: Text::new("settings.name").into(),
                             note: Some(Text::new("settings.name.note").into()),
+                            when: SettingValues::new(),
                             kind: FieldKind::Text {
                                 default: engine.name,
                                 max_length: 40,
@@ -178,12 +182,14 @@ impl Software {
                             id: BUFFER.into(),
                             name: Text::new("settings.buffer").into(),
                             note: Some(Text::new("settings.buffer.note").into()),
+                            when: SettingValues::new(),
                             kind: FieldKind::Number {
-                                default: engine.buffer,
+                                default: engine.buffer.into(),
                                 min: 32.0,
                                 max: 2048.0,
                                 step: 32.0,
                                 unit: Some("samples".into()),
+                                auto: None,
                             },
                         },
                     ],

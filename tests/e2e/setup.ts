@@ -37,7 +37,7 @@ export async function openPanel(page: Page, levels: StillLevels = {}) {
     window.useView = (view, direction) => {
       if (view === 'single') return window.useLayout('single', direction && { direction })
       const { panel } = window
-      const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== SINGLE && options?.some(({ key }) => key === 'direction'))
+      const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== SINGLE && options?.some(({ id }) => id === 'direction'))
       panel.updateSettings({
         layout: panel.settings.layout === SINGLE ? 'soundfader.layouts/fill' : panel.settings.layout,
         layoutOptions: direction ? Object.fromEntries(turning.map(({ id }) => [id, { direction }])) : {},

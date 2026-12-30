@@ -12,14 +12,14 @@ export const single: ViewLayout = {
   options: [
     direction('vertical'),
     {
-      key: 'outputs',
+      id: 'outputs',
       type: 'choice',
       default: 'auto',
-      label: { en: 'Output list', 'zh-TW': '輸出位置', 'zh-CN': '输出位置', ja: '出力の位置' },
-      choices: [
+      name: { en: 'Output list', 'zh-TW': '輸出位置', 'zh-CN': '输出位置', ja: '出力の位置' },
+      items: [
         {
-          value: 'auto',
-          label: { en: 'Auto', 'zh-TW': '自動', 'zh-CN': '自动', ja: '自動' },
+          id: 'auto',
+          name: { en: 'Auto', 'zh-TW': '自動', 'zh-CN': '自动', ja: '自動' },
           note: {
             en: 'Shows a list on the left when there is room, and a selector bar on top when there is not.',
             'zh-TW': '視窗夠寬時用左側清單，較窄時改成上方的輸出選擇列。',
@@ -28,8 +28,8 @@ export const single: ViewLayout = {
           },
         },
         {
-          value: 'top',
-          label: { en: 'Top', 'zh-TW': '上方', 'zh-CN': '上方', ja: '上' },
+          id: 'top',
+          name: { en: 'Top', 'zh-TW': '上方', 'zh-CN': '上方', ja: '上' },
           note: {
             en: 'Always uses tabs on top. They scroll when they do not fit.',
             'zh-TW': '固定用上方分頁，放不下時可以捲動。',
@@ -38,8 +38,8 @@ export const single: ViewLayout = {
           },
         },
         {
-          value: 'left',
-          label: { en: 'Left', 'zh-TW': '左側', 'zh-CN': '左侧', ja: '左' },
+          id: 'left',
+          name: { en: 'Left', 'zh-TW': '左側', 'zh-CN': '左侧', ja: '左' },
           note: {
             en: 'Always uses the left list. Drag its edge to resize.',
             'zh-TW': '固定用左側清單。拖曳邊線可調整寬度。',
@@ -48,8 +48,8 @@ export const single: ViewLayout = {
           },
         },
         {
-          value: 'right',
-          label: { en: 'Right', 'zh-TW': '右側', 'zh-CN': '右侧', ja: '右' },
+          id: 'right',
+          name: { en: 'Right', 'zh-TW': '右側', 'zh-CN': '右侧', ja: '右' },
           note: {
             en: 'Always uses the right list. Drag its edge to resize.',
             'zh-TW': '固定用右側清單。拖曳邊線可調整寬度。',
@@ -60,14 +60,14 @@ export const single: ViewLayout = {
       ],
     },
     {
-      key: 'listWidth',
+      id: 'listWidth',
       type: 'number',
       min: LIST_WIDTH.icons,
       max: LIST_WIDTH.max,
       step: 1,
       default: LIST_WIDTH.initial,
       unit: 'px',
-      label: { en: 'List width', 'zh-TW': '清單寬度', 'zh-CN': '列表宽度', ja: '一覧の幅' },
+      name: { en: 'List width', 'zh-TW': '清單寬度', 'zh-CN': '列表宽度', ja: '一覧の幅' },
     },
     faderAlign(),
   ],

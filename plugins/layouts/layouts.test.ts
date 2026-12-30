@@ -47,7 +47,7 @@ const group = (id: string, { width = 200, height = 200, folded = false } = {}): 
 type Wanted = Partial<Input> & { direction?: Direction; fixedHeight?: boolean }
 
 function arrange(plugin: LayoutPlugin, groups: Group[], { direction = 'vertical', fixedHeight = false, options, ...change }: Wanted = {}) {
-  const defaults = Object.fromEntries((plugin.options ?? []).map((option) => [option.key, option.default]))
+  const defaults = Object.fromEntries((plugin.options ?? []).map((option) => [option.id, option.default]))
   const chosen = { ...defaults, direction, ...(fixedHeight && { [`${direction}Height`]: 100 }), ...options }
   return plugin.arrange({ area: { width: 700, height: 650 }, gap: 10, groups, shared: null, pads: null, ...change, options: chosen })
 }

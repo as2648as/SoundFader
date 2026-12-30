@@ -67,6 +67,7 @@ impl Manifest {
         let name = match &manifest.name {
             Label::Literal(name) => name,
             Label::Text(text) => &text.key,
+            Label::Languages(name) => &name.en,
         };
         for (field, value) in [("name", name), ("version", &manifest.version)] {
             if value.trim().is_empty() {

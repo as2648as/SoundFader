@@ -8,12 +8,12 @@ import { stretch, type Space } from './stretch.ts'
 const REST_WIDTH = 300
 
 export const SIDE: Option = {
-  key: 'side',
-  label: { en: 'Sidebar', 'zh-TW': '側欄位置', 'zh-CN': '侧栏位置', ja: 'サイドの位置' },
+  id: 'side',
+  name: { en: 'Sidebar', 'zh-TW': '側欄位置', 'zh-CN': '侧栏位置', ja: 'サイドの位置' },
   type: 'choice',
-  choices: [
-    { value: 'left', label: { en: 'Left', 'zh-TW': '左側', 'zh-CN': '左侧', ja: '左' } },
-    { value: 'right', label: { en: 'Right', 'zh-TW': '右側', 'zh-CN': '右侧', ja: '右' } },
+  items: [
+    { id: 'left', name: { en: 'Left', 'zh-TW': '左側', 'zh-CN': '左侧', ja: '左' } },
+    { id: 'right', name: { en: 'Right', 'zh-TW': '右側', 'zh-CN': '右侧', ja: '右' } },
   ],
   default: 'left',
 }

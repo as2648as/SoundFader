@@ -135,12 +135,14 @@ impl Faulty {
             id: "number".into(),
             name: Text::new("missing.field").into(),
             note: None,
+            when: SettingValues::default(),
             kind: FieldKind::Number {
-                default: 9.0,
+                default: 9.0.into(),
                 min: 0.0,
                 max: 1.0,
                 step: 1.0,
                 unit: None,
+                auto: None,
             },
         };
         notifier.send(&Form {

@@ -95,6 +95,73 @@ fn 畫面載入後回報_列出排法與選項_舊的回報不算() {
 }
 
 #[test]
+fn 改排法的選項_不符合宣告的不接受_AI提案時就知道_存檔原有的內容不變() {
+    let mut rig = Rig::new();
+    with_layouts(&mut rig);
+    let grid = format!("{MIXER}/grid");
+    let set = |option: &str, value: Json| json!({ "layoutOptions": { &grid: { option: value } } });
+    // 還沒載入時不知道有哪些選項，先收下
+    rig.run("settings.update", set("height", 700.into()));
+    rig.run("settings.update", set("old", "x".into()));
+    let options = json!([
+        { "id": "height", "name": { "en": "Height" }, "type": "number", "min": 80, "max": 600,
+          "step": 1, "default": "auto", "auto": { "en": "Fill" }, "measure": "faderHeight" },
+        { "id": "side", "name": "Side", "type": "choice", "default": "left",
+          "items": [{ "id": "left", "name": "Left" }, { "id": "right", "name": "Right" }] },
+    ]);
+    let item = json!({ "id": grid, "name": { "en": "Grid" }, "options": options });
+    rig.run("page.module", report(MIXER, 1, json!([item])));
+
+    let (window, ai) = (rig.window, rig.ai());
+    for (option, value) in [
+        ("height", json!(701)),
+        ("height", json!(80.5)),
+        ("height", json!("tall")),
+        ("side", json!("top")),
+        ("missing", json!(true)),
+    ] {
+        let change = set(option, value.clone());
+        let error = rig.call(window, "settings.update", change.clone());
+        assert_eq!(
+            error.unwrap_err().code,
+            ErrorCode::InvalidParams,
+            "{option} {value}"
+        );
+        let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+        let error = rig.call(ai, "changes.apply", ops);
+        assert_eq!(
+            error.unwrap_err().code,
+            ErrorCode::InvalidParams,
+            "{option} {value}"
+        );
+    }
+    let saved = |rig: &mut Rig| rig.state()["settings"]["layoutOptions"][&grid].clone();
+    assert_eq!(saved(&mut rig), json!({ "height": 700, "old": "x" }));
+
+    // 其他選項不受存檔裡不適用的內容影響
+    rig.run("settings.update", set("side", "right".into()));
+    rig.run("settings.update", set("height", "auto".into()));
+    let now = json!({ "height": "auto", "old": "x", "side": "right" });
+    assert_eq!(saved(&mut rig), now);
+
+    // 停用後不再有宣告
+    rig.send(window, "plugin.disable", json!({ "id": MIXER }));
+    rig.run("settings.update", set("height", 700.into()));
+}
+
+#[test]
+fn 回報的選項寫法不正確_不接受() {
+    let mut rig = Rig::new();
+    with_layouts(&mut rig);
+    let window = rig.window;
+    let old =
+        json!({ "key": "side", "label": { "en": "Side" }, "type": "toggle", "default": true });
+    let item = json!({ "id": format!("{MIXER}/grid"), "name": { "en": "Grid" }, "options": [old] });
+    let error = rig.call(window, "page.module", report(MIXER, 1, json!([item])));
+    assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams);
+}
+
+#[test]
 fn 排法不能用_裝置照常連線_訊息可以重新啟動_停用後移除訊息() {
     let mut rig = Rig::new();
     with_layouts(&mut rig);

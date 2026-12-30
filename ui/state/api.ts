@@ -5,7 +5,7 @@ import type { Json, Option as LayoutOption, OptionValue, Text } from '../layout-
 export type Db = number | '-inf'
 
 /** 要顯示的文字：原文，或代號與參數。有 `plugin` 時用該插件的語言檔。 */
-export type Say = string | { key: string; args?: Record<string, number | Say>; plugin?: string }
+export type Say = string | { key: string; args?: Record<string, number | Say>; plugin?: string } | Text
 
 export type Availability = 'active' | 'idle' | 'absent'
 export type Direction = 'vertical' | 'horizontal'
@@ -97,12 +97,23 @@ export interface FieldGroup {
   fields: Field[]
 }
 
-export type Field = { id: string; name: Say; note: Say | null } & (
-  | { type: 'switch'; value: boolean }
-  | { type: 'choice'; value: string; items: { id: string; name: Say }[] }
-  | { type: 'number'; value: number; min: number; max: number; step: number; unit: Say | null }
-  | { type: 'text'; value: string; maxLength: number }
+/** 一個設定怎麼顯示；裝置的設定頁，以及排法、樣式與小工具的選項共用。 */
+export type FieldShape = { id: string; name: Say; note?: Say | null; when?: Record<string, SettingValue> } & (
+  | { type: 'switch' }
+  | { type: 'choice'; items: { id: string; name: Say; note?: Say | null; icon?: string | null }[] }
+  | {
+      type: 'number'
+      min: number
+      max: number
+      step?: number
+      unit?: Say | null
+      auto?: Say | null
+      measure?: 'faderHeight'
+    }
+  | { type: 'text'; maxLength?: number }
 )
+
+export type Field = FieldShape & { value: SettingValue }
 
 export interface Group {
   id: string

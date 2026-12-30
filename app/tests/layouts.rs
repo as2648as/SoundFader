@@ -159,7 +159,10 @@ fn add(world: &World, app: &mut App, id: &str, script: &str) {
 /// 畫面載入後回報有一種排法 `grid`。
 fn report_grid(app: &mut App, id: &str) {
     let load = layouts(app, id)["load"].clone();
-    let items = json!([{ "id": format!("{id}/grid"), "name": { "en": "Grid" } }]);
+    let size =
+        json!({ "id": "size", "name": "Size", "type": "number", "min": 0, "max": 9, "default": 0 });
+    let grid = json!({ "id": format!("{id}/grid"), "name": { "en": "Grid" }, "options": [size] });
+    let items = json!([grid]);
     let report = json!({ "plugin": id, "ability": "layouts", "load": load, "items": items });
     app.run("page.module", report);
 }

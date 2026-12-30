@@ -11,15 +11,15 @@ export const ALERTS: Preview = {
 
 /** 狀態特效的選項，每種樣式共用同樣的三級。不論選哪一級，過載與靜音都要看得出來。 */
 export const EFFECTS = {
-  key: 'effects',
-  label: { en: 'Status effects', 'zh-TW': '狀態特效', 'zh-CN': '状态特效', ja: '状態エフェクト' },
+  id: 'effects',
+  name: { en: 'Status effects', 'zh-TW': '狀態特效', 'zh-CN': '状态特效', ja: '状態エフェクト' },
   type: 'choice',
   default: 'full',
   preview: ALERTS.key,
-  choices: [
+  items: [
     {
-      value: 'full',
-      label: { en: 'Full', 'zh-TW': '完整', 'zh-CN': '完整', ja: 'フル' },
+      id: 'full',
+      name: { en: 'Full', 'zh-TW': '完整', 'zh-CN': '完整', ja: 'フル' },
       note: {
         en: 'Overloaded faders turn red all over, and mute buttons pulse.',
         'zh-TW': '過載時整支泛紅，靜音鈕會明暗變化。',
@@ -28,8 +28,8 @@ export const EFFECTS = {
       },
     },
     {
-      value: 'subtle',
-      label: { en: 'Subtle', 'zh-TW': '簡約', 'zh-CN': '简约', ja: '控えめ' },
+      id: 'subtle',
+      name: { en: 'Subtle', 'zh-TW': '簡約', 'zh-CN': '简约', ja: '控えめ' },
       note: {
         en: 'Overload shows only a red outline and level. No animation.',
         'zh-TW': '過載時只顯示紅框與紅字，沒有動畫。',
@@ -38,8 +38,8 @@ export const EFFECTS = {
       },
     },
     {
-      value: 'off',
-      label: { en: 'Off', 'zh-TW': '關', 'zh-CN': '关', ja: 'オフ' },
+      id: 'off',
+      name: { en: 'Off', 'zh-TW': '關', 'zh-CN': '关', ja: 'オフ' },
       note: {
         en: 'Only the meter turns red on overload.',
         'zh-TW': '過載時只有音量表變紅。',

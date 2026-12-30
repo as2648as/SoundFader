@@ -3,7 +3,8 @@
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Layout, OptionValue } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
-  import LayoutOptions from './LayoutOptions.svelte'
+  import type { Say } from '../state/api.ts'
+  import SettingFields from './SettingFields.svelte'
 
   interface Props {
     layouts: readonly Layout[]
@@ -11,6 +12,7 @@
     layout: Layout
     /** 目前的排法的選項，已經補上預設值。 */
     options: Record<string, OptionValue>
+    say: (say: Say) => string
     /** 釘選在工具列的排法。 */
     pinned: readonly string[]
     faderHeight?: number
@@ -19,7 +21,7 @@
     onoption: (key: string, value: OptionValue) => void
   }
 
-  let { layouts, layout, options, pinned, faderHeight, onlayout, onpin, onoption }: Props = $props()
+  let { layouts, layout, options, say, pinned, faderHeight, onlayout, onpin, onoption }: Props = $props()
 </script>
 
 <div class="choices">
@@ -47,7 +49,9 @@
     {/each}
   </div>
   {#if layouts.some(({ id }) => id === layout.id)}
-    <LayoutOptions {layout} {options} {faderHeight} {onoption} />
+    <div class="options">
+      {#key layout.id}<SettingFields fields={layout.options} values={options} {say} live {faderHeight} onchange={onoption} />{/key}
+    </div>
   {/if}
 </div>
 
@@ -55,6 +59,10 @@
   .choices {
     display: grid;
     gap: 10px;
+  }
+
+  .options {
+    min-width: 0;
   }
 
   .layouts {

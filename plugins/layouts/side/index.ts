@@ -37,25 +37,25 @@ export const side: LayoutPlugin = {
     direction('horizontal'),
     SIDE,
     {
-      key: 'fillWhenFolded',
-      label: {
+      id: 'fillWhenFolded',
+      name: {
         en: 'Fill the space when all are collapsed',
         'zh-TW': '全部收合時填滿空間',
         'zh-CN': '全部收合时填满空间',
         ja: 'すべて折りたたんだら全体に広げる',
       },
-      type: 'toggle',
+      type: 'switch',
       default: false,
     },
     {
-      key: 'keepOpen',
-      label: {
+      id: 'keepOpen',
+      name: {
         en: 'Keep expanded outputs in the sidebar',
         'zh-TW': '展開時保留在側欄',
         'zh-CN': '展开时保留在侧栏',
         ja: '展開してもサイドに残す',
       },
-      type: 'toggle',
+      type: 'switch',
       default: false,
     },
     ...faderHeight(),

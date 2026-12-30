@@ -20,7 +20,7 @@ pub use message::*;
 pub use page::*;
 #[cfg(feature = "schema")]
 pub use schema::schema;
-pub use text::{Arg, Label, Text};
+pub use text::{Arg, Label, Languages, Text};
 pub use value::{Db, Value};
 
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {

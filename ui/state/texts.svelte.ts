@@ -1,5 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import { fill, isMessageKey, locale, t } from '../i18n/index.svelte.ts'
+import { textOf } from '../layout/arranging.ts'
 import type { Connection, Say } from './api.ts'
 
 /** 把代號換成目前語言的句子。插件的語言檔用到時才取得，換語言後舊的仍保留，切回來不必重新詢問。 */
@@ -29,6 +30,7 @@ export class Texts {
 
   say = (say: Say): string => {
     if (typeof say === 'string') return say
+    if (!('key' in say)) return textOf(say, locale.current)
     const args: Record<string, string | number> = {}
     for (const [name, value] of Object.entries(say.args ?? {})) {
       args[name] = typeof value === 'number' ? value : this.say(value)

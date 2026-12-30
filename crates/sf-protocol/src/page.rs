@@ -88,6 +88,7 @@ pub struct FieldGroup {
     pub fields: Vec<Field>,
 }
 
+/// 一個設定。裝置的設定頁，以及排法、樣式與小工具的選項都用這種寫法。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Field {
@@ -96,6 +97,9 @@ pub struct Field {
     pub name: Label,
     #[serde(default, skip_serializing_if = "is_default")]
     pub note: Option<Label>,
+    /// 其他設定是這些值時才列出來；沒列出來的仍保留原本的值
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub when: SettingValues,
     #[serde(flatten)]
     pub kind: FieldKind,
 }
@@ -112,7 +116,7 @@ pub enum FieldKind {
         items: Vec<FieldChoice>,
     },
     Number {
-        default: f64,
+        default: NumberDefault,
         min: f64,
         max: f64,
         /// 從 `min` 開始，每一格差多少
@@ -120,6 +124,9 @@ pub enum FieldKind {
         step: f64,
         #[serde(default, skip_serializing_if = "is_default")]
         unit: Option<Label>,
+        /// 可以改成自動，值是 `auto`；內容是勾選框的文字
+        #[serde(default, skip_serializing_if = "is_default")]
+        auto: Option<Label>,
     },
     Text {
         default: String,
@@ -133,11 +140,41 @@ pub enum FieldKind {
     },
 }
 
+/// 數字的預設值；有 `auto` 時可以是 `auto`。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(untagged)]
+pub enum NumberDefault {
+    Number(f64),
+    Auto(Auto),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum Auto {
+    Auto,
+}
+
+const AUTO: &str = "auto";
+
+impl<T: Into<f64>> From<T> for NumberDefault {
+    fn from(value: T) -> Self {
+        Self::Number(value.into())
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FieldChoice {
     pub id: String,
     pub name: Label,
+    /// 選中時顯示在下方的說明
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub note: Option<Label>,
+    /// 16 x 16 的 SVG path，用線條畫。每一項都有時，只顯示圖示
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub icon: Option<String>,
 }
 
 fn one() -> f64 {
@@ -174,7 +211,10 @@ impl Field {
     pub fn default_value(&self) -> SettingValue {
         match &self.kind {
             FieldKind::Switch { default } => SettingValue::Switch(*default),
-            FieldKind::Number { default, .. } => SettingValue::Number(*default),
+            FieldKind::Number { default, .. } => match default {
+                NumberDefault::Number(number) => SettingValue::Number(*number),
+                NumberDefault::Auto(_) => SettingValue::Text(AUTO.to_owned()),
+            },
             FieldKind::Choice { default, .. } | FieldKind::Text { default, .. } => {
                 SettingValue::Text(default.clone())
             }
@@ -191,6 +231,9 @@ impl Field {
             (FieldKind::Number { min, max, step, .. }, SettingValue::Number(number)) => {
                 let steps = (number - min) / step;
                 (min..=max).contains(&number) && (steps - steps.round()).abs() < 1e-6
+            }
+            (FieldKind::Number { auto, .. }, SettingValue::Text(text)) => {
+                auto.is_some() && text == AUTO
             }
             (FieldKind::Text { max_length, .. }, SettingValue::Text(text)) => {
                 text.chars().count() <= usize::from(*max_length)
@@ -220,12 +263,14 @@ mod tests {
             id: "number".into(),
             name: Label::default(),
             note: None,
+            when: SettingValues::new(),
             kind: FieldKind::Number {
-                default: min,
+                default: min.into(),
                 min,
                 max,
                 step,
                 unit: None,
+                auto: None,
             },
         }
     }
@@ -249,5 +294,24 @@ mod tests {
             );
         }
         assert!(!port.accepts(&SettingValue::Text("80".into())));
+    }
+
+    #[test]
+    fn 排法的選項寫法_讀得出自動與條件和各種語言() {
+        let field: Field = serde_json::from_value(serde_json::json!({
+            "id": "height", "name": { "en": "Height", "zh-TW": "高度" }, "type": "number",
+            "min": 80, "max": 600, "step": 1, "unit": "px", "bar": true, "measure": "faderHeight",
+            "default": "auto", "auto": { "key": "height.auto" }, "when": { "direction": "vertical" },
+        }))
+        .unwrap();
+        assert!(matches!(&field.name, Label::Languages(name) if name.en == "Height"));
+        assert_eq!(field.default_value(), SettingValue::Text("auto".into()));
+        assert!(field.accepts(&field.default_value()));
+        assert!(!field.accepts(&SettingValue::Number(700.0)));
+        assert!(!field.accepts(&SettingValue::Text("Auto".into())));
+        assert_eq!(
+            field.when["direction"],
+            SettingValue::Text("vertical".into())
+        );
     }
 }

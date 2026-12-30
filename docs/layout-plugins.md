@@ -34,17 +34,17 @@
      icon: 'M1 1h32v6H1zM1 9h32v6H1zM1 17h32v4H1z',
      options: [
        {
-         key: 'direction',
-         label: { en: 'Direction', 'zh-TW': '方向', 'zh-CN': '方向', ja: '向き' },
+         id: 'direction',
+         name: { en: 'Direction', 'zh-TW': '方向', 'zh-CN': '方向', ja: '向き' },
          type: 'choice',
          bar: true,
-         choices: [
-           { value: 'vertical', label: { en: 'Vertical', 'zh-TW': '直向', 'zh-CN': '纵向', ja: '縦' } },
-           { value: 'horizontal', label: { en: 'Horizontal', 'zh-TW': '橫向', 'zh-CN': '横向', ja: '横' } },
+         items: [
+           { id: 'vertical', name: { en: 'Vertical', 'zh-TW': '直向', 'zh-CN': '纵向', ja: '縦' } },
+           { id: 'horizontal', name: { en: 'Horizontal', 'zh-TW': '橫向', 'zh-CN': '横向', ja: '横' } },
          ],
          default: 'horizontal',
        },
-       { key: 'wide', label: { en: 'Full width', 'zh-TW': '填滿寬度' }, type: 'toggle', default: true },
+       { id: 'wide', name: { en: 'Full width', 'zh-TW': '填滿寬度' }, type: 'switch', default: true },
      ],
      edit: { move: 'order' },
      arrange({ area, gap, options, groups }) {
@@ -128,23 +128,15 @@
 ### 選項
 
 主程式只依宣告畫出選項並存檔，不認得它們的意思。方向、推桿高度與對齊也是一般的選項，需要時由排法自己宣告；每種排法各記一份。
-選項有三種，值從 `input.options` 取得，已經補上預設值並檢查過：
-
-- `choice`：從 `choices` 選一個，值是文字。每個選擇可以加上 `note`，選中時顯示在下方。
-- `toggle`：開或關。
-- `number`：`min` 到 `max` 的數字，用拉桿調整。
-  - `unit` 接在數字後面，例如 `px`。
-  - `auto` 是勾選框的文字，加上後值也可以是 `'auto'`。
-  - `measure: 'faderHeight'` 讓拉桿在自動時從畫面上量到的推桿高度開始。
-
-每種選項都可以加上：
+寫法和裝置插件的設定完全相同，每一種類型與欄位見[插件設定頁參考](plugin-page.md)的「設定」。值從 `input.options` 取得，已經補上預設值並檢查過。
+排法另外可以寫：
 
 | 欄位 | 內容 |
 |---|---|
-| `bar` | `true` 也放在工具列，`'edit'` 只在編輯版面時放。放不下時先收起來，所以重要的說明不要只放在那裡；排法面板一定會列出 |
-| `when` | 其他選項是這些值時才列出，例如 `{ direction: 'vertical' }`。沒列出時仍保留原本的值 |
+| `bar` | `true` 也放在工具列，`'edit'` 只在編輯版面時放；`text` 不能用。放不下時先收起來，所以重要的說明不要只放在那裡；排法面板一定會列出 |
+| `measure` | 寫 `'faderHeight'` 時，數字在自動時從畫面上量到的推桿高度開始 |
 
-`choice` 的每個選擇都有 `icon` 時只顯示圖示，文字改成提示。`icon` 是 16 x 16 的 SVG path，用線條畫。
+名稱與說明可以直接寫各種語言 (`{ en: 'Side', 'zh-TW': '側邊' }`，至少要有英文)，或寫語言檔的代號 (`{ key: 'side' }`)。
 
 內建排法的方向、推桿高度與對齊用 `ui/layout-plugins/kit/options.ts` 的 `direction`、`faderHeight` 與 `faderAlign` 產生，可以照著寫，或打包進自己的檔案。
 

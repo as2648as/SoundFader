@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{Arg, Label, Text};
+use sf_protocol::{Arg, Label, Languages, Text};
 
 /// 要顯示的文字：原文，或由畫面翻譯的代號與參數。切換語言時不必重新產生。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -16,6 +16,8 @@ pub enum Say {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         plugin: Option<String>,
     },
+    /// 插件直接寫出各種語言
+    Languages(Languages),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -71,6 +73,7 @@ impl Say {
         match label {
             Label::Literal(text) => Self::Raw(text.clone()),
             Label::Text(text) => Self::plugin_text(plugin, text),
+            Label::Languages(languages) => Self::Languages(languages.clone()),
         }
     }
 }

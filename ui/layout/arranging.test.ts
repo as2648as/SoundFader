@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Change, Fader, Input, LayoutPlugin, Result, SelectInput, Sizes } from '../layout-plugins/api.ts'
 import { barSize } from '../style-plugins/kit/bar-size.ts'
-import { optionsOf, prepare, runArrange, runChange, runLook, runSelect, settle, shownOptions } from './arranging.ts'
+import { nearest, optionsOf, prepare, runArrange, runChange, runLook, runSelect, settle, shownOptions } from './arranging.ts'
 import type { StripSize } from './group-size.ts'
 
 const sizes: Sizes = {
@@ -203,23 +203,32 @@ test('共用的內容_沒有給、清掉與改變分得出來', () => {
   expect(shared({ shared: { zones: 2 } })).toHaveProperty('shared', { zones: 2 })
 })
 
+test('數字_換成範圍內最接近而且對齊間隔的值', () => {
+  const [gain, port] = [{ min: -0.3, max: 0.6, step: 0.1 }, { min: 1, max: 9 }]
+  expect([0.26, 9, -9].map((wanted) => nearest(gain, wanted))).toEqual([0.3, 0.6, -0.3])
+  expect([3.4, 0, 99].map((wanted) => nearest(port, wanted))).toEqual([3, 1, 9])
+  // 上限沒有對齊時，停在最後一格
+  expect(nearest({ min: 0, max: 10, step: 4 }, 10)).toBe(8)
+})
+
 test('存檔的選項不認得或超出範圍_改用預設值', () => {
-  const label = { en: '' }
-  const choices = [{ value: 'x', label }, { value: 'y', label }]
+  const name = { en: '' }
+  const items = [{ id: 'x', name }, { id: 'y', name }]
   const layout: LayoutPlugin = {
     ...plugin(good),
     options: [
-      { key: 'choice', label, type: 'choice', choices, default: 'x' },
-      { key: 'toggle', label, type: 'toggle', default: true },
-      { key: 'number', label, type: 'number', min: 1, max: 5, step: 1, default: 2 },
-      { key: 'height', label, type: 'number', min: 1, max: 5, step: 1, default: 3, auto: label },
+      { id: 'choice', name, type: 'choice', items, default: 'x' },
+      { id: 'toggle', name, type: 'switch', default: true },
+      { id: 'number', name, type: 'number', min: 1, max: 5, step: 1, default: 2 },
+      { id: 'height', name, type: 'number', min: 1, max: 5, step: 1, default: 3, auto: name },
+      { id: 'title', name, type: 'text', default: 'a', maxLength: 3 },
     ],
   }
-  const defaults = { choice: 'x', toggle: true, number: 2, height: 3 }
+  const defaults = { choice: 'x', toggle: true, number: 2, height: 3, title: 'a' }
   expect(optionsOf(layout)).toEqual(defaults)
   // 只有宣告了 auto 的數字可以是自動
-  expect(optionsOf(layout, { choice: 'z', toggle: 'no', number: 'auto', height: 9, other: 1 })).toEqual(defaults)
-  const saved = { choice: 'y', toggle: false, number: 4, height: 'auto' }
+  expect(optionsOf(layout, { choice: 'z', toggle: 'no', number: 'auto', height: 9, title: '四個字啊', other: 1 })).toEqual(defaults)
+  const saved = { choice: 'y', toggle: false, number: 4, height: 'auto', title: '三個字' }
   expect(optionsOf(layout, saved)).toEqual(saved)
 })
 
@@ -258,11 +267,11 @@ test('推桿怎麼畫_沒寫的用預設；不正確或拋出錯誤時全部用�
 })
 
 test('只在某個選項是某個值時才有用的選項_其他時候不列出', () => {
-  const label = { en: '' }
+  const name = { en: '' }
   const options: LayoutPlugin['options'] = [
-    { key: 'on', label, type: 'toggle', default: false },
-    { key: 'size', label, type: 'number', min: 1, max: 5, step: 1, default: 2, when: { on: true } },
+    { id: 'on', name, type: 'switch', default: false },
+    { id: 'size', name, type: 'number', min: 1, max: 5, step: 1, default: 2, when: { on: true } },
   ]
-  const keys = (on: boolean) => shownOptions({ options }, { on, size: 2 }).map(({ key }) => key)
+  const keys = (on: boolean) => shownOptions(options, { on, size: 2 }).map(({ id }) => id)
   expect([keys(false), keys(true)]).toEqual([['on'], ['on', 'size']])
 })

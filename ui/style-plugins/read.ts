@@ -1,5 +1,5 @@
 /** 讀取插件的樣式檔案：先檢查宣告的內容與大小，主程式之後就不必再判斷。 */
-import { checkOptions, checkText, CODE, CODE_RULE, fail, isObject, readItems } from '../layout-plugins/declared.ts'
+import { checkText, CODE, CODE_RULE, fail, isObject, readItems, readOptions } from '../layout-plugins/declared.ts'
 import type { Place, Preview, ReadyStyle, Shape, SizeRange, StyleOption } from './api.ts'
 
 /** 按鈕不小於這個值，整支推桿也不可能更小；太大時一支就佔滿畫面。 */
@@ -48,8 +48,8 @@ function checkPreviews(where: string, previews: unknown, options: StyleOption[])
   }
   const keys = new Set((previews as Preview[]).map(({ key }) => key))
   if (keys.size !== previews.length) fail(`${where}的預覽 key 重複`)
-  for (const { key, preview } of options) {
-    if (preview !== undefined && !keys.has(preview)) fail(`${where}的選項 ${key} 的 preview 沒有宣告在 previews`)
+  for (const { id, preview } of options) {
+    if (preview !== undefined && !keys.has(preview)) fail(`${where}的選項 ${id} 的 preview 沒有宣告在 previews`)
   }
 }
 
@@ -60,15 +60,16 @@ function readStyle(plugin: string, value: unknown): ReadyStyle {
   const where = `樣式 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
-  checkOptions(where, options)
-  checkPreviews(where, previews, options)
+  const own = readOptions<StyleOption>(plugin, where, options)
+  checkPreviews(where, previews, own)
   if (typeof size !== 'function') fail(`${where}沒有 size`)
   if (typeof mount !== 'function') fail(`${where}沒有 mount，要用 pnpm build:styles 建置`)
   const style = value as unknown as ReadyStyle
   for (const shape of SHAPES) checkSize(where, shape, style.size(shape))
   return {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name, options, previews })) as ReadyStyle),
+    ...(JSON.parse(JSON.stringify({ api, name, previews })) as ReadyStyle),
+    options: own,
     id: `${plugin}/${id}`,
     size: (shape) => style.size(shape),
     mount: (target, props, onerror) => style.mount(target, props, onerror),

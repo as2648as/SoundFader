@@ -30,7 +30,7 @@
        api: 1,
        id: 'clock',
        name: { en: 'Clock', 'zh-TW': '時鐘' },
-       options: [{ key: 'seconds', label: { en: 'Seconds', 'zh-TW': '顯示秒' }, type: 'toggle', default: true }],
+       options: [{ id: 'seconds', name: { en: 'Seconds', 'zh-TW': '顯示秒' }, type: 'switch', default: true }],
        mount(target, { host, options }) {
          const draw = () => ({ text: new Date().toTimeString().slice(0, options.seconds ? 8 : 5) })
          const chip = host.parts.chip(target, draw())
@@ -62,7 +62,7 @@
 | `api` | 接口的版本，目前是 1 |
 | `id` | 小寫英數與連字號，最多 32 個字，發布後不可更改 |
 | `name` | 選單、「⋯」與插件頁顯示的名稱，至少要有英文 |
-| `options` | 選項，使用者在插件頁修改；格式見[寫一種排法](layout-plugins.md) 的「排法的欄位」 |
+| `options` | 選項，使用者在插件頁修改；寫法見[插件設定頁參考](plugin-page.md)的「設定」 |
 | `mount` | 畫進 `target`，傳回 `update` 與 `unmount` |
 
 - `target` 高 24 px，內容最寬 260 px，超出的部分看不到。

@@ -1,6 +1,7 @@
 //! 控制接口本體：連線、權限、訊息，以及把核心要做的事轉給主程式。
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
@@ -13,7 +14,7 @@ use crate::changes::{self, describe};
 use crate::execute::{State, press_result};
 use crate::message::{Messages, MessagesFile};
 use crate::meters::{MeterFormat, MeterTable, Meters};
-use crate::module::{ModuleFile, ModuleItem, ModuleState, ModuleView};
+use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
 use crate::settings::{AccessLevel, Image, Settings};
 use crate::undo::UndoRecord;
@@ -362,6 +363,7 @@ impl Api {
             state: State {
                 core,
                 settings: files.settings.settings,
+                declared: Arc::default(),
                 editing: false,
                 skipped: false,
             },
@@ -451,12 +453,20 @@ impl Api {
     ) -> Vec<Output> {
         let key = (plugin.to_owned(), ability);
         self.modules.insert(key, ModuleView::new(file));
+        self.declare();
         self.flush(time)
     }
 
     /// 停用後不再提供檔案。
     fn forget_modules(&mut self, plugin: &str) {
         self.modules.retain(|(owner, _), _| owner != plugin);
+        self.declare();
+    }
+
+    fn declare(&mut self) {
+        let modules = self.modules.iter();
+        let modules = modules.map(|((_, ability), module)| (*ability, module));
+        self.state.declared = Arc::new(Declared::new(modules));
     }
 
     fn report_module(
@@ -470,9 +480,11 @@ impl Api {
         let module = self.modules.get_mut(&key);
         // 停用或重新提供後才送達的結果不算
         match module.filter(|module| module.load == Some(load)) {
-            Some(module) => module.report(&key.0, items),
-            None => Ok(()),
+            Some(module) => module.report(&key.0, items)?,
+            None => return Ok(()),
         }
+        self.declare();
+        Ok(())
     }
 
     /// 在畫面裡執行的檔案有沒有壞掉的；沒有這種檔案時是 `None`。

@@ -16,7 +16,7 @@ test('兩個插件有相同的排法代號_識別碼不同，各自執行自己�
 })
 
 const action = (change: object) => ({ actions: [{ key: 'pin', label: { en: 'Pin' }, scope: 'group', ...change }] })
-const option = (change: object) => ({ options: [{ key: 'a', label: { en: 'A' }, type: 'choice', choices: [{ value: '1', label: { en: '1' } }], default: '1', ...change }] })
+const option = (change: object) => ({ options: [{ id: 'a', name: { en: 'A' }, type: 'choice', items: [{ id: '1', name: { en: '1' } }], default: '1', ...change }] })
 
 const view = { api: 1, id: 'mine', name: { en: 'Mine' }, icon: '', mount: () => ({ update() {}, unmount() {} }) }
 
@@ -24,6 +24,14 @@ test('同一個插件有兩種排法_各自保留自己的宣告，自己畫的�
   const layouts = readLayouts('com.example.a', { default: [cells, { ...view, pads: 'own' }] })
   expect(layouts.map((one) => ['arrange' in one, 'mount' in one, 'pads' in one])).toEqual([[true, false, false], [false, true, true]])
   expect(layouts[1]).toMatchObject({ id: 'com.example.a/mine', options: [], actions: [] })
+})
+
+test('選項的文字_可以直接寫、寫各種語言，或寫語言檔的代號，代號補上是哪個插件的', () => {
+  const names = ['Side', { en: 'Side', 'zh-TW': '側邊' }, { key: 'side' }]
+  const options = names.map((name, index) => option({ id: `o${index}`, name, note: name }).options[0])
+  const [layout] = readLayouts('com.example.a', { default: [{ ...cells, options }] })
+  const read = ['Side', { en: 'Side', 'zh-TW': '側邊' }, { key: 'side', plugin: 'com.example.a' }]
+  expect(layout.options!.map(({ name, note }) => [name, note])).toEqual(read.map((name) => [name, name]))
 })
 
 test('插件用 class 寫自己畫的排法_mount 仍讀得到自己的內容', () => {
@@ -66,6 +74,10 @@ test.each<[string, unknown, string]>([
   ['select 不是函式', { default: [{ ...cells, select: {} }] }, 'select'],
   ['預設值不在選項裡', { default: [{ ...cells, ...option({ default: '2' }) }] }, 'default'],
   ['不認得的選項類型', { default: [{ ...cells, ...option({ type: 'color' }) }] }, 'type'],
+  ['選項用舊的欄位名稱', { default: [{ ...cells, options: [{ key: 'a', label: { en: 'A' }, type: 'toggle', default: true }] }] }, '沒有 id'],
+  ['文字選項放在工具列', { default: [{ ...cells, ...option({ type: 'text', default: '', bar: true }) }] }, '不能寫 bar'],
+  ['文字選項的預設值太長', { default: [{ ...cells, ...option({ type: 'text', default: 'abc', maxLength: 2 }) }] }, 'maxLength'],
+  ['選項的文字是空的', { default: [{ ...cells, ...option({ name: '' }) }] }, '不能是空的'],
   ['數字的範圍相反', { default: [{ ...cells, ...option({ type: 'number', min: 5, max: 1, step: 1, default: 3 }) }] }, 'min'],
 ])('%s_說明原因並且不使用', (_, module, reason) => {
   expect(() => readLayouts('com.example.a', module)).toThrow(reason)

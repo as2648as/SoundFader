@@ -21,6 +21,12 @@
       ],
       "description": "文字參數。數字由 SoundFader 依語言排版，所以不要先轉成文字。"
     },
+    "Auto": {
+      "enum": [
+        "auto"
+      ],
+      "type": "string"
+    },
     "Availability": {
       "description": "推桿與群組的標準狀態。",
       "oneOf": [
@@ -437,6 +443,7 @@
       "type": "object"
     },
     "Field": {
+      "description": "一個設定。裝置的設定頁，以及排法、樣式與小工具的選項都用這種寫法。",
       "oneOf": [
         {
           "properties": {
@@ -483,9 +490,19 @@
         },
         {
           "properties": {
+            "auto": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Label"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "可以改成自動，值是 `auto`；內容是勾選框的文字"
+            },
             "default": {
-              "format": "double",
-              "type": "number"
+              "$ref": "#/definitions/NumberDefault"
             },
             "max": {
               "format": "double",
@@ -567,6 +584,13 @@
               "type": "null"
             }
           ]
+        },
+        "when": {
+          "additionalProperties": {
+            "$ref": "#/definitions/SettingValue"
+          },
+          "description": "其他設定是這些值時才列出來；沒列出來的仍保留原本的值",
+          "type": "object"
         }
       },
       "required": [
@@ -577,11 +601,29 @@
     },
     "FieldChoice": {
       "properties": {
+        "icon": {
+          "description": "16 x 16 的 SVG path，用線條畫。每一項都有時，只顯示圖示",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
         "name": {
           "$ref": "#/definitions/Label"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Label"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "選中時顯示在下方的說明"
         }
       },
       "required": [
@@ -958,9 +1000,42 @@
         },
         {
           "$ref": "#/definitions/Text"
+        },
+        {
+          "$ref": "#/definitions/Languages"
         }
       ],
-      "description": "名稱：軟體裡本來就有的名稱 (程式、裝置) 直接寫文字，其他用文字代號。"
+      "description": "名稱：軟體裡本來就有的名稱 (程式、裝置) 直接寫文字，其他用文字代號，或直接寫各種語言。"
+    },
+    "Languages": {
+      "description": "直接寫出各種語言；沒有寫的語言改用英文。",
+      "properties": {
+        "en": {
+          "type": "string"
+        },
+        "ja": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "zh-CN": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "zh-TW": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "en"
+      ],
+      "type": "object"
     },
     "Level": {
       "description": "決定燈號顏色。",
@@ -1283,6 +1358,18 @@
         "title"
       ],
       "type": "object"
+    },
+    "NumberDefault": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "$ref": "#/definitions/Auto"
+        }
+      ],
+      "description": "數字的預設值；有 `auto` 時可以是 `auto`。"
     },
     "PluginMessage": {
       "anyOf": [
