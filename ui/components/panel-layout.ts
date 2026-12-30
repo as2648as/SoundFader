@@ -74,6 +74,13 @@ export function layOutGroup(view: HTMLElement, roomy: boolean) {
   rows.forEach((row, index) => row.style.setProperty('--row-height', `${heights[index]}px`))
 }
 
+/** 直向的推桿與群組標題靠哪一邊；標題依兩側要不要分到剩下的空間決定。 */
+export const alignVariables = (align: 'left' | 'center' | 'right') => ({
+  '--align': { left: 'flex-start', center: 'center', right: 'flex-end' }[align],
+  '--before': align === 'left' ? '0' : '1',
+  '--after': align === 'right' ? '0' : '1',
+})
+
 /** 目前畫面上推桿的高度：直向是推桿本身，橫向是整列。 */
 export function measureHeight(root: HTMLElement): number {
   const element =

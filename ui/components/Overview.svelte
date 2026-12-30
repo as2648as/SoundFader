@@ -13,7 +13,7 @@
   import GroupTitle from './GroupTitle.svelte'
   import OutputGroup from './OutputGroup.svelte'
   import { cardKeys, OverviewLayout } from './overview-layout.svelte.ts'
-  import { fadeEdges } from './panel-layout.ts'
+  import { alignVariables, fadeEdges } from './panel-layout.ts'
 
   interface Props {
     panel: Panel
@@ -41,6 +41,7 @@
     if (problem) console.warn(`排法 ${plugin.id} 沒有決定推桿怎麼畫`, problem)
     return look
   })
+  const aligned = $derived(alignVariables(look.form === 'rows' ? 'center' : look.align))
   /** 固定的推桿高度；null 是依空間調整。 */
   const fixed = $derived({
     strips: look.form === 'strips' ? look.faderHeight : null,
@@ -267,7 +268,9 @@
   class={['cards', { 'fixed-strips': fixed.strips !== null, 'auto-rows': fixed.rows === null, sorting: drag.active }]}
   data-cards
   style:--height={fixed.strips === null ? undefined : `${fixed.strips}px`}
-  style:--align={look.form === 'rows' ? 'center' : { left: 'flex-start', center: 'center', right: 'flex-end' }[look.align]}
+  style:--align={aligned['--align']}
+  style:--before={aligned['--before']}
+  style:--after={aligned['--after']}
   bind:this={cards}
   {@attach watchSize}
 >
@@ -472,6 +475,8 @@
   .rows {
     /* 對齊只用在直向的推桿，橫向的標題固定置中 */
     --align: center;
+    --before: 1;
+    --after: 1;
 
     > .faders > :global(.group) {
       display: flex;

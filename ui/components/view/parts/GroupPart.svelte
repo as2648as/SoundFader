@@ -6,7 +6,7 @@
   import type { GroupPart } from '../../../layout-plugins/view.ts'
   import GroupTitle from '../../GroupTitle.svelte'
   import OutputGroup from '../../OutputGroup.svelte'
-  import { layOutGroup } from '../../panel-layout.ts'
+  import { alignVariables, layOutGroup } from '../../panel-layout.ts'
   import { menuFromEvent } from '../events.svelte.ts'
   import type { PartProps } from '../parts.svelte.ts'
 
@@ -61,8 +61,8 @@
   )
   $effect(() => {
     // 對齊只用在直向的推桿，橫向的標題固定置中
-    const align = { left: 'flex-start', center: 'center', right: 'flex-end' }[(direction === 'vertical' && part.align) || 'center']
-    const variables = Object.entries({ '--align': align, ...fixedVariables })
+    const align = (direction === 'vertical' && part.align) || 'center'
+    const variables = Object.entries({ ...alignVariables(align), ...fixedVariables })
     for (const [name, value] of variables) element.style.setProperty(name, value)
     return () => {
       for (const [name] of variables) element.style.removeProperty(name)

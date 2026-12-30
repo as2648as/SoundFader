@@ -9,20 +9,24 @@
 
   let { group, onmenu }: Props = $props()
 
+  // `data-optional` 是標題放不下時收起的順序，見 GroupTitle.svelte
+
   const MENU_GAP = 4
 </script>
 
 {#if group.badges.length > 0 || group.titleOptions.length > 0}
-  <div class="options">
+  <!-- 裡面都收起來後，外層也不留間距 -->
+  <div class="options" data-optional="0">
     {#each group.badges as { id, label, note, symbol, accent } (id)}
-      <span class={['badge', { accent }]} role="img" title={note} aria-label={note}>
-        <OptionSymbol image={symbol} /><em>{label}</em>
+      <span class={['badge', { accent }]} role="img" title={note} aria-label={note} data-optional="1">
+        <OptionSymbol image={symbol} /><em data-optional={symbol ? 3 : undefined}>{label}</em>
       </span>
     {/each}
     {#each group.titleOptions as { id, label, note, symbol, off } (id)}
       <button
         type="button"
         class={{ off }}
+        data-optional="2"
         aria-haspopup="menu"
         aria-label={note}
         title={note}
@@ -31,7 +35,7 @@
           onmenu(box.left, box.bottom + MENU_GAP)
         }}
       >
-        <OptionSymbol image={symbol} /><em>{label}</em>
+        <OptionSymbol image={symbol} /><em data-optional={symbol ? 3 : undefined}>{label}</em>
         <svg class="arrow" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 3 4 5.5 6.5 3" /></svg>
       </button>
     {/each}
@@ -97,29 +101,15 @@
     stroke-width: 1.4;
   }
 
-  /* 空間不夠時只留圖示；沒有圖示的仍要留文字 */
-  @container card (max-width: 430px) {
-    .badge:has(:global(.symbol)) {
-      justify-content: center;
-      width: 22px;
-      padding: 0;
-    }
-
-    :is(.badge, .off) :global(.symbol + em) {
-      display: none;
-    }
+  /* 文字收起來後只留圖示 */
+  .badge:global([data-trimmed]) {
+    justify-content: center;
+    width: 22px;
+    padding: 0;
   }
 
-  @container card (max-width: 290px) {
-    button :global(.symbol + em) {
-      display: none;
-    }
-  }
-
-  @container card (max-width: 190px) {
-    button {
-      padding: 0 4px;
-    }
+  button:global([data-trimmed]) {
+    padding: 0 4px;
 
     .arrow {
       display: none;

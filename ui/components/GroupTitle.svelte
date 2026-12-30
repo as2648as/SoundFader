@@ -4,6 +4,7 @@
   import type { ChannelView, GroupView } from '../state/view.ts'
   import { useMeters } from './context.ts'
   import Dots from './edit/Dots.svelte'
+  import { watchTitle } from './fit.ts'
   import GroupOptions from './GroupOptions.svelte'
 
   interface Props {
@@ -40,6 +41,13 @@
     if (!(event.target as Element).closest('.options, [data-group-tool]')) ontoggle()
   }
 
+  /** 會影響寬度的內容；改變時重新決定要收起什麼。 */
+  const contents = $derived(JSON.stringify([group.shortName, group.badges, group.titleOptions, foldable, count, soloed, edit?.move !== undefined, edit?.direction !== undefined]))
+  const fit = (title: HTMLElement) => {
+    void contents
+    return watchTitle(title)
+  }
+
   /** 標題的空白處和圓點都可以拖曳，其他按鈕維持原本的作用。 */
   function onpointerdown(event: PointerEvent) {
     const button = (event.target as Element).closest('button')
@@ -52,68 +60,73 @@
   }
 </script>
 
-<!-- 點標題任何地方只是捷徑，鍵盤用箭頭操作 -->
+<!--
+  點標題任何地方只是捷徑，鍵盤用箭頭操作。
+  放不下時依序收起推桿數量、標籤與選項的文字、選項、標籤，最後才縮短名稱；獨奏的標示不收。
+-->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class={['group-title', { folded, opened, foldable, counted: count !== null, movable: edit?.move, turnable: edit?.direction }]} {onclick} {onpointerdown}>
-  {#if foldable}
-    <button
-      type="button"
-      class="arrow"
-      aria-expanded={opened}
-      aria-label="{group.name}：{action}{note && ` (${note})`}"
-      title={folded || !note ? action : `${action} (${note})`}
-      {@attach (folded || count !== null) && overload}
-    >
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" /></svg>
-      {#if count !== null}<span>{count}</span>{/if}
-    </button>
-  {/if}
-  {#if edit?.move}
-    <button
-      type="button"
-      class="tool grip"
-      data-group-tool
-      data-group-grip
-      title={edit.move.hint}
-      aria-label="{group.name}：{edit.move.hint}"
-      onkeydown={edit.move.onkeydown}
-    >
-      <Dots />
-    </button>
-  {/if}
+<div class={['group-title', { folded, opened, foldable, movable: edit?.move }]} {onclick} {onpointerdown} {@attach fit}>
+  <div class="side">
+    {#if foldable}
+      <button
+        type="button"
+        class="arrow"
+        aria-expanded={opened}
+        aria-label="{group.name}：{action}{note && ` (${note})`}"
+        title={folded || !note ? action : `${action} (${note})`}
+        {@attach (folded || count !== null) && overload}
+      >
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" /></svg>
+        {#if count !== null}<span data-optional="4">{count}</span>{/if}
+      </button>
+    {/if}
+    {#if edit?.move}
+      <button
+        type="button"
+        class="tool grip"
+        data-group-tool
+        data-group-grip
+        title={edit.move.hint}
+        aria-label="{group.name}：{edit.move.hint}"
+        onkeydown={edit.move.onkeydown}
+      >
+        <Dots />
+      </button>
+    {/if}
+  </div>
   <h3 title={group.name}>{group.shortName}</h3>
   {#if soloed}<b title={t('solo')}>S</b>{/if}
   <GroupOptions {group} {onmenu} />
-  {#if edit?.direction}
-    {const { current, turn } = $derived(edit.direction)}
-    <button
-      type="button"
-      class="tool turn"
-      data-group-tool
-      title="{t('groupDirection')}：{t(current)}"
-      aria-label="{group.name}：{t('groupDirection')} ({t(current)})"
-      onclick={turn}
-    >
-      <svg class="picture" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={DIRECTIONS[current]} /></svg>
-    </button>
-  {/if}
+  <div class="side end">
+    {#if edit?.direction}
+      {const { current, turn } = $derived(edit.direction)}
+      <button
+        type="button"
+        class="tool turn"
+        data-group-tool
+        title="{t('groupDirection')}：{t(current)}"
+        aria-label="{group.name}：{t('groupDirection')} ({t(current)})"
+        onclick={turn}
+      >
+        <svg class="picture" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d={DIRECTIONS[current]} /></svg>
+      </button>
+    {/if}
+  </div>
 </div>
 
 <style>
   /* 有沒有標籤都一樣高，並排的卡片才會對齊 */
   .group-title {
-    --options-margin: 0;
+    --options-margin: 0 0 0 8px;
 
     position: relative;
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: var(--align, center);
-    gap: 8px;
     min-width: 0;
     height: 24px;
     margin-bottom: 6px;
-    padding: 0 26px;
+    overflow: hidden;
 
     &.foldable {
       cursor: pointer;
@@ -123,10 +136,6 @@
       margin-bottom: var(--folded-title-margin, 2px);
     }
 
-    &:is(.folded, .counted) {
-      padding: 0 38px;
-    }
-
     &:hover .arrow,
     .arrow:focus-visible {
       background: var(--raise);
@@ -134,11 +143,30 @@
     }
   }
 
-  .arrow {
-    position: absolute;
-    left: 0;
-    top: 0;
+  /* 兩側平分剩下的空間，名稱才會置中；放不下時各自只留按鈕的大小 */
+  .side {
     display: flex;
+    flex: var(--before, 1) 0 0;
+    align-items: center;
+    min-width: min-content;
+
+    > :last-child {
+      margin-right: 8px;
+    }
+
+    &.end {
+      flex-grow: var(--after, 1);
+      justify-content: flex-end;
+
+      > * {
+        margin: 0 0 0 8px;
+      }
+    }
+  }
+
+  .arrow {
+    display: flex;
+    flex: none;
     align-items: center;
     gap: 3px;
     min-width: 24px;
@@ -154,9 +182,8 @@
   }
 
   .tool {
-    position: absolute;
-    top: 0;
     display: grid;
+    flex: none;
     place-items: center;
     height: 24px;
     min-height: 24px;
@@ -173,13 +200,11 @@
   }
 
   .grip {
-    left: 34px;
     width: 18px;
     cursor: grab;
   }
 
   .turn {
-    right: 0;
     width: 26px;
   }
 
@@ -207,6 +232,7 @@
 
   b {
     flex: none;
+    margin-left: 8px;
     padding: 0 5px;
     border-radius: 4px;
     background: var(--solo);
@@ -224,69 +250,8 @@
     white-space: nowrap;
   }
 
-  @container card (max-width: 290px) {
-    .group-title,
-    .group-title:is(.folded, .counted) {
-      gap: 5px;
-      padding-right: 0;
-    }
-  }
-
-  /* 折疊又有獨奏的標籤時，名稱會沒有空間 */
-  @container card (max-width: 190px) {
-    .folded:has(> b) :global(.options button) {
-      display: none;
-    }
-  }
-
-  @container card (max-width: 145px) {
-    .group-title,
-    .group-title.folded {
-      padding-left: 18px;
-      overflow: hidden;
-    }
-
-    .group-title.counted:not(.folded, .movable) {
-      padding-left: 28px;
-      overflow: hidden;
-    }
-
-    .arrow {
-      min-width: 14px;
-      padding: 0 1px;
-
-      .folded & > span {
-        display: none;
-      }
-    }
-
-    /* 多了獨奏的標籤，名稱會沒有空間 */
-    .folded:has(> b) :global(.options) {
-      display: none;
-    }
-  }
-
-  @container card (max-width: 130px) {
-    .group-title :global(.options button) {
-      display: none;
-    }
-  }
-
-  /* 再窄就只放得下名稱；標籤的內容在右鍵選單也看得到 */
-  @container card (max-width: 80px) {
-    .group-title :global(.options) {
-      display: none;
-    }
-  }
-
-  /* 編輯版面時讓出圓點與方向按鈕的位置，不受上面各種寬度影響 */
-  .group-title.movable {
-    padding-left: 54px;
+  .movable {
     cursor: grab;
     touch-action: none;
-  }
-
-  .group-title.turnable {
-    padding-right: 30px;
   }
 </style>

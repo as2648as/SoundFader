@@ -1,6 +1,8 @@
+import { optionalIn, setFolded } from './fit.ts'
+
 /**
- * 狀態列放不下時，先收起標了 `data-optional` 的項目：數字大的先收，相同時從最後面開始。
- * 收起的不佔位置，鍵盤也不會走到；收起的小工具 (`data-widget`) 由 `data-more` 的按鈕打開，並用 `ontuck` 告知。
+ * 狀態列放不下時收起的項目，規則見 fit.ts。
+ * 收起的小工具 (`data-widget`) 由 `data-more` 的按鈕打開，並用 `ontuck` 告知。
  */
 export function fitTools(bar: HTMLElement, ontuck: (widgets: string[]) => void) {
   const slots = () => [...bar.querySelectorAll<HTMLElement>('[data-widget]')]
@@ -14,22 +16,15 @@ export function fitTools(bar: HTMLElement, ontuck: (widgets: string[]) => void) 
 
   function fit() {
     const more = bar.querySelector<HTMLElement>('[data-more]')
-    const optional = [...bar.querySelectorAll<HTMLElement>('[data-optional]')]
-      .map((element, index) => ({ element, index, order: Number(element.dataset.optional) }))
-      .sort((a, b) => b.order - a.order || b.index - a.index)
     // 換排法後可能變成一定要顯示的，所以每次都先把上次收起的全部恢復
-    for (const element of bar.querySelectorAll<HTMLElement>('[data-folded]')) {
-      element.hidden = false
-      delete element.dataset.folded
-    }
+    for (const item of bar.querySelectorAll<HTMLElement>('[data-folded]')) setFolded(item, false)
     // 先不佔位置；直接隱藏會失去焦點
     if (more) more.style.position = 'absolute'
     for (const slot of slots()) widths.set(slot, slot.offsetWidth)
-    for (const { element } of optional) {
+    for (const item of optionalIn(bar)) {
       if (!isCramped()) break
-      element.hidden = true
-      element.dataset.folded = ''
-      if (more && element.matches('[data-widget]')) {
+      setFolded(item, true)
+      if (more && item.matches('[data-widget]')) {
         more.hidden = false
         more.style.position = ''
       }

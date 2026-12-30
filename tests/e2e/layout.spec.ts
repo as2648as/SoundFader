@@ -140,25 +140,43 @@ test('總覽的群組標題_有沒有標籤都一樣高，內容在同一行且�
   }
 })
 
-test('群組變窄_標籤依序只留圖示，提示保留完整名稱', async ({ page }) => {
+test('群組變窄_依序收起推桿數量、文字、選項、標籤，最後才縮短名稱，提示保留完整名稱', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
     window.useView('overview')
     window.panel.chooseMenuItem('ws', 'option\nwindows/spatial-ws\ndolby')
+    window.panel.setSolo('w1', true)
   })
-  await chooseLayout(page, 1)
   const card = page.locator('[data-group=ws]')
-  const badge = card.getByRole('img', { name: '目前是Windows 預設輸出' })
-  const spatial = card.getByRole('button', { name: '虛擬音效：Dolby Atmos for Headphones' })
-  await page.setViewportSize({ width: 640, height: 640 })
-  await expect(badge.getByText('預設')).toBeVisible()
-  await page.setViewportSize({ width: 440, height: 640 })
-  await expect(badge.getByText('預設')).toBeHidden()
-  await expect(spatial.getByText('Dolby Atmos')).toBeVisible()
-  await chooseLayout(page, 2)
-  await page.setViewportSize({ width: 560, height: 640 })
-  await expect(spatial.getByText('Dolby Atmos')).toBeHidden()
-  await expect(spatial).toBeVisible()
+  const badge = card.getByRole('img', { name: '目前是Windows 預設輸出', includeHidden: true })
+  const spatial = card.getByRole('button', { name: '虛擬音效：Dolby Atmos for Headphones', includeHidden: true })
+  /** 由先收到後收；寬度直接指定，才不受排法影響。 */
+  const shownAt = async (width: number) => {
+    await card.evaluate((one, to) => (one.style.width = `${to}px`), width)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    const parts = [card.locator('.arrow > span'), spatial.locator('em'), badge.locator('em'), spatial, badge]
+    const shown = await Promise.all(parts.map((part) => part.isVisible()))
+    const cut = await card.locator('h3').evaluate((name) => name.scrollWidth > name.clientWidth + 1)
+    return { shown, cut }
+  }
+  for (const folded of [false, true]) {
+    await page.evaluate((on) => window.panel.setFolded(['ws'], on), folded)
+    await arranged(page)
+    const seen = new Set<number>()
+    for (let width = 420; width >= 60; width -= 5) {
+      const { shown, cut } = await shownAt(width)
+      const wanted = folded ? shown : shown.slice(1)
+      const hidden = wanted.indexOf(true) < 0 ? wanted.length : wanted.indexOf(true)
+      // 後面的還沒收完時，前面的一定都收起來了
+      expect(wanted.slice(hidden).every(Boolean), `${width} ${wanted}`).toBe(true)
+      if (cut) expect(hidden, `${width} 名稱被縮短`).toBe(wanted.length)
+      seen.add(hidden)
+    }
+    // 每一段都會出現；有獨奏的標示時也一樣
+    expect([...seen].sort()).toEqual(folded ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4])
+    // 放寬後全部恢復
+    expect((await shownAt(420)).shown).toEqual([folded, true, true, true, true])
+  }
 })
 
 test('視窗最小時_有應用圖示的名稱與 M、S 按鈕完整顯示', async ({ page }) => {
