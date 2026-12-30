@@ -1,5 +1,5 @@
 /** 開啟正式版：連到假的 Matrix，留在系統匣，不使用 Windows 音效插件，所以不會動到電腦的聲音與設定。 */
-import { chromium, test, type Browser, type Page, type Request } from '@playwright/test'
+import { chromium, expect, test, type Browser, type Page, type Request } from '@playwright/test'
 import { once } from 'node:events'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -116,6 +116,13 @@ export class World {
       const file = result.outputPath('plugin-files.txt')
       writeFileSync(file, this.#open.files.join('\n'))
       await result.attach('插件的檔案', { path: file })
+      // 下一次執行會清掉設定資料夾，所以先留下來
+      for (const name of ['session.json', 'settings.json', 'messages.json', 'logs']) {
+        const from = path.join(this.data, name)
+        if (existsSync(from)) cpSync(from, result.outputPath('data', name), { recursive: true })
+      }
+      // 畫面停住時截不到
+      await this.#open.page.screenshot({ path: result.outputPath('screen.png'), timeout: 5000 }).catch(() => {})
     }
     await this.#open?.kill()
     this.#matrix?.kill()
@@ -271,6 +278,16 @@ if ($window -eq [IntPtr]::Zero) { throw '找不到 SoundFader 的視窗' }
 'ready'
 [void][Console]::In.ReadLine()
 [void][Win]::PostMessage($window, ${code}, [IntPtr]1, [IntPtr]::Zero)`
+
+/** 外部插件先不載入時，鈴鐺裡一直有說明與再試一次的按鈕；跳出的訊息只顯示一段時間，晚一點看就沒有了。 */
+export async function expectWithheld(page: Page, name: string) {
+  const bell = page.locator('[data-opens=messages]')
+  await bell.click()
+  const message = page.getByRole('dialog', { name: '訊息' }).locator('.message', { hasText: '先不載入外部的排法、樣式與小工具' })
+  await expect(message).toContainText(name)
+  await expect(message.getByRole('button', { name: '全部再試一次' })).toBeVisible()
+  await bell.click()
+}
 
 /** 開啟設定的一頁，例如插件的名稱或「樣式」。 */
 export async function openPlugin(page: Page, name: string) {

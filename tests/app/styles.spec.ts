@@ -2,7 +2,7 @@
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { buildStyles } from '../../scripts/build-plugin.ts'
-import { enable, openPlugin, World } from './app.ts'
+import { enable, expectWithheld, openPlugin, World } from './app.ts'
 
 let world: World
 test.afterEach(() => world.close())
@@ -80,7 +80,7 @@ test('外部樣式放到畫面後無窮迴圈_仍能結束程式，重新開啟�
   await app.closeWindow()
 
   const again = await world.open()
-  await expect(again.page.getByText('先不載入外部的排法、樣式與小工具')).toBeVisible()
+  await expectWithheld(again.page, 'Loop')
   // 提示倒數時其他內容會比較晚出現，見 app.ts 的 BROWSER_ARGS
   await again.page.locator('[data-channel] .cap').first().waitFor()
   await openPlugin(again.page, 'Loop')
