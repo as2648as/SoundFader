@@ -8,6 +8,7 @@ import {
   type Fader,
   type FaderChange,
   type Group,
+  type LookChange,
   type Pad,
   type PadChange,
   type Params,
@@ -15,6 +16,7 @@ import {
   type Snapshot,
 } from './api.ts'
 import type { Icons } from './icons.svelte.ts'
+import type { PadTexts } from './pad-texts.ts'
 import type { StyleField, TitleStyle } from './view.ts'
 
 /** 側欄正在編輯什麼。 */
@@ -44,6 +46,7 @@ export interface EditorHost {
   request: Connection['request']
   say: (say: Say) => string
   icons: Icons
+  padTexts: PadTexts
   channelName: (fader: Fader) => string
   /** 編輯樣式需要的內容；`own` 是目前單獨指定的。 */
   styleField: (own: string | null) => StyleField
@@ -71,7 +74,7 @@ export class Editor {
   /** 上一次逐步復原沒有做到的原因；使用者關掉說明後是 null。 */
   undoProblem = $state<'conflict' | 'failed' | 'nothing' | null>(null)
   /** 按鈕設定開著哪一頁；換另一顆按鈕時維持同一頁。 */
-  padTab = $state<'actions' | 'look'>('actions')
+  padTab = $state<'function' | 'look'>('function')
   /** 拖曳中，或已經放開、核心還沒確認的推桿順序。 */
   #order = $state.raw<{ group: string; ids: string[] } | null>(null)
   /** 拖曳中，或核心還沒確認的輸出順序；只列出同一段的輸出。 */
@@ -81,6 +84,8 @@ export class Editor {
   #sending: Arrangement | null = null
   /** 已經送出、核心還沒確認的修改有幾個。 */
   #unconfirmed = $state(0)
+  /** 打開了「只改這一支」的推桿。 */
+  #separate = $state<string | null>(null)
   /** 側欄正在顯示這些來源的電平。 */
   #sources = $state.raw<readonly string[]>([])
 
@@ -242,6 +247,28 @@ export class Editor {
 
   updateFader(id: string, change: FaderChange) {
     return this.run(this.host.request('fader.update', { id, ...change }))
+  }
+
+  /** 同一個來源的外觀一起改，除非這一支有自己的。 */
+  updateLook(fader: Fader, change: LookChange) {
+    return fader.source === null || this.isSeparate(fader)
+      ? this.updateFader(fader.id, change)
+      : this.run(this.host.request('source.update', { id: fader.source, ...change }))
+  }
+
+  /** 正在只改這一支的外觀。剛打開時還沒有存下任何不同，所以另外記著。 */
+  isSeparate = (fader: Fader) => fader.ownLook || this.#separate === fader.id
+
+  /** 來源在別的輸出也有推桿，或這一支已經有自己的外觀，才需要選。 */
+  canSeparate(fader: Fader) {
+    const others = Object.values(this.host.data().faders)
+    return fader.ownLook || (fader.source !== null && others.some(({ id, source, listed }) => listed && id !== fader.id && source === fader.source))
+  }
+
+  /** 關掉時清除它自己的外觀，回到跟著來源。 */
+  setSeparate(fader: Fader, separate: boolean) {
+    this.#separate = separate ? fader.id : null
+    if (!separate && fader.ownLook) void this.updateFader(fader.id, { name: null, color: null, icon: null, title: null, style: null })
   }
 
   updateGroup(id: string, change: { name?: string | null; hidden?: boolean }) {
@@ -406,7 +433,7 @@ export class Editor {
   async addPad(setup: Params<'pad.add'>) {
     const added = await this.run(this.host.request('pad.add', setup))
     if (!added) return
-    this.padTab = 'actions'
+    this.padTab = 'function'
     this.select({ kind: 'pad', id: added.id })
   }
 
@@ -422,21 +449,5 @@ export class Editor {
   async removePad(pad: Pad, name: string) {
     const removed = await this.run(this.host.request('pad.remove', { id: pad.id }))
     if (removed) this.select({ kind: 'deleted', what: 'pad', id: pad.id, name, undo: removed.undo })
-  }
-
-  // ---- 場景 ----
-
-  /** 把目前的音量、靜音與選項存成新場景，回傳它的識別碼。 */
-  async addScene(name: string): Promise<string | null> {
-    return (await this.run(this.host.request('scene.add', { name })))?.id ?? null
-  }
-
-  updateScene(id: string, change: { name?: string; capture?: true }) {
-    return this.run(this.host.request('scene.update', { id, ...change }))
-  }
-
-  /** 使用它的按鈕留著，標示找不到目標；可以復原上一步。 */
-  removeScene(id: string) {
-    return this.run(this.host.request('scene.remove', { id }))
   }
 }

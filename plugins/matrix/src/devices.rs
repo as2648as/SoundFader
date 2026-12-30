@@ -240,18 +240,18 @@ impl Devices {
         let device = self
             .find(&sound.side)
             .and_then(|active| active.device.clone());
-        let name = device.unwrap_or_else(|| sound.side.to_string());
+        let name = device.unwrap_or_else(|| sound.side.default_name());
         match &sound.suffix {
             Some(suffix) => format!("{name} {suffix}").into(),
             None => name.into(),
         }
     }
 
-    /// 設定頁上插槽的名稱。依序採用 Matrix 內的名稱、裝置名稱，都沒有時用插槽代號。
+    /// 設定頁上插槽的名稱。依序採用 Matrix 內的名稱、裝置名稱，都沒有時用預設名稱。
     pub fn side_name(&self, active: &ActiveSide) -> Label {
         let name = self.names.get(&active.side.channel(1));
         let name = name.or(active.device.as_ref()).cloned();
-        name.unwrap_or_else(|| active.side.to_string()).into()
+        name.unwrap_or_else(|| active.side.default_name()).into()
     }
 }
 

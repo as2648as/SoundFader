@@ -101,10 +101,13 @@ fn scene(random: &mut Random) -> Scene {
                     Function::sequence(steps)
                 });
                 // 沒有開啟就符合的按鈕，按下是反轉靜音而不是疊加，不屬於恢復原狀的範圍。
-                // 遊戲不在時只看其他對象，也可能符合
+                // 遊戲不在或換到別的裝置時，有些對象不算，也可能符合
                 let mut is_on = desk.core.pad(&pad).unwrap().lamp == Lamp::On;
                 desk.leave("game@speakers");
                 is_on |= desk.core.pad(&pad).unwrap().lamp == Lamp::On;
+                desk.play_on("game", "headset");
+                is_on |= desk.core.pad(&pad).unwrap().lamp == Lamp::On;
+                desk.leave("game@headset");
                 desk.play_on("game", "speakers");
                 if !is_on {
                     break pad;

@@ -198,14 +198,14 @@ fn 開會模式_從找出來源到同意套用與復原() {
 
     let state = ai.tool("get_state", json!({}));
     let dac = named(&state["outputs"], DAC);
-    let browser = named(&dac["faders"], "VAIO1.IN");
-    let virtual_mic = named(&state["outputs"], "VAIO3.OUT");
+    let browser = named(&dac["faders"], "Matrix In 1");
+    let virtual_mic = named(&state["outputs"], "Matrix Out 3");
     let mic = named(&state["sources"], "Desk Microphone ASIO");
 
     let active = ai.tool("find_active_sources", json!({ "seconds": 1 }));
     let sources = active["sources"].as_array().unwrap();
     assert_eq!(sources.len(), 1, "{active}");
-    assert_eq!(sources[0]["name"], "VAIO2.IN");
+    assert_eq!(sources[0]["name"], "Matrix In 2");
     let mut heard = active["faders"].as_array().unwrap().clone();
     // 假的 Windows 音效另外有兩個程式在播放
     heard.retain(|fader| fader["output"] == DAC);
@@ -236,7 +236,7 @@ fn 開會模式_從找出來源到同意套用與復原() {
     app.until(|_| point(&world, input, output).1);
     let state = ai.tool("get_state", json!({}));
     let added = named(
-        &named(&state["outputs"], "VAIO3.OUT")["faders"],
+        &named(&state["outputs"], "Matrix Out 3")["faders"],
         "Desk Microphone ASIO",
     );
     assert_eq!(added["unmute_by_user_only"], true);
@@ -264,7 +264,7 @@ fn 開會模式_從找出來源到同意套用與復原() {
     let state = ai.tool("get_state", json!({}));
     assert_eq!(state["pads"], json!([]));
     // 路由還在 Matrix 裡，所以是隱藏，不是刪除
-    let faders = named(&state["outputs"], "VAIO3.OUT")["faders"].clone();
+    let faders = named(&state["outputs"], "Matrix Out 3")["faders"].clone();
     assert_eq!(faders.as_array().unwrap().len(), 1);
     assert_eq!(faders[0]["hidden"], true);
     app.close();
@@ -365,8 +365,8 @@ fn 按住說話與壓低音樂的範例_套用後按住才生效() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
-    let mic = app.fader("VAIO1.IN", DAC);
-    let music = app.fader("VAIO2.IN", DAC);
+    let mic = app.fader("Matrix In 1", DAC);
+    let music = app.fader("Matrix In 2", DAC);
     for (title, name, fader) in [
         ("按住說話", "麥克風的推桿", &mic),
         ("壓低音樂", "音樂的推桿", &music),
@@ -407,7 +407,7 @@ fn 沒有開啟或沒有權限_說明原因與怎麼處理() {
     assert_eq!(off["error"], "denied");
     assert!(off["message"].as_str().unwrap().contains("設定 → AI 工具"));
 
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let level = json!({ "ops": [{ "method": "fader.set", "params": { "id": system, "db": -9 } }] });
     let edit = rename(&system, "電腦");
     for (access, set, edited) in [
@@ -438,7 +438,7 @@ fn 使用者拒絕_沒有任何改變() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
     answer(&mut app, "reject");
     assert_eq!(ai.end_tool(apply)["status"], "rejected");
@@ -454,7 +454,7 @@ fn 使用者還沒決定_先回覆等待並可用相同內容繼續等() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 0);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     for _ in 0..2 {
         let waiting = ai.tool("apply_changes", rename(&system, "電腦"));
         assert_eq!(waiting["status"], "waiting");
@@ -483,7 +483,7 @@ fn AI取消等待_撤回提案() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
     app.until(|state| proposals(state).len() == 1);
     ai.send(&json!({
@@ -503,7 +503,7 @@ fn 其中一項不合法_全部不做並說明那一項的寫法() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let mut changes = rename(&system, "電腦");
     let wrong = json!({ "method": "fader.set", "params": { "id": system, "volume": -9 } });
     changes["ops"].as_array_mut().unwrap().push(wrong);
@@ -531,7 +531,7 @@ fn 等待同意時推桿不見了_不套用並請AI重新讀取() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
     app.until(|state| proposals(state).len() == 1);
     // 在 Matrix 中斷以後才能刪除
@@ -560,8 +560,8 @@ fn 兩個AI工具同時連線_各自得到自己的結果且只復原自己的()
     allow(&mut app, "ask");
     let mut first = Ai::start(&world, 20);
     let mut second = Ai::start(&world, 20);
-    let system = app.fader("VAIO1.IN", DAC);
-    let game = app.fader("VAIO2.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
+    let game = app.fader("Matrix In 2", DAC);
     let one = first.begin_tool("apply_changes", rename(&system, "電腦"));
     app.until(|state| proposals(state).len() == 1);
     let mine = proposals(&app.state)[0]["id"].clone();
@@ -587,7 +587,7 @@ fn 套用後重新開啟SoundFader_仍可復原且AI自動重新連線() {
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let apply = ai.begin_tool("apply_changes", rename(&system, "電腦"));
     answer(&mut app, "accept");
     ai.end_tool(apply);
@@ -718,7 +718,7 @@ fn AI一次調整兩支推桿而軟體限制其中一支_列出那一項與原�
     allow(&mut app, "control");
     app.run("settings.update", json!({ "language": "zh-TW" }));
     let mut ai = Ai::start(&world, 20);
-    let (system, music) = (app.fader("VAIO1.IN", DAC), app.fader("VAIO2.IN", DAC));
+    let (system, music) = (app.fader("Matrix In 1", DAC), app.fader("Matrix In 2", DAC));
     let set =
         |id: &str, db: i32| json!({ "method": "fader.set", "params": { "id": id, "db": db } });
     let ops = json!({ "ops": [set(&music, -20), set(&system, 6)] });

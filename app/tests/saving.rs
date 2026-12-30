@@ -50,7 +50,7 @@ fn 版面存不進去_告訴使用者並在恢復後補存() {
     let world = World::new("saving-layout");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let blocked = block(&world, "layout");
     app.run("fader.update", json!({ "id": system, "name": "系統" }));
     app.until(is_warned);
@@ -68,7 +68,7 @@ fn 結束時版面剛好寫不進去_恢復後仍存得到() {
     let world = World::new("saving-quit");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let blocked = block(&world, "layout");
     app.run("fader.update", json!({ "id": system, "name": "系統" }));
     let recover = thread::spawn(move || {
@@ -88,7 +88,7 @@ fn 還原紀錄存不進去時按住說話_恢復後補存_強制結束仍會恢
     let world = World::new("saving-session");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let is_muted = || {
         world
             .server
@@ -123,7 +123,7 @@ fn 存檔停住時_調整音量_切換排法與載入插件都照常() {
     let world = World::new("saving-stalled");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let stall = Stall::new(&world, "layout");
     app.run("fader.update", json!({ "id": system, "name": "系統" }));
     app.until(|_| stall.is_waiting());
@@ -152,7 +152,7 @@ fn 存檔停住時連續調整_恢復後存的是最後的內容() {
     let world = World::new("saving-latest");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let stall = Stall::new(&world, "layout");
     for step in 1..=20 {
         app.run("fader.set", json!({ "id": system, "db": -step }));
@@ -178,8 +178,8 @@ fn 還原紀錄還沒存好_獨奏先不送出_其他調整照常() {
     let world = World::new("saving-first");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
-    let game = app.fader("VAIO2.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
+    let game = app.fader("Matrix In 2", DAC);
     let stall = Stall::new(&world, "session");
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.until(|_| stall.is_waiting());
@@ -210,7 +210,7 @@ fn 結束時存檔還沒寫完_等內容寫好才結束() {
     let world = World::new("saving-slow-quit");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let stall = Stall::new(&world, "layout");
     app.run("fader.update", json!({ "id": system, "name": "系統" }));
     app.until(|_| stall.is_waiting());
@@ -227,7 +227,7 @@ fn 磁碟一直沒有回應_仍會在時限內結束() {
     let world = World::new("saving-stuck-quit");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let stall = Stall::new(&world, "layout");
     app.run("fader.update", json!({ "id": system, "name": "系統" }));
     app.until(|_| stall.is_waiting());
@@ -242,7 +242,7 @@ fn 磁碟一直沒有回應_仍會在時限內結束() {
 /// 開始獨奏，接著讓還原紀錄 2 秒後才存得進去。沒存好就不能解除，所以等待插件的時限要從存好後才開始計算。
 fn solo_then_stall(world: &World, app: &mut App) -> thread::JoinHandle<()> {
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.solo", json!({ "id": system, "solo": true }));
     app.until(|_| is_muted(world, "VAIO2"));
     release_after(Stall::new(world, "session"), Duration::from_secs(2))

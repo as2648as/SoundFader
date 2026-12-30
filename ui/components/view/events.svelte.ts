@@ -10,7 +10,8 @@ export interface Popups {
   readonly menuPad: string | null
   /** 有寫 `option` 時只開啟這個選項的清單。 */
   openChannelMenu: (id: string, x: number, y: number, option?: string) => void
-  openPadMenu: (id: string, anchor: HTMLElement) => void
+  /** 按下自訂按鈕；要從選單選時，在按鈕旁邊開啟。 */
+  pressPad: (id: string, pad: HTMLElement) => void
   /** 旁邊開著內容的按鈕。 */
   readonly panelOwner: HTMLElement | null
   /** 在按鈕旁邊開啟由插件畫的內容，已經開著時關閉。`draw` 回傳關閉時的收尾。 */

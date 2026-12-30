@@ -41,7 +41,7 @@ fn 調整後關閉再開啟_閒置與關閉_不寫入任何設定() {
     let mut app = world.open();
     app.until_ready(ROUTES);
     let master = app.master(DAC);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let browser = app.fader("browser", "Speakers");
     app.run("fader.set", json!({ "id": master, "db": -6 }));
     app.run("fader.set", json!({ "id": system, "db": -3 }));
@@ -72,7 +72,7 @@ fn 沒有獨奏時被強制結束_再開啟不寫入任何設定() {
     let world = World::new("killed");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.set", json!({ "id": system, "db": -9 }));
     app.until(|state| state["faders"][&system]["db"] == -9.0);
     app.kill();
@@ -142,7 +142,7 @@ fn 獨奏中被強制結束_再開啟只還原自己改過的靜音() {
     let world = World::with("solo-killed", matrix);
     let mut app = world.open();
     app.until_ready(4);
-    let solo = app.fader("VAIO1.IN", DAC);
+    let solo = app.fader("Matrix In 1", DAC);
     app.run("fader.solo", json!({ "id": solo, "solo": true }));
     let muted = |input: &str| {
         world
@@ -188,7 +188,7 @@ fn 關閉期間路由在Matrix移除_顯示成不存在且不重新建立() {
     let world = World::new("removed");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let mic = app.fader("VAIO2.IN", DAC);
+    let mic = app.fader("Matrix In 2", DAC);
     app.close();
     for channel in 1..=2 {
         world.server.matrix().set_point(
@@ -224,7 +224,7 @@ fn 第一次開啟_只列出已經接通的路由() {
     let mic = app.fader("Desk Microphone ASIO", "Monitor (Display Audio)");
     assert_eq!(app.state["faders"][&mic]["db"], -4.0);
     // 左右音量不同時顯示較大聲的
-    let game = app.fader("VAIO2.IN", DAC);
+    let game = app.fader("Matrix In 2", DAC);
     assert_eq!(app.state["faders"][&game]["db"], -6.0);
 
     // 使用者隱藏後，下次開啟仍然隱藏
@@ -542,7 +542,7 @@ fn 版面檔案損壞_告訴使用者並用備份開啟() {
     let world = World::new("damaged");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.run("fader.update", json!({ "id": system, "name": "系統" }));
     app.close();
     // 每次開啟時備份上一次的內容

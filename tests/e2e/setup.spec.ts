@@ -96,10 +96,10 @@ test('改名與取消勾選_來源改一次套用到所有輸出，只送出改�
     { plugins: ['matrix'], faders: { matrix: ['f2', 'f3', 'f4'] }, names: { dac: '耳機', f2: '系統' } },
   ])
   const methods = (await sent.jsonValue()).map(({ method }) => method)
-  expect(methods.filter((method) => /^(fader|option|switch|command|scene)\./.test(method))).toEqual([])
+  expect(methods.filter((method) => /^(fader|option|function|pad)\./.test(method))).toEqual([])
 })
 
-test('先不建立_只隱藏需要挑選的推桿；全部取消勾選時不能建立', async ({ page, panel }) => {
+test('先不建立_只隱藏需要挑選的推桿，總輸出都還在；全部取消勾選時不能建立', async ({ page, panel }) => {
   await plugin(page, 'Windows').click()
   await button(page, '下一步').click()
   for (const box of await page.locator('[data-setup-fader] input').all()) await box.uncheck()
@@ -107,8 +107,13 @@ test('先不建立_只隱藏需要挑選的推桿；全部取消勾選時不能�
   await button(page, '先不建立').click()
   await expect(main(page)).toBeVisible()
   const { faders } = await panel.core()
-  const left = Object.values(faders).filter(({ master, hidden }) => !master && !hidden).map(({ plugin }) => plugin)
+  const all = Object.values(faders)
+  const left = all.filter(({ master, hidden }) => !master && !hidden).map(({ plugin }) => plugin)
   expect(new Set(left)).toEqual(new Set(['windows']))
+  // 總輸出沒有給使用者挑，所以都還在
+  expect(all.filter(({ master, hidden }) => master && hidden)).toEqual([])
+  const rows = page.locator('.list .row')
+  await expect(rows.locator('.volume [role=slider]')).toHaveCount(await rows.count())
 })
 
 test('第二頁中途離線與恢復_更新狀態，保留輸入的名稱與勾選；返回再進來也一樣', async ({ page }) => {

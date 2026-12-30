@@ -425,7 +425,7 @@ fn 連上Matrix_回報取樣率與裝置且不送出任何指令() {
 }
 
 #[test]
-fn 名稱_依序採用Matrix的名稱_裝置名稱與插槽代號() {
+fn 名稱_依序採用Matrix的名稱_裝置名稱與預設名稱() {
     let mut matrix = Matrix::default();
     matrix.names.insert("ASIO32.OUT[1]".into(), "Desk".into());
     let mut world = World::connected(matrix);
@@ -434,7 +434,13 @@ fn 名稱_依序採用Matrix的名稱_裝置名稱與插槽代號() {
         world.group_name("WIN1.OUT"),
         "Monitor (Display Audio)".into()
     );
-    assert_eq!(world.group_name("VAIO1.OUT"), "VAIO1.OUT".into());
+    let names = ["VAIO1.OUT", "VAIO3.OUT", "VBAN1.OUT"].map(|id| world.group_name(id));
+    let expected = ["Matrix Out 1", "Matrix Out 3", "VBAN Out 1"];
+    assert_eq!(names, expected.map(Into::into));
+    let sources = world.list().sources;
+    let name = |id: &str| sources.iter().find(|it| it.id == id).unwrap().name.clone();
+    assert_eq!(name("VAIO1.IN"), "Matrix In 1".into());
+    assert_eq!(name("VBAN1.IN"), "VBAN In 1".into());
 }
 
 #[test]
@@ -1428,7 +1434,7 @@ fn 設定頁_每種輸出都顯示附加的延遲() {
     for (name, delay) in [
         ("Studio DAC ASIO", 12.5),
         ("Monitor (Display Audio)", 3.25),
-        ("VAIO1.OUT", 0.0),
+        ("Matrix Out 1", 0.0),
     ] {
         assert_eq!(row(&info, 1, name).1["args"]["ms"], delay, "{name}");
     }

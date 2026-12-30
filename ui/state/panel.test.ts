@@ -136,7 +136,7 @@ test('核心拒絕設定音量_回到核心的值', async () => {
 })
 
 test('變更通知跳號_重新取得完整狀態', async () => {
-  connection.handlers.changed({ rev: 99, state: {} } satisfies Changed)
+  connection.handlers.changed({ rev: 99, ticks: 0, state: {} } satisfies Changed)
   await settle()
   expect(connection.sent.at(-1)![0]).toBe('state.get')
 })
@@ -147,7 +147,7 @@ test('變更比快照先送達_重新取得完整狀態', async () => {
   const stop = next.start()
   // 核心送出快照後馬上又有變更；快照比較大，畫面可能先收到變更
   late.core.changeElsewhere('f1', -40)
-  late.handlers.changed({ rev: 50, state: {} })
+  late.handlers.changed({ rev: 50, ticks: 0, state: {} })
   await settle()
   expect(late.sent.map(([method]) => method)).toContain('state.get')
   stop()
@@ -173,13 +173,13 @@ test('插件還沒連線_連線後才取得圖示', async () => {
   const plugin = { ...Object.values(core.plugins)[0], id: 'late', state: 'starting' as const }
   const icon = { plugin: 'late', id: 'app' }
   connection.handlers.changed({
-    rev: rev + 1,
+    rev: rev + 1, ticks: 0,
     state: { plugins: { late: plugin }, faders: { f1: { ...core.faders.f1, icon } } },
   })
   await settle()
   expect(icons()).toBe(0)
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  connection.handlers.changed({ rev: rev + 2, state: { plugins: { late: { ...plugin, state: 'connected' } } } })
+  connection.handlers.changed({ rev: rev + 2, ticks: 0, state: { plugins: { late: { ...plugin, state: 'connected' } } } })
   await settle()
   expect(icons()).toBe(1)
 })
@@ -203,7 +203,7 @@ test('總推桿和群組的識別碼不同_選單與側欄仍是群組的', asyn
   const swap = (ids: readonly string[]) => ids.map((id) => (id === 'dac' ? 'f99' : id))
   const own = Object.values(options).map((option) => [option.id, { ...option, targets: swap(option.targets) }])
   connection.handlers.changed({
-    rev: rev + 1,
+    rev: rev + 1, ticks: 0,
     state: {
       faders: { ...others, dac: null, f99: { ...dac, id: 'f99', title: 'icon' } },
       groups: { dac: { ...groups.dac, faders: swap(groups.dac.faders) } },
@@ -232,7 +232,7 @@ test('樣式的標題選項與總推桿自己的設定不同_群組以總推桿�
   await settle()
   const { rev, faders, groupOrder } = await connection.core.request('state.get', {})
   const master = { ...faders[groupOrder[0]], title: 'icon' as const }
-  connection.handlers.changed({ rev: rev + 1, state: { faders: { [master.id]: master } } })
+  connection.handlers.changed({ rev: rev + 1, ticks: 0, state: { faders: { [master.id]: master } } })
   expect(styles()).toEqual(['icon', 'both'])
 })
 
@@ -337,12 +337,22 @@ test('編輯版面時_選單裡會改變聲音的項目不能選，離開後恢�
   expect([...disabled('f1'), ...disabled('ws2')]).toEqual([])
 })
 
+test('等待中的按鈕_結束時間換成畫面的時鐘，每次收到狀態都重新換算', async () => {
+  const { pads, rev } = panel.snapshot
+  const micall = { ...pads.micall, wait: { ends: 9_000, seconds: 5 } }
+  connection.handlers.changed({ rev: rev + 1, ticks: 4_000, state: { pads: { micall } } })
+  const wait = () => panel.pads.find(({ id }) => id === 'micall')!.wait
+  expect(wait()).toEqual({ seconds: 5, ends: 5_000 })
+  connection.handlers.changed({ rev: rev + 2, ticks: 6_000, state: {} })
+  expect(wait()).toEqual({ seconds: 5, ends: 3_000 })
+})
+
 test('標題的選項顯示短名稱，關閉時顯示選項名稱，提示一律用完整名稱', async () => {
   connection.core.setWindows(true)
   await settle()
   const title = () => panel.groups.find((group) => group.id === 'ws')!.titleOptions[0]
   expect(title()).toMatchObject({ label: '虛擬音效', note: '虛擬音效：關閉', off: true })
-  await connection.request('option.set', { id: title().id, item: 'dolby' })
+  await connection.request('function.run', { function: { type: 'set', until: 'stay', items: [{ option: title().id, item: 'dolby' }] } })
   await settle()
   expect(title()).toMatchObject({ label: 'Dolby Atmos', note: '虛擬音效：Dolby Atmos for Headphones', off: false })
 })
@@ -421,7 +431,7 @@ async function miss(run: () => void) {
   stop()
   connection.core.listen(connection.handlers)
   const { rev } = await connection.core.request('state.get', {})
-  connection.handlers.changed({ rev: rev + 1, state: {} })
+  connection.handlers.changed({ rev: rev + 1, ticks: 0, state: {} })
   await settle()
 }
 
@@ -508,7 +518,7 @@ test('等待同意的提案內容改變_再次跳出', async () => {
   panel.hideToast()
   const { rev, messages } = await connection.core.request('state.get', {})
   const change = (body: string) => ({
-    rev: rev + 1,
+    rev: rev + 1, ticks: 0,
     state: { messages: { [id]: { ...messages[id], body, items: messages[id].items.slice(1) } } },
   })
   connection.handlers.changed(change('面板改變了'))
@@ -521,7 +531,7 @@ test('同一支推桿又無法調整_訊息沿用原本的編號，收起後再�
       id: 'm9', time, kind: 'fader.failed', level: 'warning', title: '無法調整', body: null, items: [], buttons: [],
       target: { type: 'fader', id: 'f1' }, read: false, attention: true, outcome: null,
     } as const
-    connection.handlers.changed({ rev: panel.snapshot.rev + 1, state: { messages: { m9: { ...message, items: [], buttons: [] } } } })
+    connection.handlers.changed({ rev: panel.snapshot.rev + 1, ticks: 0, state: { messages: { m9: { ...message, items: [], buttons: [] } } } })
     await settle()
   }
   await fail(1)
@@ -744,7 +754,7 @@ test('插件的順序_內建照核心給的，自行加入的依名稱，總覽�
   const base = next.snapshot.plugins['soundfader.layouts']
   const plugin = (id: string, name: string) => ({ ...base, id, name, builtin: false, order: 0 })
   added.handlers.changed({
-    rev: next.snapshot.rev + 1,
+    rev: next.snapshot.rev + 1, ticks: 0,
     state: { plugins: { a: plugin('a', '混音 10'), b: plugin('b', '混音 9') } },
   })
   await settle()

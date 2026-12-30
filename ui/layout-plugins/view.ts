@@ -5,12 +5,12 @@
  * 之後的資料、操作與零件都從 `host` 取得。
  */
 import type { Component } from 'svelte'
-import type { Action } from '../state/api.ts'
+import type { Fn, Path } from '../state/api.ts'
 import type { Meter } from '../style-plugins/api.ts'
 import type { ActionItem, Direction, Json, LayoutPlugin, Look, Option, OptionValue, Text } from './api.ts'
 
-/** `run` 執行的動作，和自訂按鈕的「動作」是同一種格式。 */
-export type { Action, Target } from '../state/api.ts'
+/** `run` 執行的功能，和自訂按鈕的「功能」是同一種格式。 */
+export type { Fn, Item, Path } from '../state/api.ts'
 
 /** 用 Svelte 寫的排法；打包時會包成 {@link ReadyView}。 */
 export interface ViewLayout {
@@ -75,7 +75,6 @@ export interface HostState {
   readonly options: readonly OptionState[]
   readonly switches: readonly SwitchState[]
   readonly commands: readonly CommandState[]
-  readonly scenes: readonly SceneState[]
   readonly editing: {
     readonly active: boolean
     /** 側欄正在編輯的推桿、輸出或按鈕。 */
@@ -122,7 +121,7 @@ interface Provided {
   readonly disabled: boolean
 }
 
-/** 從幾個項目選一個：`run({ type: 'option', option: id, item })`。 */
+/** 從幾個項目選一個：`run({ type: 'set', until: 'stay', items: [{ option: id, item }] })`。 */
 export interface OptionState extends Provided {
   /** 給空間小的地方使用；沒有另外提供時和 `name` 相同。 */
   readonly shortName: string
@@ -152,7 +151,7 @@ export interface OptionItemState {
   readonly off: boolean
 }
 
-/** 開關：`run({ type: 'switch', switch: id, value: 'toggle' })`。 */
+/** 開關：`run({ type: 'set', until: 'press', items: [{ switch: id, on: true }] })`，亮著時再執行一次就關閉。 */
 export interface SwitchState extends Provided {
   /** null 是還沒讀到。 */
   readonly on: boolean | null
@@ -162,12 +161,8 @@ export interface SwitchState extends Provided {
 export interface CommandState extends Provided {
   /** 要再執行一次才會確認。 */
   readonly risky: boolean
-}
-
-/** 使用者存的場景：`run({ type: 'scene', scene: id })`。 */
-export interface SceneState {
-  readonly id: string
-  readonly name: string
+  /** 按住時才有作用；`run` 執行後馬上放開，所以只適合放在自訂按鈕。 */
+  readonly hold: boolean
 }
 
 /** 24 x 24 的 SVG path，或圖片的網址。 */
@@ -219,19 +214,23 @@ export interface PadState {
   /** null 是沒有自訂顏色。 */
   readonly color: string | null
   readonly background: string | null
-  /** `hold` 要在放開時呼叫 `release`；`multi` 是從 `options` 選一個。 */
-  readonly mode: 'tap' | 'toggle' | 'hold' | 'multi'
+  /** 亮代表再按一次或放開會關掉；`none` 是這個功能不會亮。 */
   readonly lamp: 'none' | 'off' | 'half' | 'on'
-  /** 啟用後是靜音，燈號用紅色。 */
+  /** 亮著的部分含有靜音，燈號用紅色。 */
   readonly mutes: boolean
-  /** 等待再按一次才執行。 */
-  readonly armed: boolean
+  /** 等再按一次才執行的是哪裡：空的是整顆按鈕，否則是選單的那一項；null 是沒有在等。 */
+  readonly armed: Readonly<Path> | null
   readonly disabled: boolean
+  /** 從幾個裡選一個的名稱：開著的選單，或按鈕本身的。 */
   readonly options: readonly string[]
   /** `options` 目前是第幾個；null 是都不符合。 */
   readonly current: number | null
-  /** 要讓使用者從 `options` 選，再呼叫 `choose`；否則按一下就換成下一個。 */
+  /** 按下會開啟選單，或選單正開著。 */
   readonly opensMenu: boolean
+  /** 正在等人選。列出 `options`，選第 `index` 個時呼叫 `press(id, [...menu, index])`；再按一次按鈕就是不選。 */
+  readonly menu: Readonly<Path> | null
+  /** 正在等時間到；再按一次就停止。 */
+  readonly waiting: boolean
 }
 
 /**
@@ -246,17 +245,20 @@ export interface Host extends HostState {
   setMute(id: string, mute: boolean): void
   setSolo(id: string, solo: boolean): void
 
-  /** 按下自訂按鈕。`opensMenu` 的按鈕不會有作用，要用 `choose`。 */
-  press(id: string): void
-  /** 放開 `hold` 的按鈕。 */
+  /**
+   * 按下自訂按鈕，按下時就呼叫，不必先看是哪一種功能。`at` 是選單的項目，見 `PadState.menu`。
+   * `pad` 與 `pads` 零件自己會處理按下、放開與選單。
+   */
+  press(id: string, at?: Readonly<Path>): void
+  /** 手放開時一定要呼叫，選單的項目也一樣。 */
   release(id: string): void
-  choose(id: string, option: number): void
 
   /**
-   * 執行一個動作。插件能做的事和自訂按鈕相同，格式也是同一種。
-   * 有風險的選項與指令，第一次只會由主程式提示使用者，3 秒內再執行同一個才算確認。
+   * 執行一個功能，等於按一顆沒有畫面的按鈕然後馬上放開；內容相同就是同一顆，所以再執行一次就是再按一次。
+   * 能做的事和自訂按鈕相同，格式也是同一種；要從選單選的不能用。
+   * 有風險或要確認的，第一次只會由主程式提示使用者，3 秒內再執行同一個才算確認。
    */
-  run(action: Action): void
+  run(fn: Fn): void
 
   /** 選一個輸出。 */
   select(group: string): void
@@ -408,7 +410,7 @@ export interface ChipPart {
   /** `notice` 用輔助色，`warning` 用黃色。 */
   state?: 'normal' | 'notice' | 'warning'
   /** 按下時執行，和 `run` 相同。 */
-  action?: Action
+  action?: Fn
   /** 按下時在旁邊開啟一塊內容，由這裡畫進 `element`；可以傳回關閉時要執行的程式。和 `action` 只能有一個。 */
   popup?: (element: HTMLElement) => (() => void) | void
 }

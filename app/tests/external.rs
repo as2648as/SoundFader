@@ -103,7 +103,7 @@ fn 強制結束外部插件_其他插件照常使用_並自動恢復() {
     app.until(|state| state_of(state) == "restarting");
     // 還在重啟時，另外兩個插件都能操作
     assert_eq!(app.state["plugins"][MATRIX]["state"], "connected");
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     let browser = app.fader("browser", "Speakers");
     app.run("fader.set", json!({ "id": system, "db": -9 }));
     app.run("fader.set", json!({ "id": browser, "db": -6 }));
@@ -263,7 +263,7 @@ fn 更改Matrix的連接埠_改連過去並存檔() {
     assert_eq!(app.run("plugin.configure", real)["status"], "refused");
     let change = json!({ "id": MATRIX, "values": { "port": other.port() } });
     app.run("plugin.configure", change);
-    let system = app.fader("VAIO1.IN", DAC);
+    let system = app.fader("Matrix In 1", DAC);
     app.until(|state| state["faders"][&system]["db"] == -21.0);
     app.close();
 

@@ -19,11 +19,11 @@
 
 <style>
   section:not(:first-child) {
-    margin-top: 26px;
+    margin-top: var(--section-gap, 26px);
   }
 
   h3 {
-    margin: 0 0 10px;
+    margin: 0 0 var(--section-title-gap, 10px);
     font-size: 13px;
     font-weight: 600;
   }

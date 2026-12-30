@@ -14,6 +14,16 @@
   let { editor, fader }: { editor: Editor; fader: Fader } = $props()
 </script>
 
+{#if !fader.master && editor.canSeparate(fader)}
+  <div class="scope">
+    <SwitchRow
+      label={t('onlyThisFader')}
+      note={t('onlyThisFaderHint', { source: editor.host.channelName({ ...fader, name: null }) })}
+      checked={editor.isSeparate(fader)}
+      onchange={(separate) => editor.setSeparate(fader, separate)}
+    />
+  </div>
+{/if}
 <NameField {editor} {fader} title={t('nameAndColor')} />
 <TitleFields {editor} {fader} />
 <StyleField {editor} {fader} />
@@ -43,6 +53,11 @@
 {/if}
 
 <style>
+  /* 後面接的是有標題的段落，不需要分隔線 */
+  .scope > :global(.field) {
+    border-bottom: 0;
+  }
+
   .remove {
     margin-top: 12px;
   }

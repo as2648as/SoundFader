@@ -19,7 +19,7 @@
 
   function rename(text: string) {
     const name = text.trim()
-    void editor.updateFader(fader.id, { name: name === original ? null : name || null })
+    void editor.updateLook(fader, { name: name === original && !editor.isSeparate(fader) ? null : name || null })
   }
 </script>
 
@@ -31,7 +31,7 @@
       placeholder={original}
       oninput={rename}
     />
-    <ColorInput label={t('color')} value={fader.color} oninput={(color) => void editor.updateFader(fader.id, { color })} />
+    <ColorInput label={t('color')} value={fader.color} oninput={(color) => void editor.updateLook(fader, { color })} />
   </div>
 </Section>
 

@@ -91,7 +91,7 @@ fn 先不建立_找到的都隱藏_之後才接通的與Windows的程式仍自�
 
     connect_screen(&mut world.server.matrix());
     app.until_ready(ROUTES + 1);
-    assert_eq!(routed(&app), [app.fader("VAIO1.IN", SCREEN)]);
+    assert_eq!(routed(&app), [app.fader("Matrix In 1", SCREEN)]);
     app.close();
     world.assert_no_writes();
 }
@@ -102,7 +102,7 @@ fn 只留下選的推桿_沒選的再次開啟不補回_沒選的插件停用() 
     let mut app = world.open();
     app.until_ready(ROUTES);
     app.until_searched();
-    let kept = app.fader("VAIO1.IN", DAC);
+    let kept = app.fader("Matrix In 1", DAC);
     app.run(
         "setup.finish",
         json!({ "plugins": [MATRIX], "faders": { (MATRIX): [kept] }, "names": { (&kept): "系統" } }),

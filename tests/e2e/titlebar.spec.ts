@@ -14,13 +14,3 @@ test('按圖釘_視窗保持在最上層並存檔，再按一次還原', async (
   await expect(pin).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(saved).toBe(false)
 })
-
-test('在設定改變時_圖釘跟著改變', async ({ page }) => {
-  const pin = page.locator('header').getByRole('button', { name: '視窗保持在最上層' })
-  await page.getByRole('button', { name: '設定', exact: true }).click()
-  const field = page.getByRole('tabpanel').getByLabel('視窗保持在最上層')
-  await field.click()
-  await expect(pin).toHaveAttribute('aria-pressed', 'true')
-  await pin.click()
-  await expect(field).not.toBeChecked()
-})

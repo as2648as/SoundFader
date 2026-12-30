@@ -142,6 +142,7 @@
   function close(restoreFocus = false) {
     if (!popup) return
     if (popup.kind === 'messages') panel?.closeMessages()
+    if (popup.kind === 'pad') panel?.closePad(popup.id)
     popup = null
     if (restoreFocus) opener?.focus({ preventScroll: true })
   }
@@ -157,7 +158,7 @@
       return padPopup?.id ?? null
     },
     openChannelMenu,
-    openPadMenu,
+    pressPad: (id, pad) => void pressPad(id, pad),
     get panelOwner() {
       return popup?.kind === 'panel' ? popup.owner : null
     },
@@ -193,8 +194,10 @@
     open({ kind: 'widgetMenu', x: event.clientX - root.getBoundingClientRect().left })
   }
 
-  function openPadMenu(id: string, pad: HTMLElement) {
-    if (popup?.kind === 'pad' && popup.id === id) return close()
+  async function pressPad(id: string, pad: HTMLElement) {
+    if ((await panel!.pressPad(id)) !== 'menu') return
+    // 等結果的時候按鈕可能已經移除，或已經進入編輯版面
+    if (!pad.isConnected || panel!.editor.active) return panel!.closePad(id)
     const [box, { left, top, width, height }] = [root.getBoundingClientRect(), pad.getBoundingClientRect()]
     open({
       kind: 'pad',
@@ -202,6 +205,19 @@
       anchor: { left: left - box.left, top: top - box.top, width, height },
       panel: { width: root.clientWidth, height: root.clientHeight },
     })
+  }
+
+  // 看不到選單時，核心也不再等人選；自己畫的排法開啟的也算
+  $effect(() => {
+    if (inSettings || panel?.editor.active) untrack(closePadMenus)
+  })
+  $effect(() => {
+    if (padPopup && !menuPad) untrack(close)
+  })
+
+  function closePadMenus() {
+    if (popup?.kind === 'pad') close()
+    panel?.closePads()
   }
 
   /** 點到浮動視窗以外的地方就關閉；能開啟浮動視窗的按鈕由它自己切換。 */
@@ -340,7 +356,10 @@
   onpointerup={() => (pressing = false)}
   onpointercancel={() => (pressing = false)}
   onpointermove={(event) => event.buttons === 0 && (pressing = false)}
-  onblur={() => popup?.kind !== 'messages' && close()}
+  onblur={() => {
+    if (popup?.kind !== 'messages') close()
+    panel?.closePads()
+  }}
   onresize={() => popup?.kind === 'widgets' && close()}
 />
 
@@ -431,10 +450,9 @@
         pad={menuPad}
         anchor={padPopup.anchor}
         panel={padPopup.panel}
-        onchoose={(option) => {
-          panel.choosePad(padPopup.id, option)
-          close(true)
-        }}
+        onpress={(id, at) => void panel.pressPad(id, at)}
+        onrelease={(id) => panel.releasePad(id)}
+        onclose={() => close(true)}
       />
     {:else if popup?.kind === 'layout'}
       <LayoutPopover

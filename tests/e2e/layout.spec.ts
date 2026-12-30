@@ -95,7 +95,7 @@ for (const language of LANGUAGES) {
         await expect.poll(() => findPanelProblems(page), where).toEqual([])
         await expect.poll(() => findProblems(page), where).toEqual([])
       }
-      for (const tab of ['look', 'actions'] as const) {
+      for (const tab of ['look', 'function'] as const) {
         await page.evaluate((to) => {
           window.panel.editor.select({ kind: 'pad', id: 'micall' })
           window.panel.editor.padTab = to

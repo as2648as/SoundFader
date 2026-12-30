@@ -12,7 +12,7 @@ const read = (file: string) => JSON.parse(readFileSync(path.join(world.data, fil
 test('Windows 關機_剛調整的音量有存檔，獨奏的靜音也解除', async () => {
   world = new World('end-session')
   const app = await world.open()
-  const system = app.page.locator('[data-channel]', { hasText: 'VAIO1.IN' })
+  const system = app.page.locator('[data-channel]', { hasText: 'Matrix In 1' })
   await system.getByRole('button', { name: '獨奏' }).click()
   await expect.poll(() => read('session.json').core.restore.length).toBeGreaterThan(0)
   const slider = system.getByRole('slider')

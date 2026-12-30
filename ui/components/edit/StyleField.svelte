@@ -11,7 +11,7 @@
   const title = $derived(t(fader.master ? 'masterStyle' : 'ownStyle'))
   const { styles, used, unusable, shared } = $derived(editor.host.styleField(fader.style))
 
-  const update = (style: string | null) => void editor.updateFader(fader.id, { style })
+  const update = (style: string | null) => void editor.updateLook(fader, { style })
 </script>
 
 <Section {title}>

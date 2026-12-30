@@ -4,7 +4,7 @@ import type { Json, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart } from '../layout-plugins/view.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import type { Widget } from '../widget-plugins/api.ts'
-import type { Jump, Settings } from './api.ts'
+import type { Jump, Pad, Path, Settings } from './api.ts'
 
 export type Icon = { kind: 'builtin'; name: string } | { kind: 'image'; url: string }
 
@@ -91,20 +91,27 @@ export interface PadView {
   align: 'left' | 'center' | 'right'
   color: string | null
   background: string | null
-  mode: 'tap' | 'toggle' | 'hold' | 'multi'
-  lamp: 'none' | 'off' | 'half' | 'on'
-  /** 啟用後是靜音，燈號固定用紅色。 */
+  lamp: Pad['lamp']
+  /** 亮著的部分含有靜音，燈號用紅色。 */
   mutes: boolean
-  armed: boolean
+  /** 等再按一次確認的是哪裡；空的是整顆按鈕，否則是選單裡的那一項。 */
+  armed: Path | null
   enabled: boolean
   /** 按下會執行，見 `ChannelView.operable`。 */
   operable: boolean
   /** 失敗次數；增加時閃動。 */
   failures: number
+  /** 開著的選單，或最外層的多選一有哪些選項，以及目前是第幾個。 */
   options: string[]
   current: number | null
+  /** 正在等人選的多選一。 */
+  menu: Path | null
   opensMenu: boolean
-  /** 有動作找不到目標，編輯版面時標示。 */
+  /** 文字下方的第二行：插件回報的，或最外層的多選一目前是哪一個。 */
+  second: { text: string; dim: boolean } | null
+  /** 正在等待；`ends` 和 `performance.now()` 是同一個時鐘。 */
+  wait: { ends: number; seconds: number } | null
+  /** 功能有不能執行的地方，編輯版面時標示。 */
   broken: boolean
   aiMark: AiMark | null
 }
@@ -139,6 +146,8 @@ export interface MenuItem {
   kind: 'radio' | 'check' | 'box' | 'action' | 'back'
   checked: boolean
   enabled: boolean
+  /** 等再按一次確認。 */
+  armed?: boolean
   /** 選了只跳到這裡，不執行其他操作。 */
   jump?: Jump
   /** 目前選了什麼，顯示在右邊；放不下時省略，完整的在提示。 */

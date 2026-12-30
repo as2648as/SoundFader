@@ -58,7 +58,8 @@ test('用滑鼠勾選要顯示的格式_所有裝置的選單一起改變，設�
 
   await page.getByRole('button', { name: '設定', exact: true }).click()
   await page.getByRole('tab', { name: 'Windows', exact: true }).click()
-  const hidden = page.locator('[role=tabpanel] li').filter({ hasText: '虛擬音效' })
+  await page.getByRole('tabpanel').locator('button[aria-expanded=false]', { hasText: '已隱藏' }).click()
+  const hidden = page.getByRole('tabpanel').locator('.row', { has: page.getByRole('button', { name: /^重新顯示/ }) }).filter({ hasText: '虛擬音效' })
   await expect(hidden).toHaveText([/Dolby Atmos for Headphones/, /DTS:X Ultra/])
 })
 

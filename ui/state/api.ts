@@ -70,7 +70,7 @@ export interface Plugin {
   /** 正在控制的軟體名稱與版本。以下在插件沒有執行時都是空的 */
   software: Say | null
   /** 狀態列的小工具，代號固定是 `summary`。 */
-  summary: { name: Say; value: Say; icon: string | null; note: Say | null; action: Action | null } | null
+  summary: { name: Say; value: Say; icon: string | null; note: Say | null; action: Fn | null } | null
   info: InfoSection[]
   settings: FieldGroup[]
   /** 可以開啟插件自己的視窗。 */
@@ -194,7 +194,7 @@ export interface OptionItem {
   note: Say | null
   /** `needsAction` 要先處理，例如取得授權；兩種都仍可選擇。 */
   state: 'usable' | 'needsAction' | 'unusable'
-  /** 插件對狀態的說明；`command` 用 `command.run` 執行。 */
+  /** 插件對狀態的說明；`command` 是可以執行的指令。 */
   mark: { label: Say | null; note: Say | null; command: { id: string; name: Say } | null } | null
   /** 這一項代表的群組；那個群組會直接顯示這一項。 */
   group: string | null
@@ -238,23 +238,56 @@ export interface Command {
   risky: boolean
   /** 能不能放到按鈕。 */
   assignable: boolean
+  /** 按住時有作用，放開就停止。 */
+  hold: boolean
   enabled: boolean
 }
 
 /** 指定的推桿，或同一類的所有推桿：同一個來源 (`<插件>/<來源>`) 或 MASTERS。 */
 export type Target = { faders: string[] } | { kind: string }
 
-/** 所有總推桿。 */
+/** 所有總輸出。 */
 export const MASTERS = 'soundfader/master'
 
-export type Action =
-  | { type: 'mute'; target: Target; value: 'on' | 'off' | 'toggle' }
-  | { type: 'volume'; target: Target; db: Db }
-  | { type: 'adjust'; target: Target; by: number }
-  | { type: 'scene'; scene: string }
-  | { type: 'option'; option: string; item: string }
-  | { type: 'switch'; switch: string; value: 'on' | 'off' | 'toggle' }
+/** 推桿的內容：`db` 與 `by` 只能有一個，三項至少要有一項，沒寫的不變。 */
+export interface Change {
+  db?: Db
+  by?: number
+  mute?: boolean
+}
+
+/** 「調整」的一項內容。 */
+export type Item = (Target & Change) | { option: string; item: string } | { switch: string; on: boolean }
+
+/** `stay` 維持這樣，`press` 再按一次恢復原狀，`release` 放開就恢復原狀。 */
+export type Until = 'stay' | 'press' | 'release'
+
+/** 按鈕接上的功能。`confirm` 是要再按一次確認。 */
+export type Fn = (
+  /** 送出 `capture` 時，核心把 `items` 換成目前的狀態；讀不到的推桿保留送出的內容。 */
+  | { type: 'set'; until: Until; items: Item[]; capture?: true }
+  | { type: 'sequence'; steps: Fn[] }
+  /** `next` 是每按一次換到下一個；沒有寫是開啟選單。 */
+  | { type: 'choose'; next?: boolean; choices: Choice[] }
+  | { type: 'wait'; seconds: number }
   | { type: 'command'; command: string }
+) & { confirm?: boolean }
+
+export interface Choice {
+  name: string
+  function: Fn
+}
+
+/** 從按鈕的功能往裡走：依序執行的第幾步、多選一的第幾個；空的是最外層。 */
+export type Path = number[]
+
+/** 功能裡不能執行的地方：找不到對象，或放在等待之後，但需要有人確認、按住或選擇。 */
+export interface Problem {
+  at: Path
+  /** 調整的第幾項；整個功能都有問題時是 null。 */
+  item: number | null
+  reason: 'missing' | 'confirm' | 'hold' | 'menu'
+}
 
 export interface Pad {
   id: string
@@ -271,21 +304,29 @@ export interface Pad {
     color: string | null
     background: string | null
   }
-  mode: 'tap' | 'toggle' | 'hold' | 'multi'
-  confirm: boolean
-  actions: Action[]
-  pick: 'menu' | 'next'
-  options: { name: string; actions: Action[] }[]
+  function: Fn
+  /** 亮代表再按一次或放開會關掉；`none` 是這個功能不會亮。 */
   lamp: 'none' | 'off' | 'half' | 'on'
+  /** 亮著的部分含有靜音。 */
+  mutes: boolean
+  /** 開著的選單，或最外層的多選一，目前是第幾個。 */
   current: number | null
-  armed: boolean
+  /** 插件替指令回報的第二行文字。 */
+  label: Say | null
+  /** 正在等人選的多選一。 */
+  menu: Path | null
+  /** 等再按一次確認的是哪裡；空的是整顆按鈕，否則是選單裡的那一項。 */
+  armed: Path | null
+  /** 正在等待；`ends` 和 `Snapshot.ticks` 是同一個時鐘，單位毫秒。 */
+  wait: { ends: number; seconds: number } | null
   enabled: boolean
-  risky: boolean
-  broken: { option: number | null; action: number }[]
+  /** 這一次按下需要什麼。 */
+  needs: { person: boolean; hold: boolean; confirm: boolean; menu: boolean }
+  problems: Problem[]
 }
 
 export interface Jump {
-  type: 'fader' | 'group' | 'pad' | 'scene' | 'settings' | 'plugin'
+  type: 'fader' | 'group' | 'pad' | 'settings' | 'plugin'
   id: string
 }
 
@@ -440,7 +481,6 @@ export interface Wholes {
   groupOrder: string[]
   /** 各種排法存的共用內容，以排法的識別碼為鍵。 */
   layoutShared: Record<string, Json>
-  scenes: { id: string; name: string }[]
   sources: Source[]
   settings: Settings
   remembered: Remembered
@@ -452,10 +492,13 @@ export interface Wholes {
 
 export interface Snapshot extends Collections, Wholes {
   rev: number
+  /** 核心送出時的時間，單位毫秒；和系統時間無關，只用來換算還剩多久。 */
+  ticks: number
 }
 
 export interface Changed {
   rev: number
+  ticks: number
   state: { [K in keyof Collections]?: Record<string, Collections[K][string] | null> } & Partial<Wholes>
 }
 
@@ -467,6 +510,11 @@ export interface MeterTable {
 /** `confirm`：3 秒內要再送一次同樣的操作才會執行。 */
 export interface Pressed {
   status: 'done' | 'confirm'
+}
+
+/** `menu`：開啟了選單，見 `Pad.menu`。 */
+export interface PadPressed {
+  status: Pressed['status'] | 'menu'
 }
 
 export type Configured = { status: 'done' } | { status: 'refused'; reason: Say | null }
@@ -487,13 +535,13 @@ type Nothing = Record<string, never>
 type ById = { id: string }
 
 /** 可以設定的按鈕欄位；其餘由核心計算。 */
-export type PadSetup = Omit<Pad, 'id' | 'lamp' | 'current' | 'armed' | 'enabled' | 'risky' | 'broken'>
+export type PadSetup = Pick<Pad, 'x' | 'y' | 'w' | 'h' | 'text' | 'style' | 'function'>
 
 /** 外觀也只要寫要改的欄位。 */
 export type PadChange = Partial<Omit<PadSetup, 'style'>> & { style?: Partial<Pad['style']> }
 
-export interface FaderChange {
-  /** null 恢復預設。 */
+/** 名稱、顏色、圖示、標題與樣式；null 恢復預設。 */
+export interface LookChange {
   name?: string | null
   color?: string | null
   /** 內建圖示的名稱。 */
@@ -501,6 +549,9 @@ export interface FaderChange {
   title?: Fader['title']
   /** 單獨指定的樣式。 */
   style?: string | null
+}
+
+export interface FaderChange extends LookChange {
   hidden?: boolean
   locked?: boolean
   /** 只有可以接收來源的群組能換；和目前相同時是重新接通。 */
@@ -525,6 +576,8 @@ export interface Methods {
   'fader.add': [params: { group: string; source: string; name?: string }, result: ById]
   'fader.update': [params: ById & FaderChange, result: Nothing]
   'fader.remove': [params: ById, result: { undo: string }]
+  /** 沒有自己設定的每一支都跟著變。 */
+  'source.update': [params: ById & LookChange, result: Nothing]
   /** 只要列出畫面上的推桿，沒列出的留在原位。 */
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
@@ -536,30 +589,26 @@ export interface Methods {
   ]
   'group.update': [params: ById & { name?: string | null; hidden?: boolean; folded?: boolean }, result: Nothing]
   'changes.undo': [params: { undo: string }, result: Nothing]
-  'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h' | 'mode'> & Partial<PadSetup>, result: ById]
+  'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h'> & Partial<PadSetup>, result: ById]
   'pad.update': [params: ById & PadChange, result: Nothing]
   'pad.place': [params: { pads: (ById & Pick<Pad, 'x' | 'y' | 'w' | 'h'>)[] }, result: Nothing]
   'pad.remove': [params: ById, result: { undo: string }]
-  /** 存下目前的音量、靜音與選項。 */
-  'scene.add': [params: { name: string }, result: ById]
-  'scene.update': [params: ById & { name?: string; capture?: true }, result: Nothing]
-  'pad.press': [params: ById, result: Pressed]
+  /** 按下時就送出。`at` 是選單的項目：`Pad.menu` 再加上第幾個。 */
+  'pad.press': [params: ById & { at?: Path }, result: PadPressed]
+  /** 手放開時就送出，不管是哪一種功能。 */
   'pad.release': [params: ById, result: Nothing]
-  'pad.choose': [params: ById & { option: number }, result: Pressed]
+  /** 選單關掉而沒有選；沒有開著時沒有作用。 */
+  'pad.close': [params: ById, result: Nothing]
+  /** 等於按一顆沒有畫面的按鈕然後馬上放開；內容相同就是同一顆。 */
+  'function.run': [params: { function: Fn }, result: Pressed]
   /** 有 `displaySet` 時，套用到共用的所有選項。 */
   'option.item.update': [params: ById & { item: string; hidden: boolean }, result: Nothing]
-  'option.set': [params: ById & { item: string }, result: Pressed]
-  'command.run': [params: ById, result: Pressed]
-  /** 執行一個動作，格式和按鈕的動作相同。 */
-  'action.run': [params: { action: Action }, result: Pressed]
   'message.read': [params: { ids?: string[] }, result: Nothing]
   'message.dismiss': [params: ById, result: Nothing]
   'message.clear': [params: Nothing, result: Nothing]
   'message.act': [params: ById & { button: string }, result: Pressed]
   'settings.update': [params: SettingsChange, result: Nothing]
   'image.choose': [params: Nothing, result: { name: string | null }]
-  'scene.apply': [params: ById, result: Nothing]
-  'scene.remove': [params: ById, result: { undo: string }]
   'plugin.enable': [params: ById, result: Nothing]
   'plugin.disable': [params: ById, result: Nothing]
   'plugin.restart': [params: ById, result: Nothing]
@@ -609,6 +658,7 @@ export type Result<M extends Method> = Methods[M][1]
 export const EDITS: ReadonlySet<Method> = new Set<Method>([
   'fader.add',
   'fader.update',
+  'source.update',
   'fader.remove',
   'fader.order',
   'group.order',
@@ -619,9 +669,6 @@ export const EDITS: ReadonlySet<Method> = new Set<Method>([
   'pad.update',
   'pad.place',
   'pad.remove',
-  'scene.add',
-  'scene.update',
-  'scene.remove',
   'settings.update',
 ])
 

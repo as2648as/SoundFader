@@ -38,7 +38,10 @@ test('插件宣告的選項_平常一列並顯示目前的值，選了才列出�
   await expect(menu(page).getByRole('menuitem')).toHaveText(['返回'])
   await choice(page, 'BLUE').click()
   await expect(menu(page)).toHaveCount(0)
-  expect(await sent.jsonValue()).toContainEqual({ method: 'option.set', params: { id: 'matrix/colour', item: 'blue' } })
+  expect(await sent.jsonValue()).toContainEqual({
+    method: 'function.run',
+    params: { function: { type: 'set', until: 'stay', items: [{ option: 'matrix/colour', item: 'blue' }] } },
+  })
   await openMenu(page)
   await expect(row(page)).toContainText('BLUE')
 })

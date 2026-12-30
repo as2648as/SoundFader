@@ -3,6 +3,7 @@ import { untrack } from 'svelte'
 import { clampDb, dbAt } from '../../layout/fader.ts'
 import type { Direction, OptionValue } from '../../layout-plugins/api.ts'
 import type { Host, HostState } from '../../layout-plugins/view.ts'
+import type { Path } from '../../state/api.ts'
 import type { Meter } from '../../style-plugins/api.ts'
 import { canSetLevel } from '../fader/channel.ts'
 import { createMeter } from '../fader/meter.ts'
@@ -16,6 +17,8 @@ export interface HostSetup extends Omit<PartsHost, 'lease' | 'isClosed'> {
   /** 目前的資料；每次讀取都是最新的。 */
   state: () => HostState
 }
+
+const isPath = (at: unknown): at is Path => Array.isArray(at) && at.every((step) => Number.isInteger(step) && step >= 0)
 
 /** 記住還在使用的東西，排法忘了移除時由這裡收尾。 */
 class Leases {
@@ -66,6 +69,19 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
   const channelOf = (id: string) => channelIn(panel, id)
   const hasGroup = (id: string) => panel.groups.some((group) => group.id === id)
   const padOf = (id: string) => panel.pads.find((pad) => pad.id === id && pad.operable)
+
+  /** 選單由排法自己畫，排法移除時沒有人能選，所以要關閉。 */
+  const menus = new Map<string, () => void>()
+  async function press(id: string, at: Path | undefined) {
+    const status = await panel.pressPad(id, at)
+    // 已經選好時只需要忘掉它
+    if (status === 'done') menus.get(id)?.()
+    if (status !== 'menu' || menus.has(id)) return
+    menus.set(id, leases.add(() => {
+      menus.delete(id)
+      panel.closePad(id)
+    }))
+  }
 
   const meters = new Map<string, Meter>()
   function meter(id: string, direction: Direction = 'vertical'): Meter {
@@ -120,9 +136,6 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     get commands() {
       return state().commands
     },
-    get scenes() {
-      return state().scenes
-    },
     get editing() {
       return state().editing
     },
@@ -147,20 +160,16 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
       if (channel?.operable && !channel.isMaster && panel.settings.soloButton) panel.setSolo(id, solo)
     }),
 
-    press: act((id) => {
-      const pad = padOf(id)
-      if (!pad || pad.opensMenu) return
-      if (pad.mode === 'hold') keep(`pad ${id}`, () => panel.pressPad(id), () => panel.releasePad(id))
-      else panel.pressPad(id)
+    press: act((id, at) => {
+      if (!padOf(id) || (at !== undefined && !isPath(at))) return
+      // 忘了放開時，再按下前先放開
+      held.get(`pad ${id}`)?.()
+      keep(`pad ${id}`, () => void press(id, at && [...at]), () => panel.releasePad(id))
     }),
     release: act((id) => held.get(`pad ${id}`)?.()),
-    choose: act((id, option) => {
-      const pad = padOf(id)
-      if (pad?.mode === 'multi' && option in pad.options) panel.choosePad(id, option)
-    }),
 
-    run: act((action) => {
-      if (!panel.editor.active) void panel.runAction(action)
+    run: act((fn) => {
+      if (!panel.editor.active) void panel.runFunction(fn)
     }),
 
     select: act((id) => hasGroup(id) && panel.selectGroup(id)),
