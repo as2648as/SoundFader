@@ -3,8 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sf_protocol::{
-    Catalog, FieldKind, Form, Info, Label, Master, Notice, NoticeAction, OnReturn, Range, Scope,
-    Text, Value,
+    Catalog, FieldKind, Form, Info, Label, Master, Notice, NoticeAction, Range, Scope, Text, Value,
 };
 
 /// 可以設定的項目，以及它能接受的值。
@@ -166,11 +165,6 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         }
         if !scope_exists(catalog, &option.scope) {
             problems.push(format!("選項「{id}」屬於不存在的群組或推桿"));
-        }
-        if option.scope == Scope::Plugin && option.on_return == OnReturn::Reapply {
-            problems.push(format!(
-                "選項「{id}」屬於整個插件，不會再次出現，onReturn 不能是 reapply"
-            ));
         }
     }
     problems

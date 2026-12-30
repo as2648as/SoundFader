@@ -20,7 +20,7 @@ use sf_api::{
 };
 use sf_core::{Id, Phase, PluginEvent, RouteSpec};
 use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
-use sf_protocol::{Ability, GetIcon, Manifest, OnReturn};
+use sf_protocol::{Ability, GetIcon, Manifest};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until};
@@ -35,11 +35,6 @@ use crate::storage::{Content, SavedViews, Storage, VERSION, WindowPlace};
 use crate::texts;
 use crate::update::Updater;
 use crate::{backdrop, external};
-
-/// 程式或裝置再次出現時，要不要重新套用 SoundFader 記住的音量與靜音。
-///
-/// 交給軟體自己決定，不套用。選項 (例如程式的輸出裝置) 的 `onReturn` 目前沒有處理，也不會重新套用。
-const LEVELS_ON_RETURN: OnReturn = OnReturn::Leave;
 
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 /// 變更後多久存檔。
@@ -334,8 +329,7 @@ impl Worker {
         let is_first_run = loaded.files.settings.settings.is_first_run();
         let arranged = is_first_run.then(|| loaded.files.layout.group_order.clone());
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
-        let mut api = Api::new(loaded.files, infos, time);
-        api.set_on_return(LEVELS_ON_RETURN);
+        let api = Api::new(loaded.files, infos, time);
 
         let order = config
             .plugins

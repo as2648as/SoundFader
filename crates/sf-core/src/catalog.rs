@@ -4,8 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sf_protocol::{
-    Availability, AvailabilityItem, Catalog, ChannelPair, Db, Fader, OnReturn, Resolve, Resolved,
-    Text, Watch,
+    Availability, AvailabilityItem, Catalog, ChannelPair, Db, Fader, Resolve, Resolved, Text, Watch,
 };
 
 use crate::Key;
@@ -70,11 +69,10 @@ impl Core {
         let Some(plugin) = self.plugins.get_mut(name) else {
             return;
         };
-        let first = !plugin.listed;
         plugin.listed = true;
         self.layout_changed = true;
         self.merge_groups(name, &catalog);
-        self.merge_faders(name, &catalog, first);
+        self.merge_faders(name, &catalog);
         self.number_routes(name, &catalog);
         self.drop_old_hidden_items(name, &catalog);
         if let Some(plugin) = self.plugins.get_mut(name) {
@@ -157,7 +155,7 @@ impl Core {
         }
     }
 
-    fn merge_faders(&mut self, name: &str, catalog: &Catalog, first: bool) {
+    fn merge_faders(&mut self, name: &str, catalog: &Catalog) {
         let mut seen = BTreeSet::new();
         for fader in &catalog.faders {
             // 群組不在清單裡的推桿沒有地方顯示
@@ -191,7 +189,7 @@ impl Core {
                         fader: Box::new(fader.clone()),
                     };
                 }
-                self.presence(&id, gone, first);
+                self.release_absent(&id, gone);
                 id
             } else {
                 let id = self.layout.new_id('f');
@@ -280,19 +278,12 @@ impl Core {
             .map(|(id, _)| id.clone())
     }
 
-    /// 推桿出現或消失後的處理。`gone` 是之前不在，`first` 是剛連線。
-    fn presence(&mut self, id: &str, gone: bool, first: bool) {
-        let absent = self.availability(id) == Availability::Absent;
-        if absent && !gone {
+    /// 推桿剛消失時解除它的獨奏、「按住」與拖曳。`gone` 是之前就不在。
+    ///
+    /// 再次出現時一律採用軟體目前的值，不套用記住的音量與靜音。
+    fn release_absent(&mut self, id: &str, gone: bool) {
+        if !gone && self.availability(id) == Availability::Absent {
             self.release_strip(id);
-        }
-        let remembers = self
-            .level(id)
-            .is_some_and(|level| level.db.is_some() || level.mute.is_some());
-        // 剛連線時一律採用軟體目前的值；之後才出現的程式依設定處理
-        let reapply = self.on_return == OnReturn::Reapply && !first;
-        if !absent && gone && reapply && remembers {
-            self.returning.insert(id.to_owned());
         }
     }
 
@@ -304,13 +295,11 @@ impl Core {
             let Some(fader) = self.layout.faders.get_mut(&id) else {
                 continue;
             };
-            let listed = matches!(fader.origin, Origin::Listed { .. });
             for part in fader.origin.parts_mut().filter(|part| part.id == item.id) {
                 changed |= part.availability != item.availability;
                 part.availability = item.availability;
             }
-            // 裝置接回時路由仍在軟體裡，採用軟體的值
-            self.presence(&id, before == Availability::Absent, !listed);
+            self.release_absent(&id, before == Availability::Absent);
         }
         self.layout_changed |= changed;
         changed

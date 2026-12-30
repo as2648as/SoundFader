@@ -7,9 +7,9 @@ use sf_protocol::plugin::{Notifier, Result};
 use sf_protocol::{
     Availability, AvailabilityItem, Catalog, Changed, Choice, ChoiceItem, Command, Connection, Db,
     Direction, DisplaySet, Fader, Group, Icon, Info, ItemMark, Label, Level, MarkedItem, Master,
-    Meter, MeterItem, Notice, NoticeAction, NoticeButton, OnReturn, Range, RpcError, Scope,
-    SetFailure, SetItem, State, StateItem, Status, SystemDevice, Text, UnusableItem, Value, Watch,
-    WhenAbsent, Withdraw,
+    Meter, MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope, SetFailure,
+    SetItem, State, StateItem, Status, SystemDevice, Text, UnusableItem, Value, Watch, WhenAbsent,
+    Withdraw,
 };
 
 use crate::audio::{
@@ -1640,12 +1640,6 @@ impl<A: Audio> Mixer<A> {
         view.catalog.options.push(Choice {
             id,
             name: Text::new("option.output").into(),
-            // Windows 不一定會在程式重新啟動後保留，所以由 SoundFader 重新套用
-            on_return: if scope == Scope::Plugin {
-                OnReturn::Leave
-            } else {
-                OnReturn::Reapply
-            },
             scope,
             items: std::iter::once(follow)
                 .chain(self.device_items())

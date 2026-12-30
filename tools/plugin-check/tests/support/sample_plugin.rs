@@ -6,9 +6,8 @@ use std::io::Write;
 use sf_protocol::plugin::{self, Notifier, Plugin};
 use sf_protocol::{
     Catalog, Choice, ChoiceItem, Connection, Db, Fader, Field, FieldGroup, FieldKind, Form, Group,
-    Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton, OnReturn, Range,
-    RpcError, Scope, SetFailure, SetItem, SettingValues, Source, State, StateItem, Status, Text,
-    Value, Watch,
+    Icon, ItemMark, Meter, MeterItem, Notice, NoticeAction, NoticeButton, Range, RpcError, Scope,
+    SetFailure, SetItem, SettingValues, Source, State, StateItem, Status, Text, Value, Watch,
 };
 
 fn main() -> std::io::Result<()> {
@@ -226,7 +225,6 @@ impl Plugin for Faulty {
                             ..ChoiceItem::default()
                         })
                         .to_vec(),
-                    on_return: OnReturn::Reapply,
                     ..Choice::default()
                 },
             ],

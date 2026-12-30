@@ -16,7 +16,7 @@ use sf_plugin_windows::audio::{
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::worker::Signals;
 use sf_protocol::plugin::Notifier;
-use sf_protocol::{Catalog, Choice, Db, Fader, OnReturn, Scope, SetItem, Value, Watch};
+use sf_protocol::{Catalog, Choice, Db, Fader, Scope, SetItem, Value, Watch};
 
 use fake::{FakeAudio, FakeSession, FakeWindows, HEADPHONES, SONIC, SPEAKERS};
 
@@ -735,7 +735,6 @@ fn 移動播放中的程式_確認後推桿換組且沿用代號() {
     let mut world = World::new(windows);
     let option = world.option(BROWSER_OUTPUT).unwrap();
     assert!(option.moves);
-    assert_eq!(option.on_return, OnReturn::Reapply);
 
     world.messages();
     assert_eq!(
@@ -1087,7 +1086,6 @@ fn 切換虛擬音效_完成後回報並補上重新建立的連線() {
             id: SPEAKERS.into()
         }
     );
-    assert_eq!(option.on_return, OnReturn::Leave);
     let titles: Vec<_> = option
         .items
         .iter()

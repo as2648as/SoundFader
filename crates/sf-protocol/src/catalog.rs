@@ -223,9 +223,6 @@ pub struct Choice {
     /// 有風險，要再按一次確認
     #[serde(default, skip_serializing_if = "is_default")]
     pub risky: bool,
-    /// 消失後再次出現時，要不要重新套用使用者選過的項目
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub on_return: OnReturn,
     /// 直接顯示在群組標題時使用；沒寫時用 `name`
     #[serde(default, skip_serializing_if = "is_default")]
     pub short_name: Option<Label>,
@@ -244,18 +241,6 @@ pub struct DisplaySet {
     pub id: String,
     /// 選單裡用來開啟勾選清單的文字
     pub label: Label,
-}
-
-/// 推桿、群組或裝置消失後再次出現時，怎麼處理使用者選過的項目。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum OnReturn {
-    /// 不處理，不覆蓋使用者在系統或軟體內的更改
-    #[default]
-    Leave,
-    /// 和讀回的值不同時，重新套用
-    Reapply,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

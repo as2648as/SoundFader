@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{OnReturn, Resolve, Run, Set, SetItem, Text, Value, Watch};
+use sf_protocol::{Resolve, Run, Set, SetItem, Text, Value, Watch};
 
 use crate::Key;
 use crate::catalog::{Lacking, Resolving};
@@ -214,9 +214,6 @@ pub struct Core {
     /// 剛新增、還沒取得路由的推桿；值代表是否由外部連線新增
     pub(crate) fresh: BTreeMap<Id, bool>,
     pub(crate) lacking: BTreeMap<Id, Lacking>,
-    /// 重新出現的推桿，要套用記住的音量，不採用軟體目前的值
-    pub(crate) returning: BTreeSet<Id>,
-    pub(crate) on_return: OnReturn,
     pub(crate) solo: BTreeSet<Id>,
     pub(crate) engaged: Vec<Engaged>,
     pub(crate) held: BTreeMap<Id, u64>,
@@ -310,11 +307,6 @@ impl Core {
             })
             .collect();
         core
-    }
-
-    /// 程式或裝置再次出現時，要不要套用上次記住的音量與靜音。預設不套用，以軟體目前的值為準。
-    pub fn set_on_return(&mut self, on_return: OnReturn) {
-        self.on_return = on_return;
     }
 
     pub fn layout(&self) -> &Layout {
@@ -838,7 +830,6 @@ impl Core {
         self.solo.remove(strip);
         self.held.remove(strip);
         self.held_failures.remove(strip);
-        self.returning.remove(strip);
         self.drop_temporary(|prop| prop.kind != PropKind::Value && prop.id == strip);
     }
 

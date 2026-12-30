@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use sf_core::{By, Core, Effect, Failure, Id, Key, Layout, Phase, PluginEvent, RouteSpec, Session};
 use sf_protocol::{
-    Ability, Catalog, Configure, Label, OnReturn, Resolve, Run, Set, SettingValues, Text, Watch,
+    Ability, Catalog, Configure, Label, Resolve, Run, Set, SettingValues, Text, Watch,
 };
 
 use crate::changes::{self, describe};
@@ -651,11 +651,6 @@ impl Api {
         self.state.core.tick(time.ticks);
         self.poll_updates(time);
         self.flush(time)
-    }
-
-    /// 見 [`Core::set_on_return`]。
-    pub fn set_on_return(&mut self, on_return: OnReturn) {
-        self.state.core.set_on_return(on_return);
     }
 
     /// 列出軟體裡已經接通的路由，不會建立新的。已經有推桿的略過。

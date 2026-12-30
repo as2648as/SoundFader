@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use sf_protocol::{
     Availability, Catalog, Channel, Choice, ChoiceItem, Command, Db, Direction, Fader, Field,
     FieldChoice, FieldGroup, FieldKind, Form, Group, Info, InfoRow, InfoSection, Label, Master,
-    OnReturn, Range, Scope, SetItem, SettingValue, SettingValues, Source, Summary, Switch,
-    SystemDevice, Text, Value, WhenAbsent,
+    Range, Scope, SetItem, SettingValue, SettingValues, Source, Summary, Switch, SystemDevice,
+    Text, Value, WhenAbsent,
 };
 
 pub const MUSIC_ICON: &str = "music-1";
@@ -428,7 +428,6 @@ impl Software {
                         })
                         .to_vec(),
                     moves: true,
-                    on_return: OnReturn::Reapply,
                     ..Choice::default()
                 },
                 Choice {

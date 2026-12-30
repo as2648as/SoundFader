@@ -176,10 +176,6 @@
         "name": {
           "$ref": "#/definitions/Label"
         },
-        "onReturn": {
-          "$ref": "#/definitions/OnReturn",
-          "description": "消失後再次出現時，要不要重新套用使用者選過的項目"
-        },
         "risky": {
           "description": "有風險，要再按一次確認",
           "type": "boolean"
@@ -1312,25 +1308,6 @@
         "title"
       ],
       "type": "object"
-    },
-    "OnReturn": {
-      "description": "推桿、群組或裝置消失後再次出現時，怎麼處理使用者選過的項目。",
-      "oneOf": [
-        {
-          "description": "不處理，不覆蓋使用者在系統或軟體內的更改",
-          "enum": [
-            "leave"
-          ],
-          "type": "string"
-        },
-        {
-          "description": "和讀回的值不同時，重新套用",
-          "enum": [
-            "reapply"
-          ],
-          "type": "string"
-        }
-      ]
     },
     "PluginMessage": {
       "anyOf": [

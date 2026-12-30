@@ -473,10 +473,6 @@ impl Core {
                     .restore
                     .remove(&Key::new(name, &id))
                     .filter(|written| written.includes(&value));
-                let returning = item
-                    .strip
-                    .as_ref()
-                    .is_some_and(|strip| self.returning.contains(strip));
                 let permanent = self.target(name, &id, item, false);
                 let matches = |value: &Value| {
                     permanent
@@ -500,9 +496,6 @@ impl Core {
                         value: original,
                         from: NewsFrom::Recovered,
                     }
-                } else if returning && permanent.is_some() {
-                    item.target = None;
-                    continue;
                 } else if matches(&value) {
                     item.target = permanent;
                     continue;
@@ -563,9 +556,6 @@ impl Core {
                 self.apply(&prop, &shift);
             }
         }
-        let mut returning = std::mem::take(&mut self.returning);
-        returning.retain(|strip| !self.ready(strip));
-        self.returning = returning;
         self.report(name, missed);
     }
 
