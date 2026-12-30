@@ -1,10 +1,14 @@
 <script lang="ts">
-  import NumberField from '../components/base/NumberField.svelte'
-  import SelectField from '../components/base/SelectField.svelte'
-  import SwitchRow from '../components/base/SwitchRow.svelte'
   import { systemLocale, t } from '../i18n/index.svelte.ts'
   import type { Settings } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
+  import FaderPreview from './FaderPreview.svelte'
+  import Card from './parts/Card.svelte'
+  import NumberBox from './parts/NumberBox.svelte'
+  import Pick from './parts/Pick.svelte'
+  import Row from './parts/Row.svelte'
+  import Section from './parts/Section.svelte'
+  import Toggle from './parts/Toggle.svelte'
 
   let { panel }: { panel: Panel } = $props()
 
@@ -16,71 +20,89 @@
     { value: 'system', label: `${t('followSystem')} (${NAMES[systemLocale(navigator.languages)]})` },
     ...(Object.keys(NAMES) as (keyof typeof NAMES)[]).map((value) => ({ value, label: NAMES[value] })),
   ])
-</script>
-
-<SelectField
-  label={t('language')}
-  options={languages}
-  value={settings.language}
-  onchange={(language) => panel.updateSettings({ language })}
-/>
-<SwitchRow
-  label={t('startWithWindows')}
-  checked={settings.startWithWindows}
-  onchange={(startWithWindows) => panel.updateSettings({ startWithWindows })}
-/>
-<SwitchRow
-  label={t('startHidden')}
-  note={t('startHiddenNote')}
-  checked={settings.startHidden}
-  onchange={(startHidden) => panel.updateSettings({ startHidden })}
-/>
-<SwitchRow
-  label={t('closeToTray')}
-  checked={settings.closeToTray}
-  onchange={(closeToTray) => panel.updateSettings({ closeToTray })}
-/>
-<SwitchRow
-  label={t('alwaysOnTop')}
-  checked={settings.alwaysOnTop}
-  onchange={(alwaysOnTop) => panel.updateSettings({ alwaysOnTop })}
-/>
-<h3>{t('faders')}</h3>
-<NumberField
-  label={t('step')}
-  min={0.1}
-  max={6}
-  value={settings.step}
-  unit="dB"
-  onchange={(step) => panel.updateSettings({ step })}
-/>
-<NumberField
-  label={t('fineStep')}
-  min={0.1}
-  max={6}
-  value={settings.fineStep}
-  unit="dB"
-  onchange={(fineStep) => panel.updateSettings({ fineStep })}
-/>
-<h3>{t('messages')}</h3>
-<SelectField
-  label={t('popup')}
-  options={[
+  const popups: { value: Settings['popup']; label: string }[] = $derived([
     { value: 'needed', label: t('popupNeeded') },
     { value: 'all', label: t('popupAll') },
     { value: 'none', label: t('popupNone') },
-  ]}
-  value={settings.popup}
-  onchange={(popup) => panel.updateSettings({ popup })}
-/>
-<small class="note">{t('popupNote')}</small>
-<SelectField
-  label={t('aiMark')}
-  options={[
+  ])
+  const marks: { value: Settings['aiMark']; label: string }[] = $derived([
     { value: 'flash', label: t('aiMarkFlash') },
     { value: 'tag', label: t('aiMarkTag') },
     { value: 'none', label: t('aiMarkNone') },
-  ]}
-  value={settings.aiMark}
-  onchange={(aiMark) => panel.updateSettings({ aiMark })}
-/>
+  ])
+
+  /** 預覽的標示從這時開始閃。 */
+  let since = $state(0)
+  const replay = () => (since = Date.now())
+</script>
+
+<Section>
+  <Card icon="translate" title={t('language')}>
+    {#snippet control()}
+      <Pick label={t('language')} options={languages} value={settings.language} onchange={(language) => panel.updateSettings({ language })} />
+    {/snippet}
+  </Card>
+  <Card icon="power" title={t('startWithWindows')}>
+    {#snippet control()}
+      <Toggle
+        label={t('startWithWindows')}
+        checked={settings.startWithWindows}
+        onchange={(startWithWindows) => panel.updateSettings({ startWithWindows })}
+      />
+    {/snippet}
+  </Card>
+  <Card icon="eye-off-outline" title={t('startHidden')} note={t('startHiddenNote')}>
+    {#snippet control()}
+      <Toggle label={t('startHidden')} checked={settings.startHidden} onchange={(startHidden) => panel.updateSettings({ startHidden })} />
+    {/snippet}
+  </Card>
+  <Card icon="tray-arrow-down" title={t('closeToTray')}>
+    {#snippet control()}
+      <Toggle label={t('closeToTray')} checked={settings.closeToTray} onchange={(closeToTray) => panel.updateSettings({ closeToTray })} />
+    {/snippet}
+  </Card>
+</Section>
+<Section title={t('faders')}>
+  <Card icon="mouse" title={t('step')}>
+    {#snippet control()}
+      <NumberBox label={t('step')} min={0.1} max={6} step={0.1} unit="dB" value={settings.step} onchange={(step) => panel.updateSettings({ step })} />
+    {/snippet}
+  </Card>
+  <Card icon="arrow-up-bold-outline" title={t('fineStep')}>
+    {#snippet control()}
+      <NumberBox
+        label={t('fineStep')}
+        min={0.1}
+        max={6}
+        step={0.1}
+        unit="dB"
+        value={settings.fineStep}
+        onchange={(fineStep) => panel.updateSettings({ fineStep })}
+      />
+    {/snippet}
+  </Card>
+</Section>
+<Section title={t('messages')}>
+  <Card icon="bell-outline" title={t('popup')} note={t('popupNote')}>
+    {#snippet control()}
+      <Pick label={t('popup')} options={popups} value={settings.popup} onchange={(popup) => panel.updateSettings({ popup })} />
+    {/snippet}
+  </Card>
+  <Card icon="creation" title={t('aiMark')} summary={marks.find(({ value }) => value === settings.aiMark)?.label} onopen={replay}>
+    <Row title={t('aiMarkHow')}>
+      <Pick
+        label={t('aiMark')}
+        options={marks}
+        value={settings.aiMark}
+        onchange={(aiMark) => {
+          replay()
+          panel.updateSettings({ aiMark })
+        }}
+      />
+    </Row>
+    <FaderPreview {panel} aiMark={settings.aiMark === 'none' ? null : { since, flash: settings.aiMark === 'flash' }} />
+    <Row title={t('replayTitle')} disabled={settings.aiMark !== 'flash'}>
+      <button type="button" onclick={replay}>{t('replay')}</button>
+    </Row>
+  </Card>
+</Section>

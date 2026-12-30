@@ -371,7 +371,7 @@ export class FakeCore implements Connection {
     if (id === 'external') return this.#state.plugins[id].provides.includes('device') ? externalPage(values) : NO_PAGE
     if (id === 'windows') {
       const device = (option: string) => nameOf(options[`windows/${option}`]?.value)
-      return { ...windowsPage(device('default'), device('communications')), summary: this.#windowsSummary }
+      return { ...windowsPage(device('default'), device('communications'), values), summary: this.#windowsSummary }
     }
     const outputs = this.#groupOrder.filter((group) => groups[group].plugin === id)
     const slots: Record<string, string> = { dac: 'ASIO32 · Topping USB Audio Device', win: 'WIN1', vmic: 'VAIO1', phone: 'VBAN1' }

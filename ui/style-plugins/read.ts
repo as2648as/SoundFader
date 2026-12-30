@@ -93,18 +93,19 @@ function readCompact(style: string, form: unknown): Ready<CompactForm> {
 
 function readStyle(plugin: string, value: unknown): ReadyStyle {
   if (!isObject(value)) fail('匯出的陣列裡有不是樣式的內容')
-  const { api, id, name, options = [], previews = [], solo, full, compact } = value
+  const { api, id, name, icon, options = [], previews = [], solo, full, compact } = value
   if (typeof id !== 'string' || !CODE.test(id)) fail(`代號「${String(id)}」${CODE_RULE}`)
   const where = `樣式 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
+  if (icon !== undefined && typeof icon !== 'string') fail(`${where}的 icon 要是 SVG path`)
   const own = readOptions<StyleOption>(plugin, where, options)
   checkPreviews(where, previews, own)
   if (solo !== 'button' && solo !== 'none') fail(`${where}要用 solo 說明獨奏：'button' (有按鈕) 或 'none' (不支援)`)
   if (full === undefined && compact === undefined) fail(`${where}要提供 full (完整) 或 compact (精簡)，至少一種`)
   return {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name, previews, solo })) as ReadyStyle),
+    ...(JSON.parse(JSON.stringify({ api, name, icon, previews, solo })) as ReadyStyle),
     options: own,
     id: `${plugin}/${id}`,
     ...(full !== undefined && { full: readFull(where, full) }),

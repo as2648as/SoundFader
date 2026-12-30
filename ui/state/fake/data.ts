@@ -86,7 +86,8 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
       '画面の再点灯後など、デバイスが再び使用可能になっても Matrix が使用を再開しない場合に、1 回だけ再起動します。再起動中はすべての音声が一時的に途切れます。',
       'Restarts once if a device is available again but Matrix has not resumed using it, for example after the display turns back on. All audio is briefly interrupted during the restart.',
     ],
-    connection: ['連線設定…', '连接设置…', '接続設定…', 'Connection settings…'],
+    connection: ['變更…', '更改…', '変更…', 'Change…'],
+    splitInput: ['輸入', '输入', '入力', 'Input'],
     connectionTitle: ['Matrix 連線設定', 'Matrix 连接设置', 'Matrix の接続設定', 'Matrix connection settings'],
     port: ['連接埠', '端口', 'ポート', 'Port'],
     portNote: [
@@ -109,6 +110,18 @@ const TEXTS: Record<PluginId, Record<string, Localized>> = {
       '默认通讯设备',
       '既定の通信デバイス',
       'Default communications device',
+    ],
+    followDefault: [
+      '通訊裝置跟著預設輸出',
+      '通讯设备跟随默认输出',
+      '通信デバイスを既定の出力に連動',
+      'Change the communications device with the default output',
+    ],
+    followDefaultNote: [
+      '在 SoundFader 變更 Windows 預設輸出時，預設通訊裝置會一併變更。關閉後，兩者各自變更。',
+      '在 SoundFader 更改 Windows 默认输出时，默认通讯设备会一并更改。关闭后，两者分别更改。',
+      'SoundFader で Windows の既定の出力を変更すると、既定の通信デバイスも同じデバイスに変更します。オフにすると、それぞれ個別に変更します。',
+      'Changing the Windows default output in SoundFader also changes the default communications device. When turned off, each is changed separately.',
     ],
     spatial: ['虛擬音效', '虚拟音效', '立体音響', 'Spatial sound'],
     off: ['關閉', '关闭', 'オフ', 'Off'],
@@ -227,17 +240,17 @@ export function matrixPage(
   outputs: { name: string; slot: string; running: boolean }[],
 ) {
   const text = (key: string) => say('matrix', key)
-  const row = (name: string, value: Say) => ({ name: text(name), note: null, value: online ? value : '—', detail: null })
+  const row = (name: string, value: Say, note: Say | null = null) => ({ name: text(name), note, value: online ? value : '—', detail: null })
   const info: InfoSection[] = [
     {
       title: null,
       rows: [
         row('sampleRate', '48 kHz'),
         row('buffer', '64 samples'),
-        row('latency', text('latencyValue')),
+        row('latency', text('latencyValue'), text('latencyNote')),
         row('clock', 'Topping DAC'),
       ],
-      note: text('latencyNote'),
+      note: null,
     },
     {
       title: text('outputs'),
@@ -287,8 +300,8 @@ export function matrixPage(
       fields: [
         {
           id: 'split.ASIO64A.IN',
-          name: 'ASIO64A.IN',
-          note: null,
+          name: 'USB Audio ASIO',
+          note: text('splitInput'),
           type: 'split',
           value: values['split.ASIO64A.IN'] ?? '',
           size: 8,
@@ -341,8 +354,23 @@ export const externalPage = (values: Record<string, SettingValue>) => ({
   ],
 })
 
-export const windowsPage = (device: string, communications: string) => ({
+export const windowsPage = (device: string, communications: string, values: Record<string, SettingValue>) => ({
   ...NO_PAGE,
+  settings: [
+    {
+      title: null,
+      button: null,
+      fields: [
+        {
+          id: 'followDefault',
+          name: say('windows', 'followDefault'),
+          note: say('windows', 'followDefaultNote'),
+          type: 'switch',
+          value: values.followDefault ?? true,
+        },
+      ],
+    },
+  ] satisfies FieldGroup[],
   info: [
     {
       title: null,

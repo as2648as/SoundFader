@@ -15,9 +15,11 @@ export interface FaderStyle {
   /** 小寫英數與連字號，存檔用，發布後不可更改。 */
   id: string
   name: Text
+  /** 34 x 22 的 SVG path，顯示在選樣式的地方；沒寫時用共用的圖。 */
+  icon?: string
   /** 主程式依宣告畫出選項；格式和排法相同，另外可以寫 `preview`。 */
   options?: StyleOption[]
-  /** 插件頁的預覽可以切換的狀態，接在「正常」後面；沒寫時只有「正常」。 */
+  /** 樣式頁的預覽可以切換的狀態，接在「正常」後面；沒寫時只有「正常」。 */
   previews?: Preview[]
   /**
    * 完整形式有沒有獨奏按鈕。`button`：`channel.hasSolo` 時放上 `controls.solo`；

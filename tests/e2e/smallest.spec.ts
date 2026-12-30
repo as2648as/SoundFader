@@ -117,8 +117,9 @@ for (const [width, height] of SIZES) {
       const pages = await page.locator('[data-page]').evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.page!))
       expect(pages).toHaveLength(9)
       for (const name of pages) {
-        await page.locator(`[data-page="${name}"]`).click()
+        await page.locator('button[data-pages]:visible').click()
         expect(await findUnreachable(page, `[data-page="${name}"]`), name).toEqual([])
+        await page.locator(`[data-page="${name}"]`).click()
         const problems = await page.evaluate(() => {
           const pane = document.querySelector<HTMLElement>('[role=tabpanel]')!
           pane.scrollTop = pane.scrollHeight

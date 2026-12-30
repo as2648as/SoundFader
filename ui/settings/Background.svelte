@@ -5,6 +5,9 @@
   import type { Scenery } from '../state/scenery.svelte.ts'
   import ImageSettings from './ImageSettings.svelte'
   import LookFields from './LookFields.svelte'
+  import Card from './parts/Card.svelte'
+  import Tiles from './parts/Tiles.svelte'
+  import Wide from './parts/Wide.svelte'
 
   let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
@@ -13,47 +16,70 @@
   const KINDS = ['solid', 'mica', 'acrylic', 'image'] as const
 </script>
 
-<h3>{t('background')}</h3>
-<div class="tiles" role="group" aria-label={t('background')}>
-  {#each KINDS as kind (kind)}
-    <button
-      type="button"
-      aria-pressed={kind === background.source}
-      onclick={() => update({ source: kind })}>{t(kind)}</button
-    >
-  {/each}
-</div>
-{#if background.source === 'mica'}
-  <LookFields look={background.mica} onchange={(mica) => update({ mica })} />
-  {#if !scenery.hasWallpaper}<small class="note" role="status">{t('noWallpaper')}</small>{/if}
-{:else if background.source === 'acrylic'}
-  <LookFields look={background.acrylic} dimOnly onchange={(acrylic) => update({ acrylic })} />
-  <small class="note">{t('acrylicNote')}</small>
-{:else if background.source === 'image'}
-  <ImageSettings {panel} {scenery} />
-{/if}
+{#snippet picture(kind: (typeof KINDS)[number])}<i class={kind}></i>{/snippet}
+
+<Card icon="wallpaper" title={t('background')}>
+  <Wide>
+    <Tiles
+      label={t('background')}
+      options={KINDS.map((value) => ({ value, label: t(value) }))}
+      value={background.source}
+      {picture}
+      onchange={(source) => update({ source })}
+    />
+  </Wide>
+  {#if background.source === 'mica'}
+    <LookFields look={background.mica} note={scenery.hasWallpaper ? undefined : t('noWallpaper')} onchange={(mica) => update({ mica })} />
+  {:else if background.source === 'acrylic'}
+    <LookFields look={background.acrylic} dimOnly note={t('acrylicNote')} onchange={(acrylic) => update({ acrylic })} />
+  {:else if background.source === 'image'}
+    <ImageSettings {panel} {scenery} />
+  {/if}
+</Card>
 
 <style>
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 8px;
-  }
+  /* 示意圖：同一張風景，畫出每種背景透出來的樣子 */
+  i {
+    --scene:
+      linear-gradient(transparent 62%, #1d3a34 62%), radial-gradient(circle at 74% 34%, #ffd9a0 0 9%, transparent 10%),
+      linear-gradient(#3b6ea8, #e79a7c);
 
-  button {
-    min-width: 0;
-    min-height: 44px;
-    padding: 6px 8px;
+    position: relative;
+    width: 100%;
+    max-width: 104px;
+    height: 44px;
+    border-radius: 4px;
+    background: var(--bg);
+    overflow: hidden;
 
-    &[aria-pressed='true'] {
-      border-color: var(--live);
-      box-shadow: inset 0 0 0 1px var(--live);
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      inset: 0;
     }
   }
 
-  @container panel (max-width: 640px) {
-    .tiles {
-      grid-template-columns: 1fr 1fr;
-    }
+  .mica::before {
+    inset: -12px;
+    background: var(--scene);
+    filter: blur(8px);
+  }
+
+  .mica::after {
+    background: rgb(13 16 23 / 0.6);
+  }
+
+  .acrylic::before {
+    background: var(--scene);
+    filter: blur(3px);
+  }
+
+  .acrylic::after {
+    background: rgb(13 16 23 / 0.4);
+  }
+
+  .image::before {
+    background: var(--scene);
   }
 </style>

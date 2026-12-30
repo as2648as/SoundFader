@@ -57,7 +57,7 @@ test('AI 連線設定_選擇等級後可以複製', async ({ page, context }) =>
   const level = page.getByLabel('AI 工具 (MCP)')
   await expect(level).toHaveValue('off')
   const copy = page.getByRole('button', { name: '複製連線設定' })
-  await expect(copy).toHaveCount(0)
+  await expect(copy).toBeDisabled()
 
   await level.selectOption('編輯前詢問')
   await expect(page.getByText('修改版面或設定前，會先在這個視窗請你同意。')).toBeVisible()

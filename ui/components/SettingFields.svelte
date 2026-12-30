@@ -1,11 +1,11 @@
 <!-- 一組設定；裝置的設定頁，以及排法、樣式與小工具的選項共用。依其他設定目前的值，只列出有作用的 -->
 <script lang="ts">
   import { shownOptions } from '../layout/arranging.ts'
-  import type { FieldShape, Say, SettingValue } from '../state/api.ts'
+  import type { OptionShape, Say, SettingValue } from '../state/api.ts'
   import SettingField from './base/SettingField.svelte'
 
   interface Props {
-    fields: readonly FieldShape[] | undefined
+    fields: readonly OptionShape[] | undefined
     /** 已經補上預設值。 */
     values: Readonly<Record<string, SettingValue>>
     say: (say: Say) => string
