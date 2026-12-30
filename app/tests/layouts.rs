@@ -4,6 +4,7 @@
 mod support;
 
 use std::fs;
+use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use sf_api::ErrorCode;
@@ -413,6 +414,18 @@ fn explanation(app: &App) -> Json {
     found.next().cloned().unwrap_or(Json::Null)
 }
 
+/// 等存檔裡的紀錄變成畫面停住 (`is_stuck`) 或已經恢復。強制結束時還沒寫完的就不寫了，留下的是上一份。
+#[track_caller]
+fn until_saved(world: &World, app: &mut App, is_stuck: bool) {
+    let path = world.dir.join("data/session.json");
+    app.until(|_| {
+        let session = fs::read(&path).unwrap_or_default();
+        let session: Json = serde_json::from_slice(&session).unwrap_or_default();
+        let stuck = session["stuck"].as_array();
+        stuck.is_some_and(|ids| ids.is_empty() != is_stuck)
+    });
+}
+
 #[test]
 fn 畫面停住時結束程式_下次不載入外部排法並說明_再試一次才載入() {
     let world = World::new("views-stuck");
@@ -466,16 +479,21 @@ fn 先不載入的排法_可以只重新啟動其中一個() {
 
 #[test]
 fn 畫面停住時被強制結束_下次不載入_恢復顯示後才結束的照常載入() {
-    let world = World::new("views-killed");
+    let mut world = World::new("views-killed");
+    // 重查路由後也會存檔，會蓋掉恢復時漏存的問題，所以不讓它發生
+    world.recheck = Duration::from_secs(60 * 60);
     let mut app = open_with_views(&world);
     assert!(app.fail_page(false));
+    // 先等停住的紀錄存好，接著等到的才是恢復後存的
+    until_saved(&world, &mut app, true);
     app.hub().page_answered();
-    app.run("state.get", json!({}));
+    until_saved(&world, &mut app, false);
     app.kill();
     let mut app = world.open();
     assert_eq!(views(&app), LOADED);
 
     assert!(app.fail_page(false));
+    until_saved(&world, &mut app, true);
     app.kill();
     let app = world.open();
     assert_eq!(views(&app), all("stuck"));
