@@ -1,5 +1,5 @@
 /** 只算位置的排法，主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, Box, Change, Group, Input, Json, LayoutPlugin, Look, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
+import type { Action, ActionItem, Box, Layout, Change, Group, Input, Json, LayoutPlugin, Look, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
 import { defaultShown } from './group-faders.ts'
 import { formsOf, type Content } from './group-size.ts'
 
@@ -37,6 +37,10 @@ export function accepts(option: Option, value: unknown): boolean {
 /** 依其他選項目前的值，要列出來的選項。 */
 export const shownOptions = ({ options = [] }: Pick<LayoutPlugin, 'options'>, values: Readonly<Record<string, OptionValue>>): Option[] =>
   options.filter(({ when = {} }) => Object.entries(when).every(([key, value]) => values[key] === value))
+
+/** 這個範圍現在可以執行的動作；有些只在編輯版面時列出來。 */
+export const shownActions = ({ actions = [] }: Pick<Layout, 'actions'>, scope: ActionItem['scope'], editing: boolean): ActionItem[] =>
+  actions.filter((action) => action.scope === scope && (editing || !action.edit))
 
 const ALIGNS = ['left', 'center', 'right']
 

@@ -61,6 +61,7 @@ test.each<[string, unknown, string]>([
   ['有動作卻沒有 change', { default: [{ ...cells, ...action({}), edit: {}, change: undefined }] }, 'change'],
   ['動作的代號有空白', { default: [{ ...cells, ...action({ key: 'pin it' }) }] }, '小寫'],
   ['動作的範圍不認得', { default: [{ ...cells, ...action({ scope: 'fader' }) }] }, 'scope'],
+  ['動作的 edit 不是 true', { default: [{ ...cells, ...action({ edit: 'always' }) }] }, 'edit 只能是 true'],
   ['動作的代號重複', { default: [{ ...cells, actions: [...action({}).actions, ...action({}).actions] }] }, '重複'],
   ['select 不是函式', { default: [{ ...cells, select: {} }] }, 'select'],
   ['預設值不在選項裡', { default: [{ ...cells, ...option({ default: '2' }) }] }, 'default'],

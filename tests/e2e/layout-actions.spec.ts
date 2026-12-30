@@ -27,6 +27,7 @@ const hooks = `{
   edit: { toggle: true, move: 'order' },
   actions: [
     { key: 'mark', label: { en: 'Mark', 'zh-TW': '標記這組' }, scope: 'group' },
+    { key: 'tidy', label: { en: 'Tidy', 'zh-TW': '整理這組' }, scope: 'group', edit: true },
     { key: 'fold-all', label: { en: 'Fold all', 'zh-TW': '全部收起來' }, scope: 'overview' },
   ],
   change: ${change},
@@ -100,6 +101,17 @@ test('跳到折疊群組裡的推桿_由排法展開；排法不展開時主程�
   const inPhone = await page.evaluate(() => window.panel.groups.find(({ id }) => id === 'phone')!.channels.find(({ isMaster }) => !isMaster)!.id)
   await page.evaluate((id) => window.panel.editor.openChannel(id), inPhone)
   await expect(panel.channel(inPhone)).toBeVisible()
+})
+
+test('只在編輯時列出的群組動作_進入編輯才出現在右鍵選單', async ({ panel, page }) => {
+  const tidy = page.getByRole('menuitem', { name: '整理這組' })
+  await title(page, 'win').click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: '標記這組' })).toBeVisible()
+  await expect(tidy).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await panel.startEditing()
+  await title(page, 'win').click({ button: 'right' })
+  await expect(tidy).toBeVisible()
 })
 
 test('群組的動作在右鍵選單_整體的在排法面板，不用進入編輯，執行後存檔', async ({ panel, page }) => {
