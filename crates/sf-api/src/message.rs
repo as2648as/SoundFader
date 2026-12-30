@@ -65,7 +65,6 @@ pub enum JumpKind {
     Fader,
     Group,
     Pad,
-    Scene,
     Settings,
     Plugin,
 }

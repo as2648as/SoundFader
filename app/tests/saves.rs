@@ -34,7 +34,7 @@ fn summary(core: &Core) -> Json {
             })
         })
         .collect();
-    json!({ "groups": groups, "pads": layout.pads, "scenes": layout.scenes })
+    json!({ "groups": groups, "pads": layout.pads })
 }
 
 fn strip(core: &Core, layout: &Layout, id: &Id) -> Json {

@@ -179,14 +179,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
 
     let pads = entries(state, "pads").map(|pad| {
         let mut entry = json!({});
-        for name in ["id", "text", "x", "y", "w", "h", "mode", "lamp"] {
+        for name in ["id", "text", "x", "y", "w", "h", "lamp", "function"] {
             entry[name] = pad[name].clone();
         }
         entry["text"] = clean(pad["text"].as_str().unwrap_or_default()).into();
-        for name in ["actions", "options", "broken"] {
-            set(&mut entry, name, &pad[name], &json!([]));
-        }
-        set(&mut entry, "confirm", &pad["confirm"], &json!(false));
+        // 找不到對象，或放在等待之後而不能執行的地方
+        set(&mut entry, "problems", &pad["problems"], &json!([]));
         entry
     });
     let options = entries(state, "options").map(|option| {
@@ -235,7 +233,6 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         "outputs": outputs,
         "sources": list(&state["sources"]).iter().map(named).collect::<Vec<_>>(),
         "pads": pads.collect::<Vec<_>>(),
-        "scenes": state["scenes"],
         "options": options.collect::<Vec<_>>(),
         "switches": switches.collect::<Vec<_>>(),
         "commands": commands.collect::<Vec<_>>(),

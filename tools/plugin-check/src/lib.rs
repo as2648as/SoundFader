@@ -472,6 +472,7 @@ async fn check_unknown(session: &mut Session) -> Vec<String> {
     }
     let command = Run {
         command: UNKNOWN.to_owned(),
+        ..Run::default()
     };
     if !matches!(
         session.plugin.request(&command).await,

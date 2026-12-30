@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use sf_core::{Core, Event, Failed, Failure, Key, Mode, Phase, Prop, PropKind};
+use sf_core::{
+    Core, Event, Failed, Failure, Function, Id, Key, Phase, Prop, PropKind, Stopped, Until,
+};
 use sf_protocol::{Ability, Scope, Text};
 
 use super::{Api, PluginInfo, Time};
@@ -224,11 +226,17 @@ impl Api {
                     .iter()
                     .map(|failure| failed_item(core, failure))
                     .collect();
-                // 「按住」已經放開，再按一次就好
-                let retry = settings.mode != Mode::Hold
-                    && failures
-                        .iter()
-                        .any(|failure| matches!(failure.what, Failed::Change(..)));
+                let retry = failures.iter().any(|failure| {
+                    // 放開就恢復的已經放開，再按一次就好
+                    let is_held = matches!(
+                        settings.function.at(&failure.at),
+                        Some(Function::Set {
+                            until: Until::Release,
+                            ..
+                        })
+                    );
+                    !is_held && matches!(failure.what, Failed::Change(..))
+                });
                 let hidden: Vec<_> = failures.iter().filter_map(hidden_item).collect();
                 if !hidden.is_empty() {
                     message = message.button("show", false);
@@ -244,6 +252,22 @@ impl Api {
                 if retry {
                     self.failures.insert(id, (pad, failures));
                 }
+            }
+            Event::PadStopped { pad, reason } => {
+                let Some(settings) = core.layout().pads.get(&pad) else {
+                    return;
+                };
+                let title = Say::key("pad.stopped").with("pad", pad_name(settings));
+                let mut message = Message::new("pad.stopped", title);
+                message.attention = true;
+                message.target = Some(Jump::new(JumpKind::Pad, &pad));
+                message.body = Some(Say::key(match reason {
+                    Stopped::Late => "pad.stopped.late",
+                    Stopped::Quit => "pad.stopped.quit",
+                    Stopped::NeedsPerson => "pad.stopped.needs",
+                    Stopped::Offline => "pad.stopped.offline",
+                }));
+                self.messages.renew(message, time.utc);
             }
             Event::PadKept { pad, kept } => {
                 let Some(settings) = core.layout().pads.get(&pad) else {
@@ -318,6 +342,33 @@ impl Api {
             "file.damaged.reset"
         }));
         self.messages.post(message, time.utc);
+    }
+
+    /// 舊版沒有按鈕使用的場景放到哪裡了。
+    pub(super) fn explain_scenes(&mut self, placed: Option<Id>, time: Time) {
+        let layout = self.state.core.layout();
+        let message = if let Some((id, pad)) =
+            placed.and_then(|id| Some((id.clone(), layout.pads.get(&id)?)))
+        {
+            let title = Say::key("scenes.converted").with("pad", pad_name(pad));
+            let mut message = Message::new("scenes.converted", title);
+            message.body = Some(Say::key("scenes.converted.body"));
+            message.target = Some(Jump::new(JumpKind::Pad, &id));
+            message
+        } else if layout.unplaced.is_empty() {
+            return;
+        } else {
+            let mut message = Message::new("scenes.unplaced", Say::key("scenes.unplaced"));
+            message.body = Some(Say::key("scenes.unplaced.body"));
+            let scenes = layout.unplaced.iter().map(|scene| MessageItem {
+                title: scene.name.clone().into(),
+                body: Vec::new(),
+                target: None,
+            });
+            message.items = scenes.collect();
+            message
+        };
+        self.messages.renew(message, time.utc);
     }
 
     pub(super) fn post_changed(&mut self, plugin: &str, time: Time) {

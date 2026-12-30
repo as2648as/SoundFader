@@ -238,8 +238,11 @@ fn 刪除推桿後復原_按鈕重新找到對象() {
     let before = rig.state();
 
     let undo = rig.run("fader.remove", json!({ "id": music }));
-    let broken = rig.state()["pads"][&pad]["broken"].clone();
-    assert_eq!(broken, json!([{ "option": null, "action": 0 }]));
+    let problems = rig.state()["pads"][&pad]["problems"].clone();
+    assert_eq!(
+        problems,
+        json!([{ "at": [], "item": 0, "reason": "missing" }])
+    );
     rig.run("changes.undo", undo);
     let after = rig.state();
     assert_eq!(after["faders"], before["faders"]);
@@ -447,9 +450,8 @@ fn 按下不是由它開啟的按鈕_同一則訊息說明哪些維持不變() {
     let mut rig = Rig::new();
     rig.start(MIXER);
     let music = rig.add("music", "main");
-    let target = json!({ "faders": [music] });
     let mut pad = mute_pad(0, &music);
-    pad["actions"] = json!([{ "type": "volume", "target": target, "db": -20 }]);
+    pad["function"]["items"] = json!([{ "faders": [music], "db": -20 }]);
     let pad = rig.run("pad.add", pad)["id"].clone();
     rig.run("fader.set", json!({ "id": music, "db": -20 }));
     assert_eq!(rig.state()["pads"][pad.as_str().unwrap()]["lamp"], "on");
@@ -471,7 +473,7 @@ fn 按住的按鈕動作失敗_只說明原因不提供重試() {
     rig.start(MIXER);
     let music = rig.add("music", "main");
     let mut hold = mute_pad(0, &music);
-    hold["mode"] = json!("hold");
+    hold["function"]["until"] = json!("release");
     let pad = rig.run("pad.add", hold)["id"].clone();
     let software = rig.software.get_mut(MIXER).unwrap();
     software.refused.insert("music>main.mute".to_owned());
@@ -657,4 +659,94 @@ fn 清除訊息_留下還成立的狀況與還沒決定的提案() {
     assert_eq!(kinds, ["change.proposal", "plugin.failed"]);
     assert_eq!(state["faders"][&music]["name"], "音樂");
     assert!(rig.session.undo.is_empty());
+}
+
+#[test]
+fn AI新增一層層的按鈕_同意視窗逐層列出步驟與要確認的地方() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let ai = rig.ai();
+    let pad = json!({
+        "x": 0, "y": 0, "w": 1, "h": 1, "text": "睡前",
+        "function": { "type": "sequence", "steps": [
+            { "type": "command", "command": format!("{MIXER}/restart") },
+            { "type": "wait", "seconds": 1800 },
+            { "type": "choose", "next": true, "choices": [{ "name": "安靜", "function":
+                { "type": "set", "until": "press", "items": [{ "faders": [music], "mute": true }] } }] },
+        ] },
+    });
+    let change = json!({ "ops": [{ "method": "pad.add", "params": pad }] });
+    rig.call(ai, "changes.apply", change).unwrap();
+    let message = rig.messages("change.proposal").remove(0);
+    let lines: Vec<(String, String)> = message["items"][0]["body"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            let text = |json: &Json| json.as_str().unwrap_or_default().to_owned();
+            if line["key"] == "function.at" {
+                (
+                    text(&line["args"]["at"]),
+                    text(&line["args"]["what"]["key"]),
+                )
+            } else {
+                (String::new(), text(&line["key"]))
+            }
+        })
+        .collect();
+    let lines: Vec<(&str, &str)> = lines
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("", "function.sequence"),
+            ("1", "action.command"),
+            ("1", "function.confirm"),
+            ("1", "function.person"),
+            ("2", "function.wait.minutes"),
+            ("3", "function.choose.next"),
+            ("3.1", "function.choice"),
+            ("3.1", "action.mute.on"),
+            ("3.1", "function.until.press"),
+        ]
+    );
+}
+
+#[test]
+fn 舊版沒有按鈕使用的場景_開啟時放到按鈕並說明() {
+    let layout = json!({ "unplaced": [
+        { "name": "日常", "function": { "type": "set" } },
+        { "name": "夜間", "function": { "type": "set" } },
+    ] });
+    let mut rig = Rig::open(sf_api::Files {
+        layout: serde_json::from_value(layout).unwrap(),
+        ..sf_api::Files::default()
+    });
+    let message = rig.messages("scenes.converted").remove(0);
+    let pad = message["target"]["id"].as_str().unwrap().to_owned();
+    let choices = rig.state()["pads"][pad]["function"]["choices"].clone();
+    assert_eq!(
+        (&choices[0]["name"], &choices[1]["name"]),
+        (&json!("日常"), &json!("夜間"))
+    );
+}
+
+#[test]
+fn 等待中的按鈕_結束時間和狀態附上的時間是同一個時鐘() {
+    let mut rig = Rig::new();
+    rig.start(MIXER);
+    let pad = json!({
+        "x": 0, "y": 0, "w": 1, "h": 1, "function": { "type": "wait", "seconds": 90 },
+    });
+    let pad = rig.run("pad.add", pad)["id"].as_str().unwrap().to_owned();
+    rig.run("pad.press", json!({ "id": pad }));
+    rig.time.ticks += 30_000;
+    let state = rig.state();
+    let wait = &state["pads"][&pad]["wait"];
+    assert_eq!(wait["seconds"], 90);
+    let left = wait["ends"].as_u64().unwrap() - state["ticks"].as_u64().unwrap();
+    assert_eq!(left, 60_000);
 }

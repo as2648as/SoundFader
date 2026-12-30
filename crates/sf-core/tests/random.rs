@@ -7,7 +7,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use sf_core::{Action, Id, Lamp, Mode, PluginEvent, Switching, Target};
+use sf_core::{Function, Id, Lamp, Owner, PluginEvent, Target, Until};
 use sf_protocol::{Connection, Db, Value};
 use support::*;
 
@@ -68,52 +68,51 @@ fn scene(random: &mut Random) -> Scene {
         desk.master(MIXER, "phones"),
         desk.master(APPS, "speakers"),
     ]);
-    let pads = [
-        Mode::Toggle,
-        Mode::Toggle,
-        Mode::Toggle,
-        Mode::Hold,
-        Mode::Hold,
-    ]
-    .map(|mode| {
-        loop {
-            let actions = (0..=random.below(3))
-                .map(|_| {
-                    let target = faders_of(random, &strips);
-                    match random.below(4) {
-                        0 => Action::Mute {
-                            target,
-                            value: Switching::On,
-                        },
-                        1 => Action::Mute {
-                            target,
-                            value: Switching::Off,
-                        },
-                        2 => Action::Volume {
-                            target,
-                            db: Db(random.level()),
-                        },
-                        _ => Action::Adjust {
-                            target,
-                            by: random.level() / 2.0,
-                        },
-                    }
-                })
-                .collect();
-            let pad = desk.pad(mode, actions);
-            // 沒有開啟就符合的按鈕，按下是反轉靜音而不是疊加，不屬於恢復原狀的範圍。
-            // 遊戲不在時只看其他對象，也可能符合
-            let mut is_on = desk.core.pad(&pad).unwrap().lamp == Lamp::On;
-            desk.leave("game@speakers");
-            is_on |= desk.core.pad(&pad).unwrap().lamp == Lamp::On;
-            desk.play_on("game", "speakers");
-            if !is_on {
-                break pad;
+    let kinds: [&[Until]; 5] = [
+        &[Until::Press],
+        &[Until::Press],
+        &[Until::Press, Until::Press],
+        &[Until::Release],
+        &[Until::Release, Until::Press],
+    ];
+    let pads = kinds
+        .map(|kinds| {
+            loop {
+                let mut steps: Vec<Function> = kinds
+                    .iter()
+                    .map(|until| {
+                        let items = (0..=random.below(3))
+                            .map(|_| {
+                                let target = faders_of(random, &strips);
+                                match random.below(4) {
+                                    0 => mute_item(target, true),
+                                    1 => mute_item(target, false),
+                                    2 => level_item(target, random.level()),
+                                    _ => adjust_item(target, random.level() / 2.0),
+                                }
+                            })
+                            .collect();
+                        Function::set(*until, items)
+                    })
+                    .collect();
+                let pad = desk.function(if steps.len() == 1 {
+                    steps.remove(0)
+                } else {
+                    Function::sequence(steps)
+                });
+                // 沒有開啟就符合的按鈕，按下是反轉靜音而不是疊加，不屬於恢復原狀的範圍。
+                // 遊戲不在時只看其他對象，也可能符合
+                let mut is_on = desk.core.pad(&pad).unwrap().lamp == Lamp::On;
+                desk.leave("game@speakers");
+                is_on |= desk.core.pad(&pad).unwrap().lamp == Lamp::On;
+                desk.play_on("game", "speakers");
+                if !is_on {
+                    break pad;
+                }
+                desk.core.remove_pad(&pad).unwrap();
             }
-            desk.core.remove_pad(&pad).unwrap();
-        }
-    })
-    .to_vec();
+        })
+        .to_vec();
     Scene {
         desk,
         strips,
@@ -244,7 +243,7 @@ fn solo(desk: &mut Desk, fader: &str, value: bool) {
 
 fn press(desk: &mut Desk, pad: &str) {
     // 對象全部離線時會拒絕，屬於正常情況
-    let _ = desk.core.press_pad(ME, pad, desk.now);
+    let _ = desk.core.press_pad(ME, pad, &[], desk.now);
     desk.run();
 }
 
@@ -262,7 +261,10 @@ fn release_all(scene: &mut Scene) {
         .session
         .engaged
         .last()
-        .map(|engaged| engaged.pad.clone())
+        .map(|engaged| match &engaged.owner {
+            Owner::Pad(id) => id.clone(),
+            other => panic!("{other:?}"),
+        })
     {
         let count = desk.session.engaged.len();
         press(desk, &last);
@@ -270,6 +272,7 @@ fn release_all(scene: &mut Scene) {
             // 效果和原本的值相反又被蓋掉時，按下會重新開啟；再按一次就會關閉
             press(desk, &last);
         }
+        desk.release(&last);
         assert!(desk.session.engaged.len() < count, "按鈕 {last} 關不掉");
     }
     assert!(

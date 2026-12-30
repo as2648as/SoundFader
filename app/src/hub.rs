@@ -35,6 +35,8 @@ use crate::texts;
 use crate::update::Updater;
 use crate::{backdrop, external};
 
+/// 最久多久重新看一次有沒有到期的事。
+const LONGEST_SLEEP: Duration = Duration::from_secs(30);
 const METER_INTERVAL: Duration = Duration::from_millis(33);
 /// 變更後多久存檔。
 const SAVE_DELAY: Duration = Duration::from_millis(500);
@@ -1145,7 +1147,9 @@ impl Worker {
         let deadline = self
             .api
             .next_deadline()
-            .map(|ticks| self.started + Duration::from_millis(ticks));
+            .map(|ticks| self.started + Duration::from_millis(ticks))
+            // 電腦睡眠時計時器會停住；醒來後要重新比較時間，才不會晚一整段睡眠的時間才發現
+            .map(|at| at.min(Instant::now() + LONGEST_SLEEP));
         let stopping = self.stopping.iter();
         let stopping = stopping.filter_map(|stopping| stopping.deadline);
         deadline

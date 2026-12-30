@@ -30,6 +30,7 @@ const FADERS: [&str; 5] = [MIC, MUSIC, WEB, CHAT, SPARE];
 const ME: By = By {
     actor: 1,
     local: true,
+    can_hold: true,
 };
 const NO_ROUTE: f64 = f64::NEG_INFINITY;
 

@@ -105,7 +105,10 @@ impl Api {
         let ticket = self.ticket(caller);
         let request = PluginRequest::Open {
             ticket,
-            request: Run { command },
+            request: Run {
+                command,
+                ..Run::default()
+            },
         };
         self.ask_plugin(&plugin, request);
         let values = None;

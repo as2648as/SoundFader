@@ -21,7 +21,9 @@ fn mute(id: &str) -> Json {
 
 fn choose(item: &str) -> Json {
     let id = format!("{APPS}/effect");
-    json!({ "method": "option.set", "params": { "id": id, "item": item } })
+    let items = json!([{ "option": id, "item": item }]);
+    let function = json!({ "type": "set", "items": items });
+    json!({ "method": "function.run", "params": { "function": function } })
 }
 
 fn rename(id: &str, name: &str) -> Json {
@@ -203,10 +205,10 @@ fn 套用場景時有軟體離線_列出沒有套用的推桿() {
         .values()
         .find(|it| it["defaultNames"][0] == "browser");
     let browser = browser.unwrap()["id"].as_str().unwrap().to_owned();
-    let scene = rig.run("scene.add", json!({ "name": "日常" }))["id"].clone();
+    let scene = rig.capture();
     rig.run("fader.set", json!({ "id": music, "db": -30 }));
     rig.status(APPS, Connection::Offline);
-    let ops = json!([{ "method": "scene.apply", "params": { "id": scene } }]);
+    let ops = json!([{ "method": "function.run", "params": { "function": scene } }]);
     let result = apply(&mut rig, ai, ops).unwrap();
     assert_eq!(result["status"], "failed");
     let failed = result["failed"].as_array().unwrap();
@@ -218,7 +220,7 @@ fn 套用場景時有軟體離線_列出沒有套用的推桿() {
 #[test]
 fn 套用場景時程式沒有開啟_不算沒有生效() {
     let (mut rig, music, _, ai) = panel();
-    let scene = rig.run("scene.add", json!({ "name": "日常" }))["id"].clone();
+    let scene = rig.capture();
     rig.run("fader.set", json!({ "id": music, "db": -30 }));
     let software = rig.software.get_mut(APPS).unwrap();
     software
@@ -226,7 +228,7 @@ fn 套用場景時程式沒有開啟_不算沒有生效() {
         .faders
         .retain(|fader| fader.id != "browser");
     rig.event(APPS, PluginEvent::Changed);
-    let ops = json!([{ "method": "scene.apply", "params": { "id": scene } }]);
+    let ops = json!([{ "method": "function.run", "params": { "function": scene } }]);
     assert_eq!(apply(&mut rig, ai, ops).unwrap()["status"], "applied");
 }
 

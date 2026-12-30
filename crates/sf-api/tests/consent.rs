@@ -43,12 +43,12 @@ fn 等待同意時面板改變_更新內容並要求再確認一次() {
     let music = rig.add("music", "main");
     let mic = rig.add("mic", "main");
     rig.run("fader.set", json!({ "id": mic, "db": -3 }));
-    let scene = rig.run("scene.add", json!({ "name": "日常" }))["id"].clone();
+    let scene = rig.capture();
     let ai = rig.ai();
-    let apply = json!({ "method": "scene.apply", "params": { "id": scene } });
+    let apply = json!({ "method": "function.run", "params": { "function": scene } });
     let proposal = propose(&mut rig, ai, json!([apply, rename(&music, "音樂")]));
 
-    // 提案時麥克風的音量和場景相同，所以沒有列出來
+    // 提案時麥克風的音量和記下的相同，所以沒有列出來
     rig.run("fader.set", json!({ "id": mic, "db": -30 }));
     press(&mut rig, &proposal, "accept").unwrap();
     let state = rig.state();

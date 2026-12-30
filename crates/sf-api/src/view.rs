@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
-use sf_core::{Core, FaderLayout, Id, Key, Lamp, Layout, Pad, Phase, Title};
+use sf_core::{Core, FaderLayout, Id, Key, Lamp, Layout, Pad, Path, Phase, Problem, Reason, Title};
 use sf_protocol::{
     Ability, Availability, Catalog, Db, ItemMark, Label, Range, SettingValues, Text, Value,
 };
@@ -32,7 +32,6 @@ pub struct Snapshot {
     pub group_order: Vec<Id>,
     /// 總覽的各種排法存的共用內容
     pub layout_shared: BTreeMap<String, Json>,
-    pub scenes: Vec<SceneView>,
     pub sources: Vec<SourceView>,
     pub settings: Settings,
     pub remembered: Remembered,
@@ -185,11 +184,45 @@ pub struct PadView {
     #[serde(flatten)]
     pub pad: Pad,
     pub lamp: LampView,
+    /// 亮著的部分含有靜音
+    pub mutes: bool,
+    /// 開著的選單，或最外層的多選一目前是第幾個
     pub current: Option<usize>,
-    pub armed: bool,
+    /// 插件替指令回報的文字
+    pub label: Option<Say>,
+    /// 正在等人選的多選一
+    pub menu: Option<Path>,
+    /// 等再按一次確認的是哪裡；空的是整顆按鈕
+    pub armed: Option<Path>,
+    pub wait: Option<WaitView>,
     pub enabled: bool,
-    pub risky: bool,
-    pub broken: Vec<BrokenView>,
+    pub needs: NeedsView,
+    pub problems: Vec<ProblemView>,
+}
+
+/// 倒數；`ends` 和快照的 `ticks` 是同一個時鐘，單位是毫秒。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct WaitView {
+    pub ends: u64,
+    pub seconds: u32,
+}
+
+/// 這一次按下需要什麼，見 [`sf_core::Needs`]。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct NeedsView {
+    pub person: bool,
+    pub hold: bool,
+    pub confirm: bool,
+    pub menu: bool,
+}
+
+/// 不能執行的地方。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ProblemView {
+    pub at: Path,
+    /// 調整的第幾項
+    pub item: Option<usize>,
+    pub reason: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -199,12 +232,6 @@ pub enum LampView {
     Off,
     Half,
     On,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct BrokenView {
-    pub option: Option<usize>,
-    pub action: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -281,13 +308,8 @@ pub struct CommandView {
     pub plugin: String,
     pub name: Say,
     pub risky: bool,
+    pub hold: bool,
     pub enabled: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct SceneView {
-    pub id: Id,
-    pub name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -443,29 +465,28 @@ impl Snapshot {
                     Lamp::Half => LampView::Half,
                     Lamp::On => LampView::On,
                 },
+                mutes: state.mutes,
                 current: state.current,
+                label: state
+                    .label
+                    .map(|(plugin, label)| Say::label(&plugin, &label)),
+                menu: state.menu,
                 armed: state.armed,
+                wait: state.wait.map(|wait| WaitView {
+                    ends: wait.ends,
+                    seconds: wait.seconds,
+                }),
                 enabled: state.enabled,
-                risky: state.risky,
-                broken: state
-                    .broken
-                    .into_iter()
-                    .map(|(option, action)| BrokenView { option, action })
-                    .collect(),
+                needs: NeedsView {
+                    person: state.needs.person,
+                    hold: state.needs.hold,
+                    confirm: state.needs.confirm,
+                    menu: state.needs.menu,
+                },
+                problems: state.problems.into_iter().map(problem_view).collect(),
             };
             snapshot.pads.insert(id.clone(), view);
         }
-
-        snapshot.scenes = layout
-            .scene_order
-            .iter()
-            .filter_map(|id| {
-                Some(SceneView {
-                    id: id.clone(),
-                    name: layout.scenes.get(id)?.name.clone(),
-                })
-            })
-            .collect();
 
         for (plugin, catalog) in core.catalogs().filter(|(plugin, _)| shown(plugin)) {
             for option in &catalog.options {
@@ -553,6 +574,7 @@ impl Snapshot {
                     plugin: plugin.to_owned(),
                     name: Say::label(plugin, &command.name),
                     risky: command.risky,
+                    hold: command.hold,
                     enabled: online(plugin),
                 };
                 snapshot.commands.insert(id, view);
@@ -572,9 +594,11 @@ impl Snapshot {
         snapshot
     }
 
-    pub(crate) fn json(&self, rev: u64) -> Result<Json, ApiError> {
+    /// `ticks` 是現在的時間，畫面用它換算倒數。
+    pub(crate) fn json(&self, rev: u64, ticks: u64) -> Result<Json, ApiError> {
         let mut json = serde_json::to_value(self).map_err(ApiError::invalid)?;
         json["rev"] = rev.into();
+        json["ticks"] = ticks.into();
         Ok(json)
     }
 
@@ -632,7 +656,6 @@ impl Snapshot {
             &old.layout_shared,
             &self.layout_shared,
         )?;
-        whole(&mut state, "scenes", &old.scenes, &self.scenes)?;
         whole(&mut state, "sources", &old.sources, &self.sources)?;
         whole(&mut state, "settings", &old.settings, &self.settings)?;
         whole(&mut state, "remembered", &old.remembered, &self.remembered)?;
@@ -640,6 +663,19 @@ impl Snapshot {
         whole(&mut state, "update", &old.update, &self.update)?;
         whole(&mut state, "undoSteps", &old.undo_steps, &self.undo_steps)?;
         Ok((!state.is_empty()).then(|| json!(state)))
+    }
+}
+
+fn problem_view(problem: Problem) -> ProblemView {
+    ProblemView {
+        at: problem.at,
+        item: problem.item,
+        reason: match problem.reason {
+            Reason::Missing => "missing",
+            Reason::Confirm => "confirm",
+            Reason::Hold => "hold",
+            Reason::Menu => "menu",
+        },
     }
 }
 

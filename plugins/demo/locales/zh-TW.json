@@ -15,6 +15,8 @@
   "command.restart": "重啟範例引擎",
   "command.limit": "限制增益",
   "command.unlimit": "解除增益限制",
+  "command.talkback": "對講",
+  "command.talkback.on": "對講中",
   "notice.limited.title": "範例軟體限制了增益",
   "notice.limited.item": "不能超過 {max} dB",
   "error.missing": "這條路由還不存在",
