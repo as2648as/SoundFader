@@ -293,7 +293,7 @@ pub struct OptionItemView {
 pub struct ItemMarkView {
     pub label: Option<Say>,
     pub note: Option<Say>,
-    /// 用 `command.run` 執行的指令
+    /// 用 `function.run` 執行的指令
     pub command: Option<MarkCommandView>,
 }
 

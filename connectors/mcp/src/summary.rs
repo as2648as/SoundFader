@@ -214,7 +214,9 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         entry["on"] = switch["on"].clone();
         entry
     });
-    let commands = entries(state, "commands").map(|command| {
+    // 不能放到按鈕的只給提醒與插件頁使用
+    let commands = entries(state, "commands").filter(|command| command["assignable"] != false);
+    let commands = commands.map(|command| {
         let mut entry = named(command);
         set(&mut entry, "user_only", &command["risky"], &json!(false));
         entry
