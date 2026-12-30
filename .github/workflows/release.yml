@@ -1,4 +1,4 @@
-# 推送 v<版本> 標籤後，建置並建立草稿發布；由擁有者檢查後再按發布。
+# 推送 v<版本> 標籤後，建置並建立標成 Pre-release 的草稿；由擁有者檢查後發布成測試版，確認沒問題再改成正式版。
 name: 發布
 
 on:
@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: |
           $files = Get-ChildItem target/bundle/* -File -Exclude release-notes.md | ForEach-Object FullName
-          gh release create $env:TAG --draft --verify-tag --title "SoundFader $($env:TAG.Substring(1))" --notes-file target/bundle/release-notes.md @files
+          gh release create $env:TAG --draft --prerelease --verify-tag --title "SoundFader $($env:TAG.Substring(1))" --notes-file target/bundle/release-notes.md @files
         env:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}

@@ -166,8 +166,20 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 
 1. 修改 `Cargo.toml` 的 `[workspace.package] version`。版本只寫在這裡；執行 `cargo check` 更新 `Cargo.lock`。
 2. 在 `CHANGELOG.md` 加上這個版本的一節，用「### 新功能」「### 修正」分類。它會接在發布頁的下載表格後面，也會以純文字顯示在 SoundFader 裡「有新版」的內容。
-3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
-4. 檢查草稿後按發布，使用者才收得到更新。要重做時先刪除草稿再重新執行。
+3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
+4. 檢查草稿，保留「Set as a pre-release」後按發布，這一版就是測試版，只有打開「接收測試版」的使用者收得到。要重做時先刪除草稿再重新執行。
+5. 用測試版確認安裝、更新與這一版的改動。發現問題時不更換已經發布的檔案，修正後用下一個版本號從第 1 步重來。
+6. 確認沒問題後，把同一個版本改成正式版，所有使用者才收得到。安裝檔與簽章不必重做，已經裝了這個測試版的使用者也不必更新：
+
+   ```sh
+   gh release edit v<版本> --prerelease=false --latest
+   ```
+
+程式怎麼找更新：
+
+- 沒有打開「接收測試版」時，只看 `releases/latest`，也就是最新的正式版。還沒有正式版時，檢查更新會說明沒有可以下載的版本。
+- 打開時查 GitHub 的發布列表，從最近 30 個發布中取版本號最大的一版，不分測試版或正式版。草稿、沒有附 `latest.json`，或標籤不是 `v<版本>` 的不算。
+- 不會更新到比目前舊的版本，所以測試版有問題時要出新的版本號，不能只刪除發布。
 
 簽章的私鑰放在 GitHub 名為 `release` 的 environment，secret 名稱是 `TAURI_SIGNING_PRIVATE_KEY`，沒有密碼；這個 environment 要限制只有 `v*` 標籤可以使用。公鑰在 `app/tauri.conf.json`。私鑰遺失後，已安裝的版本就收不到更新，只能請使用者重新安裝。
 
