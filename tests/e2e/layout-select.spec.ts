@@ -90,7 +90,8 @@ test('群組的選單_列出被藏起來的推桿，選了就跳到看得到它�
   await expect(menu.getByRole('menuitem', { name: `${name[2]} 獨奏` })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: name[0] })).toHaveCount(0)
   await menu.getByRole('menuitem', { name: name[2] }).click()
-  await expect(page.locator('[data-stage]')).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+  // 備用的排法顯示全部推桿
+  await expect(card(page, 'dac').locator('[data-channel]')).toHaveCount(5)
   expect((await panel.core()).settings.layout).toBe('soundfader.layouts/test-hooks')
   await expect(panel.channel('f3')).toBeInViewport({ ratio: 1 })
   await expect(menu).toHaveCount(0)
