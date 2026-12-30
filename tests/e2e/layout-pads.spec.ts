@@ -72,6 +72,17 @@ test('沒有按鈕時不留空間，進入編輯後出現可以新增的格子',
   expect(editing.card).toBeGreaterThan(empty.card)
 })
 
+test('隱藏全部輸出_沒有群組可以排列，按鈕仍在並可操作', async ({ panel, page }) => {
+  await openWithExternal(page, `(${top})()`, 'top')
+  await page.evaluate(async () => {
+    for (const { id } of window.panel.groups) await window.fakeCore.request('group.update', { id, hidden: true })
+  })
+  await expect(page.getByText('所有輸出都已隱藏')).toBeVisible()
+  await expect(page.locator('[data-pad=listen]')).toHaveCount(1)
+  await panel.pad('listen').click()
+  await expect(page.getByRole('menu')).toBeVisible()
+})
+
 test('排不出來時改用備用的排法_按鈕區移到群組下面，仍可操作', async ({ panel, page }) => {
   await openWithExternal(page, `(${top})(); window.externalLayouts[0].arrange = () => { throw new Error('測試') }`, 'top')
   await expect(page.getByRole('status').filter({ hasText: '排不出' })).toBeVisible()

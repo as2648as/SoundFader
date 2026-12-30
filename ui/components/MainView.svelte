@@ -69,7 +69,8 @@
           {/if}
         </div>
       </div>
-      {#if layout.pads !== 'own'}{@render pads()}{/if}
+      <!-- 沒有群組時不執行排法，按鈕區也由主程式放 -->
+      {#if layout.pads !== 'own' || panel.groups.length === 0}{@render pads()}{/if}
     </main>
   {/if}
   <div class="inspector" data-inspector bind:this={inspector}>
