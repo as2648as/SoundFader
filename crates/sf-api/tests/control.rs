@@ -389,7 +389,7 @@ fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
 fn open_with_settings(settings: Json) -> Rig {
     let file = json!({ "version": 1, "settings": settings });
     Rig::open(Files {
-        settings: serde_json::from_value(file).unwrap(),
+        settings: saved_settings(file),
         ..Files::default()
     })
 }

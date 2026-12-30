@@ -1,0 +1,189 @@
+//! 把舊版的 `settings.json` 轉成目前的格式。只在讀取時轉換一次，其他程式只認得目前的格式。
+//!
+//! 內容不正確的欄位照原樣留著，由讀取的人判斷整份能不能用。
+
+use std::collections::BTreeSet;
+
+use serde_json::{Map, Value as Json, json};
+use sf_core::is_item_id;
+
+use super::{FILL_LAYOUT, INSIDE_STYLE, SINGLE_LAYOUT, SUMMARY_WIDGET};
+
+type Fields = Map<String, Json>;
+
+const PACK_LAYOUT: &str = "soundfader.layouts/pack";
+const SIDE_LAYOUT: &str = "soundfader.layouts/side";
+/// 合併到 [`SIDE_LAYOUT`] 的排法
+const OLD_SIDE_LAYOUT: &str = "soundfader.layouts/rail";
+/// 舊存檔的總覽可以選的排法，共用方向、對齊與推桿高度；最後一種不使用推桿高度
+const OVERVIEW_LAYOUTS: [&str; 4] = [
+    FILL_LAYOUT,
+    PACK_LAYOUT,
+    SIDE_LAYOUT,
+    "soundfader.layouts/grid",
+];
+
+/// 內建的三種直條樣式；舊存檔的樣式設定都是它們的
+const BARS: [&str; 3] = [
+    "soundfader.styles/beside",
+    INSIDE_STYLE,
+    "soundfader.styles/meter",
+];
+
+/// 整份檔案由第 1 版轉成目前的版本。
+pub(crate) fn upgrade(file: &mut Json) {
+    if let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) {
+        convert_seen(settings);
+        convert_side(settings);
+        convert_view(settings);
+        convert_style(settings);
+        convert_summaries(settings);
+    }
+}
+
+/// 沒有 `tourSeen` 的存檔更舊，已經用過的人不需要從頭設定。
+/// 舊版也一直把 `firstRun` 存成 `true`，但完成之後才會看到教學。
+fn convert_seen(settings: &mut Fields) {
+    let is_seen = settings.get("tourSeen") != Some(&Json::Bool(false));
+    let is_first = settings.get("firstRun") != Some(&Json::Bool(false));
+    settings.insert("tourSeen".to_owned(), is_seen.into());
+    settings.insert("firstRun".to_owned(), (is_first && !is_seen).into());
+}
+
+/// 兩種側欄的排法合併成一種。正在用舊的那一種時採用它的選項，否則只在另一種沒有選項時沿用。
+fn convert_side(settings: &mut Fields) {
+    let was_chosen = settings
+        .get("layout")
+        .is_some_and(|id| id == OLD_SIDE_LAYOUT);
+    if was_chosen {
+        settings.insert("layout".to_owned(), SIDE_LAYOUT.into());
+    }
+    if let Some(all) = object(settings, "layoutOptions") {
+        if was_chosen {
+            all.remove(SIDE_LAYOUT);
+        }
+        let is_unset = |options: &Json| options.as_object().is_some_and(Map::is_empty);
+        if let Some(old) = all.remove(OLD_SIDE_LAYOUT)
+            && all.get(SIDE_LAYOUT).is_none_or(is_unset)
+        {
+            all.insert(SIDE_LAYOUT.to_owned(), old);
+        }
+    }
+    if let Some(pinned) = settings
+        .get_mut("pinnedLayouts")
+        .and_then(Json::as_array_mut)
+        && let Some(old) = pinned.iter().position(|id| id == OLD_SIDE_LAYOUT)
+    {
+        // 兩種都釘選時留前面的那一個
+        pinned[old] = SIDE_LAYOUT.into();
+        let mut seen = BTreeSet::new();
+        pinned.retain(|id| id != SIDE_LAYOUT || seen.insert(id.to_string()));
+    }
+}
+
+/// 單一與總覽兩種檢視改成排法，各自的方向等設定改成那些排法的選項。
+fn convert_view(settings: &mut Fields) {
+    let mut take = |name: &str| settings.remove(name).unwrap_or_default();
+    let (view, columns, align) = (take("view"), take("columns"), take("align"));
+    let (directions, heights) = (take("directions"), take("heights"));
+    let (outputs, list_width) = (take("outputPosition"), take("outputListWidth"));
+    let chosen = settings.get("layout").and_then(Json::as_str);
+    let mut chosen = chosen.unwrap_or_default().to_owned();
+    if settings.get("pinnedLayouts").is_none_or(Json::is_null) {
+        if let Some(columns) = columns.as_u64() {
+            PACK_LAYOUT.clone_into(&mut chosen);
+            let columns = columns.clamp(1, 4).to_string();
+            set_option(settings, PACK_LAYOUT, "columns", &columns.into());
+        }
+        if chosen.is_empty() {
+            FILL_LAYOUT.clone_into(&mut chosen);
+        }
+        for (option, value) in [
+            ("direction", &directions["single"]),
+            ("faderAlign", &align),
+            ("outputs", &outputs),
+            ("listWidth", &list_width),
+        ] {
+            set_option(settings, SINGLE_LAYOUT, option, value);
+        }
+        for layout in OVERVIEW_LAYOUTS {
+            set_option(settings, layout, "direction", &directions["overview"]);
+            set_option(settings, layout, "faderAlign", &align);
+        }
+        for layout in &OVERVIEW_LAYOUTS[..3] {
+            set_option(settings, layout, "verticalHeight", &heights["vertical"]);
+            set_option(settings, layout, "horizontalHeight", &heights["horizontal"]);
+        }
+        let pinned = json!([SINGLE_LAYOUT, chosen]);
+        settings.insert("pinnedLayouts".to_owned(), pinned);
+        if view != "overview" {
+            SINGLE_LAYOUT.clone_into(&mut chosen);
+        }
+    }
+    if chosen.is_empty() {
+        SINGLE_LAYOUT.clone_into(&mut chosen);
+    }
+    settings.insert("layout".to_owned(), chosen.into());
+}
+
+/// 舊存檔沒有寫，或不能當成選項的內容，就用排法的預設值。
+fn set_option(settings: &mut Fields, layout: &str, option: &str, value: &Json) {
+    if (value.is_string() || value.is_number())
+        && let Some(all) = object(settings, "layoutOptions")
+        && let Some(options) = object(all, layout)
+    {
+        options.insert(option.to_owned(), value.clone());
+    }
+}
+
+/// 樣式的設定改成內建樣式的選項。
+fn convert_style(settings: &mut Fields) {
+    if let Some(style) = settings.remove("faderStyle") {
+        let style = match style.as_str() {
+            Some("split") => "beside",
+            Some("meterFirst") => "meter",
+            _ => "inside",
+        };
+        let style = format!("soundfader.styles/{style}");
+        settings.insert("style".to_owned(), style.into());
+    }
+    // 以前三種樣式共用，所以每一種都要有，換樣式時才維持相同
+    for (old, option) in [
+        ("knob", "cap"),
+        ("meterChannels", "channels"),
+        ("ticks", "ticks"),
+        ("effects", "effects"),
+    ] {
+        let Some(value) = settings.remove(old).filter(|value| !value.is_null()) else {
+            continue;
+        };
+        for bar in BARS {
+            if let Some(all) = object(settings, "styleOptions")
+                && let Some(options) = object(all, bar)
+            {
+                options.insert(option.to_owned(), value.clone());
+            }
+        }
+    }
+}
+
+/// 摘要以前分成不顯示、指示燈旁與輸出標題，現在是小工具，只分顯示與不顯示。
+fn convert_summaries(settings: &mut Fields) {
+    let summaries = settings.remove("summaries").unwrap_or_default();
+    for (plugin, place) in summaries.as_object().into_iter().flatten() {
+        let id = format!("{plugin}/{SUMMARY_WIDGET}");
+        if is_item_id(&id)
+            && let Some(widgets) = object(settings, "widgets")
+        {
+            widgets.entry(id).or_insert((place != "off").into());
+        }
+    }
+}
+
+/// 沒有這個欄位時先補上空的；不是物件時是 `None`。
+fn object<'a>(fields: &'a mut Fields, name: &str) -> Option<&'a mut Fields> {
+    fields
+        .entry(name)
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+}

@@ -4,9 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{
-    ErrorCode, Files, Release, SettingsFile, UpdateAction, UpdateEvent, UpdateProblem, UpdateSetup,
-};
+use sf_api::{ErrorCode, Files, Release, UpdateAction, UpdateEvent, UpdateProblem, UpdateSetup};
 use support::*;
 
 const MINUTE: u64 = 60 * 1000;
@@ -439,8 +437,7 @@ fn 開發版與測試_不自動檢查() {
 
 #[test]
 fn 舊的設定檔沒有更新方式_使用預設值() {
-    let settings: SettingsFile =
-        serde_json::from_value(json!({ "version": 1, "plugins": [] })).unwrap();
+    let settings = saved_settings(json!({ "version": 1, "plugins": [] }));
     let mut rig = Rig::open(Files {
         settings,
         ..Files::default()
@@ -452,7 +449,7 @@ fn 舊的設定檔沒有更新方式_使用預設值() {
 fn 舊的設定檔_沿用更新方式且不接收測試版() {
     let settings = json!({ "version": 1, "updates": { "mode": "onQuit" } });
     let mut rig = Rig::open(Files {
-        settings: serde_json::from_value(settings).unwrap(),
+        settings: saved_settings(settings),
         ..Files::default()
     });
     let settings = rig.state()["settings"].clone();

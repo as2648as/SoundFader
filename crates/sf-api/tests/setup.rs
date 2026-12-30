@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{AppAction, ErrorCode, Files, SettingsFile};
+use sf_api::{AppAction, ErrorCode, Files};
 use sf_core::{Key, RouteSpec};
 use support::*;
 
@@ -129,7 +129,7 @@ fn 舊版的設定檔_不出現第一次開啟與教學() {
     // 舊版從來沒有改過 firstRun
     let old =
         json!({ "version": 1, "settings": { "firstRun": true, "step": 2 }, "plugins": [MIXER] });
-    let settings: SettingsFile = serde_json::from_value(old).unwrap();
+    let settings = saved_settings(old);
     let mut rig = Rig::open(Files {
         settings,
         ..Files::default()

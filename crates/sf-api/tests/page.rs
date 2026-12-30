@@ -187,7 +187,7 @@ fn 開啟插件視窗_執行插件指定的指令() {
 fn widgets(settings: Json) -> Json {
     let file = json!({ "version": 1, "plugins": [MIXER, APPS], "settings": settings });
     let mut rig = Rig::open(Files {
-        settings: serde_json::from_value(file).unwrap(),
+        settings: saved_settings(file),
         ..Files::default()
     });
     rig.state()["settings"]["widgets"].clone()

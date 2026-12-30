@@ -324,11 +324,11 @@ impl Worker {
             .iter()
             .map(|plugin| plugin.info.clone())
             .collect();
-        if loaded.files.settings.settings.is_first_run() {
+        if loaded.files.settings.settings.first_run {
             // 上次還沒完成就關閉，要能從頭挑選
             loaded.listing = Progress::default();
         }
-        let is_first_run = loaded.files.settings.settings.is_first_run();
+        let is_first_run = loaded.files.settings.settings.first_run;
         let arranged = is_first_run.then(|| loaded.files.layout.group_order.clone());
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
         let api = Api::new(loaded.files, infos, time);

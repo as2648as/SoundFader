@@ -1,0 +1,118 @@
+{
+  "version": 2,
+  "settings": {
+    "firstRun": false,
+    "tourSeen": true,
+    "language": "zh-TW",
+    "startWithWindows": true,
+    "startHidden": false,
+    "closeToTray": false,
+    "trayNoticeShown": true,
+    "alwaysOnTop": true,
+    "popup": "all",
+    "aiMark": "tag",
+    "updateMode": "onQuit",
+    "betaUpdates": false,
+    "layout": "soundfader.layouts/pack",
+    "layoutOptions": {
+      "soundfader.layouts/fill": {
+        "direction": "vertical",
+        "faderAlign": "left",
+        "verticalHeight": 240
+      },
+      "soundfader.layouts/grid": {
+        "direction": "vertical",
+        "faderAlign": "left"
+      },
+      "soundfader.layouts/pack": {
+        "columns": "3",
+        "direction": "vertical",
+        "faderAlign": "left",
+        "verticalHeight": 240
+      },
+      "soundfader.layouts/side": {
+        "direction": "vertical",
+        "faderAlign": "left",
+        "verticalHeight": 240
+      },
+      "soundfader.layouts/single": {
+        "direction": "horizontal",
+        "faderAlign": "left",
+        "listWidth": 230,
+        "outputs": "right"
+      }
+    },
+    "pinnedLayouts": [
+      "soundfader.layouts/single",
+      "soundfader.layouts/pack"
+    ],
+    "padsOpen": false,
+    "widgets": {
+      "com.example.studio/summary": false,
+      "soundfader.matrix/summary": true
+    },
+    "widgetOptions": {},
+    "background": "image",
+    "micaBlur": 45,
+    "acrylicTransparency": 50,
+    "image": {
+      "name": "海邊.jpg",
+      "fit": "contain",
+      "zoom": 150,
+      "x": 20.5,
+      "y": 80.0,
+      "blur": 33,
+      "dim": 45,
+      "saturation": 120
+    },
+    "accent": "#58a6ff",
+    "title": "both",
+    "style": "soundfader.styles/beside",
+    "styleOptions": {
+      "soundfader.styles/beside": {
+        "cap": "line",
+        "channels": "split",
+        "effects": "subtle",
+        "ticks": false
+      },
+      "soundfader.styles/inside": {
+        "cap": "line",
+        "channels": "split",
+        "effects": "subtle",
+        "ticks": false
+      },
+      "soundfader.styles/meter": {
+        "cap": "line",
+        "channels": "split",
+        "effects": "subtle",
+        "ticks": false
+      }
+    },
+    "soloButton": false,
+    "previewOpen": false,
+    "step": 2.0,
+    "fineStep": 0.2
+  },
+  "plugins": [
+    "soundfader.matrix",
+    "soundfader.windows"
+  ],
+  "approved": {
+    "com.example.studio": "abc"
+  },
+  "configured": {
+    "soundfader.matrix": {
+      "port": 6980.0
+    }
+  },
+  "access": {
+    "ai": "ask"
+  },
+  "updates": {
+    "mode": "onQuit",
+    "skipped": "0.1.1",
+    "announced": "0.1.1",
+    "installing": null,
+    "failed": null
+  }
+}

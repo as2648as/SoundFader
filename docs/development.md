@@ -26,6 +26,7 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 `settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`：
 
 - 損壞或不見時，用最近的一份恢復，並馬上寫回。
+- `settings.json` 的格式改變時加一版，在 `crates/sf-api/src/settings/old.rs` 轉換，開啟時只轉換一次並馬上存成新的格式。轉換前的最後一份備份會一直保留，換回舊版的程式時由它恢復。
 - 沒有備份才算第一次開啟，所以要重設時，連 `backups/` 裡的一起刪除。
 - 讀不到時先重試幾秒，仍讀不到就不開啟，也不更動檔案。
 

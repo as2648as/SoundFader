@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "settings": {
+    "firstRun": true, "language": "zh-TW", "startWithWindows": true, "closeToTray": false, "trayNoticeShown": true,
+    "alwaysOnTop": true, "popup": "all", "aiMark": "tag",
+    "view": "overview", "directions": { "single": "horizontal", "overview": "vertical" }, "columns": 3,
+    "heights": { "vertical": 240, "horizontal": null }, "align": "left", "padsOpen": false,
+    "summaries": { "soundfader.matrix": "lamp", "com.example.studio": "off" },
+    "outputPosition": "right", "outputListWidth": 230,
+    "background": "image", "micaBlur": 45, "acrylicTransparency": 50,
+    "image": { "name": "海邊.jpg", "fit": "contain", "zoom": 150, "x": 20.5, "y": 80.0, "blur": 33, "dim": 45, "saturation": 120 },
+    "accent": "#58a6ff", "effects": "subtle", "title": "both", "faderStyle": "split", "knob": "line",
+    "meterChannels": "split", "ticks": false, "soloButton": false, "previewOpen": false, "step": 2.0, "fineStep": 0.2
+  },
+  "plugins": ["soundfader.matrix", "soundfader.windows"],
+  "approved": { "com.example.studio": "abc" },
+  "configured": { "soundfader.matrix": { "port": 6980 } },
+  "access": { "ai": "ask" },
+  "updates": { "mode": "onQuit", "skipped": "0.1.1", "announced": "0.1.1", "installing": null, "failed": null }
+}
