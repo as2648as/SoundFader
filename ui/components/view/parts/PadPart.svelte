@@ -11,13 +11,7 @@
 
 {#if pad}
   <div class="one">
-    <Pad
-      {pad}
-      menuOpen={popups.menuPad === pad.id}
-      onpress={() => panel.pressPad(pad.id)}
-      onrelease={() => panel.releasePad(pad.id)}
-      onmenu={(anchor) => popups.openPadMenu(pad.id, anchor)}
-    />
+    <Pad {pad} menuOpen={popups.menuPad === pad.id} onpress={popups.pressPad} onrelease={(id) => panel.releasePad(id)} />
   </div>
 {/if}
 

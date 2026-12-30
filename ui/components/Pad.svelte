@@ -1,75 +1,72 @@
 <script lang="ts">
-  import { onDestroy, type Snippet } from 'svelte'
+  import type { Snippet } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
   import { padTextColor, shownFontSize } from '../layout/pads.ts'
+  import { timeLeft } from '../state/pad-texts.ts'
   import type { PadView } from '../state/view.ts'
   import AiMark from './AiMark.svelte'
+  import { pressing } from './pressing.ts'
 
   interface Props {
     pad: PadView
     menuOpen: boolean
-    onpress: () => void
-    onrelease: () => void
-    onmenu: (anchor: HTMLElement) => void
-    /** 編輯版面時按下是選取，不執行動作。 */
+    /** 按下時就呼叫，不管接上哪一種功能。 */
+    onpress: (id: string, pad: HTMLElement) => void
+    /** 手放開時就呼叫。 */
+    onrelease: (id: string) => void
+    /** 編輯版面時按下是選取，不執行功能。 */
     edit?: { selected: boolean; dragging: boolean; limited: boolean; translate?: string; handle: Snippet; onselect: () => void }
   }
 
-  let { pad, menuOpen, onpress, onrelease, onmenu, edit }: Props = $props()
+  let { pad, menuOpen, onpress, onrelease, edit }: Props = $props()
 
-  const text = $derived(pad.armed ? t('pressAgain') : pad.text)
-  const option = $derived(pad.current === null ? t('customOption') : pad.options[pad.current])
+  const armed = $derived(pad.armed?.length === 0)
+  const text = $derived(armed ? t('pressAgain') : pad.text)
+  const wait = $derived(edit ? null : pad.wait)
+  const second = $derived(armed && !edit ? null : pad.second)
   const textColor = $derived(padTextColor(pad.color, pad.background))
   const pressed = $derived(
-    edit
-      ? edit.selected
-      : pad.mode === 'tap' || pad.mode === 'multi'
-        ? undefined
-        : ({ on: 'true', half: 'mixed', off: 'false', none: 'false' } as const)[pad.lamp],
+    edit ? edit.selected : ({ on: 'true', half: 'mixed', off: 'false', none: undefined } as const)[pad.lamp],
   )
+  const hint = $derived(edit ? t('padMoveHint') : wait ? t('stopWaiting') : '')
 
-  let holding = false
-  // 按住時按鈕可能因為換排法而移除，這時不會收到放開
-  onDestroy(letGo)
+  let heldId = ''
+  const press = pressing({
+    down: (element) => {
+      heldId = pad.id
+      onpress(heldId, element)
+      return true
+    },
+    up: () => onrelease(heldId),
+    keeps: () => menuOpen,
+  })
+  // 按住時不能再操作，例如軟體離線，就當成放開
+  const isOperable = $derived(pad.operable && !edit)
 
-  function hold() {
-    if (holding || !pad.operable) return
-    holding = true
-    onpress()
-  }
+  let now = $state(performance.now())
+  const left = $derived(wait ? Math.max(0, wait.ends - now) : 0)
+  // 時間變成下一秒時才更新
+  $effect(() => {
+    if (!wait) return
+    const { ends } = wait
+    let timer: ReturnType<typeof setTimeout>
+    const update = () => {
+      now = performance.now()
+      const rest = ends - now
+      if (rest > 0) timer = setTimeout(update, rest % 1000 || 1000)
+    }
+    update()
+    return () => clearTimeout(timer)
+  })
 
-  function letGo() {
-    if (!holding) return
-    holding = false
-    onrelease()
-  }
-
-  function onclick(event: MouseEvent & { currentTarget: HTMLElement }) {
-    if (edit) return edit.onselect()
-    if (pad.mode === 'hold' || !pad.operable) return
-    if (pad.opensMenu) onmenu(event.currentTarget)
-    else onpress()
-  }
-
-  function onpointerdown(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (pad.mode !== 'hold' || event.button !== 0 || !pad.operable) return
-    // 按住後滑出按鈕再放開，也要收到放開的事件
-    event.currentTarget.setPointerCapture(event.pointerId)
-    hold()
-  }
-
-  function onkeydown(event: KeyboardEvent) {
-    if (pad.mode !== 'hold' || !pad.operable || (event.key !== ' ' && event.key !== 'Enter')) return
-    event.preventDefault()
-    hold()
-  }
+  const hasSecond = $derived(second !== null || wait !== null)
 
   /** 大小與字級照設定；視窗變窄時只縮小顯示的字。 */
   function fitText(button: HTMLElement) {
     const label = button.firstElementChild as HTMLElement
     const configured = pad.fontSize
     // 讀取這些值，文字或樣式改變時才會重新計算
-    void [text, pad.bold, pad.italic, pad.w, pad.h]
+    void [text, pad.bold, pad.italic, pad.w, pad.h, hasSecond]
 
     const overflows = (size: number) => {
       button.style.fontSize = `${size}px`
@@ -87,18 +84,16 @@
   }
 </script>
 
-<svelte:window onblur={letGo} />
-
 <button
   type="button"
   class={[
     'pad',
     pad.lamp,
     pad.align,
-    { mutes: pad.mutes, armed: pad.armed, multi: pad.mode === 'multi', broken: edit && pad.broken },
+    { mutes: pad.mutes, armed: armed && !edit, two: hasSecond, waiting: wait, broken: edit && pad.broken },
     edit && ['editing', { selected: edit.selected, dragging: edit.dragging, limited: edit.limited }],
   ]}
-  title={edit ? `${pad.text}\n${t('padMoveHint')}` : pad.text}
+  title={[pad.text, hint].filter(Boolean).join('\n')}
   aria-pressed={pressed}
   aria-haspopup={pad.opensMenu && !edit ? 'menu' : undefined}
   aria-expanded={pad.opensMenu && !edit ? menuOpen : undefined}
@@ -113,19 +108,17 @@
   style:translate={edit?.translate}
   style:color={textColor}
   style:--custom={pad.background}
-  {onclick}
-  {onpointerdown}
-  onpointerup={letGo}
-  onpointercancel={letGo}
-  {onkeydown}
-  onkeyup={letGo}
-  onblur={letGo}
+  style:--left={wait && left / (wait.seconds * 1000)}
+  onclick={edit?.onselect}
+  {@attach isOperable && press}
   {@attach fitText}
 >
   <span class="text">{text}</span>
-  {#if pad.mode === 'multi'}
-    <span class={['option', { custom: pad.current === null }]}>
-      <span>{option}</span>
+  {#if wait}
+    <span class="second"><span>{t('waitLeft', { time: timeLeft(left) })}</span></span>
+  {:else if second}
+    <span class={['second', { dim: second.dim }]}>
+      <span>{second.text}</span>
       {#if pad.opensMenu}
         <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1.5 5 4 2.5 6.5 5" /></svg>
       {/if}
@@ -165,7 +158,7 @@
     text-align: right;
   }
 
-  .multi {
+  .two {
     flex-direction: column;
     justify-content: center;
     gap: 1px;
@@ -181,7 +174,7 @@
     overflow-wrap: anywhere;
   }
 
-  .option {
+  .second {
     display: flex;
     align-items: center;
     gap: 5px;
@@ -189,6 +182,7 @@
     color: var(--live);
     font-size: 11px;
     font-style: normal;
+    font-variant-numeric: tabular-nums;
     font-weight: 400;
     line-height: 1.2;
 
@@ -199,7 +193,7 @@
       white-space: nowrap;
     }
 
-    &.custom {
+    &.dim {
       color: inherit;
       opacity: 0.65;
     }
@@ -221,6 +215,10 @@
     &.mutes {
       border-color: var(--hot);
       background: #7a2437;
+    }
+
+    .second {
+      color: inherit;
     }
   }
 
@@ -252,6 +250,23 @@
   @media (prefers-reduced-motion: reduce) {
     .pad.armed::after {
       display: none;
+    }
+  }
+
+  .waiting::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--live);
+    transform: scaleX(var(--left));
+    transform-origin: left;
+    transition: transform 0.25s linear;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .waiting::after {
+      transition: none;
     }
   }
 

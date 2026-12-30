@@ -1,154 +1,173 @@
-/** 按鈕可以怎麼設定；和核心的檢查一致，介面才不會送出一定會被拒絕的內容。 */
-import type { Action, Fader, Group, Option, Pad, PadSetup, Snapshot, Target } from './api.ts'
+/** 按鈕的功能怎麼組成：往裡面走、換掉其中一個、要不要確認，以及常見用途的內容。 */
+import { groupsOf, masterOf } from './master.ts'
+import { MASTERS, type Change, type Fader, type Fn, type Item, type Option, type Path, type Problem, type Snapshot, type Target } from './api.ts'
 
-type Mode = Pad['mode']
+/** 音量可以設定的範圍，單位 dB；`db` 的最低代表沒有聲音。 */
+export const LEVEL_RANGE = { db: [-60, 12], by: [-60, 60] } as const
 
-export const MAX_OPTIONS = 8
-export const MIN_OPTIONS = 2
+/** 最長等 24 小時。 */
+export const MAX_WAIT = 86_400
 
-/** 音量動作可以設定的範圍；最低代表沒有聲音。 */
-export const LEVEL_RANGE = { volume: [-60, 12], adjust: [-60, 60] } as const
+// ---- 功能的結構 ----
 
-export const actionsOf = (pad: Pick<Pad, 'mode' | 'actions' | 'options'>): Action[] =>
-  pad.mode === 'multi' ? pad.options.flatMap(({ actions }) => actions) : pad.actions
+/** 裡面的功能，依順序。 */
+export const childrenOf = (fn: Fn): readonly Fn[] =>
+  fn.type === 'sequence' ? fn.steps : fn.type === 'choose' ? fn.choices.map((choice) => choice.function) : []
 
-const isRisky = (action: Action, options: Snapshot['options']) =>
-  action.type === 'option' && options[action.option]?.risky === true
+export const functionAt = (fn: Fn, path: Path): Fn | undefined =>
+  path.reduce<Fn | undefined>((at, index) => at && childrenOf(at)[index], fn)
 
-/** 不能換成這種按法的原因。 */
-export function blockedMode(actions: Action[], mode: Mode, options: Snapshot['options']): 'command' | 'risky' | null {
-  // 指令沒有原狀可以恢復，也無法判斷目前是哪一個選項
-  if (mode !== 'tap' && actions.some((action) => action.type === 'command')) return 'command'
-  // 有風險的選項要再按一次確認，按住時沒有辦法確認
-  if (mode === 'hold' && actions.some((action) => isRisky(action, options))) return 'risky'
-  return null
+/** 換掉其中一個功能，其他不變。 */
+export function replaceAt(fn: Fn, path: Path, next: Fn): Fn {
+  const [index, ...rest] = path
+  if (index === undefined) return next
+  const inside = replaceAt(childrenOf(fn)[index], rest, next)
+  if (fn.type === 'sequence') return { ...fn, steps: fn.steps.with(index, inside) }
+  if (fn.type === 'choose') return { ...fn, choices: fn.choices.with(index, { ...fn.choices[index], function: inside }) }
+  return fn
 }
 
-/** 只有「按一下」可以切換；其他按法要有固定的結果，才能判斷燈號與恢復原狀。 */
-function adapt(actions: Action[], mode: Mode): Action[] {
-  if (mode === 'tap') return actions
-  return actions
-    .filter((action) => mode !== 'multi' || action.type !== 'adjust')
-    .map((action) => ('value' in action && action.value === 'toggle' ? { ...action, value: 'on' } : action))
-}
-
-/** 換按法時，盡量保留原本的動作。`names` 是新的多選項按鈕前兩個選項的名稱。 */
-export function changeMode(
-  pad: Pick<PadSetup, 'mode' | 'confirm' | 'actions' | 'options'>,
-  mode: Mode,
-  names: readonly [string, string],
-): Pick<PadSetup, 'mode' | 'confirm' | 'actions' | 'options'> {
-  const actions = adapt(pad.mode === 'multi' ? (pad.options[0]?.actions ?? []) : pad.actions, mode)
-  const confirm = mode === 'tap' && pad.confirm
-  if (mode !== 'multi') return { mode, confirm, actions, options: [] }
-  return {
-    mode,
-    confirm,
-    actions: [],
-    options: [
-      { name: names[0], actions },
-      { name: names[1], actions: [] },
-    ],
-  }
-}
-
-export function moveUp<T>(list: readonly T[], index: number): T[] {
+/** 把一項移到另一個位置。 */
+export function moved<T>(list: readonly T[], from: number, to: number): T[] {
   const next = [...list]
-  next.splice(index - 1, 0, ...next.splice(index, 1))
+  next.splice(to, 0, ...next.splice(from, 1))
   return next
 }
 
-// ---- 動作的對象 ----
+export const startsWith = (path: Path, start: Path) => start.every((step, index) => path[index] === step)
 
-/** 這個動作可以控制的推桿。 */
-export const canControl = (fader: Fader, type: 'mute' | 'volume' | 'adjust') =>
-  type === 'mute' ? fader.mute !== null : fader.range !== null
-
-/** 推桿的來源，也就是它屬於哪一類；總推桿沒有。 */
-export const kindOf = ({ source }: Fader): string | null => source
-
-/** 選單的值；還沒有選擇時是空的。 */
-export function targetKey(target: Target): string {
-  if ('kind' in target) return `kind:${target.kind}`
-  const ids = target.faders
-  return ids.length === 0 ? '' : ids.length === 1 ? `fader:${ids[0]}` : 'several'
+/** 第幾步或第幾個選項裡的問題；放錯位置比找不到對象先說明，因為整顆按鈕都不能按。 */
+export function problemIn(problems: readonly Problem[], path: Path): Problem['reason'] | null {
+  const inside = problems.filter(({ at }) => startsWith(at, path))
+  return (inside.find(({ reason }) => reason !== 'missing') ?? inside[0])?.reason ?? null
 }
 
-export function parseTarget(key: string): Target | null {
-  const [, type, id] = /^(fader|kind):(.+)$/.exec(key) ?? []
-  if (type === 'fader') return { faders: [id] }
-  return type === 'kind' ? { kind: id } : null
+/** 這一次按下就會執行到的內容；開啟選單時還沒執行裡面的。 */
+const runsNow = (fn: Fn): readonly Fn[] => (fn.type === 'choose' && !fn.next ? [] : childrenOf(fn))
+
+/** 一定要再按一次確認的原因：內容有風險，或裡面有要確認的。 */
+export function mustConfirm(fn: Fn, data: Pick<Snapshot, 'options' | 'commands'>): 'risky' | 'inside' | null {
+  const isRisky = (one: Fn): boolean =>
+    (one.type === 'command' && data.commands[one.command]?.risky === true) ||
+    (one.type === 'set' && one.items.some((item) => 'option' in item && data.options[item.option]?.risky === true)) ||
+    runsNow(one).some(isRisky)
+  const asks = (one: Fn): boolean => one.confirm === true || runsNow(one).some(asks)
+  return isRisky(fn) ? 'risky' : runsNow(fn).some(asks) ? 'inside' : null
 }
 
-// ---- 範本 ----
+// ---- 調整的對象 ----
 
-export type Template = Pick<PadSetup, 'mode' | 'actions' | 'options'>
+/** 推桿的來源，也就是它屬於哪一類；總輸出自成一類。 */
+export const kindOf = ({ master, source }: Pick<Fader, 'master' | 'source'>): string | null => (master ? MASTERS : source)
 
-/** 不知道哪一支推桿是什麼用途，所以由使用者選擇。 */
-const BLANK: Target = { faders: [] }
+/** 現在對應到哪些推桿。 */
+export const fadersOf = (target: Target, faders: Snapshot['faders']): Fader[] =>
+  'kind' in target
+    ? Object.values(faders).filter((fader) => kindOf(fader) === target.kind)
+    : target.faders.map((id) => faders[id]).filter((fader) => fader !== undefined)
 
-export type Aimed = Extract<Action, { target: Target }>
+/** 對象在選單裡的值。 */
+export const targetKey = (target: Target): string =>
+  'kind' in target ? `kind:${target.kind}` : `faders:${target.faders.join('\n')}`
 
-const isBlank = (action: Action): action is Aimed =>
-  'target' in action && 'faders' in action.target && action.target.faders.length === 0
-
-/** 還沒有選擇對象的動作；同一種動作的對象相同，只列一次。 */
-export function blanksOf(template: Template): Aimed[] {
-  const blanks = actionsOf(template).filter(isBlank)
-  return blanks.filter((action, index) => blanks.findIndex(({ type }) => type === action.type) === index)
+export function parseTarget(key: string): Target {
+  const at = key.indexOf(':')
+  const value = key.slice(at + 1)
+  return key.startsWith('kind:') ? { kind: value } : { faders: value.split('\n') }
 }
 
-/** 把選好的對象填進還沒有選擇的動作。 */
-export function aimed(template: Template, targets: Partial<Record<Aimed['type'], Target>>): Template {
-  const fill = (actions: Action[]) =>
-    actions.map((action) => (isBlank(action) ? { ...action, target: targets[action.type] ?? action.target } : action))
-  return {
-    ...template,
-    actions: fill(template.actions),
-    options: template.options.map((option) => ({ ...option, actions: fill(option.actions) })),
-  }
-}
-
-const mute = (value: 'on' | 'off'): Action => ({ type: 'mute', target: BLANK, value })
-const template = (mode: Mode, actions: Action[]): Template => ({ mode, actions, options: [] })
-
-export type TemplateName = 'blank' | 'multi' | 'meeting' | 'talk' | 'duck' | 'night'
-
-/** 範本決定按法與動作。總推桿只有一支，直接帶入；其他對象留給使用者選擇。 */
-export function templates(
-  data: Snapshot,
-  group: Group | undefined,
-  optionNames: readonly [string, string, string],
-): Record<TemplateName, Template> {
-  const master = group?.faders.find((id) => data.faders[id].master && data.faders[id].range)
-  const overall = (db: number): Action => ({ type: 'volume', target: master ? { faders: [master] } : BLANK, db })
-  const choice = (index: 0 | 1 | 2, db: number, value: 'on' | 'off') => ({
-    name: optionNames[index],
-    actions: [overall(db), mute(value)],
-  })
-  return {
-    blank: template('tap', []),
-    multi: {
-      mode: 'multi',
-      actions: [],
-      options: [choice(0, 0, 'off'), choice(1, 0, 'on'), choice(2, -20, 'off')],
-    },
-    meeting: template('toggle', [mute('on'), { type: 'volume', target: BLANK, db: -20 }]),
-    talk: template('hold', [mute('off')]),
-    duck: template('hold', [{ type: 'adjust', target: BLANK, by: -12 }]),
-    night: template('tap', [overall(-20)]),
-  }
+/** 換成另一個對象，要做的事不變。 */
+export function retarget(item: Target & Change, target: Target): Item {
+  const { db, by, mute } = item
+  return { ...target, ...(db !== undefined && { db }), ...(by !== undefined && { by }), ...(mute !== undefined && { mute }) }
 }
 
 /** 可以選的項目；沒有授權或裝置不支援的已經隱藏。 */
 export const usableItems = (option: Option) => option.items.filter(({ hidden }) => !hidden)
 
+// ---- 常見的用途：都只是幾種功能填好內容 ----
+
+export const EMPTY: Extract<Fn, { type: 'set' }> = { type: 'set', until: 'stay', items: [] }
+
+const HALF_HOUR = 1800
+const QUIET = -20
+
+export const COMMON_USES = ['mute', 'talk', 'volume', 'several', 'capture', 'choose', 'sequence', 'wait'] as const
+export type CommonUse = (typeof COMMON_USES)[number]
+
+/** 先帶入目前輸出的推桿，多半就是要控制的；使用者接著可以改。 */
+export function commonUse(use: CommonUse, data: Snapshot, shown: string | null, names: readonly [string, string, string]): Fn {
+  const group = data.groups[shown ?? '']
+  const all = [...(group?.faders ?? []).map((id) => data.faders[id]), ...Object.values(data.faders)]
+  const usable = all.filter((fader) => fader?.listed && !fader.hidden && fader.mute !== null && fader.range !== null)
+  const members = usable.filter(({ master }) => !master)
+  const [first = members[0] ?? usable[0], second = first] = members.filter((fader) => fader.group === group?.id)
+  const overall = (group && masterOf(data.faders, group)) ?? usable.find(({ master }) => master) ?? first
+  const on = (fader: Fader | undefined, change: Change): Item[] => (fader ? [{ faders: [fader.id], ...change }] : [])
+  const kind = first && kindOf(first)
+
+  switch (use) {
+    case 'mute':
+      return { type: 'set', until: 'press', items: kind ? [{ kind, mute: true }] : on(first, { mute: true }) }
+    case 'talk':
+      return { type: 'set', until: 'release', items: on(first, { mute: false }) }
+    case 'volume':
+      return { type: 'set', until: 'stay', items: on(overall, { db: QUIET }) }
+    case 'several':
+      return {
+        type: 'set',
+        until: 'press',
+        items: [...on(first, { mute: true }), ...(second === first ? [] : on(second, { db: QUIET }))],
+      }
+    case 'capture':
+      return { ...EMPTY, capture: true }
+    case 'choose': {
+      const choice = (name: string, db: number, mute: boolean) => ({
+        name,
+        function: { type: 'set', until: 'stay', items: [...on(overall, { db }), ...(first === overall ? [] : on(first, { mute }))] } as Fn,
+      })
+      return { type: 'choose', choices: [choice(names[0], 0, false), choice(names[1], 0, true), choice(names[2], QUIET, false)] }
+    }
+    case 'sequence':
+      return {
+        type: 'sequence',
+        steps: [
+          { type: 'set', until: 'stay', items: on(overall, { db: QUIET }) },
+          { type: 'wait', seconds: HALF_HOUR },
+          { type: 'set', until: 'stay', items: [{ kind: MASTERS, mute: true }] },
+        ],
+      }
+    case 'wait':
+      return { type: 'wait', seconds: HALF_HOUR }
+  }
+}
+
+/** 目前輸出與整個插件的選項；其他輸出的可以在「調整」裡選。 */
+export const optionsFor = (data: Snapshot, shown: string | null): Option[] =>
+  Object.values(data.options).filter(
+    (option) =>
+      usableItems(option).length > 0 &&
+      (option.targets.length === 0 ||
+        groupsOf(data, option).some(({ id }) => id === shown) ||
+        option.targets.some((id) => data.faders[id]?.group === shown)),
+  )
+
 /** 把插件選項的每個項目做成一個選項。 */
-export const optionTemplate = (option: Option, nameOf: (item: Option['items'][number]) => string): Template => ({
-  mode: 'multi',
-  actions: [],
-  options: usableItems(option).slice(0, MAX_OPTIONS).map((item) => ({
+export const optionUse = (option: Option, nameOf: (item: Option['items'][number]) => string): Fn => ({
+  type: 'choose',
+  choices: usableItems(option).map((item) => ({
     name: nameOf(item),
-    actions: [{ type: 'option', option: option.id, item: item.id }],
+    function: { type: 'set', until: 'stay', items: [{ option: option.id, item: item.id }] },
   })),
 })
+
+export const switchUse = (id: string): Fn => ({ type: 'set', until: 'press', items: [{ switch: id, on: true }] })
+
+/** 更換功能。換成可以放別的功能時，原本的放進去，不必重做；`names` 是兩個選項的名稱。 */
+export function changeTo(current: Fn, next: Fn, names: readonly [string, string]): Fn {
+  const hasContent = current.type === 'set' ? current.items.length > 0 : childrenOf(current).length === 0
+  if (!hasContent) return next
+  if (next.type === 'sequence') return { ...next, steps: [current] }
+  if (next.type !== 'choose') return next
+  return { ...next, choices: [{ name: names[0], function: current }, { name: names[1], function: EMPTY }] }
+}

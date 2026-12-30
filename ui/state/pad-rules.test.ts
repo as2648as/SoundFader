@@ -1,111 +1,83 @@
 import { expect, test } from 'vitest'
-import { MASTERS, type Action, type Fader, type Group, type Option, type Snapshot } from './api.ts'
-import { aimed, blanksOf, blockedMode, changeMode, moveUp, optionTemplate, parseTarget, targetKey, templates } from './pad-rules.ts'
+import { MASTERS, type Fn, type Item, type Problem, type Snapshot } from './api.ts'
+import { FakeCore } from './fake/core.ts'
+import { changeTo, commonUse, EMPTY, functionAt, moved, mustConfirm, optionUse, parseTarget, problemIn, replaceAt, targetKey } from './pad-rules.ts'
+import { timeLeft } from './pad-texts.ts'
 
-const target = { faders: ['f1'] }
-const mute = (value: 'on' | 'off' | 'toggle'): Action => ({ type: 'mute', target, value })
-const adjust: Action = { type: 'adjust', target, by: -6 }
-const command: Action = { type: 'command', command: 'app/restart' }
-const NAMES = ['選項 1', '選項 2'] as const
+const set = (...items: Item[]): Fn => ({ type: 'set', until: 'stay', items })
+const restart: Fn = { type: 'command', command: 'app/restart' }
+const quiet = set({ faders: ['f1'], db: -20 })
+const nested: Fn = { type: 'sequence', steps: [quiet, { type: 'choose', choices: [{ name: 'a', function: quiet }, { name: 'b', function: restart }] }] }
 
-const option = (id: string, risky: boolean, items = 2): Option => ({
-  id,
-  plugin: 'app',
-  name: id,
-  items: Array.from({ length: items }, (_, index) => ({ id: `i${index}`, name: `項目 ${index}`, shortName: null, off: false, hidden: false, listed: true, note: null, mark: null, group: null })),
-  value: null,
-  pending: false,
-  targets: [],
-  inTitle: false,
-  shortName: null,
-  icon: null,
-  accent: false,
-  displaySet: null,
-  moves: false,
-  risky,
-  enabled: true,
+test('換掉裡面的功能_只改那一個，其他與名稱不變', () => {
+  const next = replaceAt(nested, [1, 1], quiet)
+  expect(functionAt(next, [1, 1])).toBe(quiet)
+  expect(next).toEqual({ type: 'sequence', steps: [quiet, { type: 'choose', choices: [{ name: 'a', function: quiet }, { name: 'b', function: quiet }] }] })
+  expect(functionAt(nested, [1, 5])).toBeUndefined()
 })
 
-test('按一下改成切換_切換靜音變成靜音，也不再要求確認', () => {
-  const pad = { mode: 'tap' as const, confirm: true, actions: [mute('toggle'), adjust], options: [] }
-  expect(changeMode(pad, 'toggle', NAMES)).toEqual({
-    mode: 'toggle',
-    confirm: false,
-    actions: [mute('on'), adjust],
-    options: [],
-  })
-})
-
-test('改成多選項_動作放進第一個選項，拿掉增減音量', () => {
-  const pad = { mode: 'tap' as const, confirm: false, actions: [adjust, mute('off')], options: [] }
-  expect(changeMode(pad, 'multi', NAMES).options).toEqual([
-    { name: '選項 1', actions: [mute('off')] },
-    { name: '選項 2', actions: [] },
-  ])
-})
-
-test('多選項改成按住_保留第一個選項的動作', () => {
-  const options = [
-    { name: 'a', actions: [mute('on')] },
-    { name: 'b', actions: [mute('off')] },
+test('一定要確認_有風險的內容或裡面要確認時；開啟選單時還沒執行裡面的', () => {
+  const data = {
+    commands: { 'app/restart': { risky: true } },
+    options: { 'app/rate': { risky: true } },
+  } as unknown as Pick<Snapshot, 'commands' | 'options'>
+  const steps = (...inside: Fn[]): Fn => ({ type: 'sequence', steps: inside })
+  const choose = (next: boolean): Fn => ({ type: 'choose', next, choices: [{ name: '', function: restart }] })
+  const cases = [
+    restart,
+    set({ option: 'app/rate', item: 'x' }),
+    steps(quiet, restart),
+    steps({ ...quiet, confirm: true }),
+    choose(true),
+    choose(false),
+    { ...quiet, confirm: true },
   ]
-  expect(changeMode({ mode: 'multi', confirm: false, actions: [], options }, 'hold', NAMES)).toEqual({
-    mode: 'hold',
-    confirm: false,
-    actions: [mute('on')],
-    options: [],
-  })
+  expect(cases.map((fn) => mustConfirm(fn, data))).toEqual(['risky', 'risky', 'risky', 'inside', 'risky', null, null])
 })
 
-test('有指令的按鈕_只能按一下', () => {
-  expect(['tap', 'toggle', 'hold', 'multi'].map((mode) => blockedMode([command], mode as 'tap', {}))).toEqual([
-    null,
-    'command',
-    'command',
-    'command',
-  ])
-})
-
-test('有風險的選項_不能用按住', () => {
-  const options = { 'app/rate': option('app/rate', true) }
-  const action: Action = { type: 'option', option: 'app/rate', item: 'i0' }
-  expect([blockedMode([action], 'toggle', options), blockedMode([action], 'hold', options)]).toEqual([null, 'risky'])
-})
-
-test('動作的對象_轉成選單的值後可以還原', () => {
-  const targets = [
-    { kind: MASTERS },
-    { kind: 'app/mic:1' },
-    { faders: ['f1'] },
+test('一步裡的問題_放錯位置比找不到對象先說明', () => {
+  const problems: Problem[] = [
+    { at: [1, 0], item: 0, reason: 'missing' },
+    { at: [1, 1], item: null, reason: 'hold' },
+    { at: [10], item: null, reason: 'menu' },
   ]
+  expect([[0], [1], [1, 0], [10]].map((path) => problemIn(problems, path))).toEqual([null, 'hold', 'missing', 'menu'])
+})
+
+test('對象_轉成選單的值後可以還原', () => {
+  const targets = [{ kind: MASTERS }, { kind: 'app/mic:1' }, { faders: ['f1'] }, { faders: ['f1', 'f2'] }]
   expect(targets.map((one) => parseTarget(targetKey(one)))).toEqual(targets)
 })
 
-test('插件的選項超過 8 個項目_只帶入前 8 個', () => {
-  const { options } = optionTemplate(option('app/effect', false, 10), ({ name }) => name as string)
-  expect(options).toHaveLength(8)
-  expect(options[7]).toEqual({ name: '項目 7', actions: [{ type: 'option', option: 'app/effect', item: 'i7' }] })
+test('更換功能_原本的內容放進依序執行與從幾個裡選一個，沒有內容時不留下空的一步', () => {
+  const sequence: Fn = { type: 'sequence', steps: [quiet, { type: 'wait', seconds: 60 }] }
+  const choose: Fn = { type: 'choose', choices: [{ name: 'x', function: quiet }] }
+  expect(changeTo(restart, sequence, ['1', '2'])).toEqual({ type: 'sequence', steps: [restart] })
+  expect(changeTo(quiet, choose, ['1', '2'])).toEqual({ type: 'choose', choices: [{ name: '1', function: quiet }, { name: '2', function: EMPTY }] })
+  expect(changeTo(EMPTY, sequence, ['1', '2'])).toBe(sequence)
+  expect(changeTo(choose, sequence, ['1', '2'])).toBe(sequence)
 })
 
-/** 目前輸出有兩支推桿；`master` 是有沒有可以調整的總推桿。 */
-function named(master: boolean) {
-  const members = [...(master ? ['out'] : []), 'a', 'b']
-  const faders = Object.fromEntries(members.map((id) => [id, { id, master: id === 'out', range: { min: -60, max: 0 }, mute: false } as unknown as Fader]))
-  return templates({ faders } as Snapshot, { faders: members } as Group, ['日常', '會議', '夜間'])
-}
-
-test('按鈕範本_不依推桿的順序帶入對象，只有總推桿直接帶入', () => {
-  const blanks = Object.entries(named(true)).map(([name, template]) => [name, blanksOf(template).map(({ type }) => type)])
-  expect(Object.fromEntries(blanks)).toEqual({ blank: [], multi: ['mute'], meeting: ['mute', 'volume'], talk: ['mute'], duck: ['adjust'], night: [] })
-  expect(blanksOf(named(false).night).map(({ type }) => type)).toEqual(['volume'])
+test('常見的用途_帶入目前輸出的推桿；沒有任何推桿時是空的，不會送出不完整的內容', async () => {
+  const data = await new FakeCore(['zh-TW']).request('state.get', {})
+  const names = ['日常', '會議', '夜間'] as const
+  expect(commonUse('mute', data, 'phone', names)).toEqual({ type: 'set', until: 'press', items: [{ kind: 'sys', mute: true }] })
+  expect(commonUse('volume', data, 'phone', names)).toEqual({ type: 'set', until: 'stay', items: [{ faders: ['phone'], db: -20 }] })
+  const none = { ...data, faders: {}, groups: {} }
+  expect(commonUse('several', none, null, names)).toEqual({ type: 'set', until: 'press', items: [] })
 })
 
-test('多選項範本_選一次對象就填進每個選項，總推桿不變', () => {
-  const { options } = aimed(named(true).multi, { mute: { kind: MASTERS }, volume: { kind: MASTERS } })
-  const targets = options.map(({ actions }) => actions.map((action) => 'target' in action && targetKey(action.target)))
-  expect(targets).toEqual(Array(3).fill(['fader:out', `kind:${MASTERS}`]))
+test('插件的選項做成從幾個裡選一個_帶入全部可以用的項目', () => {
+  const items = Array.from({ length: 10 }, (_, index) => ({ id: `i${index}`, name: `項目 ${index}`, hidden: index === 3 }))
+  const fn = optionUse({ id: 'app/effect', items } as never, ({ name }) => name as string)
+  expect(fn.type === 'choose' && fn.choices.length).toBe(9)
+  expect(fn).toHaveProperty('choices.8', { name: '項目 9', function: set({ option: 'app/effect', item: 'i9' }) })
 })
 
-test('動作往上移_和前一個對調', () => {
-  expect(moveUp(['a', 'b', 'c'], 2)).toEqual(['a', 'c', 'b'])
+test('移動一項_往上與往下', () => {
+  expect([moved(['a', 'b', 'c'], 2, 1), moved(['a', 'b', 'c'], 0, 1)]).toEqual([['a', 'c', 'b'], ['b', 'a', 'c']])
+})
+
+test('還剩多久_不到一秒仍算一秒，超過一小時才寫小時', () => {
+  expect([1, 61_000, 1_800_000, 3_723_000, -5].map(timeLeft)).toEqual(['0:01', '1:01', '30:00', '1:02:03', '0:00'])
 })

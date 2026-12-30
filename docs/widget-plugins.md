@@ -80,14 +80,14 @@
 | `text` | 文字 |
 | `tip` | 滑鼠指著時的說明；只有圖示時一定要寫 |
 | `state` | `notice` 用輔助色，`warning` 用黃色 |
-| `action` | 按下時執行，格式和自訂按鈕的動作相同 |
+| `action` | 按下時執行，格式和自訂按鈕的功能相同 |
 | `popup` | 按下時在旁邊開啟一塊內容，由你畫進元素 |
 
 ```js
 host.parts.chip(target, {
   text: 'Mic',
   tip: 'Mute the microphone',
-  action: { type: 'mute', target: { type: 'faders', ids: [id] }, value: 'toggle' },
+  action: { type: 'set', until: 'press', items: [{ faders: [id], mute: true }] },
 })
 
 host.parts.chip(target, {
@@ -99,7 +99,9 @@ host.parts.chip(target, {
 })
 ```
 
-- 動作的格式見[給 AI 工具的操作說明](ai-operations.md) 的「動作」。
+- `action` 等於按一顆沒有畫面的按鈕然後馬上放開。內容相同就是同一顆，所以上面的例子再按一次會恢復。
+- `action` 不能用需要按住或從選單選的功能。
+- 功能的格式見下方的「執行功能」。
 - `action` 與 `popup` 只能有一個，都沒有時不能按。
 - 編輯版面時 `action` 沒有作用，和其他會改變聲音的操作相同。
 - 自己畫的排法也可以用 `chip`。
@@ -112,10 +114,42 @@ host.parts.chip(target, {
 |---|---|
 | `language` | 目前的介面語言 |
 | `groups`、`faders` | 輸出與推桿，包含音量、靜音與過載 |
-| `run(動作)` | 執行一個動作 |
+| `run(功能)` | 執行一個功能，見「執行功能」 |
 | `meter(推桿)` | 即時的音量，直接改元素 |
 | `data`、`save(內容)` | 自己存的資料，最多 16 KB |
 | `setOption(選項, 值)` | 改自己宣告的選項 |
+
+## 執行功能
+
+`action` 與 `run` 收的內容和自訂按鈕接上的功能是同一種格式。型別是 `ui/layout-plugins/view.ts` 匯出的 `Fn` 與 `Item`。
+
+| 想做的事 | 內容 |
+|---|---|
+| 靜音，再執行一次恢復 | `{ type: 'set', until: 'press', items: [{ faders: ['f1'], mute: true }] }` |
+| 設定音量 | `{ type: 'set', until: 'stay', items: [{ faders: ['f1'], db: -20 }] }` |
+| 換成插件選項的一個項目 | `{ type: 'set', until: 'stay', items: [{ option: 選項, item: 項目 }] }` |
+| 開啟插件的開關，再執行一次關閉 | `{ type: 'set', until: 'press', items: [{ switch: 開關, on: true }] }` |
+| 執行插件的指令 | `{ type: 'command', command: 指令 }` |
+| 每次換到下一個 | `{ type: 'choose', next: true, choices: [{ name: 名稱, function: 功能 }] }` |
+
+- 選項、開關與指令的代號從 `host.options`、`host.switches` 與 `host.commands` 取得。
+- 有風險的選項與指令，以及寫了 `confirm: true` 的功能，第一次只會提示使用者；3 秒內再執行同一個才算確認。
+
+## 自己畫自訂按鈕
+
+`host.parts.pad` 與 `host.parts.pads` 已經處理好按下、放開與選單。要自己畫時，資料在 `host.pads`：
+
+1. 按下時 (`pointerdown` 或 `keydown`) 呼叫 `host.press(id)`，放開時呼叫 `host.release(id)`。不必先看按鈕是哪一種功能。
+2. `menu` 不是 null 時，正在等人選。列出 `options`，按下第 `index` 個時呼叫 `host.press(id, [...menu, index])`，放開時一樣呼叫 `host.release(id)`。
+3. 不選時再按一次按鈕。視窗失去焦點、進入編輯版面，或小工具不再顯示時，主程式會自己關閉選單。
+
+| `host.pads` 的欄位 | 內容 |
+|---|---|
+| `lamp`、`mutes` | 燈號；亮著代表再按一次或放開會關掉，含有靜音時用紅色 |
+| `armed` | 等再按一次確認的是哪裡：空的陣列是整顆按鈕，否則是選單的那一項 |
+| `options`、`current` | 可以選的名稱，以及目前是第幾個 |
+| `opensMenu`、`menu` | 按下會不會開啟選單，以及正開著的選單 |
+| `waiting` | 正在等時間到，再按一次就停止 |
 
 ## 放不下與出錯時
 

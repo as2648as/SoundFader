@@ -6,10 +6,11 @@ import { ICONS, type IconName } from '../../components/base/icons.ts'
 import type { Locale } from '../../i18n/index.svelte.ts'
 import {
   MASTERS,
-  type Action,
   type ApiIcon,
+  type Command,
   type Fader,
   type Field,
+  type Fn,
   type FieldGroup,
   type Group,
   type InfoSection,
@@ -655,19 +656,23 @@ export const extraFormats = (): OptionItem[] =>
     group: null,
   }))
 
+/** 開啟提供格式的 App。 */
+export const formatCommands = (): Command[] =>
+  Object.entries(FORMAT_APPS).map(([item, app]) => ({
+    id: `windows/open-${item}`,
+    plugin: 'windows',
+    name: say('windows', 'open', { app }),
+    risky: false,
+    hold: false,
+    enabled: true,
+  }))
+const FORMAT_APPS: Record<string, string> = { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }
+
 /** 沒有授權時的標示；製造商的授權不能在 App 裡取得。 */
 export const licenseMark = (item: string): OptionItem['mark'] => ({
   label: say('windows', 'license'),
   body: say('windows', item === 'dts' || item === 'dolby' ? 'noLicense' : 'noManufacturer'),
-  command: { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }[item]
-    ? { id: `windows/open-${item}`, name: say('windows', 'open', { app: { dts: 'DTS Sound Unbound', dolby: 'Dolby Access' }[item]! }) }
-    : null,
-})
-
-const mute = (value: 'on' | 'off', target: Extract<Action, { type: 'mute' }>['target']): Action => ({
-  type: 'mute',
-  target,
-  value,
+  command: FORMAT_APPS[item] ? { id: `windows/open-${item}`, name: say('windows', 'open', { app: FORMAT_APPS[item] }) } : null,
 })
 
 const PAD_TEXTS: Record<string, Localized> = {
@@ -696,50 +701,43 @@ export const pad = (id: string, x: number, y: number, locale: Locale, change: Pa
   h: 1,
   text: padText(id, locale) ?? '',
   style: { size: 14, bold: false, italic: false, align: 'center', color: null, background: null },
-  mode: 'tap',
-  confirm: false,
-  actions: [],
-  pick: 'menu',
-  options: [],
+  function: { type: 'set', until: 'stay', items: [] },
   lamp: 'none',
+  mutes: false,
   current: null,
-  armed: false,
+  label: null,
+  menu: null,
+  armed: null,
+  wait: null,
   enabled: true,
-  risky: false,
-  broken: [],
+  needs: { person: false, hold: false, confirm: false, menu: false },
+  problems: [],
   ...change,
 })
 
+const mute = (kind: string): Fn => ({ type: 'set', until: 'press', items: [{ kind, mute: true }] })
+
 export const defaultPads = (locale: Locale): Pad[] => [
-  pad('micall', 0, 0, locale, { mode: 'toggle', actions: [mute('on', { kind: 'mic' })] }),
-  pad('outall', 2, 0, locale, { mode: 'toggle', actions: [mute('on', { kind: MASTERS })] }),
-  pad('restart', 4, 0, locale, {
-    confirm: true,
-    risky: true,
-    actions: [{ type: 'command', command: 'matrix/restart' }],
-  }),
+  pad('micall', 0, 0, locale, { function: mute('mic') }),
+  pad('outall', 2, 0, locale, { function: mute(MASTERS) }),
+  pad('restart', 4, 0, locale, { function: { type: 'command', command: 'matrix/restart' } }),
   pad('listen', 6, 0, locale, {
-    mode: 'multi',
-    options: MODES.map(([name, db, muted]) => ({
-      name: name[ORDER.indexOf(locale)],
-      actions: [
-        { type: 'volume', target: { faders: ['dac'] }, db },
-        mute(muted ? 'on' : 'off', { faders: ['f4'] }),
-      ],
-    })),
+    function: {
+      type: 'choose',
+      choices: MODES.map(([name, db, muted]) => ({
+        name: name[ORDER.indexOf(locale)],
+        function: { type: 'set', until: 'stay', items: [{ faders: ['dac'], db }, { faders: ['f4'], mute: muted }] },
+      })),
+    },
   }),
 ]
 
 export const talkPad = (locale: Locale) =>
-  pad('talk', 0, 1, locale, { mode: 'hold', actions: [mute('off', { faders: ['f9'] })] })
+  pad('talk', 0, 1, locale, { function: { type: 'set', until: 'release', items: [{ faders: ['f9'], mute: false }] } })
 
 export const meetingPad = (locale: Locale) =>
   pad('meeting', 2, 1, locale, {
-    mode: 'toggle',
-    actions: [
-      mute('on', { faders: ['f4'] }),
-      { type: 'volume', target: { faders: ['f2'] }, db: -20 },
-    ],
+    function: { type: 'set', until: 'press', items: [{ faders: ['f4'], mute: true }, { faders: ['f2'], db: -20 }] },
   })
 
 export const DEFAULT_SETTINGS: Settings = {

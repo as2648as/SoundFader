@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack, type Snippet } from 'svelte'
   import type { MenuItem, MenuView } from '../../state/view.ts'
+  import { pressing } from '../pressing.ts'
   import OptionSymbol from './OptionSymbol.svelte'
 
   interface Props {
@@ -11,14 +12,18 @@
     initial?: string | null
     /** 要在下方顯示說明的項目。 */
     explained?: string | null
-    onchoose: (id: string) => void
+    onchoose?: (id: string) => void
+    /** 按下時就執行並通知放開，用來代替 `onchoose`。 */
+    press?: { down: (id: string) => boolean; up: () => void }
   }
 
-  let { label, sections, header, initial = null, explained = null, onchoose }: Props = $props()
+  let { label, sections, header, initial = null, explained = null, onchoose, press }: Props = $props()
 
   const uid = $props.id()
 
   const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', box: 'menuitemcheckbox', action: 'menuitem', back: 'menuitem' } as const
+
+  const pressItem = pressing({ down: (item) => press!.down(item.dataset.item!), up: () => press!.up() })
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
@@ -55,7 +60,9 @@
     disabled={!item.enabled}
     data-item={item.id}
     aria-describedby={item.mark && item.id === explained ? `${uid}-mark` : undefined}
-    onclick={() => onchoose(item.id)}
+    class={{ armed: item.armed }}
+    onclick={press ? undefined : () => onchoose?.(item.id)}
+    {@attach press && pressItem}
   >
     <i class={item.kind}></i>
     <OptionSymbol image={item.symbol} />
@@ -76,7 +83,7 @@
     <div class="mark" {@attach (note) => note.scrollIntoView({ block: 'nearest' })}>
       <p id="{uid}-mark" role="status">{body}</p>
       {#if action}
-        <button type="button" role="menuitem" tabindex="-1" onclick={() => onchoose(action.id)}>{action.label}</button>
+        <button type="button" role="menuitem" tabindex="-1" onclick={() => onchoose?.(action.id)}>{action.label}</button>
       {/if}
     </div>
   {/if}
@@ -128,6 +135,11 @@
     &:focus-visible {
       outline-offset: -2px;
     }
+  }
+
+  .armed {
+    background: #6b4a12;
+    color: #fff;
   }
 
   span {

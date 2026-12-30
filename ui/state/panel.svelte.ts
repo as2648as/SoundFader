@@ -18,13 +18,13 @@ import {
   changeBackground,
   EDITS,
   hasDevice,
-  type Action as PadAction,
   type ApiIcon,
   type Changed,
   type Collections,
   type Connection,
   type Db,
   type Fader,
+  type Fn,
   type Group,
   type Guide,
   type Jump,
@@ -32,7 +32,10 @@ import {
   type Method,
   type Option,
   type OptionItem,
+  type Pad,
+  type PadPressed,
   type Params,
+  type Path,
   type Plugin,
   type Pressed,
   type Remembered,
@@ -46,6 +49,8 @@ import { Editor } from './editor.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
+import { functionAt } from './pad-rules.ts'
+import { PadTexts } from './pad-texts.ts'
 import { Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import type {
@@ -114,6 +119,7 @@ interface Sending {
 export class Panel {
   readonly meters = new MeterBoard()
   readonly editor: Editor
+  readonly padTexts: PadTexts
   /** 排法挑選的推桿；沒有列出的群組用預設的。 */
   picked = $state.raw<Picked>({})
   /** 由主畫面執行排法的動作；排法不處理時回傳 false。沒有顯示主畫面時是 null。 */
@@ -149,11 +155,18 @@ export class Panel {
     this.#icons = new Icons(options.connection)
     this.#modules = new Modules(options.importModule, this.#request)
     this.#styles = new Styles(() => this.styles, FALLBACK_STYLE)
+    this.padTexts = new PadTexts({
+      data: () => this.#data,
+      say: this.#texts.say,
+      channelName: this.#channelName,
+      groupName: this.#groupName,
+    })
     this.editor = new Editor({
       data: () => this.#data,
       request: this.#request,
       say: this.#texts.say,
       icons: this.#icons,
+      padTexts: this.padTexts,
       channelName: this.#channelName,
       styleField: (own) => this.styleField(own),
       groupName: this.#groupName,
@@ -189,7 +202,10 @@ export class Panel {
     await this.#subscribeMeters()
   }
 
-  #apply({ rev, state }: Changed) {
+  /** 核心的時鐘比 `now` 快多少毫秒；每次收到狀態時更新。 */
+  #ahead = 0
+
+  #apply({ rev, ticks, state }: Changed) {
     const current = this.#snapshot
     this.#latestRev = Math.max(this.#latestRev, rev)
     if (!current || rev <= current.rev) return
@@ -197,7 +213,7 @@ export class Panel {
       void this.#load('state.get')
       return
     }
-    const next: Snapshot = { ...current, ...state, rev } as Snapshot
+    const next: Snapshot = { ...current, ...state, rev, ticks } as Snapshot
     for (const name of COLLECTIONS) mergeCollection(next, current, name, state[name])
     this.#replace(next)
     if (state.groupOrder || state.groups || state.faders) void this.#subscribeMeters()
@@ -208,6 +224,7 @@ export class Panel {
     const { language, layout, style } = snapshot.settings
     // AI 或別的視窗也可能換排法
     if (this.#snapshot && this.#snapshot.settings.layout !== layout) this.#unusable = null
+    this.#ahead = snapshot.ticks - this.#options.now()
     this.#snapshot = snapshot
     this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(layout), ownerOf(style)])
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
@@ -596,8 +613,20 @@ export class Panel {
     }
   }
 
-  pads: PadView[] = $derived.by(() =>
-    Object.values(this.#snapshot?.pads ?? {}).map((pad) => ({
+  pads: PadView[] = $derived.by(() => Object.values(this.#snapshot?.pads ?? {}).map((pad) => this.#padView(pad)))
+
+  #padView(pad: Pad): PadView {
+    const { function: fn, menu, wait } = pad
+    const shown = functionAt(fn, menu ?? [])
+    const options = shown?.type === 'choose' ? shown.choices.map(({ name }) => this.padTexts.choice(name)) : []
+    const second = pad.label !== null
+      ? { text: this.#texts.say(pad.label), dim: false }
+      : fn.type !== 'choose' || menu?.length
+        ? null
+        : pad.current === null
+          ? { text: t('customOption'), dim: true }
+          : { text: options[pad.current] ?? '', dim: false }
+    return {
       id: pad.id,
       x: pad.x,
       y: pad.y,
@@ -610,20 +639,23 @@ export class Panel {
       align: pad.style.align,
       color: pad.style.color,
       background: pad.style.background,
-      mode: pad.mode,
-      lamp: pad.lamp,
-      mutes: pad.mode !== 'multi' && pad.actions.some((action) => action.type === 'mute' && action.value === 'on'),
+      // 只是開著選單時還沒有做任何事，不亮燈
+      lamp: menu?.length === 0 ? 'none' : pad.lamp,
+      mutes: pad.mutes,
       armed: pad.armed,
       enabled: pad.enabled,
       operable: this.#isOperable(pad.enabled),
       failures: this.#failures.get(pad.id) ?? 0,
-      options: pad.options.map((option) => option.name.trim() || t('name.untitled')),
+      options,
       current: pad.current,
-      opensMenu: pad.mode === 'multi' && pad.pick === 'menu',
-      broken: pad.broken.length > 0,
+      menu,
+      opensMenu: pad.needs.menu || menu !== null,
+      second,
+      wait: wait && { seconds: wait.seconds, ends: wait.ends - this.#ahead },
+      broken: pad.problems.length > 0,
       aiMark: this.#aiMarks('pad', pad.id),
-    })),
-  )
+    }
+  }
 
   lamps: LampView[] = $derived.by(() =>
     Object.values(this.#snapshot?.plugins ?? {})
@@ -919,35 +951,54 @@ export class Panel {
 
   setSolo = (id: string, solo: boolean) => this.#send(this.#request('fader.solo', { id, solo }))
 
-  pressPad(id: string) {
-    this.#send(this.#request('pad.press', { id }))
+  /** 由這個視窗開啟選單的按鈕；看不到選單時要關閉。 */
+  #menus = new Set<string>()
+
+  /** 按下時就呼叫。`at` 是選單的項目。回傳 `menu` 時已經開啟選單。 */
+  async pressPad(id: string, at?: Path): Promise<PadPressed['status']> {
+    try {
+      const { status } = await this.#request('pad.press', { id, ...(at && { at }) })
+      if (status === 'menu') this.#menus.add(id)
+      // 選單的項目要再按一次時，選單還開著
+      else if (status === 'done') this.#menus.delete(id)
+      return status
+    } catch (error) {
+      console.warn('操作沒有完成', error)
+      return 'done'
+    }
   }
 
+  /** 手放開時就呼叫，不管是哪一種功能。 */
   releasePad(id: string) {
     this.#send(this.#request('pad.release', { id }))
   }
 
-  choosePad(id: string, option: number) {
-    this.#send(this.#request('pad.choose', { id, option }))
+  /** 選單關掉而沒有選。 */
+  closePad(id: string) {
+    if (!this.#menus.delete(id) || !this.#data.pads[id]?.menu) return
+    this.#send(this.#request('pad.close', { id }))
   }
 
-  /** 有風險的動作在等使用者再按一次；內容是它的名稱。 */
+  /** 視窗失去焦點、進入編輯版面或換頁時，不留下沒有人選的選單。 */
+  closePads() {
+    for (const id of this.#menus) this.closePad(id)
+  }
+
+  /** 要確認的內容在等使用者再按一次；內容是它的名稱。 */
   waitingAgain = $state<string | null>(null)
 
-  /** 執行排法要求的動作，格式和按鈕的動作相同；不正確的不執行。 */
-  async runAction(action: PadAction) {
-    let copy: PadAction
+  /** 執行排法或小工具要求的功能，格式和按鈕的功能相同；不正確的不執行。 */
+  async runFunction(fn: Fn) {
+    let copy: Fn
     try {
       // 和其他操作一起送出，不能因為它不能轉成 JSON 就全部失敗
-      copy = JSON.parse(JSON.stringify(action)) as PadAction
+      copy = JSON.parse(JSON.stringify(fn)) as Fn
     } catch (error) {
-      console.warn('動作的格式不正確', error)
+      console.warn('功能的格式不正確', error)
       return
     }
-    const status = await this.#confirmable('action.run', { action: copy })
-    const { options, commands } = this.#data
-    const risky = copy.type === 'option' ? options[copy.option] : copy.type === 'command' ? commands[copy.command] : undefined
-    this.waitingAgain = status === 'confirm' && risky ? this.#texts.say(risky.name) : null
+    const status = await this.#confirmable('function.run', { function: copy })
+    this.waitingAgain = status === 'confirm' ? this.padTexts.title(copy) : null
   }
 
   // ---- 右鍵選單 ----
@@ -986,7 +1037,7 @@ export class Panel {
   async moveTo(id: string, group: string) {
     const place = this.placesFor(id).get(group)
     if (!place) return
-    const status = await this.#confirmable('option.set', { id: place.option.id, item: place.item })
+    const status = await this.#confirmable('function.run', { function: chooseItem(place.option.id, place.item) })
     this.waitingAgain = status === 'confirm' ? this.#texts.say(place.option.name) : null
   }
 
@@ -1166,8 +1217,8 @@ export class Panel {
     const [kind, option, item] = itemId.split('\n')
     const group = groupOf(this.#data, id)
     const owner = group?.id ?? id
-    if (kind === MENU.option) return this.#confirmable('option.set', { id: option, item })
-    if (kind === MENU.command) return this.#confirmable('command.run', { id: option })
+    if (kind === MENU.option) return this.#confirmable('function.run', { function: chooseItem(option, item) })
+    if (kind === MENU.command) return this.#confirmable('function.run', { function: { type: 'command', command: option } })
     if (kind === MENU.listed) {
       const entry = this.#data.options[option]?.items.find((other) => other.id === item)
       if (entry) this.run('option.item.update', { id: option, item, hidden: entry.listed })
@@ -1280,8 +1331,8 @@ export class Panel {
         return group && [group.name, group.hidden, group.faders.map((fader) => faders[fader] && looks(faders[fader]))]
       })
     const isPadChanged = differs(({ pads }) =>
-      Object.values(pads).map(({ id, x, y, w, h, text, style, mode, pick, confirm, actions, options }) =>
-        [id, x, y, w, h, text, style, mode, pick, confirm, actions, options]),
+      Object.values(pads).map((pad) =>
+        [pad.id, pad.x, pad.y, pad.w, pad.h, pad.text, pad.style, pad.function]),
     )
     if (isPadChanged) this.fold('pads', false)
 
@@ -1366,7 +1417,7 @@ export class Panel {
   }
 
   /** 送出可能要再按一次確認的操作。失敗時核心會用訊息說明。 */
-  async #confirmable<M extends 'option.set' | 'command.run' | 'action.run' | 'message.act'>(
+  async #confirmable<M extends 'function.run' | 'message.act'>(
     method: M,
     params: Params<M>,
   ): Promise<Pressed['status']> {
@@ -1378,6 +1429,9 @@ export class Panel {
     }
   }
 }
+
+/** 把插件的選項換成其中一項。 */
+const chooseItem = (option: string, item: string): Fn => ({ type: 'set', until: 'stay', items: [{ option, item }] })
 
 /** 排法、樣式與小工具的選項，格式相同。 */
 type SavedOptions = Record<string, Record<string, OptionValue>>

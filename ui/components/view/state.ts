@@ -18,12 +18,12 @@ export interface Shown {
 }
 
 /** 可以用 `run` 操作的項目。 */
-type Runnable = Pick<HostState, 'options' | 'switches' | 'commands' | 'scenes'>
+type Runnable = Pick<HostState, 'options' | 'switches' | 'commands'>
 
 const imageState = (image: string | null) => (image === null ? null : { image })
 
 export function runnableOf(
-  { options, switches, commands, scenes, plugins }: Pick<Snapshot, 'options' | 'switches' | 'commands' | 'scenes' | 'plugins'>,
+  { options, switches, commands, plugins }: Pick<Snapshot, 'options' | 'switches' | 'commands' | 'plugins'>,
   say: (say: Say) => string,
   /** 選項的小圖示的網址。 */
   imageOf: (option: Option) => string | null,
@@ -50,8 +50,7 @@ export function runnableOf(
       risky: option.risky,
     })),
     switches: Object.values(switches).map((one) => ({ ...provided(one), on: one.on })),
-    commands: Object.values(commands).map((one) => ({ ...provided(one), risky: one.risky })),
-    scenes: scenes.map(({ id, name }) => ({ id, name })),
+    commands: Object.values(commands).map((one) => ({ ...provided(one), risky: one.risky, hold: one.hold })),
   }
 }
 
@@ -103,7 +102,6 @@ const padOf = (pad: PadView): PadState => ({
   text: pad.text,
   color: pad.color,
   background: pad.background,
-  mode: pad.mode,
   lamp: pad.lamp,
   mutes: pad.mutes,
   armed: pad.armed,
@@ -111,6 +109,8 @@ const padOf = (pad: PadView): PadState => ({
   options: pad.options,
   current: pad.current,
   opensMenu: pad.opensMenu,
+  menu: pad.menu,
+  waiting: pad.wait !== null,
 })
 
 export const stateOf = ({ language, groups, selected, pads, runnable, editing, soloButton, overloaded }: Shown): Omit<HostState, 'data'> => ({

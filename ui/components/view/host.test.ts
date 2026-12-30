@@ -1,7 +1,7 @@
 /** 核心接口裡和畫面無關的部分；零件要在瀏覽器裡測，見 tests/e2e/view-plugins.spec.ts。 */
 import { beforeEach, expect, test, vi } from 'vitest'
 import type { Host, HostState } from '../../layout-plugins/view.ts'
-import type { Action, Method } from '../../state/api.ts'
+import type { Fn, Method } from '../../state/api.ts'
 import { FakeCore } from '../../state/fake/core.ts'
 import { fakeModules } from '../../state/fake/modules.ts'
 import { Panel } from '../../state/panel.svelte.ts'
@@ -38,7 +38,7 @@ beforeEach(async () => {
     outputsOpen: false,
     panelOwner: null,
     openOutputs() {},
-    openPadMenu() {},
+    pressPad() {},
     openChannelMenu: (...args) => menus.push(args),
     togglePanel() {},
     closePanel() {},
@@ -95,7 +95,6 @@ test('編輯版面時_音量、靜音、獨奏與按鈕都不送出，離開後�
   host.setMute('f1', true)
   host.setSolo('f1', true)
   host.press('restart')
-  host.choose('listen', 1)
   expect(core.sent).toEqual([])
   panel.editor.leave()
   core.sent.length = 0
@@ -104,38 +103,68 @@ test('編輯版面時_音量、靜音、獨奏與按鈕都不送出，離開後�
   expect(core.sent.map(([method]) => method)).toEqual(['fader.set', 'pad.press'])
 })
 
-test('從選單選的按鈕_按下不送出，指定選項才執行', async () => {
+test('從選單選的按鈕_按下後得到選單的位置，選了一項才執行', async () => {
   host.press('listen')
-  host.choose('listen', 99)
-  host.choose('restart', 0)
-  expect(core.sent).toEqual([])
-  host.choose('listen', 1)
-  expect(core.sent).toEqual([['pad.choose', { id: 'listen', option: 1 }]])
+  host.release('listen')
+  await settle()
+  const [menu] = panel.pads.filter(({ id }) => id === 'listen').map((pad) => pad.menu)
+  expect(menu).toEqual([])
+  host.press('listen', [...menu!, 2])
+  host.release('listen')
+  await settle()
+  expect(core.sent).toEqual([
+    ['pad.press', { id: 'listen' }],
+    ['pad.release', { id: 'listen' }],
+    ['pad.press', { id: 'listen', at: [2] }],
+    ['pad.release', { id: 'listen' }],
+  ])
+  expect(panel.pads.find(({ id }) => id === 'listen')).toMatchObject({ menu: null, current: 2 })
 })
 
-test('執行動作_格式和按鈕相同，送到核心；編輯版面時與格式不正確時不送出', async () => {
-  const action: Action = { type: 'mute', target: { faders: ['f1'] }, value: 'toggle' }
-  host.run(action)
+test('忘了放開就再按一次_先放開；選單位置不正確時不送出', () => {
+  host.press('micall', ['1'] as never)
+  expect(core.sent).toEqual([])
+  host.press('micall')
+  host.press('micall')
+  expect(core.sent.map(([method]) => method)).toEqual(['pad.press', 'pad.release', 'pad.press'])
+})
+
+test('選單開著時排法移除_關閉選單，不留下沒有人選的', async () => {
+  host.press('listen')
+  await settle()
+  core.sent.length = 0
+  close()
+  await settle()
+  expect(core.sent.map(([method]) => method).toSorted()).toEqual(['pad.close', 'pad.release'])
+  expect(panel.pads.find(({ id }) => id === 'listen')!.menu).toBeNull()
+})
+
+test('執行功能_格式和按鈕相同，內容相同時再執行一次就恢復；編輯版面時與格式不正確時不送出', async () => {
+  const fn: Fn = { type: 'set', until: 'press', items: [{ faders: ['f1'], mute: true }] }
+  host.run(fn)
   const circle: Record<string, unknown> = {}
   circle.self = circle
   host.run(circle as never)
   host.run(undefined as never)
-  expect(core.sent).toEqual([['action.run', { action }]])
+  expect(core.sent).toEqual([['function.run', { function: fn }]])
   await settle()
   expect(panel.groups[0].channels[0].muted).toBe(true)
+  host.run(fn)
+  await settle()
+  expect(panel.groups[0].channels[0].muted).toBe(false)
   host.edit()
   core.sent.length = 0
-  host.run(action)
+  host.run(fn)
   expect(core.sent).toEqual([])
 })
 
 test('有風險的指令_第一次只提示，再執行一次才會執行', async () => {
   const { id, name } = Object.values(panel.snapshot.commands).find(({ risky }) => risky)!
-  const action: Action = { type: 'command', command: id }
-  host.run(action)
+  const fn: Fn = { type: 'command', command: id }
+  host.run(fn)
   await settle()
   expect([core.commands, panel.waitingAgain]).toEqual([[], panel.say(name)])
-  host.run(action)
+  host.run(fn)
   await settle()
   expect([core.commands, panel.waitingAgain]).toEqual([[id], null])
 })

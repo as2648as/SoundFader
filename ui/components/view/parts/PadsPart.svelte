@@ -23,9 +23,8 @@
     {open}
     menuPad={popups.menuPad}
     ontoggle={toggle}
-    onpress={(id) => panel.pressPad(id)}
+    onpress={popups.pressPad}
     onrelease={(id) => panel.releasePad(id)}
-    onmenu={popups.openPadMenu}
     editor={editor.active ? padEditor : undefined}
   />
 {/if}

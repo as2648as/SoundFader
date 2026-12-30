@@ -12,14 +12,13 @@
     /** 選單開著的按鈕。 */
     menuPad: string | null
     ontoggle: () => void
-    onpress: (id: string) => void
+    onpress: (id: string, pad: HTMLElement) => void
     onrelease: (id: string) => void
-    onmenu: (id: string, anchor: HTMLElement) => void
     /** 編輯版面時，換成可以移動與新增按鈕的格線。 */
     editor?: Snippet
   }
 
-  let { pads, open, menuPad, ontoggle, onpress, onrelease, onmenu, editor }: Props = $props()
+  let { pads, open, menuPad, ontoggle, onpress, onrelease, editor }: Props = $props()
 
   /** 收合後仍要看得出有靜音按鈕啟用中。 */
   const muting = $derived(!open && pads.some((pad) => pad.mutes && (pad.lamp === 'on' || pad.lamp === 'half')))
@@ -36,13 +35,7 @@
   {:else if open}
     <PadGrid rows={usedRows(pads)}>
       {#each pads as pad (pad.id)}
-        <Pad
-          {pad}
-          menuOpen={menuPad === pad.id}
-          onpress={() => onpress(pad.id)}
-          onrelease={() => onrelease(pad.id)}
-          onmenu={(anchor) => onmenu(pad.id, anchor)}
-        />
+        <Pad {pad} menuOpen={menuPad === pad.id} {onpress} {onrelease} />
       {/each}
     </PadGrid>
   {/if}

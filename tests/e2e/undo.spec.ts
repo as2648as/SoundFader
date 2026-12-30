@@ -148,18 +148,17 @@ test('按側欄的復原後_同一筆不能再用 Ctrl+Z 復原', async ({ panel
   await expect(undoButton(page)).toBeDisabled()
 })
 
-test('復原新增的按鈕_一起建立的場景也復原，關閉它的編輯面板，焦點還在畫面上', async ({ panel, page }) => {
+test('復原新增的按鈕_關閉它的編輯面板，焦點還在畫面上', async ({ panel, page }) => {
   await panel.startEditing()
   await page.locator('[data-cell]').first().click()
-  // 還沒有場景，會先把目前的狀態存成一個
-  await panel.inspector().getByRole('button', { name: /^套用場景/ }).click()
+  await panel.inspector().getByRole('button', { name: /^記下目前的狀態/ }).click()
   const added = (await panel.core()).pads
   await expect(panel.inspector().getByRole('heading', { name: '按鈕設定' })).toBeVisible()
-  await panel.inspector().getByRole('button', { name: '切換' }).focus()
+  await panel.inspector().getByRole('button', { name: '維持這樣', exact: true }).focus()
   await page.keyboard.press('Control+z')
   await expect(panel.inspector()).toHaveCount(0)
-  const { pads, scenes, undoSteps } = await panel.core()
-  expect([Object.keys(pads).length, scenes, undoSteps]).toEqual([Object.keys(added).length - 1, [], 0])
+  const { pads, undoSteps } = await panel.core()
+  expect([Object.keys(pads).length, undoSteps]).toEqual([Object.keys(added).length - 1, 0])
   await expect.poll(() => focused(page)).toBe('BUTTON')
 })
 
@@ -229,8 +228,8 @@ test('原本的位置被別處使用_說明原因，再按一次退回更早的'
   await panel.editChannel('f1')
   await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
   await page.getByRole('button', { name: '在這一格新增按鈕 (1, 2)' }).click()
-  await panel.inspector().getByRole('button', { name: /^空白/ }).click()
-  await panel.inspector().getByRole('button', { name: '刪除', exact: true }).click()
+  await panel.inspector().getByRole('button', { name: /^靜音/ }).click()
+  await panel.inspector().getByRole('button', { name: '刪除按鈕' }).click()
   await expect(panel.inspector()).toContainText('已刪除')
   // 別處在同一格放了按鈕
   await page.evaluate(() => window.fakeCore.addTalkPad())
