@@ -10,7 +10,8 @@ export interface Popups {
   /** 選擇列是否展開全部輸出。 */
   readonly outputsOpen: boolean
   openOutputs: (open: boolean) => void
-  openChannelMenu: (id: string, x: number, y: number) => void
+  /** 有寫 `option` 時只開啟這個選項的清單。 */
+  openChannelMenu: (id: string, x: number, y: number, option?: string) => void
   openPadMenu: (id: string, anchor: HTMLElement) => void
   /** 旁邊開著內容的按鈕。 */
   readonly panelOwner: HTMLElement | null

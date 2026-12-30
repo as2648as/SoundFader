@@ -19,7 +19,8 @@
     panel: Panel
     layout: LayoutPlugin
     events: ChannelEvents
-    onmenu: (groupId: string, x: number, y: number) => void
+    /** 開啟輸出的一個選項的清單。 */
+    onmenu: (groupId: string, x: number, y: number, option: string) => void
     /** 這種排法第一次排不出來，已經改用備援。 */
     onproblem: (layout: LayoutPlugin) => void
     /** 自訂按鈕區；排法宣告要自己放時才畫在這裡。 */
@@ -331,7 +332,7 @@
         {concealed}
         {folded}
         soloButton={settings.soloButton}
-        onmenu={(x, y) => onmenu(group.id, x, y)}
+        onmenu={(...at) => onmenu(group.id, ...at)}
         ontoggle={() => panel.toggleFolded(group.id)}
         edit={editor.active ? titleEdit(group, form === 'strips', isCopy) : undefined}
       />

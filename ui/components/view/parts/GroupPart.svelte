@@ -88,7 +88,7 @@
         {group}
         concealed={content.concealed}
         soloButton={settings.soloButton}
-        onmenu={(x, y) => popups.openChannelMenu(group.id, x, y)}
+        onmenu={(...at) => popups.openChannelMenu(group.id, ...at)}
         ontoggle={() => panel.toggleFolded(group.id)}
       />
       {@render faders()}

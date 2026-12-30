@@ -14,7 +14,8 @@
     /** 畫成折疊後的樣子；預設依群組的狀態。展開的群組在別的地方放一份時，這一份仍是折疊的樣子。 */
     folded?: boolean
     soloButton: boolean
-    onmenu: (x: number, y: number) => void
+    /** 開啟一個選項的清單。 */
+    onmenu: (x: number, y: number, option: string) => void
     ontoggle: () => void
     /** 編輯版面時，總覽的排法支援哪些動作。 */
     edit?: {

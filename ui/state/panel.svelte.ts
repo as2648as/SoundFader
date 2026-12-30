@@ -49,6 +49,7 @@ import type {
   Icon,
   LampView,
   MenuItem,
+  MenuPage,
   MenuView,
   MessageView,
   PadView,
@@ -70,6 +71,7 @@ const MENU = {
   hide: 'hide',
   option: 'option',
   command: 'command',
+  choices: 'choices',
   listed: 'listed',
   checklist: 'checklist',
   find: 'find',
@@ -943,11 +945,18 @@ export class Panel {
     })
   }
 
-  menuFor(id: string): MenuView | null {
+  /** 推桿或輸出的選單。有寫 `only` 時只有這個選項的清單；選項不見時是 null。 */
+  menuFor(id: string, only?: string): MenuView | null {
     const fader = this.#data.faders[id]
     const group = this.#data.groups[id]
     if (!fader && !group) return null
     const isGroup = group !== undefined
+    const title = isGroup ? this.#groupName(group) : this.#channelView(fader).title
+    const options = this.#optionsOf(id)
+    if (only !== undefined) {
+      const option = options.find((option) => option.id === only)
+      return option ? { title, sections: [this.#choicesOf(option)], single: true } : null
+    }
     const item = (
       kind: MenuItem['kind'],
       itemId: string,
@@ -971,22 +980,7 @@ export class Panel {
       if (this.settings.soloButton) items.push(item('check', MENU.solo, t('solo'), fader.solo, operable))
       if (items.length > 0) sections.push({ heading: null, items })
     }
-    for (const option of this.#optionsOf(id)) {
-      sections.push({
-        heading: { text: this.#texts.say(option.name), source: this.#texts.say(this.#data.plugins[option.plugin]?.name ?? '') },
-        items: [...option.items.filter(({ hidden }) => !hidden).map(({ id: itemId, name, mark }) => ({
-          ...item(
-            'radio',
-            `${MENU.option}\n${option.id}\n${itemId}`,
-            this.#texts.say(name),
-            itemId === option.value,
-            this.#isOperable(option.enabled),
-          ),
-          ...(option.displaySet && { waiting: option.pending }),
-          ...(mark && { mark: this.#markView(mark) }),
-        })), ...this.#checklist(option)],
-      })
-    }
+    if (options.length > 0) sections.push({ heading: null, items: options.map((option) => this.#optionRow(option)) })
     if (isGroup) {
       const items = this.#itemsOf(group).map(({ option, item: { id: itemId } }) => {
         const current = option.value === itemId
@@ -1019,7 +1013,53 @@ export class Panel {
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
     const hideNote = hidden ? '' : t('hideHint')
     sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), detail: hideNote }] })
-    return { title: isGroup ? this.#groupName(group) : this.#channelView(fader).title, sections }
+    return { title, sections }
+  }
+
+  /** 選項在選單裡只佔一列，選了才換成它的清單。 */
+  #optionRow(option: Option): MenuItem {
+    const { say } = this.#texts
+    const page = this.#choicesOf(option)
+    const chosen = option.items.find(({ id }) => id === option.value)
+    return {
+      id: `${MENU.choices}\n${option.id}`,
+      label: say(option.name),
+      value: chosen ? say(chosen.name) : '—',
+      detail: this.#optionNote(option),
+      note: '',
+      symbol: this.optionImage(option),
+      kind: 'action',
+      checked: false,
+      enabled: page.items.some(({ enabled }) => enabled),
+      page,
+    }
+  }
+
+  /** 正在切換，或現在不能切換的原因。 */
+  #optionNote({ plugin, pending, enabled }: Option): string {
+    if (pending) return t('optionPending')
+    if (this.#isOperable(enabled)) return ''
+    const { state, label } = this.#lampView(this.#data.plugins[plugin])
+    return state === 'ok' || state === 'warning' ? t('optionUnavailable') : label
+  }
+
+  #choicesOf(option: Option): MenuPage {
+    const { say } = this.#texts
+    const enabled = this.#isOperable(option.enabled)
+    const choices = option.items.filter(({ hidden }) => !hidden).map(({ id, name, mark }): MenuItem => ({
+      id: `${MENU.option}\n${option.id}\n${id}`,
+      label: say(name),
+      note: '',
+      kind: 'radio',
+      checked: id === option.value,
+      enabled,
+      ...(option.displaySet && { waiting: option.pending }),
+      ...(mark && { mark: this.#markView(mark) }),
+    }))
+    return {
+      heading: { text: say(option.name), source: say(this.#data.plugins[option.plugin].name) },
+      items: [...choices, ...this.#checklist(option)],
+    }
   }
 
   #markView({ label, body, command }: NonNullable<OptionItem['mark']>): MenuItem['mark'] {
@@ -1042,7 +1082,8 @@ export class Panel {
       label: say(displaySet.label),
       kind: 'action',
       checked: false,
-      checklist: {
+      page: {
+        heading: null,
         hint: t('checklistHint'),
         items: items.filter(({ off }) => !off).map(({ id: itemId, name, note, listed }) => ({
           ...base,

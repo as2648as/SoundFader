@@ -135,14 +135,16 @@ export interface MenuItem {
   note: string
   /** 名稱前面的小圖示，圖片的網址。 */
   symbol?: string | null
-  /** `box` 是勾選清單的項目，沒有勾選時也畫出方框。 */
-  kind: 'radio' | 'check' | 'box' | 'action'
+  /** `box` 是勾選清單的項目，沒有勾選時也畫出方框；`back` 回到上一頁。 */
+  kind: 'radio' | 'check' | 'box' | 'action' | 'back'
   checked: boolean
   enabled: boolean
   /** 選了只跳到這裡，不執行其他操作。 */
   jump?: Jump
-  /** 選了在同一個選單換成這份勾選清單。 */
-  checklist?: { hint: string; items: MenuItem[] }
+  /** 目前選了什麼，顯示在右邊；放不下時省略，完整的在提示。 */
+  value?: string
+  /** 選了在同一個選單換成這一頁。 */
+  page?: MenuPage
   /** 名稱下方的補充。 */
   detail?: string
   /** 選擇後可能沒有成功的選項：還在等結果。 */
@@ -151,9 +153,21 @@ export interface MenuItem {
   mark?: { label: string; body: string; action: { id: string; label: string } | null }
 }
 
+interface MenuSection {
+  heading: { text: string; source: string } | null
+  items: MenuItem[]
+}
+
+/** 選項的清單，最上方可以返回；有 `hint` 的是勾選清單，最下方是「完成」。 */
+export interface MenuPage extends MenuSection {
+  hint?: string
+}
+
 export interface MenuView {
   title: string
-  sections: { heading: { text: string; source: string } | null; items: MenuItem[] }[]
+  sections: MenuSection[]
+  /** 只有一個選項的清單，沒有「編輯…」。 */
+  single?: true
 }
 
 export interface MessageView {

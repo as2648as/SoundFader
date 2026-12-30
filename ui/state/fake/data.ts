@@ -584,42 +584,28 @@ export const pluginIcon = (icon: string) => OPTION_ICONS[icon] ?? appIcon(icon)
 
 const iconFor = (id: string) => ({ plugin: 'windows', id })
 
+/** 插件宣告的選項；沒寫的和協定的預設相同。 */
+export type Declared = Pick<Option, 'id' | 'plugin' | 'name' | 'value' | 'targets'> &
+  Partial<Omit<Option, 'items'>> & { items: (Pick<OptionItem, 'id' | 'name'> & Partial<OptionItem>)[] }
+
+export const createOption = ({ items, ...option }: Declared): Option => ({
+  pending: false,
+  inTitle: false,
+  shortName: null,
+  icon: null,
+  accent: false,
+  displaySet: null,
+  moves: false,
+  risky: false,
+  enabled: true,
+  ...option,
+  items: items.map((item) => ({ shortName: null, off: false, hidden: false, listed: true, note: null, mark: null, group: null, ...item })),
+})
+
 export function windowsOptions({ groups, faders }: Section): Option[] {
-  const option = (
-    id: string,
-    name: string,
-    targets: string[],
-    items: Option['items'],
-    change: Partial<Option>,
-  ): Option => ({
-    id: `windows/${id}`,
-    plugin: 'windows',
-    name: say('windows', name),
-    items,
-    value: null,
-    pending: false,
-    targets,
-    inTitle: false,
-    shortName: null,
-    icon: null,
-    accent: false,
-    displaySet: null,
-    moves: false,
-    risky: false,
-    enabled: true,
-    ...change,
-  })
-  const item = (id: string, name: Say, group: string | null = null) => ({
-    id,
-    name,
-    shortName: null,
-    off: false,
-    hidden: false,
-    listed: true,
-    note: null,
-    mark: null,
-    group,
-  })
+  const option = (id: string, name: string, targets: string[], items: Declared['items'], change: Partial<Omit<Option, 'items'>>) =>
+    createOption({ id: `windows/${id}`, plugin: 'windows', name: say('windows', name), items, value: null, targets, ...change })
+  const item = (id: string, name: Say, group: string | null = null) => ({ id, name, group })
   const devices = groups.map((group) => item(group.id, group.defaultName))
   return [
     ...groups.map((group) =>

@@ -3,7 +3,7 @@
   import { Confirming } from './confirming.svelte.ts'
   import { placeMenu } from '../layout/popup.ts'
   import type { Jump } from '../state/api.ts'
-  import type { MenuView } from '../state/view.ts'
+  import type { MenuItem, MenuPage, MenuView } from '../state/view.ts'
   import Menu from './base/Menu.svelte'
   import { keepPlaced } from './placed.ts'
 
@@ -24,33 +24,57 @@
 
   const EDIT = 'edit'
   const DONE = 'done'
+  const BACK = 'back'
 
   const confirming = new Confirming()
 
-  const items = $derived(menu.sections.flatMap((section) => section.items))
-  /** 正在看勾選清單的項目。 */
-  let listing = $state<string | null>(null)
-  /** 剛離開的勾選清單，焦點要回到開啟它的項目。 */
+  const root = $derived(menu.sections.flatMap((section) => section.items))
+  /** 依序開啟了哪些項目的頁面。 */
+  let path = $state.raw<string[]>([])
+  /** 還在的頁面；開啟它的項目不見時退回上一頁。 */
+  const trail = $derived.by(() => {
+    const pages: { id: string; page: MenuPage }[] = []
+    let items = root
+    for (const id of path) {
+      const page = items.find((item) => item.id === id)?.page
+      if (!page) break
+      pages.push({ id, page })
+      items = page.items
+    }
+    return pages
+  })
+  const current = $derived(trail.at(-1))
+  const page = $derived(current?.page)
+  const items = $derived(page?.items ?? root)
+  /** 剛離開的頁面，焦點要回到開啟它的項目。 */
   let left = $state<string | null>(null)
-  const checklist = $derived(items.find((item) => item.id === listing)?.checklist)
   /** 已經選擇、還不知道有沒有成功的項目。 */
   let chosen = $state<string | null>(null)
   let explained = $state<string | null>(null)
 
-  const sections = $derived(checklist ? [
-    { heading: null, items: checklist.items },
-    { heading: null, items: [{ id: DONE, label: t('done'), note: '', kind: 'action' as const, checked: false, enabled: true }] },
-  ] : [
-    ...menu.sections.map(({ heading, items }) => ({
-      heading,
-      items: items.map((item) => (item.id === confirming.id ? { ...item, label: t('pressAgain') } : item)),
-    })),
-    { heading: null, items: [{ id: EDIT, label: t('edit'), note: '', kind: 'action' as const, checked: false, enabled: true }] },
-  ])
+  const button = (id: string, label: string, kind: 'action' | 'back' = 'action') => ({
+    heading: null,
+    items: [{ id, label, note: '', kind, checked: false, enabled: true }],
+  })
+  const isWaiting = ({ id }: MenuItem) => id === confirming.id
+  /** 在等再按一次的項目；離開清單後，標示在開啟它的那一列。 */
+  const marked = (item: MenuItem): MenuItem => {
+    if (isWaiting(item)) return { ...item, label: t('pressAgain') }
+    return item.page?.items.some(isWaiting) ? { ...item, detail: t('pressAgain') } : item
+  }
+
+  const sections = $derived.by(() => {
+    if (page?.hint) return [page, button(DONE, t('done'))]
+    if (page) return [button(BACK, t('back'), 'back'), { ...page, items: page.items.map(marked) }]
+    const all = menu.sections.map((section) => ({ ...section, items: section.items.map(marked) }))
+    return menu.single ? all : [...all, button(EDIT, t('edit'))]
+  })
+
+  const withPages = (items: readonly MenuItem[]): MenuItem[] => items.flatMap((item) => [item, ...withPages(item.page?.items ?? [])])
 
   // 可能不成功的選項等到有結果才關閉；沒有成功又有說明時，留著選單顯示說明
   $effect(() => {
-    const item = chosen !== null && items.find(({ id }) => id === chosen)
+    const item = chosen !== null && withPages(root).find(({ id }) => id === chosen)
     if (item === false || item?.waiting) return
     if (item?.mark && !item.checked) {
       explained = chosen
@@ -60,17 +84,18 @@
 
   async function choose(id: string) {
     if (id === EDIT) return onedit()
-    if (id === DONE) {
-      left = listing
-      listing = null
+    if (id === DONE || id === BACK) {
+      left = current!.id
+      explained = null
+      path = trail.slice(0, -1).map((page) => page.id)
       return
     }
-    if (checklist) return void onchoose(id)
+    if (page?.hint) return void onchoose(id)
     const item = items.find((item) => item.id === id)
     if (item?.jump) return onjump(item.jump)
-    if (item?.checklist) {
-      explained = null
-      listing = id
+    if (item?.page) {
+      left = explained = null
+      path = [...trail.map((page) => page.id), id]
       return
     }
     if ((await onchoose(id)) === 'confirm') return confirming.start(id)
@@ -79,7 +104,7 @@
     chosen = id
   }
 
-  // 換成勾選清單或出現說明後，高度會改變
+  // 換頁或出現說明後，高度會改變
   function position(element: HTMLElement) {
     const stop = keepPlaced(element, (size, panel) => placeMenu(x, y, size, panel))
     return () => {
@@ -90,11 +115,17 @@
 </script>
 
 <div class="popup" data-popup {@attach position}>
-  {#key listing}
-    <Menu label={menu.title} {sections} {explained} initial={left} onchoose={choose}>
+  {#key current?.id}
+    <Menu
+      label={menu.title}
+      {sections}
+      {explained}
+      initial={left ?? items.find(({ kind, checked }) => kind === 'radio' && checked)?.id}
+      onchoose={choose}
+    >
       {#snippet header()}
         <div class="title">{menu.title}</div>
-        {#if checklist}<div class="hint">{checklist.hint}</div>{/if}
+        {#if page?.hint}<div class="hint">{page.hint}</div>{/if}
       {/snippet}
     </Menu>
   {/key}

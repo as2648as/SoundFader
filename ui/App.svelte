@@ -46,7 +46,8 @@
   let { panel, scenery, controls }: Props = $props()
 
   type Popup =
-    | { kind: 'channel'; id: string; x: number; y: number }
+    /** `option` 是只開啟這個選項的清單。 */
+    | { kind: 'channel'; id: string; option?: string; x: number; y: number }
     | {
         kind: 'pad'
         id: string
@@ -85,7 +86,7 @@
 
   const toast = $derived(popup?.kind === 'messages' ? null : panel?.toast)
   const channelPopup = $derived(popup?.kind === 'channel' ? popup : null)
-  const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id))
+  const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id, channelPopup.option))
   const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
   const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
 
@@ -138,10 +139,10 @@
     if (restoreFocus) opener?.focus({ preventScroll: true })
   }
 
-  function openChannelMenu(id: string, clientX: number, clientY: number) {
-    if (popup?.kind === 'channel' && popup.id === id) return close()
+  function openChannelMenu(id: string, clientX: number, clientY: number, option?: string) {
+    if (popup?.kind === 'channel' && popup.id === id && popup.option === option) return close()
     const box = root.getBoundingClientRect()
-    open({ kind: 'channel', id, x: clientX - box.left, y: clientY - box.top })
+    open({ kind: 'channel', id, option, x: clientX - box.left, y: clientY - box.top })
   }
 
   const popups: Popups = {

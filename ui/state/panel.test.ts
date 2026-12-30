@@ -335,7 +335,7 @@ test('選單的隱藏_推桿、輸出與會同時出現在各裝置的程式，�
 test('隱藏的項目不列在選單，重新顯示後回到原位', async () => {
   connection.core.setWindows(true)
   await settle()
-  const choices = () => panel.menuFor('ws')!.sections.flatMap(({ items }) => items.filter(({ kind }) => kind === 'radio'))
+  const choices = () => panel.menuFor('ws')!.sections.flatMap(({ items }) => items.flatMap(({ page }) => page?.items ?? []).filter(({ kind }) => kind === 'radio'))
   const before = choices().map(({ id }) => id)
   const hidden = choices().find(({ checked }) => !checked)!.id
   const [, id, item] = hidden.split('\n')

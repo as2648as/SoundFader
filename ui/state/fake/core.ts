@@ -36,6 +36,7 @@ import {
   SOURCES,
   STYLES,
   UNROUTED,
+  createOption,
   DEVICE_NAMES,
   TWELVE_OUTPUTS,
   LAYOUTS,
@@ -63,6 +64,7 @@ import {
   windowsOptions,
   windowsPage,
   windowsSection,
+  type Declared,
   type PluginId,
   type SourceId,
 } from './data.ts'
@@ -130,6 +132,8 @@ export class FakeCore implements Connection {
   readonly openedWindows: string[] = []
   /** 沒有授權的虛擬音效格式。 */
   readonly unlicensed = new Set<string>()
+  /** 插件連線中，但還不能用的選項。 */
+  readonly unready = new Set<string>()
   /** 裝置不在的來源，查不到路由有沒有接通。 */
   readonly absentSources = new Set<string>()
   /** 執行過的指令。 */
@@ -325,7 +329,7 @@ export class FakeCore implements Connection {
       }
     }
     for (const plugin of Object.values(plugins)) Object.assign(plugin, this.#pageOf(plugin))
-    for (const option of Object.values(this.#state.options)) option.enabled = plugins[option.plugin].state === 'connected'
+    for (const option of Object.values(this.#state.options)) option.enabled = plugins[option.plugin].state === 'connected' && !this.unready.has(option.id)
     for (const command of Object.values(commands)) command.enabled = plugins[command.plugin].state === 'connected'
     for (const pad of Object.values(pads)) {
       pad.armed = this.#armed === pad.id
@@ -834,8 +838,13 @@ export class FakeCore implements Connection {
     this.#scene(() => (this.#state.settings.tourSeen = false))
   }
 
-  /** 改變插件或推桿的狀態。 */
-  change(what: 'plugins' | 'groups' | 'faders', id: string, change: object) {
+  /** 加入一個選項：插件宣告什麼，畫面就有什麼，不看是哪個插件。 */
+  addOption(option: Declared) {
+    this.#scene(() => (this.#state.options[option.id] = createOption(option)))
+  }
+
+  /** 改變插件、推桿或選項的狀態。 */
+  change(what: 'plugins' | 'groups' | 'faders' | 'options', id: string, change: object) {
     this.#scene(() => Object.assign(this.#state[what][id], change))
   }
 
@@ -1279,6 +1288,12 @@ export class FakeCore implements Connection {
     'option.set': ({ id, item }) => {
       const option = this.#state.options[id]
       if (!option) throw new ApiError('notFound', id)
+      const choice = `${id}\n${item}`
+      if (option.risky && this.#armed !== choice) {
+        this.#arm(choice)
+        return { status: 'confirm' }
+      }
+      this.#armed = null
       if (option.moves) this.#moveApp(option.targets[0], id, item)
       else if (this.unlicensed.has(item)) this.#refuseLicense(id, item)
       else {

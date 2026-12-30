@@ -18,7 +18,7 @@
 
   const uid = $props.id()
 
-  const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', box: 'menuitemcheckbox', action: 'menuitem' } as const
+  const ROLES = { radio: 'menuitemradio', check: 'menuitemcheckbox', box: 'menuitemcheckbox', action: 'menuitem', back: 'menuitem' } as const
 
   function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
     const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')]
@@ -38,7 +38,7 @@
   function focusFirst(menu: HTMLElement) {
     // 只在開啟時執行，內容更新時不能把焦點搶回來
     const radioOnly = untrack(() => sections.every(({ items }) => items.every((item) => item.kind === 'radio')))
-    const wanted = untrack(() => initial) && menu.querySelector<HTMLElement>(`[data-item="${CSS.escape(initial!)}"]`)
+    const wanted = untrack(() => initial) && menu.querySelector<HTMLElement>(`[data-item="${CSS.escape(initial!)}"]:enabled`)
     if (wanted) return wanted.focus({ preventScroll: true })
     const checked = radioOnly ? menu.querySelector<HTMLElement>('[aria-checked=true]:enabled') : null
     ;(checked ?? menu.querySelector<HTMLElement>('button:enabled'))?.focus({ preventScroll: true })
@@ -49,7 +49,8 @@
   <button
     type="button"
     role={ROLES[item.kind]}
-    aria-checked={item.kind === 'action' ? undefined : item.checked}
+    aria-checked={item.kind === 'action' || item.kind === 'back' ? undefined : item.checked}
+    aria-haspopup={item.page ? 'menu' : undefined}
     tabindex="-1"
     disabled={!item.enabled}
     data-item={item.id}
@@ -58,12 +59,16 @@
   >
     <i class={item.kind}></i>
     <OptionSymbol image={item.symbol} />
-    {#if item.mark || item.detail}
+    {#if item.mark || item.detail || item.value !== undefined}
       <span>{item.label}{#if item.detail}<small>{item.detail}</small>{/if}</span>
     {:else}
       {item.label}
     {/if}
     {#if item.note}<small>{item.note}</small>{/if}
+    {#if item.value !== undefined}
+      <em title={item.value}>{item.value}</em>
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2.5 8 6l-4 3.5" /></svg>
+    {/if}
     {#if item.mark}<b>{item.mark.label}</b>{/if}
   </button>
   {#if item.mark && item.id === explained}
@@ -92,6 +97,8 @@
 <style>
   .menu {
     display: grid;
+    /* 不換行的值不能撐寬選單 */
+    grid-template-columns: minmax(0, 1fr);
     /* 太高時捲動，不壓縮有兩行的項目 */
     grid-auto-rows: max-content;
     gap: var(--menu-gap, 0);
@@ -132,6 +139,26 @@
       margin-top: 2px;
       line-height: 1.35;
     }
+  }
+
+  /* 目前的值；太長時省略，名稱才有空間 */
+  em {
+    flex: 0 1 auto;
+    max-width: 55%;
+    overflow: hidden;
+    color: var(--dim);
+    font-style: normal;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  svg {
+    flex: none;
+    margin-right: -4px;
+    fill: none;
+    stroke: var(--dim);
+    stroke-width: 1.5;
   }
 
   b {
@@ -189,6 +216,13 @@
     border-width: 0 0 2px 2px;
     border-radius: 0;
     rotate: -45deg;
+  }
+
+  .back {
+    border: solid var(--dim);
+    border-width: 0 0 1.5px 1.5px;
+    border-radius: 0;
+    rotate: 45deg;
   }
 
   .box {

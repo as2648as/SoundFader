@@ -11,7 +11,7 @@
 
   const { panel, popups } = $derived(ui)
   const group = $derived(panel.groups.find(({ id }) => id === part.id))
-  const onmenu = (x: number, y: number) => popups.openChannelMenu(part.id, x, y)
+  const onmenu = (x: number, y: number, option: string) => popups.openChannelMenu(part.id, x, y, option)
 </script>
 
 {#if group}

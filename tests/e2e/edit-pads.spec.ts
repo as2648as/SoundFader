@@ -355,6 +355,7 @@ test.describe('場景', () => {
     await page.getByRole('button', { name: /虛擬音效/ }).click()
     await page.getByRole('menuitemradio', { name: 'Dolby Atmos' }).click()
     await panel.channel('w1').locator('.title').click()
+    await page.getByRole('menuitem', { name: '輸出到' }).click()
     await page.getByRole('menuitemradio', { name: '耳機' }).click()
     await expect(panel.channel('w1')).toHaveCount(0)
     expect(await values()).not.toEqual(saved)

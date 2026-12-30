@@ -4,7 +4,8 @@
 
   interface Props {
     group: GroupView
-    onmenu: (x: number, y: number) => void
+    /** 開啟這個選項的清單。 */
+    onmenu: (x: number, y: number, option: string) => void
   }
 
   let { group, onmenu }: Props = $props()
@@ -32,7 +33,7 @@
         title={note}
         onclick={(event) => {
           const box = event.currentTarget.getBoundingClientRect()
-          onmenu(box.left, box.bottom + MENU_GAP)
+          onmenu(box.left, box.bottom + MENU_GAP, id)
         }}
       >
         <OptionSymbol image={symbol} /><em data-optional={symbol ? 3 : undefined}>{label}</em>
