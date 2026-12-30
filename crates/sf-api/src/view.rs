@@ -402,7 +402,7 @@ impl Snapshot {
                 name: group.name.clone(),
                 default_name: Say::label(&group.plugin, &group.last.name),
                 icon,
-                hidden: core.hidden(id),
+                hidden: core.is_group_hidden(id),
                 folded: group.folded,
                 layout_data: group.layout_data.clone(),
                 listed: group.listed,

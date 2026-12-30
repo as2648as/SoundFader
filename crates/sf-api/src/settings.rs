@@ -14,7 +14,7 @@ use crate::ApiError;
 use crate::module::Declared;
 use crate::update::UpdateMode;
 
-pub(crate) use old::{convert_background, upgrade};
+pub(crate) use old::upgrade;
 
 macro_rules! choices {
     ($($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $variant:ident),* $(,)? })*) => {

@@ -12,11 +12,15 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, json};
 use sf_api::{Files, MessagesFile, Remembered, SessionFile, SettingsFile};
-use sf_core::Layout;
+use sf_core::{Id, Layout};
+use sf_protocol::{Label, SettingValue};
+
+use crate::upgrade::{Upgraded, upgrade};
 
 /// 版面、狀態與訊息目前的格式；設定的是 [`SettingsFile::VERSION`]。改變格式時加一，並在讀取時轉換舊版。
-pub const VERSION: u64 = 1;
+pub const VERSION: u64 = 2;
 const MAX_BACKUPS: usize = 5;
 /// 檔案可能剛好被防毒或備份軟體占用，開啟時全部最多等這麼久。
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -35,6 +39,10 @@ pub struct Storage {
     written: BTreeMap<&'static str, Arc<Vec<u8>>>,
     /// 內容不能用，但還在原位的檔案；要先改名保留才能寫入
     unread: BTreeSet<&'static str>,
+    /// 還沒寫入新格式的檔案轉換前的內容；要先有備份才能寫入
+    originals: BTreeMap<&'static str, Vec<u8>>,
+    /// 要先寫好才能寫入版面的檔案。版面還是舊的時，下次開啟會重新轉換，所以中途結束也不會漏
+    before_layout: BTreeSet<&'static str>,
 }
 
 /// 一個檔案要寫入的內容。
@@ -57,6 +65,18 @@ pub struct Loaded {
     pub damaged: Vec<Damaged>,
     pub window: Option<WindowPlace>,
     pub views: SavedViews,
+    /// 轉換舊版的存檔後，和更新前不同的地方
+    pub converted: Converted,
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Converted {
+    /// 合併成一支的推桿原本的名稱
+    pub joined: Vec<Label>,
+    /// 拆開後多出來、先隱藏的推桿
+    pub hidden: Vec<Id>,
+    /// 更新前的 AI 改動不能復原了
+    pub has_lost_undo: bool,
 }
 
 /// 畫面裡的外部插件要接續到下一次開啟的事。
@@ -104,12 +124,21 @@ impl fmt::Display for Unreadable {
 
 impl Error for Unreadable {}
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-struct LayoutOnDisk {
-    version: u64,
-    #[serde(flatten)]
-    layout: Layout,
+/// 舊版的版面讀取時就轉換；還原紀錄要用同一次轉換的結果。
+enum LayoutOnDisk {
+    Current(Box<Layout>),
+    Converted(Box<Upgraded>),
+}
+
+impl LayoutOnDisk {
+    fn read(json: &[u8], session: Option<&Json>) -> Option<Self> {
+        let json: Json = parse(json)?;
+        if json["version"].as_u64()? < VERSION {
+            let upgraded = upgrade(json, session.cloned())?;
+            return Some(Self::Converted(Box::new(upgraded)));
+        }
+        serde_json::from_value(json).ok().map(Self::Current)
+    }
 }
 
 /// `session.json` 除了控制接口的還原紀錄，還有主程式自己的狀態。
@@ -197,6 +226,8 @@ impl Storage {
             opened: now,
             written: BTreeMap::new(),
             unread: BTreeSet::new(),
+            originals: BTreeMap::new(),
+            before_layout: BTreeSet::new(),
         };
         let deadline = Instant::now() + patience;
         let mut damaged = Vec::new();
@@ -204,8 +235,14 @@ impl Storage {
         let settings = read(&storage.path(SETTINGS), deadline)?;
         // 設定壞掉的人已經用過，不必從頭設定
         let was_used = settings.is_some();
-        let layout: Option<LayoutOnDisk> =
-            storage.recover(LAYOUT, layout, parse, deadline, &mut damaged)?;
+        // 不能用時由下面的 `load` 說明
+        let session = read(&storage.path(SESSION), deadline).ok().flatten();
+        let old_session: Option<Json> = session.as_deref().and_then(parse);
+        let old_session = old_session.filter(|it| it["version"].as_u64() < Some(VERSION));
+        let old_layout = layout.clone();
+        let read_layout = |json: &[u8]| LayoutOnDisk::read(json, old_session.as_ref());
+        let layout = storage.recover(LAYOUT, layout, read_layout, deadline, &mut damaged)?;
+        let old_settings = settings.clone();
         let settings: Option<SettingsFile> = storage.recover(
             SETTINGS,
             settings,
@@ -222,23 +259,106 @@ impl Storage {
         if is_replaced(LAYOUT) {
             loaded.unsaved.push(sf_api::File::Layout);
         }
-        loaded.files.layout = layout.unwrap_or_default().layout;
         loaded.files.settings = settings.unwrap_or_default();
+        let mut upgraded = Upgraded::default();
+        match layout {
+            Some(LayoutOnDisk::Current(layout)) => {
+                loaded.files.layout = *layout;
+                if old_session.is_some() {
+                    // 版面已經是新的，只留下還原軟體需要的部分
+                    upgraded = upgrade(json!({}), old_session.clone()).unwrap_or_default();
+                }
+            }
+            Some(LayoutOnDisk::Converted(converted)) => {
+                upgraded = *converted;
+                loaded.files.layout = std::mem::take(&mut upgraded.layout);
+                storage.before_layout = BTreeSet::from([SESSION, SETTINGS]);
+                if !is_replaced(LAYOUT) {
+                    storage
+                        .originals
+                        .extend(old_layout.map(|json| (LAYOUT, json)));
+                    loaded.unsaved.push(sf_api::File::Layout);
+                }
+                if !loaded.is_new {
+                    loaded.unsaved.push(sf_api::File::Settings);
+                }
+                let settings = &mut loaded.files.settings;
+                add_settings(&mut settings.learned, &mut upgraded.learned, |text| text);
+                add_settings(
+                    &mut settings.configured,
+                    &mut upgraded.chosen,
+                    SettingValue::Text,
+                );
+            }
+            None => {}
+        }
+        let has_layout_converted = !storage.before_layout.is_empty();
         // 轉換過的馬上存成新的格式，之後才不會再轉換一次
-        if is_replaced(SETTINGS) || loaded.files.settings.is_converted() {
+        let is_converted = loaded.files.settings.is_converted();
+        if is_converted && !is_replaced(SETTINGS) {
+            storage
+                .originals
+                .extend(old_settings.map(|json| (SETTINGS, json)));
+        }
+        if (is_replaced(SETTINGS) || is_converted)
+            && !loaded.unsaved.contains(&sf_api::File::Settings)
+        {
             loaded.unsaved.push(sf_api::File::Settings);
         }
         if loaded.is_new && was_used {
             loaded.files.settings.remembered = Remembered::used();
         }
         // 舊的還原紀錄不能用：軟體之後的值已經不同，所以沒有備份
-        let session: SessionOnDisk = storage.load(SESSION, deadline, &mut damaged);
+        let read_session = |json: &[u8]| -> Option<SessionOnDisk> {
+            let Some(mut old) = old_session.clone() else {
+                return parse(json);
+            };
+            old["core"] = Json::Null;
+            old["core"] = serde_json::to_value(&upgraded.session).ok()?;
+            // 內容是舊版面的一部分，不能套用到新的版面
+            old["undo"] = json!([]);
+            serde_json::from_value(old).ok()
+        };
+        let session = storage.load(SESSION, read_session, deadline, &mut damaged);
         loaded.files.session = session.session;
         loaded.window = session.window;
         loaded.views = session.views;
-        loaded.files.messages = storage.load(MESSAGES, deadline, &mut damaged);
+        loaded.files.messages = storage.load(MESSAGES, parse, deadline, &mut damaged);
         loaded.damaged = damaged;
+        loaded.converted = Converted {
+            joined: upgraded.joined,
+            hidden: upgraded.hidden,
+            has_lost_undo: old_session.is_some_and(|session| {
+                session["undo"]
+                    .as_array()
+                    .is_some_and(|undo| !undo.is_empty())
+            }),
+        };
+        if !upgraded.merged.is_empty() {
+            loaded.files.messages.rename(&upgraded.merged);
+            loaded.unsaved.push(sf_api::File::Messages);
+        }
+        if has_layout_converted {
+            // 寫不進去時由之後的存檔重試
+            let _ = storage.write_converted(&mut loaded);
+        }
         Ok((storage, loaded))
+    }
+
+    /// 馬上存成新的格式。版面最後才寫，之前中斷的下次會重新轉換。
+    fn write_converted(&mut self, loaded: &mut Loaded) -> io::Result<()> {
+        let files = &mut loaded.files;
+        files.session.version = VERSION as u32;
+        let session = Content::session(0, &files.session, loaded.window, &loaded.views)?;
+        self.write(&session)?;
+        if loaded.is_new {
+            // 還沒有設定的人仍要從頭設定
+            self.before_layout.remove(SETTINGS);
+        } else {
+            files.settings.version = SettingsFile::VERSION;
+            self.write(&Content::settings(&files.settings)?)?;
+        }
+        self.write(&Content::layout(&files.layout)?)
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -255,15 +375,31 @@ impl Storage {
             self.set_aside(name)?;
             self.unread.remove(name);
         }
-        let path = self.path(name);
-        let draft = path.with_extension("json.tmp");
-        let mut file = File::create(&draft)?;
-        file.write_all(json)?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&draft, &path)?;
+        if *name == LAYOUT && !self.before_layout.is_empty() {
+            return Err(io::Error::other("還原紀錄與設定還沒存好"));
+        }
+        if let Some(original) = self.originals.get(name) {
+            self.keep_original(name, original)?;
+            self.originals.remove(name);
+        }
+        replace(&self.path(name), json)?;
+        self.before_layout.remove(name);
         self.written.insert(name, json.clone());
         Ok(())
+    }
+
+    /// 轉換前的檔案一定要有備份，換回舊版的程式時才有內容可以用。開啟時通常已經備份過。
+    fn keep_original(&self, name: &str, json: &[u8]) -> io::Result<()> {
+        let backups = self.backups(name)?;
+        if backups.iter().any(|path| is_same(path, json)) {
+            return Ok(());
+        }
+        replace(&self.backup_path(name), json)
+    }
+
+    fn backup_path(&self, name: &str) -> PathBuf {
+        self.dir
+            .join(format!("backups/{name}.{}.json", self.opened))
     }
 
     /// 主檔損壞或不見時，改用最近的備份；沒有備份時是 `None`。`json` 是主檔的內容。
@@ -271,7 +407,7 @@ impl Storage {
         &self,
         name: &str,
         json: Option<Vec<u8>>,
-        parse: fn(&[u8]) -> Option<T>,
+        parse: impl Fn(&[u8]) -> Option<T>,
         deadline: Instant,
         damaged: &mut Vec<Damaged>,
     ) -> io::Result<Option<T>> {
@@ -299,9 +435,10 @@ impl Storage {
     }
 
     /// 沒有備份的檔案：不能用時從預設值開始，原檔留著。
-    fn load<T: Default + DeserializeOwned>(
+    fn load<T: Default>(
         &mut self,
         name: &'static str,
+        parse: impl Fn(&[u8]) -> Option<T>,
         deadline: Instant,
         damaged: &mut Vec<Damaged>,
     ) -> T {
@@ -354,14 +491,11 @@ impl Storage {
         let Ok(mut backups) = self.backups(name) else {
             return;
         };
-        let is_same = |path: &PathBuf| fs::read(path).is_ok_and(|old| old == json);
-        if backups.last().is_some_and(is_same) {
+        if backups.last().is_some_and(|path| is_same(path, json)) {
             return;
         }
-        let path = self
-            .dir
-            .join(format!("backups/{name}.{}.json", self.opened));
-        if fs::write(&path, json).is_ok() {
+        let path = self.backup_path(name);
+        if replace(&path, json).is_ok() {
             backups.push(path);
         }
         if backups.len() <= MAX_BACKUPS {
@@ -369,7 +503,10 @@ impl Storage {
         }
         // 格式改變前的最後一份一直留著，換回舊版的程式時才有內容可以用
         let current = version(json);
-        let is_older = |path: &&PathBuf| fs::read(path).is_ok_and(|old| version(&old) < current);
+        let is_older = |path: &&PathBuf| {
+            let version = fs::read(path).ok().and_then(|old| version(&old));
+            version.is_some() && version < current
+        };
         let original = backups.iter().rev().find(is_older);
         for old in backups.iter().rev().skip(MAX_BACKUPS) {
             if Some(old) != original {
@@ -389,6 +526,34 @@ impl Damaged {
 
     fn is(&self, name: &str) -> bool {
         self.file.strip_suffix(".json") == Some(name)
+    }
+}
+
+/// 返回時內容已經寫到磁碟；中途失敗時原本的檔案不變。
+fn replace(path: &Path, json: &[u8]) -> io::Result<()> {
+    let draft = path.with_extension("json.tmp");
+    let mut file = File::create(&draft)?;
+    file.write_all(json)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&draft, path)
+}
+
+fn is_same(path: &Path, json: &[u8]) -> bool {
+    fs::read(path).is_ok_and(|old| old == json)
+}
+
+/// 已經有的不蓋掉。
+fn add_settings<T>(
+    settings: &mut BTreeMap<String, BTreeMap<String, T>>,
+    added: &mut BTreeMap<String, BTreeMap<String, String>>,
+    convert: impl Fn(String) -> T,
+) {
+    for (plugin, added) in std::mem::take(added) {
+        let own = settings.entry(plugin).or_default();
+        for (id, value) in added {
+            own.entry(id).or_insert_with(|| convert(value));
+        }
     }
 }
 
@@ -439,8 +604,7 @@ fn version(json: &[u8]) -> Option<u64> {
 mod tests {
     use std::os::windows::fs::OpenOptionsExt;
 
-    use sf_core::Id;
-    use sf_protocol::{Db, Fader, Group, Label};
+    use sf_protocol::{Db, Fader, Group};
 
     use super::*;
 

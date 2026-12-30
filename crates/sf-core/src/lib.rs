@@ -21,7 +21,7 @@ mod readback;
 mod receipt;
 mod revert;
 
-pub use crate::core::{Core, Effect, Event, Failed, Failure, Restore, Session};
+pub use crate::core::{Core, Effect, EngagedPad, Event, Failed, Failure, Restore, Session};
 pub use arrange::is_item_id;
 pub use compute::{Lamp, PadState, StripState, Tuning};
 pub use edit::{FaderPatch, NewFader, PadPlace, SourcePatch};

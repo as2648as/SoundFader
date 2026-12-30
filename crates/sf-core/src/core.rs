@@ -79,6 +79,11 @@ pub enum Event {
         plugin: String,
         reason: Option<Text>,
     },
+    /// 更新前就接通、但舊版沒有顯示的推桿與群組，已經隱藏
+    LeftOver {
+        plugin: String,
+        found: Vec<Id>,
+    },
     /// [`Core::follow`] 等的項目全部有結果了
     Settled {
         ticket: u64,
@@ -195,6 +200,8 @@ pub struct Core {
     pub(crate) plugins: BTreeMap<String, Plugin>,
     /// 剛新增、插件還沒回覆軟體裡有沒有的推桿；值代表是否由外部連線新增
     pub(crate) fresh: BTreeMap<Id, bool>,
+    /// 轉換舊存檔後找到並隱藏的推桿與群組，找完才說明
+    pub(crate) left_over: BTreeSet<Id>,
     pub(crate) solo: BTreeSet<Id>,
     pub(crate) engaged: Vec<Engaged>,
     pub(crate) held: BTreeMap<Id, u64>,

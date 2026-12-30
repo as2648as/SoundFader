@@ -396,16 +396,16 @@ impl Core {
         }
     }
 
-    /// 推桿或群組是不是隱藏。
-    pub fn hidden(&self, id: &str) -> bool {
-        let (shown, is_hidden) = if let Some(fader) = self.layout.faders.get(id) {
-            (fader.shown, fader.last.hidden)
-        } else if let Some(group) = self.layout.groups.get(id) {
-            (group.shown, group.last.hidden)
-        } else {
-            return false;
-        };
-        shown.map_or(is_hidden, |shown| !shown)
+    /// 推桿是不是隱藏，不含整個群組隱藏的情況。
+    pub fn hidden(&self, strip: &str) -> bool {
+        let fader = self.layout.faders.get(strip);
+        fader.is_some_and(|it| it.shown.map_or(it.last.hidden, |shown| !shown))
+    }
+
+    /// 舊存檔轉換來的總推桿和群組代號相同，所以要分開查。
+    pub fn is_group_hidden(&self, group: &str) -> bool {
+        let group = self.layout.groups.get(group);
+        group.is_some_and(|it| it.shown.map_or(it.last.hidden, |shown| !shown))
     }
 
     /// 插件有沒有列出這支推桿；沒有時主畫面與編輯版面都不顯示。
