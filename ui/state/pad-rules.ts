@@ -64,14 +64,13 @@ export function moveUp<T>(list: readonly T[], index: number): T[] {
 export const canControl = (fader: Fader, type: 'mute' | 'volume' | 'adjust') =>
   type === 'mute' ? fader.mute !== null : fader.range !== null
 
-export const targetKey = (target: Target): string =>
-  target.type === 'masters'
-    ? 'masters'
-    : target.type === 'faders'
-      ? target.ids.length === 1
-        ? `fader:${target.ids[0]}`
-        : 'several'
-      : `${target.type}:${target.id}`
+/** 選單的值；還沒有選擇時是空的。 */
+export function targetKey(target: Target): string {
+  if (target.type === 'masters') return 'masters'
+  if (target.type !== 'faders') return `${target.type}:${target.id}`
+  const { ids } = target
+  return ids.length === 0 ? '' : ids.length === 1 ? `fader:${ids[0]}` : 'several'
+}
 
 export function parseTarget(key: string): Target | null {
   if (key === 'masters') return { type: 'masters' }
@@ -84,32 +83,47 @@ export function parseTarget(key: string): Target | null {
 
 export type Template = Pick<PadSetup, 'mode' | 'actions' | 'options'>
 
-const setFaders = (ids: string[]): Target => ({ type: 'faders', ids })
-const mute = (id: string, value: 'on' | 'off'): Action => ({ type: 'mute', target: setFaders([id]), value })
-const volume = (id: string, db: number): Action => ({ type: 'volume', target: setFaders([id]), db })
-const template = (mode: Mode, actions: (Action | undefined | false | '')[]): Template => ({
-  mode,
-  actions: actions.filter((action) => !!action),
-  options: [],
-})
+/** 不知道哪一支推桿是什麼用途，所以由使用者選擇。 */
+const BLANK: Target = { type: 'faders', ids: [] }
+
+export type Aimed = Extract<Action, { target: Target }>
+
+const isBlank = (action: Action): action is Aimed =>
+  'target' in action && action.target.type === 'faders' && action.target.ids.length === 0
+
+/** 還沒有選擇對象的動作；同一種動作的對象相同，只列一次。 */
+export function blanksOf(template: Template): Aimed[] {
+  const blanks = actionsOf(template).filter(isBlank)
+  return blanks.filter((action, index) => blanks.findIndex(({ type }) => type === action.type) === index)
+}
+
+/** 把選好的對象填進還沒有選擇的動作。 */
+export function aimed(template: Template, targets: Partial<Record<Aimed['type'], Target>>): Template {
+  const fill = (actions: Action[]) =>
+    actions.map((action) => (isBlank(action) ? { ...action, target: targets[action.type] ?? action.target } : action))
+  return {
+    ...template,
+    actions: fill(template.actions),
+    options: template.options.map((option) => ({ ...option, actions: fill(option.actions) })),
+  }
+}
+
+const mute = (value: 'on' | 'off'): Action => ({ type: 'mute', target: BLANK, value })
+const template = (mode: Mode, actions: Action[]): Template => ({ mode, actions, options: [] })
 
 export type TemplateName = 'blank' | 'multi' | 'meeting' | 'talk' | 'duck' | 'night'
 
-/** 用目前輸出的推桿帶入範本；沒有適合的推桿時少放那個動作，之後都能修改。 */
+/** 範本決定按法與動作。總推桿只有一支，直接帶入；其他對象留給使用者選擇。 */
 export function templates(
   data: Snapshot,
   group: Group | undefined,
   optionNames: readonly [string, string, string],
 ): Record<TemplateName, Template> {
-  const members = (group?.faders ?? []).map((id) => data.faders[id]).filter((fader) => !fader.hidden)
-  const faders = members.filter((fader) => !fader.master)
-  const master = members.find((fader) => fader.master && fader.range)?.id
-  const mutable = faders.filter((fader) => fader.mute !== null)
-  const [first, last] = [mutable[0]?.id, mutable.at(-1)?.id]
-  const second = faders.filter((fader) => fader.range !== null)[1]?.id
+  const master = group?.faders.find((id) => data.faders[id].master && data.faders[id].range)
+  const overall = (db: number): Action => ({ type: 'volume', target: master ? { type: 'faders', ids: [master] } : BLANK, db })
   const choice = (index: 0 | 1 | 2, db: number, value: 'on' | 'off') => ({
     name: optionNames[index],
-    actions: template('multi', [master && volume(master, db), last && mute(last, value)]).actions,
+    actions: [overall(db), mute(value)],
   })
   return {
     blank: template('tap', []),
@@ -118,13 +132,10 @@ export function templates(
       actions: [],
       options: [choice(0, 0, 'off'), choice(1, 0, 'on'), choice(2, -20, 'off')],
     },
-    meeting: template('toggle', [
-      last && mute(last, 'on'),
-      second && second !== last && volume(second, -20),
-    ]),
-    talk: template('hold', [first && mute(first, 'off')]),
-    duck: template('hold', [last && { type: 'adjust', target: setFaders([last]), by: -12 }]),
-    night: template('tap', [master && volume(master, -20)]),
+    meeting: template('toggle', [mute('on'), { type: 'volume', target: BLANK, db: -20 }]),
+    talk: template('hold', [mute('off')]),
+    duck: template('hold', [{ type: 'adjust', target: BLANK, by: -12 }]),
+    night: template('tap', [overall(-20)]),
   }
 }
 

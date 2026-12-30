@@ -77,7 +77,8 @@
 </script>
 
 <select class={{ broken }} aria-label={label} value={key} onchange={(event) => choose(event.currentTarget.value)}>
-  {#if broken && !several}<option value={key}>{t('target.missing')}</option>{/if}
+  {#if key === ''}<option value="" disabled>{t('pickTarget')}</option>
+  {:else if broken && !several}<option value={key}>{t('target.missing')}</option>{/if}
   <optgroup label={t('targetGroups')}>
     {#each shared as { key: id, name } (id)}<option value={id}>{t('target.source', { source: name })}</option>{/each}
     <option value="masters">{t('target.masters')}</option>

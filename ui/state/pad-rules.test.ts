@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import type { Action, Option } from './api.ts'
-import { blockedMode, changeMode, moveUp, optionTemplate, parseTarget, targetKey } from './pad-rules.ts'
+import type { Action, Fader, Group, Option, Snapshot } from './api.ts'
+import { aimed, blanksOf, blockedMode, changeMode, moveUp, optionTemplate, parseTarget, targetKey, templates } from './pad-rules.ts'
 
 const target = { type: 'faders' as const, ids: ['f1'] }
 const mute = (value: 'on' | 'off' | 'toggle'): Action => ({ type: 'mute', target, value })
@@ -85,6 +85,25 @@ test('插件的選項超過 8 個項目_只帶入前 8 個', () => {
   const { options } = optionTemplate(option('app/effect', false, 10), ({ name }) => name as string)
   expect(options).toHaveLength(8)
   expect(options[7]).toEqual({ name: '項目 7', actions: [{ type: 'option', option: 'app/effect', item: 'i7' }] })
+})
+
+/** 目前輸出有兩支推桿；`master` 是有沒有可以調整的總推桿。 */
+function named(master: boolean) {
+  const members = [...(master ? ['out'] : []), 'a', 'b']
+  const faders = Object.fromEntries(members.map((id) => [id, { id, master: id === 'out', range: { min: -60, max: 0 }, mute: false } as unknown as Fader]))
+  return templates({ faders } as Snapshot, { faders: members } as Group, ['日常', '會議', '夜間'])
+}
+
+test('按鈕範本_不依推桿的順序帶入對象，只有總推桿直接帶入', () => {
+  const blanks = Object.entries(named(true)).map(([name, template]) => [name, blanksOf(template).map(({ type }) => type)])
+  expect(Object.fromEntries(blanks)).toEqual({ blank: [], multi: ['mute'], meeting: ['mute', 'volume'], talk: ['mute'], duck: ['adjust'], night: [] })
+  expect(blanksOf(named(false).night).map(({ type }) => type)).toEqual(['volume'])
+})
+
+test('多選項範本_選一次對象就填進每個選項，總推桿不變', () => {
+  const { options } = aimed(named(true).multi, { mute: { type: 'masters' }, volume: { type: 'masters' } })
+  const targets = options.map(({ actions }) => actions.map((action) => 'target' in action && targetKey(action.target)))
+  expect(targets).toEqual(Array(3).fill(['fader:out', 'masters']))
 })
 
 test('動作往上移_和前一個對調', () => {

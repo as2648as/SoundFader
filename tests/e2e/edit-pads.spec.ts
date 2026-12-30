@@ -138,11 +138,16 @@ for (const [width, height] of [
   }
 }
 
-/** 在空格新增一顆按鈕，開好側欄。 */
-async function newPad(panel: PanelPage, template: string): Promise<string> {
+/** 在空格新增一顆按鈕，開好側欄。`targets` 是範本留給使用者選的對象。 */
+async function newPad(panel: PanelPage, template: string, targets: Record<string, string> = {}): Promise<string> {
   const before = Object.keys((await panel.core()).pads)
   await panel.page.locator(cell(0, 1)).click()
   await panel.inspector().getByRole('button', { name: template }).click()
+  for (const [purpose, label] of Object.entries(targets)) {
+    await expect(panel.inspector().getByRole('button', { name: '新增按鈕' })).toBeDisabled()
+    await panel.inspector().getByRole('combobox', { name: purpose }).selectOption({ label })
+  }
+  if (Object.keys(targets).length > 0) await panel.inspector().getByRole('button', { name: '新增按鈕' }).click()
   await expect(panel.inspector().getByRole('heading', { name: '按鈕設定' })).toBeVisible()
   return Object.keys((await panel.core()).pads).find((id) => !before.includes(id))!
 }
@@ -182,7 +187,7 @@ test.describe('動作', () => {
   })
 
   test('按住_按著時降低音量，放開後恢復', async ({ panel, page }) => {
-    const id = await newPad(panel, '壓低音樂')
+    const id = await newPad(panel, '壓低音樂', { '增減音量 -12 dB': 'Browser → Topping DAC' })
     await expect(card(panel, '增減音量').getByRole('spinbutton')).toHaveValue('-12')
     await finish(panel)
     await panel.pad(id).hover()
@@ -190,6 +195,27 @@ test.describe('動作', () => {
     await expect(panel.level('f4')).toHaveValue('-21.0')
     await page.mouse.up()
     await expect(panel.level('f4')).toHaveValue('-9.0')
+  })
+
+  test('範本不猜對象_全部選好才能新增，取消後不留下按鈕', async ({ panel }) => {
+    const count = async () => Object.keys((await panel.core()).pads).length
+    const before = await count()
+    const inspector = panel.inspector()
+    await panel.page.locator(cell(0, 1)).click()
+    await inspector.getByRole('button', { name: '開會模式' }).click()
+    const target = inspector.getByRole('combobox', { name: '靜音', exact: true })
+    await expect(target.locator('option:checked')).toHaveText('請選擇推桿')
+    await target.selectOption({ label: '多支推桿…' })
+    await expect(inspector.getByRole('checkbox', { checked: true })).toHaveCount(0)
+    await inspector.getByRole('button', { name: '取消' }).click()
+    expect(await count()).toBe(before)
+    await panel.page.locator(cell(0, 1)).click()
+
+    const id = await newPad(panel, '開會模式', { 靜音: 'Chat → Topping DAC', '設定音量 -20 dB': 'System → Topping DAC' })
+    expect((await panel.core()).pads[id].actions).toEqual([
+      { type: 'mute', target: { type: 'faders', ids: ['f3'] }, value: 'on' },
+      { type: 'volume', target: { type: 'faders', ids: ['f2'] }, db: -20 },
+    ])
   })
 
   test('按一下_依序執行，並可調整順序', async ({ panel }) => {
