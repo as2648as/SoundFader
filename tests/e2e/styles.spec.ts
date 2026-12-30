@@ -42,7 +42,7 @@ for (const [name, style] of [
 }
 
 /**
- * 換樣式的同時把視窗縮窄：左側的清單要等下一次才會換成上方的選擇列，推桿暫時只有 167px 寬。
+ * 換樣式的同時把視窗縮窄：清單要等下一次才會縮成只留圖示，推桿暫時只有 167px 寬。
  * 在同一段程式裡執行，每次都會在這個時候量到大小。
  */
 const chooseWhileShrinking = (page: Page, style: string) =>

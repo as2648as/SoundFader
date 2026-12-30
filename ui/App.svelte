@@ -317,6 +317,8 @@
     const name = CSS.escape(id)
     const element = root.querySelector<HTMLElement>(type === 'pad' ? `[data-pad=${name}]` : `[data-channel=${name}]`)
     if (!element?.checkVisibility()) return false
+    // 群組還在移到新位置的途中時，量到的是原本的位置
+    for (const animation of element.closest('.card')?.getAnimations() ?? []) animation.finish()
     // 底部面板打開時，主畫面可能比推桿矮，這時先露出名稱
     const isTall = element.offsetHeight > (element.closest('main, [data-region]')?.clientHeight ?? Infinity)
     element.scrollIntoView({ block: position === 'center' && isTall ? 'start' : position, inline: position })

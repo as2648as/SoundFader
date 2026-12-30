@@ -216,7 +216,7 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
     await page.evaluate((to) => {
       window.fakeCore.setWindows(true)
       window.fakeCore.addManyOutputs()
-      window.panel.updateSettings({ language: to, pinnedLayouts: window.panel.layouts.map(({ id }) => id) })
+      window.panel.updateSettings({ language: to })
     }, language)
     for (const [width, height] of [[400, 428], [620, 428], [900, 700], [1920, 900]]) {
       await page.setViewportSize({ width, height })

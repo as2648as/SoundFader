@@ -31,7 +31,7 @@ for (const [name, prepare] of [
       await overview(page, direction)
       for (const [width, height] of [[620, 428], [620, 520], [1180, 800]]) {
         await page.setViewportSize({ width, height })
-        for (const layout of ['pack', 'fill', 'side', 'grid', 2] as const) {
+        for (const layout of ['flow', 2, 'grid'] as const) {
           await chooseLayout(page, layout)
           for (const folded of ['none', 'some', 'all']) {
             await page.evaluate((which) => {
@@ -60,7 +60,7 @@ test('獨奏按鈕_直向剛好放得下內容時完整顯示，橫向太窄或�
         .map((one) => (one as HTMLElement).dataset.channel),
     )
   }
-  for (const layout of ['pack', 'grid'] as const) {
+  for (const layout of ['flow', 'grid'] as const) {
     await chooseLayout(page, layout)
     expect(await without(), layout).toEqual([])
   }
@@ -101,21 +101,20 @@ test.describe('排法面板', () => {
   test('選排法與選項_馬上改變並存到設定，各種排法的選項分開記住', async ({ panel, page }) => {
     await openPopup(page)
     const popup = layoutsPopup(page)
-    await expect(popup.getByRole('button', { name: '填滿空間', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await popup.getByRole('button', { name: '靠左貼齊', exact: true }).click()
-    await popup.getByRole('group', { name: '每列幾個輸出' }).getByRole('button', { name: '1' }).click()
-    await popup.getByRole('group', { name: '對齊', exact: true }).getByRole('button', { name: '靠右' }).click()
+    await expect(popup.getByRole('button', { name: '依序排列', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await popup.getByRole('group', { name: '每列幾個' }).getByRole('button', { name: '1' }).click()
+    await popup.getByRole('group', { name: '推桿對齊' }).getByRole('button', { name: '靠右' }).click()
     await arranged(page)
-    const lefts = await page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
-    expect(new Set(lefts).size).toBe(4)
-    await popup.getByRole('button', { name: '收合側欄', exact: true }).click()
-    await expect(popup.getByRole('group', { name: '對齊', exact: true })).toHaveCount(0)
-    await popup.getByRole('button', { name: '右側', exact: true }).click()
+    const tops = await page.locator('.card').evaluateAll((cards) => cards.map((one) => (one as HTMLElement).offsetTop))
+    expect(new Set(tops).size).toBe(4)
+    await popup.getByRole('button', { name: '清單', exact: true }).click()
+    await expect(popup.getByRole('group', { name: '每列幾個' })).toHaveCount(0)
+    await popup.getByRole('group', { name: '清單放在' }).getByRole('button', { name: '右側' }).click()
     const { layout, layoutOptions } = (await panel.core()).settings
-    expect(layout).toBe('soundfader.layouts/side')
+    expect(layout).toBe('soundfader.layouts/list')
     expect(layoutOptions).toEqual(expect.objectContaining({
-      'soundfader.layouts/pack': { direction: 'vertical', columns: '1', align: 'right' },
-      'soundfader.layouts/side': { direction: 'vertical', side: 'right' },
+      'soundfader.layouts/flow': { direction: 'vertical', columns: '1', faderAlign: 'right' },
+      'soundfader.layouts/list': { side: 'right' },
     }))
   })
 
@@ -125,8 +124,8 @@ test.describe('排法面板', () => {
       await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
       await page.locator('[data-opens=layout]').click()
       const popup = page.locator('[data-popup]')
-      for (const index of [0, 1, 2, 3, 4]) {
-        await popup.locator('.layouts .layout').nth(index).click()
+      for (const index of [0, 1, 2, 3]) {
+        await popup.locator('.layouts > button').nth(index).click()
         await expect(popup).toBeInViewport({ ratio: 1 })
         const cut = await popup.evaluate((element) =>
           [element, ...element.querySelectorAll('*')]
@@ -169,7 +168,7 @@ test.describe('換順序的排法', () => {
     await page.mouse.up()
     await expect.poll(async () => (await panel.core()).groupOrder).toEqual(['vmic', 'dac', 'win', 'phone'])
     const changes = (await sent.jsonValue()).filter(({ method }) => method.startsWith('group.'))
-    expect(changes).toEqual([{ method: 'group.arrange', params: { layout: 'soundfader.layouts/fill', order: ['vmic', 'dac', 'win', 'phone'], data: {} } }])
+    expect(changes).toEqual([{ method: 'group.arrange', params: { layout: 'soundfader.layouts/flow', order: ['vmic', 'dac', 'win', 'phone'], data: {} } }])
     expect(await findProblems(page)).toEqual([])
     await expect(card(page, 'vmic')).not.toHaveAttribute('data-folded')
   })
@@ -238,7 +237,6 @@ test.describe('換順序的排法', () => {
 })
 
 test('換排法時播放動畫_推桿不變形也不超出外框；減少動態時直接到定位', async ({ page }) => {
-  // 視窗夠大，填滿時群組會變高也變寬
   await page.setViewportSize({ width: 1900, height: 1000 })
   await overview(page, 'vertical')
   await arranged(page)
@@ -257,11 +255,11 @@ test('換排法時播放動畫_推桿不變形也不超出外框；減少動態�
       }
       return { moving, changed: [...changed] }
     }, layout)
-  const { moving, changed } = await watch('soundfader.layouts/pack')
+  const { moving, changed } = await watch('soundfader.layouts/grid')
   expect(moving).toBe(4)
   expect(changed).toEqual([])
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  expect(await watch('soundfader.layouts/fill')).toEqual({ moving: 0, changed: [] })
+  expect(await watch('soundfader.layouts/flow')).toEqual({ moving: 0, changed: [] })
 })
 
 test('音量表更新與調整音量_不重新排列', async ({ panel, page }) => {
@@ -363,7 +361,8 @@ test.describe('主程式提供給排法的動作', () => {
     expect(slider.y + slider.height).toBeLessThanOrEqual(cardBox.y + cardBox.height)
     await request(true)
     expect(await findProblems(page)).toEqual([])
-    expect((await panel.slider('f1').boundingBox())!.height).toBeLessThan(100)
+    // 可以操作的長度最短 110
+    expect((await panel.slider('f1').boundingBox())!.height).toBe(110)
   })
 
   test('推桿的狀態改變_排法收到新的內容；折疊時仍列出全部，不含隱藏的', async ({ page }) => {
@@ -475,7 +474,7 @@ test.describe('主程式提供給排法的動作', () => {
     await grip(page, 'dac').press('Shift+ArrowLeft')
     await arranged(page)
     const before = await boxOf(page, 'dac')
-    for (const layout of ['soundfader.layouts/fill', 'soundfader.layouts/test-cells']) await page.evaluate((to) => window.panel.updateSettings({ layout: to }), layout)
+    for (const layout of ['soundfader.layouts/flow', 'soundfader.layouts/test-cells']) await page.evaluate((to) => window.panel.updateSettings({ layout: to }), layout)
     await arranged(page)
     expect(await boxOf(page, 'dac')).toEqual(before)
   })
@@ -584,7 +583,7 @@ test.describe('外部插件的排法', () => {
           return { height: y, boxes }
         },
       })
-      window.externalLayouts = [stack('stack', 'Stack', 0), stack('fill', 'Fill too', 20)]
+      window.externalLayouts = [stack('stack', 'Stack', 0), stack('flow', 'Flow too', 20)]
     })
     await openPanel(page)
     await page.evaluate(() => Object.assign(window.fakeCore, { chosenPlugin: 'Studio', chosenAbilities: ['layouts'] }))
@@ -598,8 +597,8 @@ test.describe('外部插件的排法', () => {
 
   test('加入、同意、使用、停用後換回上一個還在的、再啟用仍記得選項，和內建相同代號的互不影響', async ({ panel, page }) => {
     await openSettings(page)
-    await page.getByRole('tab', { name: '＋ 加入插件' }).click()
-    await page.getByRole('button', { name: '＋ 加入外部插件…' }).click()
+    await page.getByRole('tab', { name: '加入插件' }).click()
+    await page.getByRole('button', { name: '選擇資料夾…' }).click()
     await page.getByLabel('啟用').click()
     const dialog = page.getByRole('dialog')
     // 只有排法，沒有獨立執行的程式
@@ -612,8 +611,8 @@ test.describe('外部插件的排法', () => {
     await overview(page, 'horizontal')
     await openPopup(page)
     const popup = layoutsPopup(page)
-    await expect(popup.locator('.layouts .layout')).toHaveText(['單一輸出', '靠左貼齊', '填滿空間', '收合側欄', '自由網格', 'Stack', 'Fill too'])
-    await popup.getByRole('button', { name: 'Fill too', exact: true }).click()
+    await expect(popup.locator('.layouts > button')).toHaveText(['清單', '分頁', '依序排列', '自由擺放', 'Stack', 'Flow too'])
+    await popup.getByRole('button', { name: 'Flow too', exact: true }).click()
     await expect.poll(() => lefts(page)).toEqual([20, 20, 20, 20])
     await popup.getByRole('button', { name: 'Stack', exact: true }).click()
     await expect.poll(() => lefts(page)).toEqual([0, 0, 0, 0])
@@ -626,11 +625,11 @@ test.describe('外部插件的排法', () => {
 
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await arranged(page)
-    await expect(popup.locator('.layouts .layout')).toHaveCount(5)
+    await expect(popup.locator('.layouts > button')).toHaveCount(4)
     // 上一個 `Fill too` 也不在了，所以換回更早用過的
-    await expect(popup.locator('.layouts .layout[aria-pressed=true]')).toHaveText('填滿空間')
+    await expect(popup.locator('.layouts > button[aria-pressed=true]')).toHaveText('依序排列')
     await expect(page.locator('.card').first()).toBeVisible()
-    expect((await panel.core()).settings.layout).toBe('soundfader.layouts/fill')
+    expect((await panel.core()).settings.layout).toBe('soundfader.layouts/flow')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
     await popup.getByRole('button', { name: 'Stack', exact: true }).click()
     await expect.poll(placed).toEqual(before)
@@ -671,7 +670,7 @@ test('橫向同群組圖示重複_窄時保留文字且約三百二十七像素�
     await Promise.all(matrix.channels.map(({ id }) => window.fakeCore.request('fader.update', { id, icon: 'volume-high' })))
     const ids = window.panel.groups.map(({ id }) => id)
     await Promise.all(ids.slice(9).map((id) => window.fakeCore.request('group.update', { id, hidden: true })))
-    window.useLayout('fill', { direction: 'horizontal' })
+    window.useLayout('flow', { direction: 'horizontal', columns: '3' })
   })
   await arranged(page)
   const width = await card(page, 'dac').evaluate((element) => element.getBoundingClientRect().width)
@@ -683,7 +682,6 @@ test('橫向同群組圖示重複_窄時保留文字且約三百二十七像素�
   await page.setViewportSize({ width: 620, height: 520 })
   await page.evaluate(async () => {
     await Promise.all(window.panel.groups.map(({ id }) => window.fakeCore.request('group.update', { id, hidden: false })))
-    window.panel.updateSettings({ layout: 'soundfader.layouts/pack', layoutOptions: { 'soundfader.layouts/pack': { columns: '3' } } })
   })
   await arranged(page)
   const narrowWidth = await card(page, 'dac').evaluate((element) => element.getBoundingClientRect().width)

@@ -131,6 +131,10 @@
 
     &.offline {
       opacity: 0.55;
+
+      > .volume {
+        opacity: 0.5;
+      }
     }
 
     &.hidden {

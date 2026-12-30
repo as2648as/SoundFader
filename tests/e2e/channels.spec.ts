@@ -45,7 +45,7 @@ test('第三聲道以後過載_整支推桿變紅', async ({ panel, page }) => {
 test('推桿超過上限的行程變淡_0 dB 的高度和其他推桿相同', async ({ panel, page }) => {
   await page.evaluate(() => {
     window.fakeCore.setWindows(true)
-    window.useLayout('pack', { direction: 'vertical' })
+    window.useLayout('flow', { direction: 'vertical' })
   })
   await page.setViewportSize({ width: 1600, height: 700 })
   /** 上緣與下緣在行程中的位置，0 是最上面。 */

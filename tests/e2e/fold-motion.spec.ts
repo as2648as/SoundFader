@@ -34,14 +34,13 @@ const watchToggle = (page: Page, id: string) =>
     return { moved: moved > 3, scrolling: [...scrolling], changed: [...new Set(changed)] }
   }, id)
 
-for (const [name, layout, keepOpen] of [['填滿空間', 'fill', false], ['靠左貼齊', 'pack', false], ['收合側欄', 'side', false], ['展開時保留在側欄', 'side', true]] as const) {
+for (const [name, layout] of [['依序排列', 'flow'], ['自由擺放', 'grid']] as const) {
   test(`${name} 直向收合與展開_動畫期間不能橫向捲動，推桿在群組裡的位置與寬高不變`, async ({ page }) => {
     // 兩種寬度的群組會跨過樣式依寬度改變間距的地方
     for (const width of [1180, 1464]) {
       await page.setViewportSize({ width, height: 975 })
       await overview(page, 'vertical')
       await chooseLayout(page, layout)
-      if (keepOpen) await page.evaluate(() => window.useLayout('side', { keepOpen: true }))
       await arranged(page)
       for (const id of ['dac', 'win', 'dac', 'win']) {
         expect(await watchToggle(page, id), `${width} ${id}`).toEqual({ moved: true, scrolling: [], changed: [] })
@@ -79,9 +78,9 @@ test('動畫中再次點擊、改視窗大小、換方向與換排法_停下後�
     ['連點不同的群組', async () => (await toggle('dac'), await toggle('win'))],
     ['改視窗大小', async () => (await toggle('phone'), await page.setViewportSize({ width: 900, height: 700 }))],
     ['換方向', async () => (await toggle('phone'), await overview(page, 'horizontal'))],
-    ['換排法', async () => (await toggle('vmic'), await chooseLayout(page, 'pack'), await chooseLayout(page, 'side'))],
+    ['換排法', async () => (await toggle('vmic'), await chooseLayout(page, 'grid'), await chooseLayout(page, 'flow'))],
   ]
-  await chooseLayout(page, 'side')
+  await chooseLayout(page, 'flow')
   await arranged(page)
   for (const [name, run] of steps) {
     await run()
@@ -97,7 +96,7 @@ test('動畫中再次點擊、改視窗大小、換方向與換排法_停下後�
 test('減少動態效果_收合後直接到定位', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await overview(page, 'vertical')
-  await chooseLayout(page, 'side')
+  await chooseLayout(page, 'flow')
   await arranged(page)
   expect(await watchToggle(page, 'dac')).toEqual({ moved: false, scrolling: [], changed: [] })
 })

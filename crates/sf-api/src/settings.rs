@@ -15,7 +15,7 @@ use crate::module::Declared;
 use crate::update::UpdateMode;
 
 pub use old::show_opened;
-pub(crate) use old::{convert_background, convert_layouts, upgrade};
+pub(crate) use old::upgrade;
 
 macro_rules! choices {
     ($($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $variant:ident),* $(,)? })*) => {

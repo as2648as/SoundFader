@@ -1,4 +1,4 @@
-import { expect, holdKey, openLayouts, recordRequests, test } from './fixtures.ts'
+import { expect, holdKey, openLayouts, outputButton, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -105,7 +105,7 @@ test.describe('推桿', () => {
 
   test('在推桿外滾動滾輪_捲動畫面而不改變音量', async ({ panel, page }) => {
     await page.setViewportSize({ width: 900, height: 520 })
-    await page.getByRole('button', { name: '填滿空間' }).click()
+    await page.getByRole('button', { name: '依序排列', exact: true }).click()
     await page.getByRole('heading', { name: 'Topping DAC' }).hover()
     await page.mouse.wheel(0, 100)
     await expect.poll(() => page.locator('.view').evaluate((view) => view.scrollTop)).toBeGreaterThan(0)
@@ -162,20 +162,20 @@ test.describe('推桿', () => {
     await expect(panel.level('f1')).toHaveValue('-12.0')
     await expect(panel.level('f1')).toBeDisabled()
     await expect(panel.pad('micall')).toBeDisabled()
-    await page.getByRole('tab', { name: '喇叭' }).click()
+    await outputButton(page, '喇叭').click()
     await panel.slider('w1').press('ArrowUp')
     await expect(panel.level('w1')).toHaveValue('-5.0')
   })
 
-  test('輸出的裝置停止_分頁與推桿變淡並鎖住', async ({ panel, page }) => {
-    const tab = page.getByRole('tab').first()
-    await expect(tab).toHaveCSS('opacity', '1')
+  test('輸出的裝置停止_清單與推桿變淡並鎖住', async ({ panel, page }) => {
+    const row = page.locator('.list [data-output]').first()
+    await expect(row).toHaveCSS('opacity', '1')
     await page.evaluate(() => (async () => {
       const { groupOrder } = await window.fakeCore.request('state.get', {})
       window.fakeCore.setStopped(groupOrder[0], true)
     })())
-    await expect(tab).toHaveCSS('opacity', '0.55')
-    await expect(tab).toHaveAttribute('title', /裝置離線或已移除/)
+    await expect(row).toHaveCSS('opacity', '0.55')
+    await expect(row).toHaveAttribute('title', /裝置離線或已移除/)
     await expect(panel.channel('f1')).toHaveCSS('opacity', '0.45')
     await expect(panel.frame('f1')).toHaveCSS('border-style', 'dashed')
     for (const button of await panel.channel('f1').getByRole('button', { name: /靜音|獨奏/ }).all())
@@ -191,12 +191,12 @@ test.describe('推桿', () => {
 })
 
 test.describe('畫面切換', () => {
-  test('隱藏過載中的推桿_分頁不再標示過載', async ({ page }) => {
-    const tab = page.getByRole('tab', { name: 'Topping DAC' })
+  test('隱藏過載中的推桿_清單不再標示過載', async ({ page }) => {
+    const row = page.locator('.list [data-output=dac]')
     await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3] }))
-    await expect(tab).toHaveAttribute('data-overload')
+    await expect(row).toHaveAttribute('data-overload')
     await page.evaluate(() => window.panel.chooseMenuItem('f2', 'hide'))
-    await expect(tab).not.toHaveAttribute('data-overload')
+    await expect(row).not.toHaveAttribute('data-overload')
   })
 
   test('調整音量_不重新量測版面', async ({ panel, page }) => {
@@ -217,37 +217,26 @@ test.describe('畫面切換', () => {
     expect(await measured).toBe(false)
   })
 
-  test('在分頁按方向鍵_切換輸出並移動焦點', async ({ panel, page }) => {
-    await page.evaluate(() => window.useLayout('single', { outputs: 'top' }))
-    await page.getByRole('tab', { name: 'Topping DAC' }).focus()
-    await page.keyboard.press('ArrowRight')
-    await expect(page.getByRole('tab', { name: '螢幕' })).toBeFocused()
-    await expect(panel.channel('f5')).toBeVisible()
-    await page.keyboard.press('ArrowLeft')
-    await page.keyboard.press('ArrowLeft')
-    await expect(page.getByRole('tab', { name: '手機' })).toBeFocused()
-  })
-
-  test('單一輸出與總覽_各自記住方向', async ({ panel, page }) => {
+  test('清單與依序排列_各自記住方向', async ({ panel, page }) => {
     const pressed = (name: string) => page.getByRole('button', { name, exact: true })
     const isRow = () => panel.channel('f1').evaluate((channel) => channel.hasAttribute('data-row'))
     await pressed('橫向').click()
-    await pressed('填滿空間').click()
+    await pressed('依序排列').click()
     await pressed('直向').click()
     await expect.poll(isRow).toBe(false)
-    await pressed('單一輸出').click()
+    await pressed('清單').click()
     await expect.poll(isRow).toBe(true)
   })
 
-  test('總覽拖動高度_推桿立即改變，勾選自動後填滿視窗', async ({ panel, page }) => {
-    await page.getByRole('button', { name: '填滿空間' }).click()
+  test('依序排列時拖動高度_推桿立即改變，勾選自動後配合視窗', async ({ panel, page }) => {
+    await page.getByRole('button', { name: '依序排列', exact: true }).click()
     await page.getByRole('button', { name: '直向', exact: true }).click()
     const height = () => panel.slider('f1').evaluate((slider) => (slider as HTMLElement).offsetHeight)
     const automatic = await height()
     await openLayouts(page)
     await page.getByRole('slider', { name: '推桿高度' }).fill('320')
     await expect.poll(height).toBe(320)
-    await page.getByRole('checkbox', { name: '自動填滿視窗' }).check()
+    await page.getByRole('checkbox', { name: '配合視窗自動調整' }).check()
     await expect.poll(height).toBe(automatic)
   })
 })
@@ -296,7 +285,7 @@ test.describe('右鍵選單', () => {
   test('點選單以外的地方_關閉選單', async ({ panel, page }) => {
     await panel.channel('f1').getByRole('button', { name: '麥克風', exact: true }).click()
     await expect(page.getByRole('menu')).toBeVisible()
-    await page.getByRole('button', { name: '單一輸出' }).click()
+    await page.getByRole('button', { name: '清單', exact: true }).click()
     await expect(page.getByRole('menu')).toHaveCount(0)
   })
 
@@ -305,7 +294,7 @@ test.describe('右鍵選單', () => {
       window.fakeCore.setWindows(true)
       window.fakeCore.setPluginState('windows', 'offline')
     })
-    await page.getByRole('tab', { name: '喇叭' }).click()
+    await outputButton(page, '喇叭').click()
     await panel.channel('w1').getByRole('button', { name: 'Chrome', exact: true }).click()
     for (const name of ['靜音', '獨奏']) await expect(page.getByRole('menuitemcheckbox', { name })).toBeDisabled()
     await expect(page.getByRole('menuitem', { name: '輸出到' })).toBeDisabled()
@@ -314,28 +303,28 @@ test.describe('右鍵選單', () => {
     await expect(page.getByRole('menuitem', { name: '編輯…' })).toBeEnabled()
   })
 
-  test('在分頁按右鍵_可以隱藏群組', async ({ page }) => {
-    await page.getByRole('tab', { name: '螢幕' }).click({ button: 'right' })
+  test('在清單按右鍵_可以隱藏群組', async ({ page }) => {
+    await outputButton(page, '螢幕').click({ button: 'right' })
     await page.getByRole('menuitemcheckbox', { name: '隱藏輸出' }).click()
-    await expect(page.getByRole('tab', { name: '螢幕' })).toHaveCount(0)
+    await expect(outputButton(page, '螢幕')).toHaveCount(0)
   })
 
   test('隱藏全部群組_顯示說明', async ({ page }) => {
     for (const name of ['Topping DAC', '螢幕', '虛擬麥克風', '手機']) {
-      await page.getByRole('tab', { name }).click({ button: 'right' })
+      await outputButton(page, name).click({ button: 'right' })
       await page.getByRole('menuitemcheckbox', { name: '隱藏輸出' }).click()
-      await expect(page.getByRole('tab', { name })).toHaveCount(0)
+      await expect(outputButton(page, name)).toHaveCount(0)
     }
     await expect(page.getByText('所有輸出都已隱藏')).toBeVisible()
   })
 
   test('選擇插件提供的選項_推桿移到另一個群組', async ({ panel, page }) => {
     await page.evaluate(() => window.fakeCore.setWindows(true))
-    await page.getByRole('tab', { name: '喇叭' }).click()
+    await outputButton(page, '喇叭').click()
     await panel.channel('w1').getByRole('button', { name: 'Chrome', exact: true }).click()
     await page.getByRole('menuitem', { name: '輸出到' }).click()
     await page.getByRole('menuitemradio', { name: '耳機' }).click()
-    await page.getByRole('tab', { name: '耳機' }).click()
+    await outputButton(page, '耳機').click()
     // 每個輸出是不同的推桿
     await expect(panel.channel('w1@ws2')).toBeVisible()
   })
@@ -353,7 +342,7 @@ test.describe('按鈕', () => {
 
   test('按住按鈕_放開後恢復，滑出按鈕再放開也一樣', async ({ panel, page }) => {
     await page.evaluate(() => window.fakeCore.addTalkPad())
-    await page.getByRole('tab', { name: '虛擬麥克風' }).click()
+    await outputButton(page, '虛擬麥克風').click()
     const mute = panel.channel('f9').getByRole('button', { name: '靜音' })
     await mute.click()
     await panel.pad('talk').hover()
@@ -366,7 +355,7 @@ test.describe('按鈕', () => {
 
   test('用空白鍵按住按鈕_放開後恢復', async ({ panel, page }) => {
     await page.evaluate(() => window.fakeCore.addTalkPad())
-    await page.getByRole('tab', { name: '虛擬麥克風' }).click()
+    await outputButton(page, '虛擬麥克風').click()
     const mute = panel.channel('f9').getByRole('button', { name: '靜音' })
     await mute.click()
     await panel.pad('talk').focus()

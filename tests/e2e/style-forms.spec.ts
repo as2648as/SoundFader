@@ -61,7 +61,7 @@ test('只有精簡形式的樣式_主畫面用基本樣式，小空間用它自�
   await page.waitForFunction(() => !window.panel.layoutPending && !window.panel.stylePending)
   const row = await placeCompact(page, 'dac')
   await expect(row.locator('b')).toHaveText(/\d/)
-  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/fill' }))
+  await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))
   await expect(panel.channel('f1').locator('.well .cap')).toBeVisible()
   expect((await panel.core()).settings.style).toBe('external/digits')
   await expect(page.locator('.notice')).toHaveCount(0)

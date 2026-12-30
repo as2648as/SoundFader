@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, recordRequests, test } from './fixtures.ts'
+import { expect, outputButton, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -7,9 +7,6 @@ async function openSettings(page: Page, name: string) {
   await page.locator('footer').getByRole('button', { name: '設定' }).click()
   await page.getByRole('tab', { name, exact: true }).click()
 }
-
-/** 主畫面清單裡的輸出。 */
-const outputNamed = (page: Page, name: string) => page.locator('[data-name]').and(page.getByRole('button', { name, exact: true }))
 
 /** 展開有摘要的卡片。 */
 const expand = (page: Page, name: string) => page.getByRole('tabpanel').locator('button[aria-expanded=false]', { hasText: name }).click()
@@ -25,7 +22,7 @@ test('按齒輪進入設定_按 Esc 或返回回到面板', async ({ page, panel
   await expect(page.getByRole('heading', { name: '一般' })).toBeVisible()
   await expect(panel.channel('f1')).toHaveCount(0)
   // 切換畫面的按鈕在設定頁沒有作用，所以不顯示
-  await expect(page.getByRole('button', { name: '填滿空間' })).toBeHidden()
+  await expect(page.getByRole('button', { name: '依序排列' })).toBeHidden()
   await page.keyboard.press('Escape')
   await expect(panel.channel('f1')).toBeVisible()
   await gear.click()
@@ -94,6 +91,10 @@ test('調整幅度清空_還原成目前的值', async ({ page }) => {
   await expect(step).toHaveValue('1')
 })
 
+/** 清單的左緣是不是在主畫面右邊。 */
+const isListOnRight = (page: Page) =>
+  page.evaluate(() => document.querySelector('.list')!.getBoundingClientRect().left > document.querySelector('main')!.getBoundingClientRect().left)
+
 for (const [language, name, right] of [
   ['zh-TW', '清單放在', '右側'],
   ['zh-CN', '清单放在', '右侧'],
@@ -116,6 +117,9 @@ for (const [language, name, right] of [
     await expect(wanted).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(wanted).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.list')).toBeVisible()
+    expect(await isListOnRight(page)).toBe(true)
     expect((await settingsOf(page)).layoutOptions).toEqual({ 'soundfader.layouts/list': { side: 'right' } })
   })
 }
@@ -239,12 +243,13 @@ test.describe('插件', () => {
     await expect(page.getByRole('tab', { name: 'Windows' })).toBeVisible()
     await expect(communications).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await expect(outputNamed(page, '喇叭')).toHaveCount(0)
+    await expect(outputButton(page, 'Topping DAC')).toBeVisible()
+    await expect(outputButton(page, '喇叭')).toHaveCount(0)
     await openSettings(page, 'Windows')
     await page.getByLabel('啟用').click()
     await expect(lamps).toHaveCount(2)
     await page.keyboard.press('Escape')
-    await expect(outputNamed(page, '喇叭')).toBeVisible()
+    await expect(outputButton(page, '喇叭')).toBeVisible()
   })
 
   test('隱藏的程式與群組_列在各自的插件並可重新顯示', async ({ page, panel }) => {
@@ -266,7 +271,7 @@ test.describe('插件', () => {
     await page.getByRole('button', { name: '重新顯示 耳機' }).click()
     await expect(items).toHaveCount(1)
     await page.keyboard.press('Escape')
-    await outputNamed(page, '耳機').click()
+    await outputButton(page, '耳機').click()
     await expect(panel.channel('w7')).toBeVisible()
   })
 
@@ -294,7 +299,7 @@ test.describe('插件', () => {
     await page.getByRole('button', { name: '重新顯示 Dolby Atmos for Headphones' }).click()
     await expect(items.filter({ hasText: 'Dolby' })).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await outputNamed(page, '喇叭').click()
+    await outputButton(page, '喇叭').click()
     await page.getByRole('button', { name: /^虛擬音效/ }).click()
     await expect(page.getByRole('menuitemradio', { name: 'Dolby Atmos for Headphones' })).toBeVisible()
   })

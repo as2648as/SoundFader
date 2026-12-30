@@ -1,4 +1,4 @@
-/** 自己畫整個主畫面的排法：資料、操作、零件、出錯與移除。內建的「單一輸出」由其他既有的測試涵蓋。 */
+/** 自己畫整個主畫面的排法：資料、操作、零件、出錯與移除。內建的清單與分頁由其他既有的測試涵蓋。 */
 import type { Page } from '@playwright/test'
 import type { HostState, Parts } from '../../ui/layout-plugins/view.ts'
 import { plainView } from '../fixtures/plain-view.ts'
@@ -276,23 +276,84 @@ test.describe('零件', () => {
     await expect(holder(page)).toHaveText('')
   })
 
-  test('outputs_四種擺法都能換輸出，換掉展開的選擇列後不會留著', async ({ page }) => {
-    await openWithViews(page, withPart('outputs', "{ shape: 'tabs' }", "width: '400px'"))
-    const selected = () => read(page, 'selected')
-    await holder(page).getByRole('tab', { name: '手機' }).click()
-    await expect.poll(selected).toBe('phone')
-    for (const [shape, name, id] of [['list', '螢幕', 'win'], ['icons', '虛擬麥克風', 'vmic']] as const) {
-      await page.evaluate((to) => window.part.update({ shape: to }), shape)
-      await holder(page).getByRole('tab', { name }).click()
-      await expect.poll(selected).toBe(id)
-    }
-    await page.evaluate(() => window.part.update({ shape: 'picker' }))
-    await holder(page).getByRole('button', { name: /虛擬麥克風/ }).click()
-    await expect(page.locator('[data-popup]')).toBeVisible()
-    await page.evaluate(() => window.part.update({ shape: 'list' }))
-    await page.evaluate(() => window.part.update({ shape: 'picker' }))
+  test('controls 的 output_可以開選單、換順序，過載時標示', async ({ panel, page }) => {
+    await openWithViews(page, plainView({
+      before: `
+        const shelf = document.createElement('div')
+        shelf.style.cssText = 'display:flex;gap:8px;height:40px;flex:none'
+        target.append(shelf)
+        const boxes = new Map()
+        for (const { id, name } of host.groups) {
+          const box = document.createElement('button')
+          box.textContent = name
+          boxes.set(id, box)
+          host.parts.controls(box, { id, kind: 'output' })
+        }`,
+      update: 'for (const { id } of host.groups) shelf.append(boxes.get(id))',
+    }))
+    const output = (id: string) => page.locator(`[data-output=${id}]`)
+    await expect(page.locator('[data-output]')).toHaveCount(4)
+    await output('win').click({ button: 'right' })
+    await expect(page.getByRole('menu', { name: '螢幕' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => window.fakeCore.holdLevels({ f1: [3, -20] }))
+    await expect(output('dac')).toHaveAttribute('data-overload', '')
+    await expect(output('win')).not.toHaveAttribute('data-overload')
+
+    const order = async () => (await panel.core()).groupOrder
+    const before = await order()
+    await output('dac').press('Alt+ArrowRight')
     await painted(page)
-    await expect(page.locator('[data-popup]')).toHaveCount(0)
+    expect(await order()).toEqual(before)
+    await panel.startEditing()
+    await output('dac').press('Alt+ArrowRight')
+    await expect.poll(order).toEqual(['win', 'dac', 'vmic', 'phone'])
+    const [from, to] = [(await output('phone').boundingBox())!, (await output('win').boundingBox())!]
+    await page.mouse.move(from.x + from.width / 2, from.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(to.x + 4, to.y + 20, { steps: 6 })
+    await expect(output('phone')).toHaveAttribute('data-dragging', '')
+    await page.mouse.up()
+    await expect.poll(order).toEqual(['phone', 'win', 'dac', 'vmic'])
+    await expect(page.locator('[data-dragging]')).toHaveCount(0)
+  })
+
+  test('cards_依指定的位置放好幾個輸出，一律展開，按收起時告訴排法', async ({ panel, page }) => {
+    await openWithViews(page, withPart('cards', `(window.cardsProps = {
+      groups: ['win', 'dac'],
+      layout: {
+        arrange: ({ groups, gap }) => {
+          let y = 0
+          const boxes = {}
+          for (const { id, forms } of groups) {
+            const { height } = forms.rows.natural
+            boxes[id] = { x: 30, y, width: 500, height, form: 'rows' }
+            y += height + gap
+          }
+          return { height: y - gap, boxes }
+        },
+        look: () => ({ form: 'rows' }),
+      },
+      options: {},
+      onclose: (id) => (document.body.dataset.closed = id),
+    })`, "width: '700px', height: '420px', overflow: 'auto', flex: 'none'"))
+    await page.evaluate(() => window.panel.setFolded(['dac'], true))
+    await painted(page)
+    // 依使用者的順序，不是寫的順序
+    const cards = holder(page).locator('[data-group]')
+    expect(await cards.evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.group))).toEqual(['dac', 'win'])
+    await expect(holder(page).locator('[data-group=dac] [data-channel]')).toHaveCount(5)
+    expect(await cards.evaluateAll((all) => all.map((one) => [(one as HTMLElement).offsetLeft, (one as HTMLElement).offsetWidth]))).toEqual([[30, 500], [30, 500]])
+    await holder(page).getByRole('slider').first().press('ArrowUp')
+    await expect.poll(() => panel.coreLevel('f1')).toBe(-11)
+    await holder(page).getByRole('button', { name: '螢幕：收起' }).click()
+    await expect(page.locator('body')).toHaveAttribute('data-closed', 'win')
+    await page.evaluate(() => {
+      const { part, cardsProps } = window as unknown as { part: Window['part']; cardsProps: object }
+      part.update({ ...cardsProps, groups: ['vmic'] })
+    })
+    await expect(cards).toHaveCount(1)
+    await expect(holder(page).locator('[data-group=vmic]')).toBeVisible()
   })
 
   test('pads_宣告自己放時主程式不再放一份；pad 是單獨一顆', async ({ panel, page }) => {
@@ -368,7 +429,7 @@ test('編輯到一半換排法_側欄正在填的內容還在', async ({ panel, 
   await page.getByRole('button', { name: '新增推桿' }).click()
   const name = panel.inspector().getByRole('textbox').last()
   await name.fill('Draft')
-  for (const layout of ['single', 'external/plain']) {
+  for (const layout of ['list', 'external/plain']) {
     await page.evaluate((to) => window.useLayout(to), layout)
     await painted(page)
     await expect(name).toHaveValue('Draft')
@@ -496,12 +557,12 @@ test.describe('排法出錯', () => {
       window.viewHooks = { unmount: () => { throw new Error('測試') } } as object
     })
     await openWithViews(page, plainView())
-    await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/fill' }))
+    await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))
     await expect(page.locator('.card').first()).toBeVisible()
     await expect(page.locator('.plain')).toHaveCount(0)
   })
 
-  test('內建排法停用時的單一輸出_用備用的畫面，仍能調音量與切換總覽', async ({ panel, page }) => {
+  test('內建排法不能載入時的清單_用備用的畫面，仍能調音量與切換總覽', async ({ panel, page }) => {
     await page.evaluate(() => window.fakeCore.breakModules('soundfader.layouts'))
     await arranged(page)
     await expect(stage(page)).toHaveCount(0)
@@ -510,7 +571,7 @@ test.describe('排法出錯', () => {
     await page.getByRole('button', { name: '橫向' }).click()
     await expect(panel.slider('f1')).toHaveAttribute('aria-orientation', 'horizontal')
     await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'soundfader.layouts' }))
-    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/list')
   })
 })
 
@@ -525,7 +586,7 @@ test.describe('移除之後', () => {
       window.viewHost.press('talk')
       window.useView('single')
     })
-    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/single')
+    await expect(stage(page)).toHaveAttribute('data-stage', 'soundfader.layouts/list')
     const relevant = async () =>
       (await sent.jsonValue()).filter(({ method }) => /^(fader|pad)\./.test(method)).map(({ method, params }) => [method, params])
     expect(await relevant()).toEqual([
@@ -569,7 +630,7 @@ test.describe('移除之後', () => {
           for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
         }
         for (let index = 0; index < count; index++) {
-          for (const layout of ['soundfader.layouts/single', 'external/plain']) {
+          for (const layout of ['soundfader.layouts/list', 'external/plain']) {
             window.panel.updateSettings({ layout })
             await settled()
           }

@@ -13,7 +13,7 @@ const [, , source, prefix = ''] = process.argv
 if (!source) throw new Error('請提供模擬頁的路徑')
 
 const LOOP = /let last=0;\(function loop\(t\)\{.*\}\)\(0\);/
-const EXPOSE = `window.mockup={get state(){return S},actions:ACT,post,syncWindows:syncWs,addManyOutputs:many,press,render:()=>{
+const EXPOSE = `window.mockup={get state(){return S},actions:ACT,post,syncWindows:syncWs,addManyOutputs:many,press,layout:(k,o)=>{go62(k);Object.assign(O(),o)},style:(k,o)=>{go64(k);Object.assign(sets64[cur64],o)},render:()=>{
 for(const id in window.stillLevels){const l=window.stillLevels[id],k=outOf(id)?'M:'+id:id;for(const[n,v]of[[k,Math.max(...l)],[k+':0',l[0]],[k+':1',l[1]]]){shown[n]=v;peak[n]={v,t:0}}}render()}};window.mockup.render();`
 
 const html = readFileSync(source, 'utf8')
