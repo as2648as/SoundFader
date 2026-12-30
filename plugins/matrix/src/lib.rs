@@ -4,6 +4,7 @@
 //! - [`devices`]：把 Matrix 的插槽換成群組、來源與推桿。
 //! - [`engine`]：排程、讀回與離線判斷。不碰網路與時鐘，所以能用虛擬時間測試。
 //! - [`recover`]：裝置回到 Windows 後，判斷要不要重啟音訊。
+//! - [`split`]：把接孔切成來源與輸出，再把接通的點分給推桿。
 //! - [`page`]：設定頁的資訊與設定。
 //! - [`system`]：向 Windows 查詢 Matrix 是否在執行，以及啟用中的裝置。
 
@@ -11,6 +12,7 @@ pub mod devices;
 pub mod engine;
 pub mod page;
 pub mod recover;
+pub mod split;
 pub mod system;
 pub mod vban;
 

@@ -47,6 +47,11 @@ impl Side {
         &self.slot
     }
 
+    /// ASIO 的每個接孔可能是不同的東西；VAIO、Windows 與 VBAN 的插槽是一個裝置。
+    pub fn is_asio(&self) -> bool {
+        self.slot.contains("ASIO")
+    }
+
     pub fn channel(&self, number: u16) -> Channel {
         Channel {
             side: self.clone(),
