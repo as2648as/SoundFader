@@ -14,6 +14,6 @@ mod supervisor;
 
 pub use connection::RequestError;
 pub use host::{AlreadyRunning, Plugin, PluginHost, Timing};
-pub use log::PluginLog;
+pub use log::{Log, Logs};
 pub use package::{PackageError, PluginPackage};
 pub use supervisor::{End, Failure, PluginEvent, PluginEvents, PluginMessage};

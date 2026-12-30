@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sf_host::{End, PluginHost, PluginPackage, RequestError, Timing};
+use sf_host::{End, Logs, PluginHost, PluginPackage, RequestError, Timing};
 use sf_protocol::{
     Catalog, Configure, Connection, Db, Done, Form, GetIcon, Info, KnownRoute, Label, List,
     Request, RpcError, Run, Value, Watch,
@@ -104,13 +104,7 @@ pub async fn check(dir: &Path, options: &Options) -> Report {
         return report;
     }
 
-    let mut host = match PluginHost::new(options.log_dir.clone(), options.timing.clone()) {
-        Ok(host) => host,
-        Err(error) => {
-            report.add("啟動", vec![format!("無法建立紀錄檔資料夾：{error}")]);
-            return report;
-        }
-    };
+    let mut host = PluginHost::new(Logs::open(options.log_dir.clone()), options.timing.clone());
     let id = package.manifest.id.clone();
     let (plugin, events) = host
         .start(package)
@@ -131,6 +125,7 @@ pub async fn check(dir: &Path, options: &Options) -> Report {
         .observed
         .wait_for(|observed| observed.end.is_some())
         .await;
+    host.logs().flush(options.wait);
 
     let observed = session.observed.borrow();
     let ending = match &observed.end {

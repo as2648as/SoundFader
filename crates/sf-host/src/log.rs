@@ -1,10 +1,15 @@
-//! 每個插件一份紀錄檔，依日期分檔。
+//! 紀錄檔。所有紀錄都從 [`Log::write`] 進來，由同一個執行緒寫入，所以寫的人不必等磁碟。
+//!
+//! 每個名稱一份，依日期分檔。同一個來源連續出現相同的內容時只寫第一次，換了內容、換日或
+//! [`Logs::flush`] 時再補上總共幾次。
 
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -12,66 +17,306 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// 避免一直輸出錯誤的插件寫滿硬碟。
 const MAX_BYTES_PER_DAY: u64 = 10 * 1024 * 1024;
+/// 磁碟沒有回應時最多留幾則，再多就不記。
+const MAX_WAITING: usize = 1000;
+/// 寫不進去時隔多久再試。
+const RETRY: Duration = Duration::from_secs(60);
+/// 一則最多幾個字；補上次數時只列出開頭。
+const MAX_TEXT: usize = 4000;
+const MAX_REPEATED_TEXT: usize = 80;
 
-/// 主程式自己的紀錄也用它，`plugin_id` 就是檔名的開頭。
-pub struct PluginLog {
+/// 一個資料夾的所有紀錄檔。全部丟棄後，寫完剩下的就關閉檔案。
+#[derive(Clone)]
+pub struct Logs(Arc<Owner>);
+
+struct Owner {
     dir: PathBuf,
-    plugin_id: String,
-    today: Mutex<Option<Today>>,
+    shared: Arc<Shared>,
 }
 
-struct Today {
-    date: String,
-    file: File,
-    size: u64,
+/// 一份紀錄檔。
+#[derive(Clone)]
+pub struct Log {
+    logs: Logs,
+    name: Arc<str>,
 }
 
-impl PluginLog {
-    pub fn new(dir: &Path, plugin_id: &str) -> Self {
-        Self {
-            dir: dir.to_owned(),
-            plugin_id: plugin_id.to_owned(),
-            today: Mutex::new(None),
+#[derive(Default)]
+struct Shared {
+    queue: Mutex<Queue>,
+    changed: Condvar,
+    flushed: Condvar,
+}
+
+#[derive(Default)]
+struct Queue {
+    entries: Vec<Entry>,
+    /// 排不進來而沒有記的
+    dropped: u64,
+    /// 要求過幾次 [`Logs::flush`]，以及完成到第幾次
+    asked: u64,
+    done: u64,
+    is_closing: bool,
+}
+
+struct Entry {
+    name: Arc<str>,
+    source: String,
+    text: String,
+    time: SYSTEMTIME,
+}
+
+impl Logs {
+    /// `dir` 專門放紀錄檔，超過 7 天的 `.log` 會自動刪除。有內容要寫時才建立。
+    pub fn open(dir: PathBuf) -> Self {
+        let shared = Arc::new(Shared::default());
+        let (work, target) = (shared.clone(), dir.clone());
+        thread::spawn(move || work.run(&target));
+        Self(Arc::new(Owner { dir, shared }))
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.0.dir
+    }
+
+    /// `name` 是檔名的開頭。
+    pub fn log(&self, name: &str) -> Log {
+        Log {
+            logs: self.clone(),
+            name: name.into(),
         }
     }
 
-    /// 寫入一行。紀錄檔只是輔助，寫不進去時不影響插件運作。
+    /// 等到目前為止的紀錄都寫好，包含還沒寫出的次數。磁碟沒有回應時最多等 `limit`，回傳 `false`。
+    pub fn flush(&self, limit: Duration) -> bool {
+        let shared = &self.0.shared;
+        let mut queue = shared.lock();
+        queue.asked += 1;
+        let asked = queue.asked;
+        shared.changed.notify_one();
+        let waited = shared
+            .flushed
+            .wait_timeout_while(queue, limit, |queue| queue.done < asked);
+        !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        self.shared.lock().is_closing = true;
+        self.shared.changed.notify_one();
+    }
+}
+
+impl Log {
+    /// 記一則，立即返回。紀錄檔只是輔助，寫不進去時不影響其他事。
     pub fn write(&self, source: &str, text: &str) {
         // SAFETY: 沒有參數，只讀取目前時間。
-        let now = unsafe { GetLocalTime() };
-        let date = format!("{:04}-{:02}-{:02}", now.wYear, now.wMonth, now.wDay);
-        let mut today = self.today.lock().unwrap_or_else(PoisonError::into_inner);
-        if today.as_ref().is_none_or(|today| today.date != date) {
-            *today = self.open(date).ok();
+        let time = unsafe { GetLocalTime() };
+        let shared = &self.logs.0.shared;
+        let mut queue = shared.lock();
+        if queue.entries.len() >= MAX_WAITING {
+            queue.dropped += 1;
+            return;
         }
-        if let Some(today) = today.as_mut() {
-            today.write(&now, source, text);
-        }
+        queue.entries.push(Entry {
+            name: self.name.clone(),
+            source: source.to_owned(),
+            text: shorten(text.trim_end(), MAX_TEXT).replace('\n', "\n    "),
+            time,
+        });
+        drop(queue);
+        shared.changed.notify_one();
     }
 
-    fn open(&self, date: String) -> std::io::Result<Today> {
-        remove_old_logs(&self.dir);
-        let path = self.dir.join(format!("{}.{date}.log", self.plugin_id));
-        let file = OpenOptions::new().create(true).append(true).open(path)?;
-        let size = file.metadata()?.len();
-        Ok(Today { date, file, size })
+    /// 需要注意的問題，在檔案裡可以用「錯誤」找到。
+    pub fn error(&self, source: &str, text: &str) {
+        self.write(source, &format!("錯誤：{text}"));
     }
 }
 
-impl Today {
-    fn write(&mut self, now: &SYSTEMTIME, source: &str, text: &str) {
-        if self.size >= MAX_BYTES_PER_DAY {
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn run(&self, dir: &Path) {
+        let mut files: HashMap<Arc<str>, DailyFile> = HashMap::new();
+        loop {
+            let idle = |queue: &mut Queue| {
+                queue.entries.is_empty() && queue.asked == queue.done && !queue.is_closing
+            };
+            let waited = self.changed.wait_while(self.lock(), idle);
+            let mut queue = waited.unwrap_or_else(PoisonError::into_inner);
+            let entries = std::mem::take(&mut queue.entries);
+            let mut dropped = std::mem::take(&mut queue.dropped);
+            let (asked, is_closing) = (queue.asked, queue.is_closing);
+            let is_flushing = asked != queue.done || is_closing;
+            drop(queue);
+
+            for entry in entries {
+                let file = files.entry(entry.name.clone());
+                let file = file.or_insert_with(|| DailyFile::new(dir, &entry.name));
+                file.lost += std::mem::take(&mut dropped);
+                file.add(entry);
+            }
+            if is_flushing {
+                files.values_mut().for_each(DailyFile::settle);
+            }
+            self.lock().done = asked;
+            self.flushed.notify_all();
+            // 沒有人能再寫入
+            if is_closing {
+                return;
+            }
+        }
+    }
+}
+
+/// 一個名稱今天的檔案。
+struct DailyFile {
+    dir: PathBuf,
+    name: Arc<str>,
+    date: String,
+    /// 還沒開啟，或寫不進去時是 `None`
+    file: Option<File>,
+    size: u64,
+    failed_at: Option<Instant>,
+    /// 沒有寫進去的則數，恢復後說明
+    lost: u64,
+    /// 每個來源的最後一則
+    last: BTreeMap<String, Repeat>,
+}
+
+struct Repeat {
+    text: String,
+    count: u64,
+    /// 檔案裡已經說明到第幾次
+    noted: u64,
+    time: SYSTEMTIME,
+}
+
+impl DailyFile {
+    fn new(dir: &Path, name: &Arc<str>) -> Self {
+        Self {
+            dir: dir.to_owned(),
+            name: name.clone(),
+            date: String::new(),
+            file: None,
+            size: 0,
+            failed_at: None,
+            lost: 0,
+            last: BTreeMap::new(),
+        }
+    }
+
+    fn add(&mut self, entry: Entry) {
+        let Entry {
+            source, text, time, ..
+        } = entry;
+        let date = format!("{:04}-{:02}-{:02}", time.wYear, time.wMonth, time.wDay);
+        if date != self.date {
+            self.settle();
+            self.date = date;
+            self.file = None;
+            self.last.clear();
+        }
+        if let Some(last) = self.last.get_mut(&source) {
+            if last.text == text {
+                last.count += 1;
+                last.time = time;
+                return;
+            }
+            self.note_repeats(&source);
+        }
+        self.write(&time, &source, &text);
+        let first = Repeat {
+            text,
+            count: 1,
+            noted: 1,
+            time,
+        };
+        self.last.insert(source, first);
+    }
+
+    /// 寫出還沒說明的次數。
+    fn settle(&mut self) {
+        for source in self.last.keys().cloned().collect::<Vec<_>>() {
+            self.note_repeats(&source);
+        }
+    }
+
+    fn note_repeats(&mut self, source: &str) {
+        let Some(last) = self.last.get_mut(source) else {
+            return;
+        };
+        if last.count == last.noted {
             return;
         }
-        let mut line = format!(
-            "{} {:02}:{:02}:{:02}.{:03} [{source}] {text}\n",
-            self.date, now.wHour, now.wMinute, now.wSecond, now.wMilliseconds
+        last.noted = last.count;
+        let start = last.text.lines().next().unwrap_or_default();
+        let text = format!(
+            "相同的紀錄共 {} 次：{}",
+            last.count,
+            shorten(start, MAX_REPEATED_TEXT)
         );
-        self.size += line.len() as u64;
-        if self.size >= MAX_BYTES_PER_DAY {
-            line.push_str("已達 10 MB，今天不再記錄\n");
+        let time = last.time;
+        self.write(&time, source, &text);
+    }
+
+    fn write(&mut self, time: &SYSTEMTIME, source: &str, text: &str) {
+        if self.failed_at.is_some_and(|at| at.elapsed() < RETRY) {
+            self.lost += 1;
+            return;
         }
-        let _ = self.file.write_all(line.as_bytes());
+        let result = self.append(time, source, text);
+        self.failed_at = result.is_err().then(Instant::now);
+        if result.is_err() {
+            self.file = None;
+            self.lost += 1;
+        }
+    }
+
+    fn append(&mut self, time: &SYSTEMTIME, source: &str, text: &str) -> io::Result<()> {
+        let mut file = match self.file.take() {
+            Some(file) => file,
+            None => self.open()?,
+        };
+        if self.size < MAX_BYTES_PER_DAY {
+            let mut lines = String::new();
+            let stamp = format!(
+                "{} {:02}:{:02}:{:02}.{:03}",
+                self.date, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds
+            );
+            if self.lost > 0 {
+                lines += &format!("{stamp} [log] 有 {} 則紀錄沒有寫進去\n", self.lost);
+            }
+            lines += &format!("{stamp} [{source}] {text}\n");
+            self.size += lines.len() as u64;
+            if self.size >= MAX_BYTES_PER_DAY {
+                lines += "已達 10 MB，今天不再記錄\n";
+            }
+            file.write_all(lines.as_bytes())?;
+        }
+        self.lost = 0;
+        self.file = Some(file);
+        Ok(())
+    }
+
+    fn open(&mut self) -> io::Result<File> {
+        fs::create_dir_all(&self.dir)?;
+        remove_old_logs(&self.dir);
+        let path = self.dir.join(format!("{}.{}.log", self.name, self.date));
+        let file = OpenOptions::new().create(true).append(true).open(path)?;
+        self.size = file.metadata()?.len();
+        Ok(file)
+    }
+}
+
+fn shorten(text: &str, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
     }
 }
 

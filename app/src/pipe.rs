@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::{Value as Json, json};
 use sf_api::{ApiError, Client, ErrorCode, Request};
-use sf_host::PluginLog;
+use sf_host::Log;
 use sf_pipe::{Hello, Listener, PROTOCOL, Refusal, Welcome, pipe_name, read_line, write_line};
 use tokio::io::{AsyncBufRead, AsyncWriteExt, BufReader, split};
 use tokio::net::windows::named_pipe::NamedPipeServer;
@@ -45,23 +45,22 @@ pub fn setup(data: &Path) -> Result<Json, String> {
 }
 
 /// 開始等待連線。要在 tokio runtime 內呼叫。失敗時只有其他程式不能連線，視窗照常使用。
-pub fn start(hub: &Hub, data: &Path) {
-    let log = Arc::new(PluginLog::new(&data.join("logs"), "connections"));
+pub fn start(hub: &Hub, data: &Path, log: Log) {
     match Listener::bind(data) {
         Ok(listener) => {
             tokio::spawn(serve(listener, hub.clone(), log));
         }
-        Err(error) => log.write("pipe", &format!("其他程式不能連線：{error}")),
+        Err(error) => log.error("pipe", &format!("其他程式不能連線：{error}")),
     }
 }
 
-async fn serve(mut listener: Listener, hub: Hub, log: Arc<PluginLog>) {
+async fn serve(mut listener: Listener, hub: Hub, log: Log) {
     let slots = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         let pipe = match listener.accept().await {
             Ok(pipe) => pipe,
             Err(error) => {
-                log.write("pipe", &format!("無法接受連線：{error}"));
+                log.error("pipe", &format!("無法接受連線：{error}"));
                 sleep(RETRY).await;
                 continue;
             }
@@ -79,7 +78,7 @@ async fn serve(mut listener: Listener, hub: Hub, log: Arc<PluginLog>) {
 }
 
 /// 一條連線從開始到結束。
-async fn talk(pipe: NamedPipeServer, hub: &Hub, log: &PluginLog) {
+async fn talk(pipe: NamedPipeServer, hub: &Hub, log: &Log) {
     let (reader, mut writer) = split(pipe);
     let mut reader = BufReader::new(reader);
     let Ok(Ok(Some(line))) = timeout(HELLO_LIMIT, read_line(&mut reader, MAX_LINE)).await else {

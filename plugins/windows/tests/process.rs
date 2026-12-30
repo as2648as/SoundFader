@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use sf_host::{PluginEvent, PluginHost, PluginMessage, PluginPackage, Timing};
+use sf_host::{Logs, PluginEvent, PluginHost, PluginMessage, PluginPackage, Timing};
 use sf_protocol::{Configure, Db, Set, SetItem, Value, Watch};
 use tokio::time::sleep;
 
@@ -60,7 +60,7 @@ async fn 讀音量表比間隔慢_設定與監看仍很快回覆_恢復後音量
     fs::write(&journal, "event\tmeters\t100\n").unwrap();
     let dir = plugin_folder("slow-meters", &["--journal", journal.to_str().unwrap()]);
     let logs = Path::new(env!("CARGO_TARGET_TMPDIR")).join("windows-logs");
-    let mut host = PluginHost::new(logs, Timing::default()).unwrap();
+    let mut host = PluginHost::new(Logs::open(logs), Timing::default());
     let (plugin, mut events) = host.start(PluginPackage::load(&dir).unwrap()).unwrap();
     while !matches!(events.recv().await, Some(PluginEvent::Running { .. })) {}
     let meters = Arc::new(AtomicUsize::new(0));

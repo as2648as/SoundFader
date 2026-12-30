@@ -8,8 +8,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use sf_host::{
-    End, Failure, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage,
-    RequestError, Timing,
+    End, Failure, Logs, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage,
+    PluginPackage, RequestError, Timing,
 };
 use sf_protocol::{Connection, Run, Status};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -57,7 +57,7 @@ fn fake_plugin(workspace: &Path, mode: &[&str]) -> PluginPackage {
 }
 
 fn start(workspace: &Path, mode: &[&str], timing: Timing) -> (PluginHost, Plugin, PluginEvents) {
-    let mut host = PluginHost::new(workspace.join("logs"), timing).unwrap();
+    let mut host = PluginHost::new(Logs::open(workspace.join("logs")), timing);
     let (plugin, events) = host.start(fake_plugin(workspace, mode)).unwrap();
     (host, plugin, events)
 }
@@ -110,7 +110,8 @@ async fn wait_for_end(events: &mut PluginEvents) -> End {
 }
 
 /// 讀取假插件唯一的紀錄檔。
-fn read_log(workspace: &Path) -> String {
+fn read_log(host: &PluginHost, workspace: &Path) -> String {
+    assert!(host.logs().flush(WATCHDOG));
     let logs: Vec<_> = fs::read_dir(workspace.join("logs"))
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -249,10 +250,10 @@ async fn 插件的錯誤輸出_寫進它自己的紀錄檔() {
         max_failures: 1,
         ..Timing::default()
     };
-    let (_host, _, mut events) = start(&workspace, &["crash"], timing);
+    let (host, _, mut events) = start(&workspace, &["crash"], timing);
     wait_for_end(&mut events).await;
 
-    let text = read_log(&workspace);
+    let text = read_log(&host, &workspace);
     assert!(text.contains("找不到裝置"), "{text}");
 }
 
@@ -275,8 +276,9 @@ async fn 超過7天的紀錄檔_啟動插件時刪除() {
         max_failures: 1,
         ..Timing::default()
     };
-    let (_host, _, mut events) = start(&workspace, &["crash"], timing);
+    let (host, _, mut events) = start(&workspace, &["crash"], timing);
     wait_for_end(&mut events).await;
+    assert!(host.logs().flush(WATCHDOG));
     assert!(!old.exists());
     assert!(recent.exists());
 }
@@ -300,11 +302,11 @@ async fn 插件不回覆要求_寫進紀錄檔並結束後重新啟動() {
         request_timeout: Duration::from_millis(50),
         ..quick_restart()
     };
-    let (_host, plugin, mut events) = start(&workspace, &["normal"], timing);
+    let (host, plugin, mut events) = start(&workspace, &["normal"], timing);
     let stuck = Watched::open(wait_until_running(&mut events).await);
     let result = plugin.request(&run("wait")).await;
     assert!(matches!(result, Err(RequestError::Timeout)), "{result:?}");
-    let text = read_log(&workspace);
+    let text = read_log(&host, &workspace);
     assert!(text.contains("run"), "{text}");
     assert_eq!(wait_for_failure(&mut events).await, Failure::Unresponsive);
     assert!(stuck.ends());

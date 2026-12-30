@@ -22,7 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use sf_api::Language;
-use sf_host::{PluginLog, Timing};
+use sf_host::{Logs, Timing};
 use soundfader_app::autostart::UserStartup;
 use soundfader_app::hub::{Config, Hub};
 use soundfader_app::options::{Options, USAGE};
@@ -196,12 +196,13 @@ fn open(
         Some(std::env::current_exe()?)
     };
     app.manage(Scenery::new(&options.data));
+    let logs = Logs::open(options.data.join("logs"));
     let picker = Arc::new(SystemPicker(app.handle().clone()));
     let handle = app.handle().clone();
     let updater = Arc::new(AppUpdater::new(
         app.handle().clone(),
         options.is_isolated(),
-        PluginLog::new(&options.data.join("logs"), "updates"),
+        logs.log("updates"),
         move |quiet| {
             let app = handle.clone();
             // 核心還在處理按鈕，不能在這裡等它結束
@@ -214,11 +215,12 @@ fn open(
         let hub = Hub::start(Config {
             plugins: plugins::builtin(&options.plugins, options.matrix_port),
             data: options.data,
+            logs: logs.clone(),
             timing: Timing::default(),
             picker,
             updater: Some(updater),
         })?;
-        pipe::start(&hub, &data);
+        pipe::start(&hub, &data, logs.log("connections"));
         std::io::Result::Ok(hub)
     })?;
     let place = hub.window();

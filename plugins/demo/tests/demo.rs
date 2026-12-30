@@ -7,7 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use sf_host::{
-    End, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
+    End, Logs, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
 use sf_protocol::{
     Availability, Configure, Db, KnownRoute, Label, List, Run, RunEvent, Scope, Set, SetItem,
@@ -56,7 +56,7 @@ fn host(test: &str) -> PluginHost {
         restart_delays: vec![Duration::from_millis(1)],
         ..Timing::default()
     };
-    PluginHost::new(logs, timing).unwrap()
+    PluginHost::new(Logs::open(logs), timing)
 }
 
 /// 啟動一份範例插件，等到可以送出要求。

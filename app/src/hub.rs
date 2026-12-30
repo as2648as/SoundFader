@@ -19,7 +19,7 @@ use sf_api::{
     UpdateAction, UpdateEvent,
 };
 use sf_core::{Id, Phase, PluginEvent};
-use sf_host::{PackageError, Plugin, PluginHost, PluginLog, PluginMessage, PluginPackage, Timing};
+use sf_host::{Log, Logs, PackageError, Plugin, PluginHost, PluginMessage, PluginPackage, Timing};
 use sf_protocol::{Ability, GetIcon, Manifest};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
@@ -50,9 +50,12 @@ const MAX_RELOADS: u32 = 3;
 const STABLE: Duration = Duration::from_secs(5 * 60);
 /// 還沒處理的插件訊息上限；超過時暫停讀取插件。
 const MAX_WAITING: usize = 256;
+/// 結束程式時，最多等多久讓紀錄檔寫完。
+const LOG_LIMIT: Duration = Duration::from_secs(1);
 
 pub struct Config {
     pub data: PathBuf,
+    pub logs: Logs,
     pub plugins: Vec<Installed>,
     pub timing: Timing,
     pub picker: Arc<dyn Picker>,
@@ -278,7 +281,8 @@ struct Worker {
     stopping: Vec<Stopping>,
     /// 結束期間又要求結束的，要一起等到完成
     quitting: Vec<oneshot::Sender<bool>>,
-    log: Arc<PluginLog>,
+    log: Log,
+    logs: Logs,
     started: Instant,
     frame: Vec<u8>,
 }
@@ -303,8 +307,8 @@ impl Worker {
         config
             .plugins
             .extend(added.map(|(id, dir)| plugins::external(id, dir)));
-        let logs = config.data.join("logs");
-        let log = Arc::new(PluginLog::new(&logs, "soundfader"));
+        let logs = config.logs;
+        let log = logs.log("soundfader");
         let mut session = loaded.files.session.clone();
         session.version = VERSION as u32;
         let infos = config
@@ -330,7 +334,7 @@ impl Worker {
             .map(|plugin| plugin.info.id.clone())
             .collect();
         let (arrivals, arrived) = mpsc::channel(MAX_WAITING);
-        let keeper = Keeper::new(PluginHost::new(logs, config.timing)?, arrivals);
+        let keeper = Keeper::new(PluginHost::new(logs.clone(), config.timing), arrivals);
         let slots = config
             .plugins
             .into_iter()
@@ -373,6 +377,7 @@ impl Worker {
             stopping: Vec::new(),
             quitting: Vec::new(),
             log,
+            logs,
             started,
             frame: Vec::new(),
         };
@@ -383,7 +388,7 @@ impl Worker {
         for damaged in loaded.damaged {
             worker
                 .log
-                .write("app", &format!("{} 不能使用", damaged.file));
+                .error("app", &format!("{} 不能使用", damaged.file));
             let time = worker.time();
             let outputs = worker
                 .api
@@ -472,6 +477,8 @@ impl Worker {
         // 不再接收插件的訊息，否則插件管理員會等我們
         drop(self.arrived);
         tokio::join!(self.saver.close(save_limit), self.keeper.shutdown());
+        let logs = self.logs;
+        let _ = tokio::task::spawn_blocking(move || logs.flush(LOG_LIMIT)).await;
     }
 
     /// 結束期間繼續處理先前的操作，直到完成或到期。
@@ -617,7 +624,7 @@ impl Worker {
                 return;
             }
             Input::PageStuck => {
-                self.log.write("app", "結束時畫面沒有回應");
+                self.log.error("app", "結束時畫面沒有回應");
                 self.is_page_down = true;
                 self.save_session();
                 return;
@@ -903,7 +910,7 @@ impl Worker {
             Ok(contents) => self.api.approve(id, contents.fingerprint, self.time()),
             Err(error) => {
                 // 讀不到的檔案無法核對，啟動時會視為沒有同意
-                self.log.write("app", &format!("無法讀取 {id}：{error}"));
+                self.log.error("app", &format!("無法讀取 {id}：{error}"));
                 Vec::new()
             }
         }
@@ -952,7 +959,7 @@ impl Worker {
         };
         let Some(opened) = self.read(&slot.installed) else {
             self.log
-                .write("app", &format!("{id} 的檔案和同意時不同，沒有啟動"));
+                .error("app", &format!("{id} 的檔案和同意時不同，沒有啟動"));
             self.modules.withdraw(id);
             self.update_has_views();
             self.keeper.stop(id.to_owned());
@@ -962,7 +969,7 @@ impl Worker {
         let opened = match opened {
             Ok(opened) => opened,
             Err(error) => {
-                self.log.write("app", &format!("無法啟動 {id}：{error}"));
+                self.log.error("app", &format!("無法啟動 {id}：{error}"));
                 let event = load_failure(&error);
                 let _ = self
                     .inputs
@@ -1004,7 +1011,7 @@ impl Worker {
                 Ok(content) => ModuleFile::Ready(self.modules.publish(id, ability, content)),
                 Err(error) => {
                     self.log
-                        .write("app", &format!("無法讀取 {id} 的 {ability:?}：{error}"));
+                        .error("app", &format!("無法讀取 {id} 的 {ability:?}：{error}"));
                     ModuleFile::Failed(ModuleProblem::Unreadable)
                 }
             };
@@ -1065,7 +1072,7 @@ impl Worker {
         self.page_failures += 1;
         self.is_page_down = true;
         self.reopens = reopens;
-        self.log.write(
+        self.log.error(
             "app",
             &format!("畫面結束了，連續第 {} 次", self.page_failures),
         );
@@ -1248,7 +1255,7 @@ impl Worker {
         match content {
             Ok(content) => self.saver.save(content),
             // 都是自己定義的型別，不會有無法轉成 JSON 的內容
-            Err(error) => self.log.write("app", &format!("無法存檔：{error}")),
+            Err(error) => self.log.error("app", &format!("無法存檔：{error}")),
         }
     }
 
@@ -1257,11 +1264,10 @@ impl Worker {
         let is_lasting = trouble.as_ref().is_some_and(|trouble| trouble.is_lasting);
         let error = trouble.map(|trouble| trouble.error);
         if error != self.save_error {
-            let text = match &error {
-                Some(error) => format!("存檔失敗：{error}"),
-                None => "已經補存".to_owned(),
-            };
-            self.log.write("app", &text);
+            match &error {
+                Some(error) => self.log.error("app", &format!("存檔失敗：{error}")),
+                None => self.log.write("app", "已經補存"),
+            }
             self.save_error = error;
         }
         let folder = is_lasting.then(|| self.data.display().to_string());

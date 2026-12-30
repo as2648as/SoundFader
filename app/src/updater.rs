@@ -15,7 +15,7 @@ use reqwest::header::ACCEPT;
 use semver::Version;
 use serde::Deserialize;
 use sf_api::{Release, UpdateProblem, UpdateSetup};
-use sf_host::PluginLog;
+use sf_host::Log;
 use soundfader_app::update::{Updater, Work, installer_arguments};
 use tauri::utils::config::BundleType;
 use tauri::utils::platform::bundle_type;
@@ -40,7 +40,7 @@ const DOWNLOADS: &str = "https://github.com/as2648as/SoundFader/releases/downloa
 pub struct AppUpdater<R: Runtime> {
     app: AppHandle<R>,
     setup: UpdateSetup,
-    log: Arc<PluginLog>,
+    log: Log,
     restart: Box<dyn Fn(bool) + Send + Sync>,
     found: Arc<Mutex<Option<Update>>>,
     /// 已經核對過簽章的安裝檔。留在記憶體，等待安裝的期間不會被換掉
@@ -80,7 +80,7 @@ impl<R: Runtime> AppUpdater<R> {
     pub fn new(
         app: AppHandle<R>,
         is_isolated: bool,
-        log: PluginLog,
+        log: Log,
         restart: impl Fn(bool) + Send + Sync + 'static,
     ) -> Self {
         let setup = UpdateSetup {
@@ -92,7 +92,7 @@ impl<R: Runtime> AppUpdater<R> {
         Self {
             app,
             setup,
-            log: Arc::new(log),
+            log,
             restart: Box::new(restart),
             found: Arc::default(),
             package: Arc::default(),
@@ -107,7 +107,7 @@ impl<R: Runtime> AppUpdater<R> {
     pub fn install(&self, quiet: bool, restart: Option<&[String]>) -> io::Result<()> {
         let result = self.launch(quiet, restart);
         if let Err(error) = &result {
-            self.log.write("install", &explain(error));
+            self.log.error("install", &explain(error));
         }
         result
     }
@@ -145,7 +145,7 @@ impl<R: Runtime> Updater for AppUpdater<R> {
         Box::pin(async move {
             let checked = find(builder, &source, &current, beta).await;
             let (update, beta) = checked.map_err(|reason| {
-                log.write("check", &reason);
+                log.error("check", &reason);
                 UpdateProblem::Unreachable
             })?;
             let release = update.as_ref().map(|update| Release {
@@ -176,7 +176,7 @@ impl<R: Runtime> Updater for AppUpdater<R> {
             };
             // 返回前已經核對過簽章與版本
             let content = update.download(on_chunk, || {}).await.map_err(|error| {
-                log.write("download", &explain(&error));
+                log.error("download", &explain(&error));
                 match error {
                     Error::Minisign(_)
                     | Error::Base64(_)
@@ -420,8 +420,7 @@ mod tests {
             .build(context)
             .unwrap();
         let logs = concat!(env!("CARGO_MANIFEST_DIR"), "/../target/tmp/updater");
-        fs::create_dir_all(logs).unwrap();
-        let log = PluginLog::new(logs.as_ref(), "updates");
+        let log = sf_host::Logs::open(logs.into()).log("updates");
         AppUpdater {
             source: Source {
                 releases: format!("http://{HOST}:{port}/releases"),

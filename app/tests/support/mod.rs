@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
 use sf_api::{ApiError, Client, ConnectionId, Request};
-use sf_host::Timing;
+use sf_host::{Logs, Timing};
 use sf_matrix_sim::{Matrix, Server};
 use soundfader_app::hub::{Config, Hub, Port};
 use soundfader_app::pick::Picker;
@@ -166,7 +166,9 @@ impl World {
             .unwrap();
         let (sender, seen) = mpsc::unbounded_channel();
         let (hub, window) = runtime.block_on(async {
+            let logs = Logs::open(self.dir.join("data/logs"));
             let hub = Hub::start(Config {
+                logs: logs.clone(),
                 data: self.dir.join("data"),
                 plugins: plugins::builtin(&self.dir.join("plugins"), Some(self.server.port())),
                 timing: Timing::default(),
@@ -176,7 +178,7 @@ impl World {
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));
             let window = window.await.unwrap();
-            pipe::start(&hub, &self.dir.join("data"));
+            pipe::start(&hub, &self.dir.join("data"), logs.log("connections"));
             (hub, window)
         });
         let mut app = App {
@@ -237,14 +239,18 @@ pub struct Stall {
 impl Stall {
     /// `name` 是 `layout`、`settings`、`messages` 或 `session`。
     pub fn new(world: &World, name: &str) -> Self {
-        let draft = world.dir.join(format!("data/{name}.json.tmp"));
+        Self::on(&world.dir.join(format!("data/{name}.json.tmp")))
+    }
+
+    /// 停住這個檔案的下一次開啟。
+    pub fn on(file: &Path) -> Self {
         let limit = Instant::now() + WATCHDOG;
         loop {
             // 剛好正在存檔時不能用，等它寫完
-            if let Some(stall) = Self::take(&draft) {
+            if let Some(stall) = Self::take(file) {
                 return stall;
             }
-            assert!(Instant::now() < limit, "停不住 {name} 的存檔");
+            assert!(Instant::now() < limit, "停不住 {file:?}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }

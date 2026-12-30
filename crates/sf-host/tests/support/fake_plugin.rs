@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, exit};
 
-use sf_host::{PluginEvent, PluginHost, PluginMessage, PluginPackage, Timing};
+use sf_host::{Logs, PluginEvent, PluginHost, PluginMessage, PluginPackage, Timing};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -114,7 +114,7 @@ fn send_id(process_id: u32) {
 /// 扮演主程式：啟動插件、印出相關的程序編號，然後等著被強制結束。
 #[tokio::main(flavor = "current_thread")]
 async fn host(plugin: &Path, logs: &Path) {
-    let mut host = PluginHost::new(logs.to_owned(), Timing::default()).expect("建立插件管理員");
+    let mut host = PluginHost::new(Logs::open(logs.to_owned()), Timing::default());
     let package = PluginPackage::load(plugin).expect("讀取插件");
     let (_plugin, mut events) = host.start(package).expect("啟動插件");
     while let Some(event) = events.recv().await {

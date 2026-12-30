@@ -19,7 +19,7 @@ use crate::PluginPackage;
 use crate::connection::{Connection, Pending};
 use crate::deadline::within;
 use crate::host::{Shared, Timing};
-use crate::log::PluginLog;
+use crate::log::Log;
 use crate::process::{LineReader, Pipes, Process};
 use crate::restart::RestartPolicy;
 
@@ -140,7 +140,7 @@ impl EventSender {
 pub struct Supervisor {
     package: PluginPackage,
     timing: Timing,
-    log: Arc<PluginLog>,
+    log: Log,
     shared: Arc<Shared>,
     events: EventSender,
     /// 收到內容是正常停止；另一端直接消失時立刻結束插件
@@ -151,7 +151,7 @@ impl Supervisor {
     pub fn new(
         package: PluginPackage,
         timing: Timing,
-        log: Arc<PluginLog>,
+        log: Log,
         shared: Arc<Shared>,
         stop: oneshot::Receiver<()>,
     ) -> (Self, PluginEvents) {
@@ -196,7 +196,7 @@ impl Supervisor {
     }
 
     fn log(&self, what: &str, failure: &Failure) {
-        self.log.write("host", &format!("{failure}；{what}"));
+        self.log.error("host", &format!("{failure}；{what}"));
     }
 
     /// 執行一次，直到停止或失敗。返回時程式一定已經結束，訊息也都讀完。
@@ -221,7 +221,7 @@ impl Supervisor {
             result = handshake => match result.ok_or(Failure::StartupTimeout) {
                 Err(failure) => ControlFlow::Break(Err(failure)),
                 Ok(Ok(protocol)) if !is_compatible(&protocol) => {
-                    self.log.write("host", &format!("協定 {protocol} 不相容，不再啟動"));
+                    self.log.error("host", &format!("協定 {protocol} 不相容，不再啟動"));
                     ControlFlow::Break(Ok(End::Incompatible { protocol }))
                 }
                 Ok(Ok(_)) => ControlFlow::Continue(()),
@@ -312,7 +312,7 @@ enum InitializeError {
 async fn initialize(
     stdin: &mut ChildStdin,
     stdout: &mut LineReader<ChildStdout>,
-    log: &PluginLog,
+    log: &Log,
     events: &EventSender,
 ) -> Result<String, InitializeError> {
     let request = Initialize {
@@ -356,7 +356,7 @@ async fn initialize(
 async fn read_messages(
     mut stdout: LineReader<ChildStdout>,
     pending: Arc<Pending>,
-    log: Arc<PluginLog>,
+    log: Log,
     events: EventSender,
 ) {
     while let Some(line) = stdout.next().await {
@@ -402,7 +402,7 @@ fn read_message(line: &[u8], pending: &Pending) -> Result<Option<PluginMessage>,
         .map_err(|error| format!("{method} 的參數不正確：{error}"))
 }
 
-async fn skip(line: &Line, reason: String, log: &PluginLog, events: &EventSender) {
+async fn skip(line: &Line, reason: String, log: &Log, events: &EventSender) {
     let reason = match line {
         Line::Text(text) => {
             let start: String = String::from_utf8_lossy(text).chars().take(200).collect();
@@ -414,7 +414,7 @@ async fn skip(line: &Line, reason: String, log: &PluginLog, events: &EventSender
     events.send_when_room(PluginEvent::Skipped { reason }).await;
 }
 
-async fn copy_errors(stderr: impl AsyncRead + Unpin, log: Arc<PluginLog>) {
+async fn copy_errors(stderr: impl AsyncRead + Unpin, log: Log) {
     let mut lines = LineReader::new(stderr, MAX_ERROR_LINE_BYTES);
     while let Some(line) = lines.next().await {
         match line {

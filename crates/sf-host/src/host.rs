@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 use std::fmt;
-use std::io;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -12,7 +10,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use crate::PluginPackage;
 use crate::connection::{Connection, RequestError};
 use crate::deadline::within;
-use crate::log::PluginLog;
+use crate::log::{Log, Logs};
 use crate::supervisor::{Failure, PluginEvents, Supervisor};
 
 /// 各種時限；測試可以縮短，不必真的等待。
@@ -57,7 +55,7 @@ impl std::error::Error for AlreadyRunning {}
 ///
 /// 直接丟棄會立刻結束所有插件；要讓插件收尾，請先呼叫 [`PluginHost::shutdown`]。
 pub struct PluginHost {
-    log_dir: PathBuf,
+    logs: Logs,
     timing: Timing,
     running: HashMap<String, Running>,
 }
@@ -69,14 +67,17 @@ struct Running {
 }
 
 impl PluginHost {
-    /// `log_dir` 專門放插件紀錄檔，超過 7 天的 `.log` 會自動刪除。
-    pub fn new(log_dir: PathBuf, timing: Timing) -> io::Result<Self> {
-        std::fs::create_dir_all(&log_dir)?;
-        Ok(Self {
-            log_dir,
+    /// 每個插件的紀錄檔用它的識別碼當名稱。
+    pub fn new(logs: Logs, timing: Timing) -> Self {
+        Self {
+            logs,
             timing,
             running: HashMap::new(),
-        })
+        }
+    }
+
+    pub fn logs(&self) -> &Logs {
+        &self.logs
     }
 
     /// 啟動插件。因失敗太多次而停止的插件，可以再次呼叫來重新啟動。
@@ -94,7 +95,7 @@ impl PluginHost {
         }
         let shared = Arc::new(Shared::default());
         let (stop, stopped) = oneshot::channel();
-        let log = Arc::new(PluginLog::new(&self.log_dir, &id));
+        let log = self.logs.log(&id);
         let (supervisor, events) = Supervisor::new(
             package,
             self.timing.clone(),
@@ -149,7 +150,7 @@ impl Running {
 #[derive(Clone)]
 pub struct Plugin {
     shared: Arc<Shared>,
-    log: Arc<PluginLog>,
+    log: Log,
     request_timeout: Duration,
 }
 
@@ -184,7 +185,7 @@ impl Plugin {
         let result = within(self.request_timeout, connection.process_id, reply).await;
         let result = result.unwrap_or(Err(RequestError::Timeout));
         if let Err(error @ (RequestError::Timeout | RequestError::InvalidReply(_))) = &result {
-            self.log.write("host", &format!("{}：{error}", R::METHOD));
+            self.log.error("host", &format!("{}：{error}", R::METHOD));
         }
         if matches!(result, Err(RequestError::Timeout)) {
             connection.fail(Failure::Unresponsive);

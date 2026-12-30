@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use sf_host::{PluginEvent, PluginHost, PluginMessage, PluginPackage, Timing};
+use sf_host::{Logs, PluginEvent, PluginHost, PluginMessage, PluginPackage, Timing};
 use sf_matrix_sim::{Matrix, Server};
 use sf_protocol::{Configure, Connection, Db, Set, SetItem, Value, Watch};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
@@ -56,7 +56,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     assert_ne!(server.port(), MATRIX_PORT);
 
     let folder = plugin_folder(Path::new(plugin), server.port())?;
-    let mut host = PluginHost::new(folder.join("logs"), Timing::default())?;
+    let mut host = PluginHost::new(Logs::open(folder.join("logs")), Timing::default());
     let (plugin, mut events) = host.start(PluginPackage::load(&folder)?)?;
     let received = Arc::new(Mutex::new(Received::default()));
     tokio::spawn({

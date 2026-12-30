@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use sf_host::{
-    Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
+    Logs, Plugin, PluginEvent, PluginEvents, PluginHost, PluginMessage, PluginPackage, Timing,
 };
 use sf_matrix_sim::{Matrix, Server};
 use sf_protocol::{Configure, Connection, Db, Set, SetItem, SettingValue, Value, Watch};
@@ -44,7 +44,7 @@ fn plugin_folder(test: &str, port: u16) -> PathBuf {
 
 async fn start(test: &str, port: u16) -> (PluginHost, Plugin, PluginEvents) {
     let logs = Path::new(env!("CARGO_TARGET_TMPDIR")).join("matrix-logs");
-    let mut host = PluginHost::new(logs, Timing::default()).unwrap();
+    let mut host = PluginHost::new(Logs::open(logs), Timing::default());
     let package = PluginPackage::load(&plugin_folder(test, port)).unwrap();
     let (plugin, mut events) = host.start(package).unwrap();
     wait_until_running(&mut events).await;
