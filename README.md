@@ -20,6 +20,7 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 - Custom buttons that change several things at once, and either keep the change, undo it on the next press, or undo it on release
 - Buttons can also run steps in order, wait for a set time, offer a menu of choices, or capture the current volumes, mutes and plugin options to return to later
 - Two-way sync with Matrix and Windows: faders update when a volume is changed elsewhere
+- Four main window layouts: List, Tabs, In order and Free placement
 - Configurable fader styles, order, names, colors and icons, and window background; each fader can use a different style
 - Support for other software through plugins
 - AI tool access over MCP: AI can propose layout and button changes, which are applied after user approval
@@ -27,9 +28,9 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 
 SoundFader only sends control commands. Audio does not pass through it, so it adds no audio latency.
 
-| Overview | Multi-option button |
+| All outputs at once | Button with a menu of choices |
 |---|---|
-| ![Overview](docs/images/overview.png) | ![Multi-option button](docs/images/pads.png) |
+| ![All outputs at once](docs/images/overview.png) | ![Button with a menu of choices](docs/images/pads.png) |
 | **Editing the layout** | **Appearance** |
 | ![Editing the layout](docs/images/edit.png) | ![Appearance](docs/images/appearance.png) |
 
@@ -53,13 +54,14 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Click the volume value | Enters an exact value |
 | Right-click a fader | Opens a menu with mute, solo, the output device and other options |
 | Drag a fader's name to another output | Moves it to that output, if the plugin supports it |
-| Click an output title | Collapses or expands the output in the overview |
+| Click an output title | Collapses or expands the output in the In order and Free placement layouts |
+| Click + on an output in the list | Shows that output as well |
 
 Closing the window keeps the app running in the system tray. This can be changed in Settings > General, where you can also choose to open SoundFader hidden in the tray.
 
 ### Plugins
 
-Plugins can add support for other software and devices, new overview layouts, new fader styles, or status bar widgets. Select the plugin's folder in Settings > Add plugin, then enable it. Right-click the status bar to choose which widgets to show.
+Plugins can add support for other software and devices, new main window layouts, new fader styles, or status bar widgets. Select the plugin's folder in Settings > Add plugin, then enable it. Right-click the status bar to choose which widgets to show.
 
 > [!WARNING]
 > Device plugins are separate programs with the same permissions as any other program. Layout, style and widget plugins run inside the SoundFader window with the same permissions as SoundFader. SoundFader cannot restrict what they do. Only enable plugins from trusted sources.
@@ -109,7 +111,7 @@ pnpm check    # run all checks
 
 - [Development guide](docs/development.md): required tools, building, testing and releasing
 - [Plugin development](docs/plugin-development.md): device plugins in any programming language; example in [plugins/demo](plugins/demo/)
-- [Overview layout development](docs/layout-plugins.md): JavaScript or TypeScript
+- [Main window layout development](docs/layout-plugins.md): JavaScript or TypeScript
 - [Fader style development](docs/style-plugins.md): Svelte
 - [Status bar widget development](docs/widget-plugins.md): JavaScript or TypeScript
 - [AI guide](docs/ai-guide.md): operations available to AI tools
