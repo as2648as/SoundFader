@@ -272,34 +272,6 @@ fn 套用AI改動_先存復原資料再送出且重新開啟後仍可復原() {
     assert!(rig.session.undo.is_empty());
 }
 
-/// 更新前同意的改動，存檔裡是舊的背景欄位。
-#[test]
-fn 更新前AI改的背景_更新後仍可復原() {
-    let mut rig = Rig::new();
-    let ai = rig.ai();
-    let change = json!({ "background": {
-        "source": "image", "mica": { "blur": 80 }, "image": { "blur": 30, "dim": 40 },
-    }});
-    let changes = json!({ "ops": [{ "method": "settings.update", "params": change }] });
-    let applied = accept(&mut rig, ai, changes);
-    let undo = &mut rig.session.undo[0].settings;
-    undo.before =
-        json!({ "background": "mica", "micaBlur": 60, "image": { "blur": 0, "dim": 60 } });
-    undo.after =
-        json!({ "background": "image", "micaBlur": 80, "image": { "blur": 50, "dim": 40 } });
-
-    let mut rig = rig.reopen();
-    let press = json!({ "id": applied["id"], "button": "undo" });
-    rig.run("message.act", press);
-    let background = rig.state()["settings"]["background"].clone();
-    assert_eq!(background["source"], "mica");
-    assert_eq!(background["mica"]["blur"], 60.0);
-    assert_eq!(
-        background["image"],
-        json!({ "blur": 0.0, "dim": 60, "saturation": 100 })
-    );
-}
-
 #[test]
 fn 復原資料還沒存好_AI改動先不送出_使用者的調整不必等() {
     let mut rig = Rig::new();
@@ -657,30 +629,4 @@ fn 清除訊息_留下還成立的狀況與還沒決定的提案() {
     assert_eq!(kinds, ["change.proposal", "plugin.failed"]);
     assert_eq!(state["faders"][&music]["name"], "音樂");
     assert!(rig.session.undo.is_empty());
-}
-
-/// 更新前還沒決定的改動，記的是舊的排法。
-#[test]
-fn 更新前AI換過排法_更新後復原_回到對應的新排法與選項() {
-    let mut rig = Rig::new();
-    let ai = rig.ai();
-    let list = "soundfader.layouts/list";
-    let flow = "soundfader.layouts/flow";
-    let change = json!({ "layout": flow, "layoutOptions": { (list): { "side": "right" } } });
-    let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
-    let applied = accept(&mut rig, ai, ops);
-    let undo = &mut rig.session.undo[0].settings;
-    undo.before = json!({ "layout": "soundfader.layouts/single", "layoutOptions": {} });
-    undo.after = json!({
-        "layout": "soundfader.layouts/fill",
-        "layoutOptions": { "soundfader.layouts/single": { "outputs": "right" } },
-    });
-    let mut rig = rig.reopen();
-    rig.run(
-        "message.act",
-        json!({ "id": applied["id"], "button": "undo" }),
-    );
-    let settings = rig.state()["settings"].clone();
-    assert_eq!(settings["layout"], list);
-    assert_eq!(settings["layoutOptions"], json!({}));
 }

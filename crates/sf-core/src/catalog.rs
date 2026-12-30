@@ -90,6 +90,7 @@ impl Core {
         self.merge_groups(name, &catalog);
         self.merge_sources(name, &catalog);
         let created = self.merge_faders(name, &catalog, known);
+        self.finish_conversion(name, &catalog);
         self.drop_old_hidden_items(name, &catalog);
         if let Some(plugin) = self.plugins.get_mut(name) {
             plugin.catalog = catalog;
@@ -109,15 +110,25 @@ impl Core {
     }
 
     fn merge_groups(&mut self, name: &str, catalog: &Catalog) {
+        // 舊版一定列出全部的輸出，所以這時多出來的是由同一個裝置分出來的
+        let is_converting = catalog.groups.iter().any(|group| {
+            let id = self.group_id(name, &group.id);
+            let waiting = id.and_then(|id| self.layout.unconverted.get(&id));
+            waiting == Some(&None) && group.availability.is_present()
+        });
         let mut seen = BTreeSet::new();
         for group in &catalog.groups {
             let id = self.group_id(name, &group.id).unwrap_or_else(|| {
                 let id = self.layout.new_id('g');
                 self.layout.group_order.push(id.clone());
+                let is_left_over = is_converting && group.routable;
+                if is_left_over {
+                    self.left_over.insert(id.clone());
+                }
                 let layout = GroupLayout {
                     plugin: name.to_owned(),
                     name: None,
-                    shown: None,
+                    shown: is_left_over.then_some(false),
                     folded: false,
                     layout_data: BTreeMap::new(),
                     order: Vec::new(),
@@ -168,7 +179,11 @@ impl Core {
                 .map(|(id, _)| id.clone());
             let id = own.unwrap_or_else(|| {
                 let id = self.layout.new_id('f');
-                let layout = self.new_fader(name, &group, fader.source.as_deref());
+                let mut layout = self.new_fader(name, &group, fader.source.as_deref());
+                if self.layout.is_left_over(&group, fader.source.as_deref()) {
+                    layout.shown = Some(false);
+                    self.left_over.insert(id.clone());
+                }
                 self.layout.faders.insert(id.clone(), layout);
                 id
             });
@@ -244,6 +259,51 @@ impl Core {
         }
         self.release_absent(&present);
         created
+    }
+
+    /// 找完接通的路由後，之後才出現的就照常顯示。當時不在的來源等它回來再處理一次。
+    fn finish_conversion(&mut self, name: &str, catalog: &Catalog) {
+        if catalog.searching {
+            return;
+        }
+        let groups = &self.layout.groups;
+        let is_found = |group: &Id| {
+            let group = groups.get(group).filter(|group| group.plugin == name);
+            group.is_some_and(|group| group.listed && group.last.availability.is_present())
+        };
+        let mut has_finished = false;
+        self.layout.unconverted.retain(|group, waiting| {
+            if !is_found(group) {
+                return true;
+            }
+            has_finished = true;
+            let mut sources = catalog.sources.iter();
+            let absent = sources.by_ref().filter(|source| {
+                let is_waiting = waiting.as_ref().is_none_or(|it| it.contains(&source.id));
+                is_waiting && !source.availability.is_present()
+            });
+            let absent: BTreeSet<String> = absent.map(|source| source.id.clone()).collect();
+            let is_done = absent.is_empty();
+            *waiting = Some(absent);
+            !is_done
+        });
+        let Layout { faders, groups, .. } = &self.layout;
+        let own = |id: &Id| {
+            let fader = faders.get(id).map(|fader| &fader.plugin);
+            let plugin = fader.or_else(|| groups.get(id).map(|group| &group.plugin));
+            plugin.is_none_or(|plugin| plugin == name)
+        };
+        let found: Vec<Id> = if has_finished {
+            self.left_over.extract_if(.., |id| own(id)).collect()
+        } else {
+            Vec::new()
+        };
+        if !found.is_empty() {
+            self.effects.push(Effect::Event(Event::LeftOver {
+                plugin: name.to_owned(),
+                found,
+            }));
+        }
     }
 
     pub(crate) fn new_fader(

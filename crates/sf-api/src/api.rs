@@ -15,7 +15,7 @@ use crate::meters::{MeterFormat, MeterTable, Meters};
 use crate::module::{Declared, ModuleFile, ModuleItem, ModuleState, ModuleView};
 use crate::operation::{Level, Op, Operation};
 use crate::remembered::{BackgroundImage, Remembered};
-use crate::settings::{AccessLevel, Place, Settings, convert_background, convert_layouts, upgrade};
+use crate::settings::{AccessLevel, Place, Settings, upgrade};
 use crate::undo::UndoRecord;
 use crate::update::{UpdateAction, UpdateRecord};
 use crate::view::{Inputs, Snapshot};
@@ -37,7 +37,7 @@ const MAX_ACTIVITY: usize = 200;
 const MAX_UNDO: usize = 20;
 /// 同一個外部連線名稱最多幾份等待決定的提案，避免洗掉畫面。
 const MAX_PROPOSALS: usize = 4;
-const FILE_VERSION: u32 = 1;
+const FILE_VERSION: u32 = 2;
 
 /// 由主程式傳入，測試不必等待。
 #[derive(Clone, Copy, Debug)]
@@ -360,16 +360,7 @@ enum Answer {
 }
 
 impl Api {
-    pub fn new(mut files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
-        // 更新前還沒決定的改動，仍要能復原背景與排法
-        for undo in &mut files.session.undo {
-            for side in [&mut undo.settings.before, &mut undo.settings.after] {
-                if let Json::Object(settings) = side {
-                    convert_background(settings);
-                    convert_layouts(settings, false);
-                }
-            }
-        }
+    pub fn new(files: Files, plugins: Vec<PluginInfo>, time: Time) -> Self {
         let session = files.session.core.clone();
         let mut core = Core::new(files.layout, session.clone());
         let updates = Updates::new(files.settings.updates);
@@ -704,6 +695,25 @@ impl Api {
     /// 存檔讀不出來時告訴使用者；`restored` 代表已經用備份恢復。
     pub fn report_damaged(&mut self, file: &str, restored: bool, time: Time) -> Vec<Output> {
         self.post_damaged(file, restored, time);
+        self.flush(time)
+    }
+
+    /// 開啟時轉換了舊版的存檔，結果有和更新前不同的地方。
+    ///
+    /// `joined` 是合併成一支的推桿原本的名稱；`hidden` 是拆開後多出來、先隱藏的推桿；
+    /// `has_lost_undo` 是更新前的 AI 改動不能復原了。
+    pub fn report_converted(
+        &mut self,
+        joined: &[Label],
+        hidden: &[Id],
+        has_lost_undo: bool,
+        time: Time,
+    ) -> Vec<Output> {
+        self.post_converted(joined, has_lost_undo, time);
+        let plugin = hidden.first().and_then(|id| self.layout().faders.get(id));
+        if let Some(plugin) = plugin.map(|fader| fader.plugin.clone()) {
+            self.post_left_over(&plugin, hidden, time);
+        }
         self.flush(time)
     }
 

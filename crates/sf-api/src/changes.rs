@@ -302,7 +302,7 @@ pub(crate) fn pad_name(pad: &Pad) -> Say {
     }
 }
 
-fn group_name(group: &GroupLayout) -> Say {
+pub(crate) fn group_name(group: &GroupLayout) -> Say {
     group
         .name
         .clone()

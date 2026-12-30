@@ -49,7 +49,7 @@ pub(crate) fn upgrade(file: &mut Json) -> bool {
         convert_style(settings);
         convert_summaries(settings);
         let was_side = settings.get("layout").is_some_and(|id| id == SIDE_LAYOUT);
-        convert_layouts(settings, true);
+        convert_layouts(settings);
         return was_side;
     }
     false
@@ -106,8 +106,8 @@ fn convert_remembered(file: &mut Json) {
     });
 }
 
-/// 三種背景各有一套說法，改成相同的欄位。只搬有寫的欄位，所以復原紀錄裡的一部分設定也能轉換。
-pub(crate) fn convert_background(settings: &mut Fields) {
+/// 三種背景各有一套說法，改成相同的欄位。只搬有寫的欄位。
+fn convert_background(settings: &mut Fields) {
     let source = settings.remove("background");
     if source.as_ref().is_some_and(Json::is_object) {
         // 已經是目前的格式
@@ -227,8 +227,8 @@ fn convert_view(settings: &mut Fields) {
 /// 四種舊的排法換成清單、分頁與依序排列。
 ///
 /// 兩種變成同一種時只留一份選項：用目前正在用的，其次是釘選的，再來依以前畫面上的順序。
-/// 沒有存過選項的不算用過。`is_whole` 是整份設定；復原紀錄只有當時改變的部分，不補上沒有寫的內容。
-pub(crate) fn convert_layouts(settings: &mut Fields, is_whole: bool) {
+/// 沒有存過選項的不算用過。
+fn convert_layouts(settings: &mut Fields) {
     let chosen = settings.get("layout").and_then(Json::as_str);
     let chosen = chosen.unwrap_or_default().to_owned();
     let pinned = settings.remove("pinnedLayouts").unwrap_or_default();
@@ -252,20 +252,18 @@ pub(crate) fn convert_layouts(settings: &mut Fields, is_whole: bool) {
         let Json::Object(options) = &saved else {
             continue;
         };
-        let (new, options) = replaced(id, options, is_whole);
+        let (new, options) = replaced(id, options);
         if is_chosen {
             settings.insert("layout".to_owned(), new.into());
         }
-        if (is_whole || !options.is_empty())
-            && let Some(all) = object(settings, "layoutOptions")
-        {
+        if let Some(all) = object(settings, "layoutOptions") {
             all.entry(new).or_insert(options.into());
         }
     }
 }
 
 /// 一種舊的排法換成哪一種，以及它的選項。
-fn replaced(old: &str, saved: &Fields, is_whole: bool) -> (&'static str, Fields) {
+fn replaced(old: &str, saved: &Fields) -> (&'static str, Fields) {
     let position = saved.get("outputs").and_then(Json::as_str);
     // 沒有寫的用舊排法的預設值；和新排法相同的不必寫
     let (new, usual) = match old {
@@ -305,8 +303,7 @@ fn replaced(old: &str, saved: &Fields, is_whole: bool) -> (&'static str, Fields)
         ],
     };
     let mut options = match usual {
-        // 位置是由舊的選項換來的，不是補上的
-        Json::Object(usual) if is_whole || old == SINGLE_LAYOUT => usual,
+        Json::Object(usual) => usual,
         _ => Fields::new(),
     };
     for name in kept {
@@ -321,6 +318,7 @@ fn replaced(old: &str, saved: &Fields, is_whole: bool) -> (&'static str, Fields)
 
 /// 以前用收合側欄時，讓清單同時顯示原本展開的輸出；全部收合時不寫，顯示目前選到的。
 ///
+/// 剛開啟，插件還沒列出任何東西，所以不看現在有沒有列出。
 /// 只在 [`SettingsFile::was_side`] 是 true 時執行一次，結果要和轉換後的設定一起存檔。
 ///
 /// [`SettingsFile::was_side`]: crate::SettingsFile::was_side
@@ -329,9 +327,9 @@ pub fn show_opened(layout: &mut Layout) {
         let group = layout.groups.get(*id);
         let has_sources = || {
             let mut faders = layout.faders.values();
-            faders.any(|it| it.group == **id && it.listed && !it.is_master())
+            faders.any(|it| it.group == **id && !it.is_master())
         };
-        group.is_some_and(|it| it.listed && !it.folded && it.shown != Some(false)) && has_sources()
+        group.is_some_and(|it| !it.folded && it.shown != Some(false)) && has_sources()
     };
     let open: Vec<_> = layout
         .group_order
