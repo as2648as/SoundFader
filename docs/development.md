@@ -23,7 +23,7 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。按 Ctrl+R 可以重新載入畫面，核心與插件不受影響。
 
-`settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`：
+`settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`，內容和最近一份相同就不重複：
 
 - 損壞或不見時，用最近的一份恢復，並馬上寫回。
 - 格式改變時加一版，開啟時只轉換一次並馬上存成新的格式，其他程式只認得目前的格式：
@@ -31,12 +31,12 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
   - `layout.json` 與 `session.json` 在 `app/src/upgrade.rs` 一起轉換，因為還原紀錄用到版面的代號。轉換不寫入音量，各版本的存檔在 `app/tests/fixtures/saves/`。
   - 版面最後才寫。中途結束時版面還是舊的，下次會重新轉換，結果相同。
 - 轉換前的最後一份備份會一直保留，換回舊版的程式時由它恢復；還沒備份好就不會取代原檔。
-- 沒有備份才算第一次開啟，所以要重設時，連 `backups/` 裡的一起刪除。
+- 要重設時，連 `backups/` 裡的一起刪除，否則會由備份恢復。主檔損壞而且沒有備份時改用預設值，但不會再出現第一次開啟的畫面。
 - 讀不到時先重試幾秒，仍讀不到就不開啟，也不更動檔案。
 
 設定頁選的放在 `settings`；程式自己記得的事放在 `remembered`：看過的說明 (`seen`)、收合的區域 (`folded`) 與有沒有背景圖片 (`image`)。後者不能用 `settings.update` 修改，所以 AI 也不能提案。新增說明時只要換一個代號，用 `page.seen` 記下。
 
-所有檔案都交給同一個背景流程 (`app/src/saver.rs`) 寫入，只寫最新的內容。必須先存好才能做的事，要等它回報：獨奏、按鈕與 AI 改動的還原紀錄存好後，調整才會送給插件；其他操作不等。結束程式時最多等 5 秒讓檔案寫完。
+存檔都交給同一個背景流程 (`app/src/saver.rs`)，只寫最新的內容；版面的格式轉換例外，開啟時直接寫入。必須先存好才能做的事，要等它回報：獨奏、按鈕與 AI 改動的還原紀錄存好後，調整才會送給插件；其他操作不等。結束程式時最多等 5 秒讓檔案寫完。
 
 | 參數 | 用途 |
 |---|---|
@@ -57,13 +57,13 @@ cargo run -p sf-matrix-sim    # 印出連接埠
 target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 ```
 
-開啟、閒置與關閉都不會寫入音量或靜音，`app/tests/safety.rs` 與 `app/tests/devices.rs` 用假的 Matrix 與假的 Windows 音效確認，後者包含裝置在使用中停止與恢復。
+開啟、閒置與關閉都不會自己改變音量或靜音，只有還原例外：關閉時解除獨奏與按住的按鈕；獨奏中被強制結束後再開啟時，只還原自己改過的靜音。`app/tests/safety.rs` 與 `app/tests/devices.rs` 用假的 Matrix 與假的 Windows 音效確認，後者包含裝置在使用中停止與恢復。
 
 在 Matrix 接通的路由都會自動列出，不想看的用隱藏。由舊版更新時，更新前就接通、但版面沒有的推桿先隱藏：還沒找完的輸出記在 `layout.json` 的 `unconverted`，找完就拿掉；當時不在的裝置等它回來再處理。
 
 沒有設定檔時會先出現第一次開啟的畫面 (`ui/setup/`)，完成時由 `setup.finish` 一次套用插件、推桿與名稱：
 
-- 插件的清單有 `sources` 才需要挑選推桿；沒有的由插件自動列出，不能用插件的名稱判斷。
+- 插件的清單有 `routable` 的來源才需要挑選推桿；沒有的由插件自動列出，不能用插件的名稱判斷。
 - 完成前關閉時，下次從頭開始。
 - 沒有選的推桿改成隱藏；之後才接通的照常出現。
 - 0.1.0 的設定檔讀取時當成已經完成，不會出現第一次開啟與使用教學。
@@ -133,6 +133,7 @@ cargo build -p sf-mcp    # 產生 target/debug/soundfader-mcp.exe；pnpm build �
 ```
 
 - 連到測試用的 SoundFader 時，`args` 加上相同的 `--data <資料夾>`。
+- 每次最多等使用者同意 50 秒。要改時在 `args` 加上 `--approval-wait <秒>`，並比 AI 工具自己的時限短。
 - 權限由主程式強制，連線程式不能放寬。
 - `docs/ai-*.md` 會放進程式提供給 AI。範例由 `app/tests/ai.rs` 實際套用，新增範例時要一起加入。
 - 連線紀錄在設定資料夾的 `logs/connections.<日期>.log`。
