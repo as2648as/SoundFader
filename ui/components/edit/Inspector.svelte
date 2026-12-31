@@ -8,10 +8,12 @@
     /** 上一次修改失敗的原因。 */
     failure: ErrorCode | null
     onclose: () => void
+    /** 實際的寬度。 */
+    width: number
     children: Snippet
   }
 
-  let { title, failure, onclose, children }: Props = $props()
+  let { title, failure, onclose, width = $bindable(), children }: Props = $props()
 
   const reason = $derived(
     failure === null
@@ -24,7 +26,7 @@
   )
 </script>
 
-<aside class="scroll" aria-label={title}>
+<aside class="scroll" aria-label={title} bind:offsetWidth={width}>
   <header>
     <h2>{title}</h2>
     <button type="button" aria-label={t('close')} onclick={onclose}>✕</button>
@@ -71,12 +73,11 @@
     font-size: 13px;
   }
 
-  /* 要和 MainView 替側欄留的寬度一致 */
   @container content (min-width: 640.01px) {
     aside {
       position: absolute;
       inset: 0 0 0 auto;
-      width: 250px;
+      width: var(--sidebar-width);
       border-top: 0;
       border-left: 1px solid var(--popup-line);
       border-radius: 0;

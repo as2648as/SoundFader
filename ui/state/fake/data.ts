@@ -810,6 +810,7 @@ export const DEFAULT_SETTINGS: Settings = {
   layoutOptions: {},
   widgets: {},
   widgetOptions: {},
+  sizes: { sidebar: null, padRow: null },
   background: {
     source: 'solid',
     depth: 'layered',

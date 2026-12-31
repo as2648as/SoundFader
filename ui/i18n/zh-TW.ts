@@ -68,6 +68,8 @@ export const zhTW = {
   placeGroup: '拖曳可移動輸出，也可用方向鍵',
   placeAndResizeGroup: '拖曳可移動輸出；方向鍵移動，Shift 加方向鍵調整大小',
   resizeGroup: '拖曳調整大小',
+  resizeSidebar: '拖曳調整側欄寬度，雙擊還原',
+  resizePads: '拖曳調整按鈕高度，雙擊還原',
   groupDirection: '方向',
   vertical: '直向',
   horizontal: '橫向',

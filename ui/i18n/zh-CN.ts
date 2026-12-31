@@ -68,6 +68,8 @@ export const zhCN: Messages = {
   placeGroup: '拖动可移动输出，也可用方向键',
   placeAndResizeGroup: '拖动可移动输出；方向键移动，Shift 加方向键调整大小',
   resizeGroup: '拖动调整大小',
+  resizeSidebar: '拖动调整侧栏宽度，双击还原',
+  resizePads: '拖动调整按钮高度，双击还原',
   groupDirection: '方向',
   vertical: '纵向',
   horizontal: '横向',

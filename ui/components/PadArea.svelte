@@ -7,7 +7,10 @@
   import PadGrid from './PadGrid.svelte'
 
   interface Props {
+    area: HTMLElement | undefined
     pads: PadView[]
+    /** 每一列的高度。 */
+    rowHeight: number
     open: boolean
     /** 選單開著的按鈕。 */
     menuPad: string | null
@@ -16,15 +19,18 @@
     onrelease: (id: string) => void
     /** 編輯版面時，換成可以移動與新增按鈕的格線。 */
     editor?: Snippet
+    /** 調整高度的邊線。 */
+    edge: Snippet
   }
 
-  let { pads, open, menuPad, ontoggle, onpress, onrelease, editor }: Props = $props()
+  let { area = $bindable(), pads, rowHeight, open, menuPad, ontoggle, onpress, onrelease, editor, edge }: Props = $props()
 
   /** 收合後仍要看得出有靜音按鈕啟用中。 */
   const muting = $derived(!open && pads.some((pad) => pad.mutes && (pad.lamp === 'on' || pad.lamp === 'half')))
 </script>
 
-<div class={['area', { open }]}>
+<div class={['area', { open }]} bind:this={area}>
+  {#if open}<div class="edge">{@render edge()}</div>{/if}
   <button type="button" class="header" aria-expanded={open} onclick={ontoggle}>
     {t('buttons')}
     {#if muting}<i title={t('mute')}></i>{/if}
@@ -33,7 +39,7 @@
   {#if open && editor}
     {@render editor()}
   {:else if open}
-    <PadGrid rows={usedRows(pads)}>
+    <PadGrid rows={usedRows(pads)} {rowHeight}>
       {#each pads as pad (pad.id)}
         <Pad {pad} menuOpen={menuPad === pad.id} {onpress} {onrelease} />
       {/each}
@@ -43,6 +49,7 @@
 
 <style>
   .area {
+    position: relative;
     flex: none;
     margin-top: 8px;
     padding: 0 8px;
@@ -53,6 +60,14 @@
     &.open {
       padding-bottom: 8px;
     }
+  }
+
+  /* 蓋在外框的上緣；左右避開圓角 */
+  .edge {
+    --edge-line: transparent;
+
+    position: absolute;
+    inset: -1px 9px auto;
   }
 
   .header {

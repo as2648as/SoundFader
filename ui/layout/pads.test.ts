@@ -58,8 +58,9 @@ test('還沒放按鈕的格子_逐格列出', () => {
 
 test('拖曳超過半格_換到下一格，並留在格線內', () => {
   // 812 寬、間距 4 時一欄是 102，一列是 50
-  expect(cellsMoved(52, -26, 812, 4)).toEqual({ columns: 1, rows: -1 })
-  expect(cellsMoved(50, 24, 812, 4)).toEqual({ columns: 0, rows: 0 })
+  expect(cellsMoved(52, -26, 812, 4, 42)).toEqual({ columns: 1, rows: -1 })
+  expect(cellsMoved(50, 24, 812, 4, 42)).toEqual({ columns: 0, rows: 0 })
+  expect(cellsMoved(0, 50, 812, 4, 100)).toEqual({ columns: 0, rows: 0 })
   expect(insideGrid(pad('a', 7, -1, 2), 2)).toEqual({ x: 6, y: 0 })
 })
 

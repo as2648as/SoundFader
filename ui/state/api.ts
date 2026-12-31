@@ -1,5 +1,6 @@
 /** 控制接口的格式，和 crates/sf-api 相同。介面其他地方只從這裡取得這些型別。 */
 import type { Json, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
+import type { SizeName } from '../layout/sizes.ts'
 
 /** 單位 dB；JSON 沒有負無限大，所以寫成文字。 */
 export type Db = number | '-inf'
@@ -374,11 +375,12 @@ export interface Settings {
   layout: string
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
-  /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
   /** 使用者選過要不要顯示的小工具；沒有寫的由插件決定。 */
   widgets: Record<string, boolean>
   widgetOptions: Record<string, Record<string, OptionValue>>
 
+  /** 使用者拖曳調整過的大小，單位 px；null 是預設。 */
+  sizes: Record<SizeName, number | null>
   background: Background
   accent: string
   /** 推桿的樣式，寫成「插件識別碼/樣式代號」；和排法一樣不一定找得到。 */
@@ -437,7 +439,7 @@ export type SettingsChange = {
     ? BackgroundChange
     : K extends 'layoutOptions' | 'styleOptions' | 'widgetOptions'
       ? Record<string, Record<string, OptionValue> | null>
-      : K extends 'widgets'
+      : K extends 'widgets' | 'sizes'
         ? Partial<Settings[K]>
         : Settings[K]
 }

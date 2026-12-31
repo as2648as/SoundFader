@@ -3,12 +3,11 @@
   import {
     cellsMoved,
     clampSize,
+    editorRows,
     freeCells,
     insideGrid,
-    MAX_ROWS,
     movePad,
     resizePad,
-    usedRows,
     type Area,
     type PlacedPad,
   } from '../../layout/pads.ts'
@@ -19,7 +18,7 @@
   import { trackPointer } from './drag.ts'
   import { textFits } from './pad-measure.ts'
 
-  let { editor, pads }: { editor: Editor; pads: PadView[] } = $props()
+  let { editor, pads, rowHeight }: { editor: Editor; pads: PadView[]; rowHeight: number } = $props()
 
   interface Drag {
     pad: PadView
@@ -46,8 +45,7 @@
       return { ...pad, ...area, lamp: 'none' as const, armed: null, wait: null, enabled: true, failures: 0 }
     }),
   )
-  /** 多留一列空格，才有地方放新的按鈕；視窗太矮時由主畫面捲動。 */
-  const rows = $derived(Math.min(MAX_ROWS, usedRows(shown) + 1))
+  const rows = $derived(editorRows(shown))
   const cells = $derived(freeCells(shown, rows))
 
   const selectedPad = $derived(editor.selection?.kind === 'pad' ? editor.selection.id : null)
@@ -72,7 +70,7 @@
 
   function cellsFrom(element: HTMLElement, dx: number, dy: number) {
     const grid = element.parentElement!
-    return cellsMoved(dx, dy, grid.clientWidth, parseFloat(getComputedStyle(grid).columnGap))
+    return cellsMoved(dx, dy, grid.clientWidth, parseFloat(getComputedStyle(grid).columnGap), rowHeight)
   }
 
   function resized(pad: PadView, element: HTMLElement, dx: number, dy: number): Drag {
@@ -108,7 +106,7 @@
   }
 </script>
 
-<PadGrid {rows} {onpointerdown} {onkeydown}>
+<PadGrid {rows} {rowHeight} {onpointerdown} {onkeydown}>
   {#each cells as { x, y } (`${x},${y}`)}
     <button
       type="button"

@@ -85,6 +85,8 @@ pub struct Settings {
     pub widgets: BTreeMap<String, bool>,
     pub widget_options: Options,
 
+    /// 使用者拖曳調整過的大小
+    pub sizes: Sizes,
     pub background: Background,
     pub accent: String,
     /// 推桿的樣式，以及使用者改過的選項；和排法一樣，不認得的原樣保留
@@ -94,6 +96,16 @@ pub struct Settings {
 
     pub step: f64,
     pub fine_step: f64,
+}
+
+/// 單位 px；`None` 是預設，也是最小的大小。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Sizes {
+    /// 編輯版面的側欄寬度
+    pub sidebar: Option<u16>,
+    /// 自訂按鈕區每一列的高度
+    pub pad_row: Option<u16>,
 }
 
 /// 背景是底色，上面可以疊一張圖。每種來源各記一份調整，切換後才不會弄亂。
@@ -148,6 +160,7 @@ impl Default for Settings {
             layout_options: BTreeMap::new(),
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
+            sizes: Sizes::default(),
             background: Background::default(),
             accent: "#35e0c2".to_owned(),
             style: INSIDE_STYLE.to_owned(),
@@ -321,6 +334,9 @@ impl Settings {
         }
         within("step", self.step, 0.1, 6.0)?;
         within("fineStep", self.fine_step, 0.1, 6.0)?;
+        let Sizes { sidebar, pad_row } = self.sizes;
+        within("sizes.sidebar", sidebar.unwrap_or(250), 250, 600)?;
+        within("sizes.padRow", pad_row.unwrap_or(42), 42, 120)?;
         let Background {
             mica,
             acrylic,

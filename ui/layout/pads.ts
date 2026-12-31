@@ -1,6 +1,5 @@
 const COLUMNS = 8
 export const MAX_ROWS = 4
-const ROW_HEIGHT = 42
 const ROW_GAP = 8
 
 /** 視窗太窄時，顯示的字最小縮到這裡；設定值不變。 */
@@ -34,9 +33,9 @@ export function freeCells(pads: readonly PlacedPad[], rows: number): { x: number
 }
 
 /** 滑鼠移動的距離換成幾格。`gap` 是欄與欄的間距。 */
-export const cellsMoved = (dx: number, dy: number, gridWidth: number, gap: number) => ({
+export const cellsMoved = (dx: number, dy: number, gridWidth: number, gap: number, rowHeight: number) => ({
   columns: Math.round(dx / ((gridWidth + gap) / COLUMNS)),
-  rows: Math.round(dy / (ROW_HEIGHT + ROW_GAP)),
+  rows: Math.round(dy / (rowHeight + ROW_GAP)),
 })
 
 /** 移動時把整顆按鈕留在格線內。 */
@@ -46,6 +45,9 @@ export const insideGrid = (area: Area, rows: number) => ({
 })
 
 export const usedRows = (pads: readonly Area[]) => Math.max(0, ...pads.map((pad) => pad.y + pad.h))
+
+/** 編輯時多留一列空格，才有地方放新的按鈕；視窗太矮時由主畫面捲動。 */
+export const editorRows = (pads: readonly Area[]) => Math.min(MAX_ROWS, usedRows(pads) + 1)
 
 export function isFree(area: Area, pads: readonly PlacedPad[], rows: number, ignored: readonly string[] = []): boolean {
   const inside =

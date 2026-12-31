@@ -12,7 +12,7 @@
   import { padElement } from './pad-measure.ts'
   import PadPanel from './PadPanel.svelte'
 
-  let { editor, selection }: { editor: Editor; selection: Selection } = $props()
+  let { editor, selection, width = $bindable() }: { editor: Editor; selection: Selection; width: number } = $props()
 
   const { host } = $derived(editor)
   const group = $derived(selection.kind === 'channel' ? groupOf(host.data(), selection.id) : undefined)
@@ -45,7 +45,7 @@
   }
 </script>
 
-<Inspector {title} failure={editor.failure} onclose={() => editor.select(null)}>
+<Inspector {title} failure={editor.failure} onclose={() => editor.select(null)} bind:width>
   {#key selection}
     <div {@attach keepVisible}>
       {#if group}

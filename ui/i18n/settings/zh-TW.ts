@@ -147,6 +147,8 @@ export const settingsZhTW = {
   startOver: '還原預設值',
   startOverNote: '只還原「{name}」的選項。',
   layoutsPage: '排法',
+  'sizes.sidebar': '側欄寬度',
+  'sizes.padRow': '按鈕高度',
   stylesPage: '樣式',
   soloNote: '獨奏時只聽這一支，同一個輸出的其他來源暫時靜音。',
   aiMarkHow: '標示方式',

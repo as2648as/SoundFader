@@ -146,6 +146,8 @@ export const settingsEn = {
   startOver: 'Restore defaults',
   startOverNote: 'Only resets the options of {name}.',
   layoutsPage: 'Layouts',
+  'sizes.sidebar': 'Sidebar width',
+  'sizes.padRow': 'Button height',
   stylesPage: 'Styles',
   soloNote: 'Solo plays only this fader and temporarily mutes the other sources on the same output.',
   aiMarkHow: 'How to mark',

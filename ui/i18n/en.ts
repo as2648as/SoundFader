@@ -68,6 +68,8 @@ export const en: Messages = {
   placeGroup: 'Drag or use the arrow keys to move',
   placeAndResizeGroup: 'Drag to move. Arrow keys move, Shift + arrow keys resize',
   resizeGroup: 'Drag to resize',
+  resizeSidebar: 'Drag to resize the sidebar, double-click to reset',
+  resizePads: 'Drag to change the button height, double-click to reset',
   groupDirection: 'Direction',
   vertical: 'Vertical',
   horizontal: 'Horizontal',

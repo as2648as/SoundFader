@@ -9,8 +9,8 @@
   import Main from '../shared/Main.svelte'
   import { sectionsOf } from '../shared/sections.ts'
   import { say, TEXTS } from '../shared/texts.ts'
-  import Edge from './Edge.svelte'
-  import { listWidth } from './list-width.ts'
+  import Edge from '../../../ui/layout-plugins/kit/Edge.svelte'
+  import { LIST_WIDTH, listWidth, stepListWidth } from './list-width.ts'
   import Row from './Row.svelte'
   import SectionTitle from './SectionTitle.svelte'
   import { readSaved, shownIn, toggled, writeSaved, type Saved } from './shown.ts'
@@ -138,11 +138,15 @@
     </div>
     <Edge
       label={say(TEXTS.resizeList, host.language)}
-      {width}
-      {side}
-      {fit}
-      onpreview={(to) => (preview = to)}
+      min={LIST_WIDTH.icons}
+      max={LIST_WIDTH.max}
+      value={width}
+      grows={side === 'left' ? 'right' : 'left'}
+      measure={() => width}
+      step={(by) => stepListWidth(width, by)}
+      onpreview={(to) => (preview = to === null ? null : fit(to))}
       onchange={(to) => host.setOption('listWidth', to)}
+      onreset={() => host.setOption('listWidth', LIST_WIDTH.initial)}
     />
   {/if}
   <Main {host} {options} {shown} onclose={toggle} />

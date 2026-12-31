@@ -68,6 +68,8 @@ export const ja: Messages = {
   placeGroup: 'ドラッグまたは矢印キーで移動',
   placeAndResizeGroup: 'ドラッグで移動。矢印キーで移動、Shift + 矢印キーでサイズ変更',
   resizeGroup: 'ドラッグでサイズ変更',
+  resizeSidebar: 'ドラッグでサイドバーの幅を変更、ダブルクリックで戻す',
+  resizePads: 'ドラッグでボタンの高さを変更、ダブルクリックで戻す',
   groupDirection: '向き',
   vertical: '縦',
   horizontal: '横',

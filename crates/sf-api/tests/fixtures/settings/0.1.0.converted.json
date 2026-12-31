@@ -35,6 +35,10 @@
       "soundfader.mixer/summary": true
     },
     "widgetOptions": {},
+    "sizes": {
+      "sidebar": null,
+      "padRow": null
+    },
     "background": {
       "depth": "layered",
       "source": "image",

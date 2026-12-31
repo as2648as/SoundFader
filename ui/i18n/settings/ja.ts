@@ -146,6 +146,8 @@ export const settingsJa = {
   startOver: '既定値に戻す',
   startOverNote: '「{name}」のオプションだけを元に戻します。',
   layoutsPage: 'レイアウト',
+  'sizes.sidebar': 'サイドバーの幅',
+  'sizes.padRow': 'ボタンの高さ',
   stylesPage: 'スタイル',
   soloNote: 'ソロにするとこのフェーダーだけが聞こえ、同じ出力のほかの音源は一時的にミュートされます。',
   aiMarkHow: '表示方法',

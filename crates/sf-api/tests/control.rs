@@ -395,6 +395,36 @@ fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
     assert_eq!(rig.state()["settings"], settings);
 }
 
+#[test]
+fn 調整過的大小_重新開啟後保留_寫null恢復預設() {
+    let mut rig = Rig::new();
+    let sizes = |rig: &mut Rig| rig.state()["settings"]["sizes"].clone();
+    let usual = json!({ "sidebar": null, "padRow": null });
+    assert_eq!(sizes(&mut rig), usual);
+    rig.run("settings.update", json!({ "sizes": { "sidebar": 600 } }));
+    rig.run("settings.update", json!({ "sizes": { "padRow": 120 } }));
+    let changed = json!({ "sidebar": 600, "padRow": 120 });
+    assert_eq!(sizes(&mut rig), changed);
+    let window = rig.window;
+    for wrong in [
+        json!({ "sidebar": 249 }),
+        json!({ "sidebar": 601 }),
+        json!({ "padRow": 41 }),
+        json!({ "padRow": 121 }),
+        json!({ "list": 200 }),
+    ] {
+        let patch = json!({ "sizes": wrong });
+        let error = rig.call(window, "settings.update", patch).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidParams);
+    }
+    let saved = serde_json::to_value(rig.api.settings_file()).unwrap();
+    let mut rig = open_with_settings(saved["settings"].clone());
+    assert_eq!(sizes(&mut rig), changed);
+    let reset = json!({ "sizes": { "sidebar": null, "padRow": null } });
+    rig.run("settings.update", reset);
+    assert_eq!(sizes(&mut rig), usual);
+}
+
 fn open_with_settings(settings: Json) -> Rig {
     let file = json!({ "version": 1, "settings": settings });
     Rig::open(Files {

@@ -146,6 +146,8 @@ export const settingsZhCN = {
   startOver: '还原默认值',
   startOverNote: '只还原“{name}”的选项。',
   layoutsPage: '排法',
+  'sizes.sidebar': '侧栏宽度',
+  'sizes.padRow': '按钮高度',
   stylesPage: '样式',
   soloNote: '独奏时只听这一支，同一个输出的其他来源暂时静音。',
   aiMarkHow: '标示方式',

@@ -144,6 +144,8 @@
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。
     - `widgetOptions` 是各個小工具的選項，格式和排法相同。
     - `get_state` 帶 `settings: true` 時，插件自己畫的小工具列在 `widgets`。
+  - `sizes` 是使用者拖曳邊線調整的大小，單位 px，`null` 是恢復預設：`sidebar` 是編輯版面的側欄寬度 (250 到 600，預設 250)，`padRow` 是自訂按鈕區每一列的高度 (42 到 120，預設 42)。
+    - 視窗放不下時只縮小顯示，設定不變。
   - `background` 是視窗背景：底色上面可以疊一張圖。`source` 是圖從哪裡來：`solid` 沒有、`mica` 桌布、`acrylic` 視窗後面、`image` 使用者選的圖片。
     - `mica`、`acrylic` 與 `image` 各記一份調整，欄位相同：`blur` 是模糊度 (0 到 100 px)、`dim` 是壓暗 (20 到 100%)、`saturation` 是飽和度 (0 到 200，100 是原本的顏色)。只寫要改的即可。
     - 壓克力由 Windows 負責模糊與上色，只有 `dim` 有作用。

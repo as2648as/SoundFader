@@ -4,8 +4,10 @@
   import type { Panel } from '../state/panel.svelte.ts'
   import { useFaderMove } from './context.ts'
   import EditPanel from './edit/EditPanel.svelte'
+  import { SIZES, sidebarWidth } from '../layout/sizes.ts'
   import Overview from './Overview.svelte'
   import { fadeEdges } from './panel-layout.ts'
+  import SizeEdge from './SizeEdge.svelte'
   import { menuFromEvent, ViewEvents, type Popups } from './view/events.svelte.ts'
   import PadsPart from './view/parts/PadsPart.svelte'
   import ViewStage from './view/ViewStage.svelte'
@@ -26,6 +28,8 @@
 
   let region: HTMLElement
   let inspector = $state<HTMLElement>()
+  /** 側欄實際的寬度。 */
+  let width = $state<number>(SIZES.sidebar.min)
 
   /** 側欄只有一個，跟著排法移到它指定的地方；換排法時正在填的內容不會不見。 */
   function placeInspector(element: HTMLElement) {
@@ -39,7 +43,7 @@
 
 {#snippet pads()}<PadsPart ui={{ panel, popups }} />{/snippet}
 
-<div class="region" data-region data-workspace bind:this={region}>
+<div class="region" data-region data-workspace style:--sidebar-width={sidebarWidth(panel.sizeOf('sidebar'))} bind:this={region}>
   {#if 'mount' in layout}
     <!-- 還在載入時先不要閃過別種排法。側欄先出現，排法才拿得到它 -->
     {#if !panel.layoutPending && inspector}
@@ -74,7 +78,12 @@
     </main>
   {/if}
   <div class="inspector" data-inspector bind:this={inspector}>
-    {#if editor.selection}<EditPanel {editor} selection={editor.selection} />{/if}
+    {#if editor.selection}
+      <EditPanel {editor} selection={editor.selection} bind:width />
+      <div class="edge">
+        <SizeEdge {panel} name="sidebar" value={width} grows="left" measure={() => inspector!.querySelector('aside')!.offsetWidth} />
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -98,9 +107,22 @@
     display: contents;
   }
 
+  .edge {
+    display: none;
+  }
+
   @container content (min-width: 640.01px) {
     :global([data-workspace]:has(> [data-inspector] > aside) > :not([data-inspector])) {
-      margin-right: 250px;
+      margin-right: var(--sidebar-width);
+    }
+
+    .edge {
+      --edge-line: transparent;
+
+      position: absolute;
+      inset: 0 calc(var(--sidebar-width) - 1px) 0 auto;
+      z-index: 3;
+      display: flex;
     }
   }
 

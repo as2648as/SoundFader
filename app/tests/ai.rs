@@ -812,6 +812,32 @@ fn AI按多選一的按鈕_要指定選哪一項() {
 }
 
 #[test]
+fn 來源改名後_AI看到的來源清單和推桿都是新名稱() {
+    let mut matrix = Matrix::default();
+    matrix.levels.insert("VAIO3.IN[1]".to_owned(), -18.0);
+    let world = World::with("ai-source-name", matrix);
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.until_searched();
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let state = ai.tool("get_state", json!({}));
+    // 一個有推桿，一個沒有
+    for (old, new) in [("Matrix In 1", "遊戲"), ("Matrix In 3", "通話")] {
+        let source = named(&state["sources"], old);
+        app.run("source.update", json!({ "id": id(&source), "name": new }));
+    }
+
+    let state = ai.tool("get_state", json!({}));
+    let dac = named(&state["outputs"], DAC);
+    let fader = named(&dac["faders"], "遊戲");
+    assert_eq!(named(&state["sources"], "遊戲")["id"], fader["source"]);
+    let active = ai.tool("find_active_sources", json!({ "seconds": 1 }));
+    named(&active["sources"], "通話");
+    app.close();
+}
+
+#[test]
 fn 按住與要確認的按鈕和指令_AI連按兩次也不執行_並請使用者在視窗按() {
     let world = World::new("ai-press-refused");
     let mut app = world.open();
@@ -1054,19 +1080,17 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
         "layoutOptions": { "soundfader.layouts/tabs": { "direction": "horizontal", "height": "auto" } },
         "widgets": { "soundfader.matrix/summary": false }, "widgetOptions": {},
         "background": {
-            "source": "image", "mica": look, "acrylic": look, "image": look,
+            "source": "image", "depth": "even", "mica": look, "acrylic": look, "image": look,
             "place": { "fit": "contain", "zoom": 150, "x": 10, "y": 20 },
         },
+        "sizes": { "sidebar": 320, "padRow": 60 },
         "accent": "#112233",
         "style": "soundfader.styles/knob",
         "styleOptions": { "soundfader.styles/knob": { "direction": "horizontal" } },
         "soloButton": false, "step": 2, "fineStep": 0.2,
     });
     // 以後新增的設定也要有名稱
-    let settings = app.state["settings"].as_object().unwrap();
-    for field in settings.keys() {
-        assert!(change.get(field).is_some(), "{field}");
-    }
+    every_field(&app.state["settings"], &change);
     let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
     let mut ai = Ai::start(&world, 20);
     for language in ["zh-CN", "ja", "en", "zh-TW"] {
@@ -1095,6 +1119,7 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
             "壓克力 › 模糊度：7",
             "壓克力 › 壓暗：33",
             "壓克力 › 飽和度：44",
+            "區塊深淺：一致",
             "圖片 › 模糊度：7",
             "圖片 › 壓暗：33",
             "圖片 › 飽和度：44",
@@ -1115,6 +1140,8 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
             "分頁 › 高度：填滿視窗高度",
             "記錄記憶體與 CPU 用量：開",
             "主動跳出：全部",
+            "按鈕高度：60",
+            "側欄寬度：320",
             "顯示獨奏按鈕 (S)：關",
             "開啟時隱藏到系統匣：開",
             "開機時自動啟動：開",
@@ -1126,6 +1153,13 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
         ])
     );
     app.close();
+}
+
+fn every_field(settings: &Json, change: &Json) {
+    for (name, value) in settings.as_object().into_iter().flatten() {
+        assert!(change.get(name).is_some(), "{name}");
+        every_field(value, &change[name]);
+    }
 }
 
 #[test]
@@ -1245,31 +1279,5 @@ fn AI一次調整兩支推桿而軟體限制其中一支_列出那一項與原�
 
     assert_eq!(ai.tool("undo", json!({}))["status"], "undone");
     assert_eq!(point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0, before);
-    app.close();
-}
-
-#[test]
-fn 來源改名後_AI看到的來源清單和推桿都是新名稱() {
-    let mut matrix = Matrix::default();
-    matrix.levels.insert("VAIO3.IN[1]".to_owned(), -18.0);
-    let world = World::with("ai-source-name", matrix);
-    let mut app = world.open();
-    app.until_ready(ROUTES);
-    app.until_searched();
-    allow(&mut app, "control");
-    let mut ai = Ai::start(&world, 20);
-    let state = ai.tool("get_state", json!({}));
-    // 一個有推桿，一個沒有
-    for (old, new) in [("Matrix In 1", "遊戲"), ("Matrix In 3", "通話")] {
-        let source = named(&state["sources"], old);
-        app.run("source.update", json!({ "id": id(&source), "name": new }));
-    }
-
-    let state = ai.tool("get_state", json!({}));
-    let dac = named(&state["outputs"], DAC);
-    let fader = named(&dac["faders"], "遊戲");
-    assert_eq!(named(&state["sources"], "遊戲")["id"], fader["source"]);
-    let active = ai.tool("find_active_sources", json!({ "seconds": 1 }));
-    named(&active["sources"], "通話");
     app.close();
 }

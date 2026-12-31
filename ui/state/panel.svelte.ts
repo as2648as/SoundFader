@@ -11,6 +11,7 @@ import { splitFaders } from '../layout/group-faders.ts'
 import { lanes } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
 import { rearrange } from '../layout/order.ts'
+import { SIZES, type SizeName } from '../layout/sizes.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import type { Widget } from '../widget-plugins/api.ts'
 import { aiMarks, type AiMarks } from './ai-marks.ts'
@@ -148,6 +149,8 @@ export class Panel {
   #toast = $state<string | null>(null)
   /** 正在顯示使用教學。 */
   touring = $state(false)
+  /** 正在拖曳調整、還沒存檔的大小。 */
+  #previewing = $state.raw<Partial<Record<SizeName, number | null>>>({})
   /** 教學暫時切換的輸出，使用者自己切換後就以選的為準。 */
   #group = $state<string | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
@@ -771,6 +774,7 @@ export class Panel {
       settings: {
         ...settings,
         ...change,
+        sizes: { ...settings.sizes, ...change.sizes },
         background: changeBackground(settings.background, change.background),
         layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
         styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
@@ -822,6 +826,19 @@ export class Panel {
   showGroup(id: string) {
     this.#group = id
   }
+
+  // ---- 大小 ----
+
+  /** 想要的大小；放不下時由畫面縮小。 */
+  sizeOf = (name: SizeName): number => this.#previewing[name] ?? this.settings.sizes[name] ?? SIZES[name].min
+
+  /** 拖曳中先照這個大小顯示，不存檔；null 是結束。 */
+  previewSize(name: SizeName, wanted: number | null) {
+    this.#previewing = { ...this.#previewing, [name]: wanted }
+  }
+
+  /** null 是還原預設。 */
+  resize = (name: SizeName, value: number | null) => this.updateSettings({ sizes: { [name]: value } })
 
   // ---- 排法 ----
 

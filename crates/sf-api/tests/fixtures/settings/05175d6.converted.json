@@ -25,6 +25,10 @@
         "seconds": true
       }
     },
+    "sizes": {
+      "sidebar": null,
+      "padRow": null
+    },
     "background": {
       "depth": "layered",
       "source": "mica",

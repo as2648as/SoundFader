@@ -1485,11 +1485,12 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { background, layoutOptions, styleOptions, widgets, widgetOptions, ...rest } = change
+      const { background, layoutOptions, sizes, styleOptions, widgets, widgetOptions, ...rest } = change
       switchOptions(settings.layoutOptions, settings.layout, change.layout, this.#declared('layouts'))
       switchOptions(settings.styleOptions, settings.style, change.style, this.#declared('styles'))
       Object.assign(settings, rest)
       settings.background = changeBackground(settings.background, background)
+      Object.assign(settings.sizes, sizes)
       Object.assign(settings.widgets, widgets)
       for (const [saved, changed] of [
         [settings.layoutOptions, layoutOptions],
