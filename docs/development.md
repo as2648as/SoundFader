@@ -28,6 +28,8 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 - 加一列，並用 `Elsewhere` 決定在其他程式中按下時怎麼執行：`Run` 直接執行，視窗縮在系統匣時也一樣；`Open` 先叫出視窗；`Host` 由主程式執行，不經過畫面；`Never` 不能設成在其他程式中也有效，並附原因。
 - 在 `ui/shortcuts/features.ts` 寫執行方式，並在語言檔加上名稱。
 
+按鈕能不能從其他程式按，和系統匣與 AI 用同一個檢查 (`crates/sf-core/src/press.rs`)；不能按的時候不登記，按鍵照常交給正在使用的程式。
+
 用 `--data` 開啟的副本不會向 Windows 登記快捷鍵，才不會搶走正在使用的 SoundFader 的按鍵。
 
 `settings.json` 與 `layout.json` 每次開啟時備份到 `backups/`，內容和最近一份相同就不重複：
@@ -135,7 +137,7 @@ cargo run -p sf-plugin-windows --example read_only -- 10    # 唯讀列出裝置
 
 ## 紀錄檔
 
-放在設定資料夾的 `logs/`，每份檔案每天最多 10 MB，保留 7 天：
+放在設定資料夾的 `logs/`，每份檔案每天到 10 MB 就不再記錄，超過 7 天的會自動刪除：
 
 | 檔案 | 內容 |
 |---|---|

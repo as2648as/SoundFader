@@ -19,11 +19,12 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 - Volume and output device for individual Windows apps, plus switching the default device and spatial sound
 - Custom buttons that change several things at once, and either keep the change, undo it on the next press, or undo it on release
 - Buttons can also run steps in order, wait for a set time, offer a menu of choices, or capture the current volumes, mutes and plugin options to return to later
+- Keyboard shortcuts for buttons and common actions, which can also work while you use other apps
 - Two-way sync with Matrix and Windows: faders update when a volume is changed elsewhere
 - Four main window layouts: List, Tabs, In order and Free placement
 - Configurable fader styles, order, names, colors and icons, and window background; each fader can use a different style
 - Support for other software through plugins
-- AI tool access over MCP: AI can propose layout and button changes, which are applied after user approval
+- AI tool access over MCP: AI can adjust volumes, press your buttons, and propose layout changes that are applied after user approval
 - Interface languages: Traditional Chinese, Simplified Chinese, Japanese, English
 
 SoundFader only sends control commands. Audio does not pass through it, so it adds no audio latency.
@@ -56,8 +57,23 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Drag a fader's name to another output | Moves it to that output, if the plugin supports it |
 | Click an output title | Collapses or expands the output in the In order and Free placement layouts |
 | Click + on an output in the list | Shows that output as well |
+| Click the tray icon | Shows or hides the window |
+| Right-click the tray icon | Opens a menu where you can press your buttons |
 
 Closing the window quits the app. In Settings > General, you can keep it running in the system tray instead, and choose to open SoundFader hidden in the tray.
+
+The tray menu cannot be used for buttons that must be held or confirmed. A red dot on the icon means that a button is currently muting something.
+
+To make a similar button, select a button while editing the layout and click "Duplicate button". The copy has no shortcut.
+
+### Shortcuts
+
+Assign keys in Settings > Shortcuts: editing the layout, opening settings, showing or hiding SoundFader, switching layouts, and muting or soloing the fader under the pointer. For your own buttons, select the button while editing the layout and assign the keys in the sidebar.
+
+- Only Ctrl+Z (undo while editing the layout) and Ctrl+R (reload the interface) are assigned at first. Ctrl+R cannot be changed.
+- Shortcuts work inside the SoundFader window. Turn on "Also works in other apps" to use one anywhere, even when the window is in the tray. The keys must then include Ctrl, Alt or Win, or be F13 to F24 or a media key.
+- Pressing and releasing a shortcut is the same as pressing and releasing the button, so it also works for push-to-talk.
+- Keys are remembered by their position on the keyboard, so they stay in place when you change the keyboard layout.
 
 ### Plugins
 
@@ -77,6 +93,10 @@ Both versions check for updates once a day. By default the installed version onl
 Only stable versions are offered by default. To also get beta versions, turn on "Receive beta versions" in Settings > About. Turning it off keeps the current version until a newer stable version is available.
 
 SoundFader connects to the internet only to check for and download updates from GitHub. Communication with Matrix stays on this computer. SoundFader does not collect usage data.
+
+### Troubleshooting
+
+Settings > About can open the log folder, or export the logs, system information and a summary of your settings as one file to attach when reporting a problem. The export does not include your user name, full file paths or text entered in plugin settings, and nothing is uploaded automatically.
 
 ### Uninstalling
 
