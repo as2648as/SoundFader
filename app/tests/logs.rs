@@ -236,10 +236,14 @@ fn 匯出診斷資料_取消或失敗時不留下檔案_原本的檔案不變() 
 fn 開啟紀錄資料夾_還沒寫出的次數先寫好() {
     let world = World::new("log-folder");
     let mut app = world.open();
+    for _ in 0..3 {
+        app.logs.log("soundfader").write("test", "一樣的");
+    }
     app.run("logs.open", json!({}));
     let shown = world.chosen.0.lock().unwrap().clone().unwrap();
     assert_eq!(shown, world.dir.join("data/logs"));
-    assert!(read(&world, "soundfader").contains("[start] 介面語言 "));
+    let text = read(&world, "soundfader");
+    assert!(text.contains("相同的紀錄共 3 次：一樣的"), "{text}");
     app.close();
 }
 

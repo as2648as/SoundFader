@@ -176,8 +176,8 @@ impl World {
             .build()
             .unwrap();
         let (sender, seen) = mpsc::unbounded_channel();
+        let logs = Logs::open(self.dir.join("data/logs"));
         let (hub, window) = runtime.block_on(async {
-            let logs = Logs::open(self.dir.join("data/logs"));
             let hub = Hub::start(Config {
                 logs: logs.clone(),
                 environment: self.environment.clone(),
@@ -195,6 +195,7 @@ impl World {
         });
         let mut app = App {
             runtime,
+            logs,
             hub,
             window,
             seen,
@@ -326,6 +327,7 @@ impl Port for TestPort {
 
 pub struct App {
     runtime: Runtime,
+    pub logs: Logs,
     hub: Hub,
     window: ConnectionId,
     seen: mpsc::UnboundedReceiver<Seen>,
