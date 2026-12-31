@@ -109,8 +109,13 @@ test('折疊的群組_總輸出可以調整音量、輸入數值與靜音', asyn
   await panel.level('dac').fill('-7')
   await panel.level('dac').press('Enter')
   await panel.channel('dac').getByRole('button', { name: '靜音' }).click()
-  const { db, mute } = (await panel.core()).faders.dac
-  expect([db, mute]).toEqual([-7, true])
+  // 音量在下一次更新畫面時才送出
+  await expect
+    .poll(async () => {
+      const { db, mute } = (await panel.core()).faders.dac
+      return [db, mute]
+    })
+    .toEqual([-7, true])
 })
 
 test('點標題上的標籤與虛擬音效_維持原本的作用，不會折疊', async ({ page }) => {

@@ -4,7 +4,10 @@ import { arranged, card, chooseLayout, expect, findProblems, overview, places, t
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
-/** 點標題後，動畫期間每一格都量一次。測試的瀏覽器不畫捲軸，所以改看能不能橫向捲動。 */
+/**
+ * 點標題後，把動畫停在固定的幾個時間各量一次，不受電腦快慢影響。
+ * 測試的瀏覽器不畫捲軸，所以改看能不能橫向捲動。
+ */
 const watchToggle = (page: Page, id: string) =>
   page.evaluate(async (group) => {
     const strips = () =>
@@ -18,20 +21,31 @@ const watchToggle = (page: Page, id: string) =>
     document.querySelector<HTMLElement>(`[data-group=${group}] h3`)!.click()
     const scrolling = new Set<string>()
     const seen: Record<string, string>[] = []
-    const isMoving = () => [...document.querySelectorAll('.card')].some((one) => one.getAnimations({ subtree: true }).some((all) => all.playState === 'running' && 'effect' in all && all.effect!.getComputedTiming().endTime !== Infinity))
+    const animations = () =>
+      [...document.querySelectorAll('.card')]
+        .flatMap((one) => one.getAnimations({ subtree: true }))
+        .filter(({ effect, playState }) => playState !== 'finished' && effect!.getComputedTiming().endTime !== Infinity)
+    const STOPS = 12
     let moved = 0
-    await frame()
-    while (isMoving()) {
-      moved++
+    // 點擊後馬上就有動畫；不等下一格，才能在播放前停住
+    await new Promise((done) => setTimeout(done))
+    for (let stop = 0; stop < STOPS; stop++) {
+      for (const one of animations()) {
+        one.pause()
+        one.currentTime = (Number(one.effect!.getComputedTiming().endTime) * stop) / STOPS
+      }
+      await frame()
+      if (animations().length > 0) moved++
       seen.push(strips())
       for (const one of document.querySelectorAll<HTMLElement>('.card .group')) {
         if (one.scrollWidth > one.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(one).overflowX)) scrolling.add(one.closest<HTMLElement>('.card')!.ariaLabel!)
       }
-      await frame()
     }
+    for (const one of animations()) one.finish()
+    await frame()
     const final = strips()
     const changed = seen.flatMap((sizes) => Object.keys(final).filter((channel) => sizes[channel] !== final[channel]))
-    return { moved: moved > 3, scrolling: [...scrolling], changed: [...new Set(changed)] }
+    return { moved: moved === STOPS, scrolling: [...scrolling], changed: [...new Set(changed)] }
   }, id)
 
 for (const [name, layout] of [['依序排列', 'flow'], ['自由擺放', 'grid']] as const) {

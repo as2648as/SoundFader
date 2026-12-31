@@ -64,21 +64,23 @@ test('分區_外框包住群組且不蓋到標題，標題依語言顯示，螢�
 test('折疊群組_外框跟著播放動畫；群組不播放動畫時，外框也直接到定位', async ({ page }) => {
   await openWithHooks(page, 'horizontal', `{ finish: ${finish} }`)
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const moving = () => zones(page).evaluateAll((all) => all.filter((one) => one.getAnimations().length > 0).length)
   const height = () => zones(page).first().evaluate((one: HTMLElement) => one.offsetHeight)
   const before = await height()
-  await page.evaluate(async () => {
+  // 在改變後的同一格裡讀，動畫才不會先播完
+  const moving = await page.evaluate(async () => {
     window.panel.setFolded(['win'], true)
     await new Promise((done) => requestAnimationFrame(done))
+    return [...document.querySelectorAll('[data-section]')].filter((one) => one.getAnimations().length > 0).length
   })
-  expect(await moving()).toBe(2)
+  expect(moving).toBe(2)
   await arranged(page)
   const folded = await height()
   expect(folded).toBeLessThan(before)
-  await page.evaluate(async () => {
+  const still = await page.evaluate(async () => {
     await window.fakeCore.request('fader.update', { id: 'f1', hidden: true })
     await new Promise((done) => requestAnimationFrame(done))
+    return [...document.querySelectorAll('[data-section]')].filter((one) => one.getAnimations().length > 0).length
   })
-  expect(await moving()).toBe(0)
+  expect(still).toBe(0)
   expect(await height()).toBeLessThan(folded)
 })

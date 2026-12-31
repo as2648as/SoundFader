@@ -177,11 +177,12 @@ test('AI 改動標示_展開後用選到的推桿示範，可以重播閃動', a
   await demo.getByLabel('示範的推桿').selectOption({ label: 'System · Topping DAC' })
   await expect(panel.channel('f1')).toHaveCount(0)
   await expect(panel.channel('f2').first()).toContainText('AI')
-  // 閃完後停住，重播時重新開始
-  const age = () => panel.channel('f2').first().locator('.tint').evaluate((tint) => Number(tint.getAnimations()[0].currentTime))
-  await expect.poll(age).toBeGreaterThan(300)
+  // 重播時從頭開始；比較開始的時間，不受電腦快慢影響
+  const started = () => panel.channel('f2').first().locator('.tint').evaluate((tint) => Number(tint.getAnimations()[0].startTime))
+  await expect.poll(started).toBeGreaterThan(0)
+  const before = await started()
   await demo.getByRole('button', { name: '再播一次' }).click()
-  expect(await age()).toBeLessThan(300)
+  await expect.poll(started).toBeGreaterThan(before)
   await demo.getByRole('button', { name: '不標示' }).click()
   await expect(panel.channel('f2').first().locator('.tag')).toHaveCount(0)
   await expect(demo.getByRole('button', { name: '再播一次' })).toBeDisabled()
