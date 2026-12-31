@@ -37,9 +37,9 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 ## Usage
 
 1. Get one of the following from the [download page](https://github.com/as2648as/SoundFader/releases). Versions marked "Pre-release" are beta versions and may be unstable; the stable version is marked "Latest":
-   - `setup.exe`: installer with automatic updates; no administrator rights required
-   - `portable.zip`: portable version; extract it and run `SoundFader.exe`. Updates are manual
-2. Start SoundFader. On first launch, choose the software to control, then confirm which faders to show. Matrix routes appear only while Matrix is running.
+   - `SoundFader_<version>_x64-setup.exe`: installer with automatic updates; no administrator rights required
+   - `SoundFader_<version>_x64-portable.zip`: portable version; extract it and run `SoundFader.exe`. Updates are manual
+2. Start SoundFader. On first launch, choose the software to control. For Matrix, you then confirm which faders to show, or leave that for later; other software lists its faders automatically. Matrix routes appear only while Matrix is running.
 3. Click the pencil icon in the bottom-right corner to edit the layout: add buttons, hide faders or change their order.
 
 > [!WARNING]
@@ -49,7 +49,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 
 | Action | Result |
 |---|---|
-| Scroll over a fader | Adjusts by 1 dB per step, or 0.5 dB while holding Shift |
+| Scroll over a fader | Adjusts by 1 dB per step, or 0.5 dB while holding Shift. Both can be changed in Settings > General |
 | Double-click a fader | Resets to 0 dB |
 | Click the volume value | Enters an exact value |
 | Right-click a fader | Opens a menu with mute, solo, the output device and other options |
@@ -68,15 +68,15 @@ Plugins can add support for other software and devices, new main window layouts,
 
 ### AI tools
 
-Grant access in Settings > AI tools, click "Copy connection setup", and paste the result into the AI tool's MCP settings. Access is off by default.
+In Settings > AI tools, choose an access level, then click "Copy" next to "Copy connection setup" and paste the result into the AI tool's MCP settings. "View only" lets AI read the current state, "Can control" also lets it change volumes, mutes and options such as the output device, and "Ask before editing" also lets it propose layout and settings changes. Access is "Off" by default.
 
 ### Updates
 
-The installed version checks for updates once a day. By default it only notifies you, and downloads and installs after you click "Update". Automatic updates can be enabled, or checks turned off, in Settings > About.
+Both versions check for updates once a day. By default the installed version only notifies you, and downloads and installs after you click "Update"; automatic updates can be enabled in Settings > About. The portable version only notifies you, and you download the new version yourself. Checks can be turned off on the same page.
 
 Only stable versions are offered by default. To also get beta versions, turn on "Receive beta versions" in Settings > About. Turning it off keeps the current version until a newer stable version is available.
 
-The network is used only to check for and download updates from GitHub. SoundFader does not collect usage data.
+SoundFader connects to the internet only to check for and download updates from GitHub. Communication with Matrix stays on this computer. SoundFader does not collect usage data.
 
 ### Uninstalling
 

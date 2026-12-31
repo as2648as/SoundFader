@@ -19,7 +19,7 @@
 | `move: 'free'` | 拖曳標題放到任何位置 | `move`：群組左上角想放的 `x`、`y` |
 | | 在標題的圓點按方向鍵 | `step`：`dx`、`dy` 是 -1、0 或 1，`resize` 是 false |
 | `resize` | 拖曳右下角 | `resize`：想要的 `width`、`height` |
-| | 在標題的圓點按 Shift 加方向鍵 | `step`：`resize` 是 true |
+| | 在標題的圓點按 Shift 加方向鍵；同時宣告 `move` 才有圓點 | `step`：`resize` 是 true |
 | `direction` | 按標題右邊的按鈕，切換這個群組的方向 | `direction`：要改成的方向 |
 | `toggle` | 點標題、按箭頭，或在右鍵選單折疊與展開 | `toggle`，見「自行處理折疊」 |
 
@@ -94,7 +94,7 @@ change({ groups }, action) {
 
 ## 自己的動作
 
-`actions` 宣告的動作由主程式放進選單，不用進入編輯就能執行；加上 `edit: true` 的只在編輯版面時列出來：
+`actions` 宣告的動作由主程式放進選單，不用進入編輯就能執行；加上 `edit: true` 的只在編輯版面時列出來。有任何一個動作時都要寫 `change` 來處理，否則整個檔案不能載入：
 
 ```js
 actions: [
@@ -117,7 +117,7 @@ actions: [
 
 下次執行時，`data` 從 `group.data`、`shared` 從 `input.shared` 傳回來。格式由排法自己決定，只能是 JSON。
 
-- 每個群組的 `data` 最多 2 KB，`shared` 最多 16 KB，都不能超過 16 層。
+- 每個群組的 `data` 最多 2 KB，`shared` 最多 16 KB，都不能超過 16 層。大小是轉成 JSON 後的位元組數。每個群組最多記 32 種排法的內容；`shared` 也是，而且小工具存的一起算。
 - 和單一群組有關的放在 `data`：它跟著群組，裝置拔除再接回來也會保留。`shared` 放不屬於任何群組的，例如區塊的數量。
 - 每種排法存的內容分開，換成別種再換回來仍然在。
 - **看不懂時不可以拋出錯誤**，要當成沒有存過。內容可能來自較舊或較新的版本，也可能由 AI 修改；`data` 提到的東西也可能已經不在 `shared` 裡。
@@ -156,12 +156,12 @@ const isCurrent = data !== null && data.turn > (shared?.reset ?? 0)
 - `select` 挑選的推桿符合規則，重複執行的結果相同。
 - `look` 傳回的內容正確，重複執行的結果相同。
 - 不同的區域大小、0 到 12 個群組、折疊與選項的組合，都符合「結果的規則」。
-- `move` 不是 `free` 時，直向保持輸入順序；橫向保持同欄內順序，跨欄依欄高分配。折疊與展開的群組可以分開放，不同區塊的順序也不比較。
+- `move` 不是 `free` 時，直向保持輸入順序；橫向只檢查同一欄內的順序，不檢查怎麼分配到各欄。折疊與展開的群組可以分開放，不同區塊的順序也不比較。
 - 量到的高度和估計不同時，寬度與 `form` 不變。
 - 不修改傳入的內容；重複執行、經過 JSON 的結果都相同。
 - 存的內容壞掉時不會拋出錯誤。
 - 每一種支援的動作 (包含折疊與自己的動作) 都執行一次，位置包含超出範圍的，傳回的內容可以存檔，套用後仍然符合規則。結果有 `locked` 時，不執行移動與縮放。
-- 檢查指令另外確認只有一個檔案、宣告的欄位正確，而且每次執行不超過 500 毫秒。
+- 檢查指令另外確認只有一個檔案、宣告的欄位正確，而且 `select`、`arrange` 與 `change` 每次執行不超過 500 毫秒。
 
 可以自由移動的排法會執行好幾萬次動作，所以就算每次不到 0.1 毫秒，這一項也要好幾秒。檢查指令只在 5 秒內完全沒有進展時停止，不受影響；用自己的測試工具執行時要放寬時限，例如 Vitest 預設的 5 秒不夠，內建排法設成 30 秒。
 
@@ -173,8 +173,9 @@ const isCurrent = data !== null && data.turn > (shared?.reset ?? 0)
 
 1. 建立 `plugins/layouts/<代號>/index.ts`，用 `export const` 匯出一種排法。幾種排法共用的計算放在 `plugins/layouts/shared/`。
    - 主程式的程式碼只能匯入 `ui/layout-plugins/api.ts` 的型別。
-2. 加到 `plugins/layouts/layouts.ts` 的清單。清單的順序就是畫面上的順序。
-   - 合格測試與 Web Worker 的檢查會自動包含它。
+2. 加到清單，清單的順序就是畫面上的順序：
+   - 只算位置的排法加到 `plugins/layouts/arranged.ts`，合格測試與 Web Worker 的檢查會自動包含它。
+   - 自己畫主畫面的排法加到 `plugins/layouts/layouts.ts`，這兩項檢查不包含它。
 3. 特有的行為寫在 `plugins/layouts/layouts.test.ts`，較多時放在自己的資料夾，例如 `plugins/layouts/grid/grid.test.ts`。拖曳等操作寫在 `tests/e2e/`，照 `tests/e2e/layout-free.spec.ts` 的方式。
 4. 更新列出內建排法的測試：`tests/e2e/` 的 `overview-layout.spec.ts`、`settings.spec.ts`、`smallest.spec.ts`、`mixed-styles.spec.ts`、`toolbar.spec.ts`、`tour.spec.ts` 與 `fixtures.ts` 的 `chooseLayout`，以及 `tests/app/layouts.spec.ts` 與 `scripts/build-plugin.test.ts`。
 5. 模擬頁的截圖比對 (`tests/e2e/mockup.spec.ts`) 失敗時，先確認只有預期的地方不同，再更新模擬頁並重新產生基準圖，指令見[開發說明](development.md)的「介面」。基準圖不能用目前的畫面產生；模擬頁沒有對應的內容時，調整 `tests/e2e/scenes.ts`，不比對那一部分。

@@ -59,8 +59,8 @@ function place(input) {
       least: Math.min(min.width, area.width),
     }
   })
-  const last = input.shared?.last
-  // 最後移動的優先，放在別人的位置時由別人讓開
+  const last = input.shared?.version === VERSION ? input.shared.last : undefined
+  // 由上往下放；上緣一樣高時，最後移動的優先，由別人讓開
   cells.sort((a, b) => a.y - b.y || Number(b.id === last) - Number(a.id === last) || a.order - b.order)
 
   const boxes = {}
@@ -170,7 +170,7 @@ export default [board]
 
 - 拖曳途中，主程式每移動一次就執行 `change`，再把結果交給 `arrange` 顯示，放開後才存檔。`input` 一直是拖曳開始時的，所以不用記住途中的狀態。
 - `move` 的 `x`、`y` 是群組的左上角被拖到哪裡，要自己對齊格線。主程式在 `arrange` 給的位置畫出放開後會放在哪裡。
-- 位置被佔用時，決定由誰讓開。範例由上往下放，拖曳的那個優先，其他的往下推。
+- 位置被佔用時，決定由誰讓開。範例由上往下放，上緣一樣高時拖曳的那個優先；拖到別人的中間時，拖曳的那個排到它的下面。
 - 縮放時，`resize` 的寬高從目前的外框算起。外框可能比格子小時，不能直接換算成格數，見[編輯排法](layout-plugins-editing.md)的「縮放」。
 - 拖回原位時可以傳回 `{}` 或相同的內容。傳回 `{}` 不會存檔。
 - 方向鍵每按一次執行一次 `step`，並馬上存檔；下一次的 `input` 已經包含上一次的結果。擋到群組時要和它互換先後：往上只移一格會被推回原位，往下只移一格會一直推著下面的群組走，永遠過不去。兩個群組的位置都要改，更下面的群組才會留在原位。
@@ -232,8 +232,13 @@ function read(data) {
        id,
        folded,
        data,
-       faders: [{ id: `${id}-out`, master: true, muted: false, soloed: false, idle: false, missing: false }],
-       shown: [`${id}-out`],
+       foldable: true,
+       faders: [
+         { id: `${id}-in`, master: false, muted: false, soloed: false, idle: false, missing: false },
+         { id: `${id}-out`, master: true, muted: false, soloed: false, idle: false, missing: false },
+       ],
+       shown: folded ? [`${id}-out`] : [`${id}-in`, `${id}-out`],
+       ...(folded && { openForms: { strips: sizes(290), rows: sizes(290) } }),
        forms: { strips: sizes(height), rows: sizes(height), ...(folded && { line: sizes(78) }) },
      }
    }
@@ -245,9 +250,12 @@ function read(data) {
      shared,
      pads: null,
    })
-   /** 和主程式一樣，存檔後再讀回來；`folded` 是之後折疊的群組。 */
-   const after = (before, { data = {}, shared = before.shared }, folded = []) =>
-     input(before.groups.map(({ id, data: old }) => group(id, { folded: folded.includes(id), data: data[id] ?? old })), shared)
+   /** 和主程式一樣，存檔後再讀回來；沒列出的保留，null 是清掉。`folded` 是之後折疊的群組。 */
+   const after = (before, change, folded = []) => {
+     const { data = {}, shared = before.shared } = JSON.parse(JSON.stringify(change))
+     const kept = ({ id, data: old }) => (Object.hasOwn(data, id) ? data[id] : old)
+     return input(before.groups.map((one) => group(one.id, { folded: folded.includes(one.id), data: kept(one) })), shared)
+   }
 
    test('折疊上面的群組_下面的往上移，展開後回到原位', () => {
      const start = input([group('a'), group('b')])

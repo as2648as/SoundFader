@@ -8,7 +8,7 @@
   - 「值」「錯誤」：音量、開關、選項與錯誤代碼的寫法。
   - 「啟動、重啟與結束」「版本」：時限與相容規則。
 
-這份是協定 0.1，只適用提供裝置能力 (`plugin.json` 有 `run`) 的插件；排法不使用這些訊息，見[寫一種排法](layout-plugins.md)。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)，設定頁的欄位見 [plugin-page.md](plugin-page.md)。
+這份是協定 0.2，只適用提供裝置能力 (`plugin.json` 有 `run`) 的插件；排法不使用這些訊息，見[寫一種排法](layout-plugins.md)。機器可讀的格式在 `docs/plugin-protocol.schema.json`，清單、文字與提醒的欄位見 [plugin-catalog.md](plugin-catalog.md)，設定頁的欄位見 [plugin-page.md](plugin-page.md)。
 
 ## 傳輸
 
@@ -25,8 +25,8 @@
 `→` 是 SoundFader 送出，`←` 是插件送出：
 
 ```text
-→ {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocol":"0.1","host":{"name":"SoundFader","version":"0.1.0"}}}
-← {"jsonrpc":"2.0","id":0,"result":{"protocol":"0.1"}}
+→ {"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocol":"0.2","host":{"name":"SoundFader","version":"0.1.0"}}}
+← {"jsonrpc":"2.0","id":0,"result":{"protocol":"0.2"}}
 → {"jsonrpc":"2.0","id":1,"method":"configure","params":{"values":{}}}
 ← {"jsonrpc":"2.0","id":1,"result":{}}
 ← {"jsonrpc":"2.0","method":"status","params":{"connection":"connected"}}
@@ -45,7 +45,7 @@
 
 | 方法 | 用途 | 結果 |
 |---|---|---|
-| `initialize` | 第一個訊息，交換版本 | `{"protocol":"0.1"}` |
+| `initialize` | 第一個訊息，交換版本 | `{"protocol":"0.2"}` |
 | `configure` | 套用設定頁的設定，見 [plugin-page.md](plugin-page.md)「套用設定」 | `{}` |
 | `list` | 取得能控制的內容；有路由的插件還要回答 `known`，見 [plugin-catalog.md](plugin-catalog.md)「路由」 | 群組、推桿、來源、開關、選項與指令 |
 | `watch` | 指定要回報的項目與電平，取代上一次的指定 | `{}` |
