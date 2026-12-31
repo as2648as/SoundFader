@@ -592,12 +592,14 @@ impl Snapshot {
             }
             for source in catalog.sources.iter().filter(|source| source.routable) {
                 let key = Key::new(plugin, &source.id);
-                let last = layout.sources.get(&key).map_or(source, |own| &own.last);
+                let own = layout.sources.get(&key);
+                // 使用者改過名稱時，每個地方都用同一個名稱
+                let name = own.and_then(|own| own.look.name.as_deref()).map(Say::from);
                 snapshot.sources.push(SourceView {
                     id: key.to_string(),
                     plugin: plugin.to_owned(),
-                    name: Say::label(plugin, &source.name),
-                    availability: last.availability,
+                    name: name.unwrap_or_else(|| Say::label(plugin, &source.name)),
+                    availability: own.map_or(source, |own| &own.last).availability,
                     meters: source.meters.len(),
                 });
             }

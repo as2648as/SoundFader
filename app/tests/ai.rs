@@ -739,3 +739,29 @@ fn AI一次調整兩支推桿而軟體限制其中一支_列出那一項與原�
     assert_eq!(point(&world, "VAIO2.IN[1]", "ASIO32.OUT[1]").0, before);
     app.close();
 }
+
+#[test]
+fn 來源改名後_AI看到的來源清單和推桿都是新名稱() {
+    let mut matrix = Matrix::default();
+    matrix.levels.insert("VAIO3.IN[1]".to_owned(), -18.0);
+    let world = World::with("ai-source-name", matrix);
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.until_searched();
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let state = ai.tool("get_state", json!({}));
+    // 一個有推桿，一個沒有
+    for (old, new) in [("Matrix In 1", "遊戲"), ("Matrix In 3", "通話")] {
+        let source = named(&state["sources"], old);
+        app.run("source.update", json!({ "id": id(&source), "name": new }));
+    }
+
+    let state = ai.tool("get_state", json!({}));
+    let dac = named(&state["outputs"], DAC);
+    let fader = named(&dac["faders"], "遊戲");
+    assert_eq!(named(&state["sources"], "遊戲")["id"], fader["source"]);
+    let active = ai.tool("find_active_sources", json!({ "seconds": 1 }));
+    named(&active["sources"], "通話");
+    app.close();
+}
