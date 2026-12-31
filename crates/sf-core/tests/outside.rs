@@ -245,16 +245,103 @@ fn 總推桿在最底時在軟體裡調高一支_總推桿回到0dB_其他的在
     group.assert_nothing_sent();
 }
 
-#[test]
-fn 總推桿不在最底時在軟體裡調整_算在推桿上() {
+const MUSIC: [&str; 2] = ["music>main.left", "music>main.right"];
+const WEB: [&str; 2] = ["web>main.left", "web>main.right"];
+
+/// 總推桿不在 0 dB，還沒送出別的設定。
+fn lowered(total: f64) -> Group {
     let mut group = Group::new();
-    group.desk.volume(&group.master.clone(), -20.0);
+    group.desk.volume(&group.master.clone(), total);
     group.desk.forget_sent();
-    let sides = ["music>main.left", "music>main.right"];
-    group.desk.change_all(MIXER, &sides, db(-10.0));
+    group
+}
+
+#[test]
+fn 總推桿不在0dB時在軟體裡只調整一支_只動那一支() {
+    let mut group = lowered(-20.0);
+    group.desk.change_all(MIXER, &MUSIC, db(-10.0));
     assert_eq!(
         group.shown(),
         (Some(-20.0), [Some(-12.0), Some(10.0), Some(-9.0)])
+    );
+    group.assert_nothing_sent();
+}
+
+#[test]
+fn 總推桿不在0dB時在軟體裡一次調整兩支_總推桿回到0dB_每一支顯示實際音量() {
+    let mut group = lowered(-20.0);
+    group
+        .desk
+        .change_all(MIXER, &[MUSIC, WEB].concat(), db(-10.0));
+    assert_eq!(
+        group.shown(),
+        (Some(0.0), [Some(-32.0), Some(-10.0), Some(-10.0)])
+    );
+    group.assert_nothing_sent();
+}
+
+#[test]
+fn 在軟體裡只調整一支但超過上限才表示得出來_總推桿回到0dB() {
+    // 推桿的上限是 12 dB
+    for (total, shown) in [
+        (-20.0, (Some(-20.0), Some(12.0))),
+        (-20.1, (Some(0.0), Some(-8.0))),
+    ] {
+        let mut group = lowered(total);
+        group.desk.change_all(MIXER, &MUSIC, db(-8.0));
+        let (master, [_, music, _]) = group.shown();
+        assert_eq!((master, music), shown);
+        group.assert_nothing_sent();
+    }
+}
+
+#[test]
+fn 重新連線與重新開啟時軟體改了兩支_總推桿回到0dB() {
+    for reopens in [false, true] {
+        let mut group = lowered(-20.0);
+        group.desk.status(MIXER, sf_protocol::Connection::Offline);
+        let software = group.desk.software.get_mut(MIXER).unwrap();
+        for id in MUSIC.iter().chain(&WEB) {
+            software.values.insert((*id).to_owned(), db(0.0));
+        }
+        if reopens {
+            group.desk = group.desk.reopen();
+        }
+        group.desk.connect(MIXER);
+        assert_eq!(
+            group.shown(),
+            (Some(0.0), [Some(-32.0), Some(0.0), Some(0.0)])
+        );
+        group.assert_nothing_sent();
+    }
+}
+
+#[test]
+fn 總推桿因為軟體改變回到0dB_未接通的推桿重新接通後不變大聲() {
+    let mut group = lowered(-20.0);
+    let mic = group.faders[0].clone();
+    group.desk.unlink("mic>main");
+    group
+        .desk
+        .change_all(MIXER, &[MUSIC, WEB].concat(), db(-10.0));
+    assert_eq!(group.shown().0, Some(0.0));
+    assert_eq!(group.desk.shown(&mic), Some(-32.0));
+}
+
+#[test]
+fn 按鈕調低總推桿時在軟體裡調整兩支_按鈕不再生效() {
+    let mut group = Group::new();
+    let action = level_action(&group.master, -20.0);
+    let pad = group.desk.pad(Until::Press, vec![action]);
+    group.desk.press(&pad);
+    group.desk.forget_sent();
+    group
+        .desk
+        .change_all(MIXER, &[MUSIC, WEB].concat(), db(-10.0));
+    assert_eq!(group.desk.core.pad(&pad).unwrap().lamp, Lamp::Off);
+    assert_eq!(
+        group.shown(),
+        (Some(0.0), [Some(-32.0), Some(-10.0), Some(-10.0)])
     );
     group.assert_nothing_sent();
 }

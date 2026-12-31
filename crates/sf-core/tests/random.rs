@@ -377,7 +377,7 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
         for _ in 0..60 {
             let desk = &mut scene.desk;
             let strip = random.pick(&scene.strips).clone();
-            match random.below(17) {
+            match random.below(18) {
                 0..=2 => press(desk, random.pick(&scene.pads)),
                 3 => desk.release(random.pick(&scene.pads)),
                 4 => {
@@ -417,6 +417,10 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
                     let ids = ["music>main.left", "music>main.right"];
                     desk.change_all(MIXER, &ids, db(random.level().min(12.0)));
                 }
+                16 => {
+                    let ids = ["music>main.left", "music>main.right", "web>main.left"];
+                    desk.change_all(MIXER, &ids, db(random.level().min(12.0)));
+                }
                 _ => desk.wait(random.below(1_000) as u64),
             }
             scene.desk.run();
@@ -441,6 +445,16 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
                 let silence = |id: &String| values[id] == db(f64::NEG_INFINITY);
                 assert!(total.mute == Some(false) || muted, "種子 {seed}：{fader}");
                 let lowest = total.db == Some(Db::SILENCE);
+                let levels = layout.last.volumes.iter().map(|id| match values[id] {
+                    Value::Level(db) => db.0,
+                    _ => panic!("{id} 不是音量"),
+                });
+                let actual = levels.fold(f64::NEG_INFINITY, f64::max);
+                let sum = (total.db.unwrap().0 + state.db.unwrap().0).min(12.0);
+                assert!(
+                    lowest || sum == actual || (sum - actual).abs() < 0.11,
+                    "種子 {seed}：{fader} 顯示 {sum}，軟體 {actual}"
+                );
                 assert!(
                     !lowest || layout.last.volumes.iter().all(silence),
                     "種子 {seed}：{fader}"
