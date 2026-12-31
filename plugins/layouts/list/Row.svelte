@@ -97,7 +97,7 @@
     color: var(--dim);
     scroll-margin: 30px;
 
-    &:has(> .name:hover) {
+    &:hover {
       background: rgb(255 255 255 / 0.05);
       color: var(--text);
     }

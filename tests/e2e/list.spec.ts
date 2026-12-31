@@ -147,6 +147,32 @@ test.describe('選擇要看的輸出', () => {
 })
 
 test.describe('直接調整音量', () => {
+  test('滑鼠指著一列的任何地方_底色都相同；正在顯示的那一列維持選取的底色', async ({ page }) => {
+    const color = (id: string) => row(page, id).evaluate((element) => getComputedStyle(element).backgroundColor)
+    const parts = ['.mute', '.name', '.toggle', '.volume']
+    const seen = async (id: string) => {
+      const colors: string[] = []
+      for (const part of parts) {
+        // 從空白處移過去，前一個部分的底色才不會留著
+        await page.mouse.move(5, 5)
+        const to = (await row(page, id).locator(part).boundingBox())!
+        await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2)
+        expect(await row(page, id).locator(`${part}:hover`).count(), `指著 ${part}`).toBe(1)
+        colors.push(await color(id))
+      }
+      return colors
+    }
+    expect(await seen('win')).toEqual(parts.map(() => 'rgba(255, 255, 255, 0.05)'))
+    // 同時顯示兩個，選取的列才有加減鈕
+    await row(page, 'win').hover()
+    await page.getByRole('button', { name: '同時顯示「螢幕」' }).click()
+    await expect.poll(() => shown(page)).toEqual(['dac', 'win'])
+    await page.mouse.move(5, 5)
+    const selected = await color('dac')
+    expect(selected).not.toBe('rgba(0, 0, 0, 0)')
+    expect(await seen('dac')).toEqual(parts.map(() => selected))
+  })
+
   test('按清單上的靜音_只切換那個輸出的靜音，不換主畫面', async ({ panel, page }) => {
     const mute = row(page, 'win').locator('.mute')
     await mute.click()
