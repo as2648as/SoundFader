@@ -131,6 +131,8 @@ export const ja: Messages = {
   padText: 'テキスト',
   padTabLook: '外観',
   removePad: 'ボタンを削除',
+  copyPad: 'ボタンを複製',
+  noRoomToCopy: '同じ大きさの空きがないため複製できません。',
   waitLeft: '残り {time}',
   stopWaiting: 'もう一度押すと停止します',
   padTabFunction: '機能',

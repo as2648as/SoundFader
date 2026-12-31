@@ -5,6 +5,7 @@ import {
   insideGrid,
   isFree,
   movePad,
+  nextFree,
   resizePad,
   shownFontSize,
   type PlacedPad,
@@ -66,4 +67,14 @@ test('文字放不下_縮小顯示的字但不低於 9px', () => {
   expect(shownFontSize(14, (size) => size > 11)).toBe(11)
   expect(shownFontSize(14, () => true)).toBe(9)
   expect(shownFontSize(14, () => false)).toBe(14)
+})
+
+test('複製按鈕_從它後面找同樣大小的空位，後面沒有就從頭找，都沒有時是 null', () => {
+  const a = pad('a', 2, 0)
+  expect(nextFree(a, [a, pad('b', 4, 0)])).toEqual({ x: 6, y: 0, w: 2, h: 1 })
+  // 第一列剩下的一格放不下，換到下一列
+  expect(nextFree(a, [a, pad('b', 4, 0, 3)])).toEqual({ x: 0, y: 1, w: 2, h: 1 })
+  const rest = pad('b', 0, 1, 8, 3)
+  expect(nextFree(pad('a', 4, 0, 4), [pad('a', 4, 0, 4), rest])).toEqual({ x: 0, y: 0, w: 4, h: 1 })
+  expect(nextFree(a, [a, pad('c', 0, 0, 1), pad('d', 5, 0, 2), rest])).toBeNull()
 })

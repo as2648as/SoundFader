@@ -131,6 +131,8 @@ export const en: Messages = {
   padText: 'Text',
   padTabLook: 'Look',
   removePad: 'Delete button',
+  copyPad: 'Duplicate button',
+  noRoomToCopy: 'No free space of this size to duplicate it.',
   waitLeft: '{time} left',
   stopWaiting: 'Press again to stop',
   padTabFunction: 'Function',

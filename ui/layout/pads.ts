@@ -53,6 +53,18 @@ export function isFree(area: Area, pads: readonly PlacedPad[], rows: number, ign
   return inside && !pads.some((pad) => !ignored.includes(pad.id) && overlaps(area, pad))
 }
 
+/** 同樣大小的下一個空位：從它的後面往右、往下找，到底再從頭開始。沒有時是 null。 */
+export function nextFree(area: Area, pads: readonly PlacedPad[]): Area | null {
+  const start = area.y * COLUMNS + area.x
+  const cells = COLUMNS * MAX_ROWS
+  for (let step = 1; step < cells; step++) {
+    const at = (start + step) % cells
+    const next = { x: at % COLUMNS, y: Math.floor(at / COLUMNS), w: area.w, h: area.h }
+    if (isFree(next, pads, MAX_ROWS)) return next
+  }
+  return null
+}
+
 /** 移動按鈕：空格就放下，剛好壓到一顆且換得過去就對調，否則回傳 null。回傳要改變位置的按鈕。 */
 export function movePad(
   id: string,

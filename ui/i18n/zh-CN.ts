@@ -131,6 +131,8 @@ export const zhCN: Messages = {
   padText: '文字',
   padTabLook: '外观',
   removePad: '删除按钮',
+  copyPad: '复制按钮',
+  noRoomToCopy: '没有放得下的空位，不能复制。',
   waitLeft: '还有 {time}',
   stopWaiting: '再按一次就停止',
   padTabFunction: '功能',

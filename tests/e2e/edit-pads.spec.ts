@@ -110,6 +110,30 @@ test.describe('移動與大小', () => {
     expect(await place(panel, 'outall')).toEqual([2, 0, 2, 1])
   })
 
+  test('複製按鈕_文字、樣式與功能相同，放在後面的空位並選取新的那顆', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.request('pad.update', { id: 'micall', style: { bold: true } }))
+    await panel.pad('micall').click()
+    await panel.inspector().getByRole('button', { name: '複製按鈕' }).click()
+    const copied = async () => Object.values((await panel.core()).pads).find(({ y }) => y === 1)
+    // 第一列已經排滿
+    await expect.poll(copied).toMatchObject({
+      x: 0,
+      w: 2,
+      h: 1,
+      text: '麥克風全部靜音',
+      style: { bold: true },
+      function: { type: 'set', until: 'press', items: [{ kind: 'mic', mute: true }] },
+    })
+    await expect(panel.pad((await copied())!.id)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  test('按鈕區沒有同樣大小的空位_不能複製並說明原因', async ({ panel, page }) => {
+    await page.evaluate(() => window.fakeCore.request('pad.add', { x: 0, y: 1, w: 8, h: 3 }))
+    await panel.pad('micall').click()
+    await expect(panel.inspector().getByRole('button', { name: '複製按鈕' })).toBeDisabled()
+    await expect(panel.inspector()).toContainText('沒有放得下的空位')
+  })
+
   test('收合按鈕區_側欄跟著關閉', async ({ panel, page }) => {
     await panel.pad('outall').click()
     await page.getByRole('button', { name: '按鈕', exact: true }).click()

@@ -4,6 +4,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import type { Fn, Pad, Path } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
+  import { nextFree } from '../../layout/pads.ts'
   import { changeTo, functionAt, mustConfirm, EMPTY, problemIn, replaceAt } from '../../state/pad-rules.ts'
   import SwitchRow from '../base/SwitchRow.svelte'
   import TextInput from '../base/TextInput.svelte'
@@ -47,6 +48,8 @@
     problemIn(pad.problems.filter(({ at, item }) => at.length === path.length && item === null), path),
   )
   const required = $derived(mustConfirm(fn, data()))
+  /** 複製到哪裡；按鈕區放不下時是 null。 */
+  const copyPlace = $derived(nextFree(pad, Object.values(data().pads)))
 
   let root: HTMLElement
   /** 畫面換掉後焦點會不見，所以每次都指定要停在哪裡。 */
@@ -169,9 +172,15 @@
       {#if required}<small>{t(required === 'risky' ? 'confirmRisky' : 'confirmInside')}</small>{/if}
     </div>
     {#if !parent}
-      <button type="button" class="remove" onclick={() => void editor.removePad(pad, pad.text.trim() || t('name.untitled'))}>
-        {t('removePad')}
-      </button>
+      <div class="whole">
+        <button type="button" disabled={!copyPlace} onclick={() => void editor.addPad({ ...copyPlace!, text: pad.text, style: pad.style, function: whole })}>
+          {t('copyPad')}
+        </button>
+        <button type="button" onclick={() => void editor.removePad(pad, pad.text.trim() || t('name.untitled'))}>
+          {t('removePad')}
+        </button>
+      </div>
+      {#if !copyPlace}<p class="full">{t('noRoomToCopy')}</p>{/if}
     {/if}
   {/if}
 </div>
@@ -263,7 +272,17 @@
     }
   }
 
-  .remove {
+  .whole {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-top: var(--section-gap, 26px);
+  }
+
+  .full {
+    margin: 6px 0 0;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.4;
   }
 </style>

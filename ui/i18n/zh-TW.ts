@@ -131,6 +131,8 @@ export const zhTW = {
   padText: '文字',
   padTabLook: '外觀',
   removePad: '刪除按鈕',
+  copyPad: '複製按鈕',
+  noRoomToCopy: '沒有放得下的空位，不能複製。',
   waitLeft: '還有 {time}',
   stopWaiting: '再按一次就停止',
   padTabFunction: '功能',
