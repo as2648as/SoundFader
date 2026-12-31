@@ -64,11 +64,17 @@ export function trackPointer(start: PointerEvent, { onmove, onend, oncancel, sig
   )
 }
 
-/** 放開後瀏覽器會馬上送出點擊，把它攔下來。 */
+/**
+ * 放開後瀏覽器會馬上送出點擊，把它攔下來；沒有點擊時由計時器結束。
+ * 忙碌時計時器會晚於下一次操作，所以再按下時也要結束，否則那一次點擊會沒有作用。
+ */
 function ignoreClick() {
   const ignoring = new AbortController()
-  addEventListener('click', (event) => event.stopPropagation(), { capture: true, signal: ignoring.signal })
-  setTimeout(() => ignoring.abort())
+  const options = { capture: true, signal: ignoring.signal }
+  const stop = () => ignoring.abort()
+  addEventListener('click', (event) => event.stopPropagation(), options)
+  addEventListener('pointerdown', stop, options)
+  setTimeout(stop)
 }
 
 /** 還按著時，等到放開才攔下點擊；沒有放開就再按下時不再等。 */

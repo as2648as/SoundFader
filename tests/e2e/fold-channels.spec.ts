@@ -1,6 +1,6 @@
 /** 折疊群組和多聲道、可用上限、插件摘要同時出現的情況。 */
 import type { Page } from '@playwright/test'
-import { chooseLayout, expect, painted, test } from './fixtures.ts'
+import { arranged, chooseLayout, expect, painted, test } from './fixtures.ts'
 
 const HOT = 'rgb(255, 93, 119)'
 
@@ -134,7 +134,8 @@ for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
       for (const [width, layout] of [[400, 'flow'], [400, 4], [500, 4], [560, 4], [620, 'grid'], [620, 4], [900, 4], [1180, 4], [1180, 'grid'], [1600, 'flow']] as const) {
         await page.setViewportSize({ width, height: 522 })
         await chooseLayout(page, layout)
-        await painted(page)
+        // 寬度的動畫播完才量，途中的寬度和收起的項目差一格
+        await arranged(page)
         const problems = await page.locator('.group-title').evaluateAll((titles) =>
           titles.flatMap((title) => {
             const card = title.closest('.card')!.getBoundingClientRect()
