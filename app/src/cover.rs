@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
+use soundfader_app::report;
 use soundfader_app::storage::WindowPlace;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
@@ -71,7 +72,7 @@ impl Cover {
             match cover.show() {
                 Ok(true) => closed(),
                 Ok(false) => {}
-                Err(error) => eprintln!("無法顯示底色視窗：{error}"),
+                Err(error) => report::error(&format!("無法顯示底色視窗：{error}")),
             }
         });
     }

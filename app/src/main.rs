@@ -27,7 +27,7 @@ use sf_host::{Logs, Timing};
 use soundfader_app::autostart::UserStartup;
 use soundfader_app::hub::{Config, Hub};
 use soundfader_app::options::{Options, USAGE};
-use soundfader_app::{modules, pipe, plugins, usage};
+use soundfader_app::{modules, pipe, plugins, report, usage};
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{App, AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::UI::HiDpi::{
@@ -48,8 +48,8 @@ const CLOSING_LIMIT: Duration = Duration::from_secs(20);
 const RETRY: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
-    let options = match read_options() {
-        Ok(options) => options,
+    let (options, logs) = match read_options() {
+        Ok(read) => read,
         Err(error) => {
             eprintln!("{error}\n{USAGE}");
             return ExitCode::from(2);
@@ -91,6 +91,7 @@ fn main() -> ExitCode {
             desktop::leave,
             desktop::page_ready,
             desktop::page_alive,
+            desktop::page_error,
             desktop::page_flushed,
             scenery::wallpaper_screens,
             scenery::wallpaper_frame,
@@ -101,7 +102,7 @@ fn main() -> ExitCode {
         })
         .setup(move |app| {
             // 交給 Tauri 處理的話，程式會直接中斷而沒有說明
-            open(app, options, is_hidden, instance, &opening, &running)
+            open(app, options, logs, is_hidden, instance, &opening, &running)
                 .unwrap_or_else(|error| give_up(app, &opening, error.as_ref()));
             Ok(())
         })
@@ -169,7 +170,8 @@ fn give_up(app: &App, cover: &Cover, error: &(dyn Error + 'static)) -> ! {
     process::exit(1)
 }
 
-fn read_options() -> Result<Options, String> {
+/// 紀錄檔要最先準備好，之後的錯誤才有地方寫。
+fn read_options() -> Result<(Options, Logs), String> {
     let app_data = std::env::var_os("APPDATA").ok_or("找不到 %APPDATA%")?;
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
     let program_dir = program.parent().ok_or("找不到執行檔的位置")?;
@@ -178,13 +180,16 @@ fn read_options() -> Result<Options, String> {
         &PathBuf::from(app_data),
         program_dir,
     )?;
+    let logs = Logs::open(options.data.join("logs"));
+    report::begin(logs.log("soundfader"));
     options.upgrade_startup(&UserStartup, &program);
-    Ok(options)
+    Ok((options, logs))
 }
 
 fn open(
     app: &mut App,
     options: Options,
+    logs: Logs,
     is_hidden: bool,
     instance: Instance,
     cover: &Cover,
@@ -197,7 +202,6 @@ fn open(
         Some(std::env::current_exe()?)
     };
     app.manage(Scenery::new(&options.data));
-    let logs = Logs::open(options.data.join("logs"));
     let environment = environment::describe(app);
     logs.log("soundfader").write("start", &environment);
     let picker = Arc::new(SystemPicker(app.handle().clone()));

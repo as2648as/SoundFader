@@ -8,6 +8,7 @@ use windows::Win32::System::Registry::{
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use crate::options::TRAY;
+use crate::report;
 
 /// 開機時要執行的指令放在哪裡；測試不寫入真的登錄檔。
 pub trait Startup {
@@ -115,7 +116,7 @@ pub fn upgrade(startup: &impl Startup, program: &Path) -> bool {
         .read()
         .is_some_and(|command| command.eq_ignore_ascii_case(&old));
     if is_old && let Err(error) = startup.write(&now) {
-        eprintln!("無法更新開機啟動：{error}");
+        report::error(&format!("無法更新開機啟動：{error}"));
     }
     is_old
 }

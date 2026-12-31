@@ -6,6 +6,7 @@
 //! - [`pick`]：請使用者選檔案。
 //! - [`plugins`]：內建插件，以及和插件管理員之間的訊息轉換。
 //! - `links`：每個插件的連線變化。
+//! - [`report`]：主程式與畫面的錯誤寫進紀錄檔。
 //! - [`saver`]：所有檔案共用的存檔流程，在背景寫入。
 //! - [`storage`]：設定、版面與狀態的檔案。
 //! - [`modules`]：插件在畫面裡執行的檔案。
@@ -29,6 +30,7 @@ pub mod page_watch;
 pub mod pick;
 pub mod pipe;
 pub mod plugins;
+pub mod report;
 mod saver;
 pub mod storage;
 mod texts;

@@ -14,6 +14,7 @@ use sf_api::{BackgroundSource, Request, Settings};
 use soundfader_app::autostart::{Autostart, UserStartup};
 use soundfader_app::backdrop;
 use soundfader_app::page_watch::{ENDING, Page, TIMING, is_stuck_at_end, until_stuck};
+use soundfader_app::report;
 use soundfader_app::storage::WindowPlace;
 use soundfader_app::update::restart_arguments;
 use tauri::ipc::Channel;
@@ -104,7 +105,7 @@ impl Desktop {
             .take();
         if let (Some(place), Ok(hwnd)) = (maximized, window.hwnd()) {
             if let Err(error) = window_frame::show_maximized(hwnd, place) {
-                eprintln!("無法恢復最大化前的位置：{error}");
+                report::error(&format!("無法恢復最大化前的位置：{error}"));
             }
             // 顯示的當下記到的位置還沒補上，要再記一次
             window.state::<Bridge>().hub.window_moved(place);
@@ -131,6 +132,12 @@ pub fn page_alive(app: AppHandle, desktop: State<'_, Desktop>) {
     if desktop.is_doubted.swap(false, Ordering::SeqCst) {
         update_needs_answer(&app);
     }
+}
+
+/// 畫面沒有處理的例外。
+#[tauri::command]
+pub fn page_error(text: String) {
+    report::page_error(&text);
 }
 
 /// 畫面載入後開始接收 [`WindowEvent`]。
@@ -247,7 +254,7 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
             if let Some(autostart) = &mut autostart
                 && let Err(error) = autostart.set(next.start_with_windows)
             {
-                eprintln!("無法更改開機啟動：{error}");
+                report::error(&format!("無法更改開機啟動：{error}"));
                 undo_autostart(&app, &current);
             }
             current = next;
@@ -403,7 +410,7 @@ async fn watch_page(app: AppHandle) {
         if app.state::<Instance>().is_closing() {
             return;
         }
-        eprintln!("畫面沒有回應，重新載入");
+        report::error("畫面沒有回應，重新載入");
         let is_ended = match app.get_webview_window(MAIN) {
             Some(window) => browser::end_page(&window).await,
             None => false,
@@ -452,7 +459,7 @@ fn recover(app: &AppHandle, trouble: Trouble, in_tray: bool) {
     } else if let Some(window) = app.get_webview_window(MAIN)
         && let Err(error) = window.reload()
     {
-        eprintln!("無法重新載入畫面：{error}");
+        report::error(&format!("無法重新載入畫面：{error}"));
     }
 }
 

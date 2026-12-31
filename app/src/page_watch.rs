@@ -10,6 +10,8 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
+use crate::report;
+
 pub struct Timing {
     /// 每隔多久問一次
     pub every: Duration,
@@ -135,7 +137,7 @@ pub async fn is_stuck_at_end(
             return true;
         }
         if start.elapsed() >= ending.most || !may_wait() {
-            eprintln!("畫面沒有回報操作已經送完");
+            report::error("畫面沒有回報操作已經送完");
             return false;
         }
         wait = ending.tick;

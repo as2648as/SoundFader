@@ -4,6 +4,7 @@ use std::error::Error;
 use std::io;
 
 use sf_api::Language;
+use soundfader_app::report;
 use soundfader_app::storage::Unreadable;
 use windows::Win32::UI::WindowsAndMessaging::{
     MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW,
@@ -26,7 +27,7 @@ impl Error for StillClosing {}
 
 /// 顯示原因，等使用者按下確定。
 pub fn show(language: Language, error: &(dyn Error + 'static)) {
-    eprintln!("SoundFader 無法開啟：{error}");
+    report::error(&format!("SoundFader 無法開啟：{error}"));
     let [title, closing, unreadable, other] = texts(tray::resolve(language));
     let cause = error
         .downcast_ref::<io::Error>()

@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use semver::Version;
+use soundfader_app::report;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Runtime, Url, Webview, WebviewWindow, WebviewWindowBuilder, Wry};
 use tokio::sync::oneshot;
@@ -64,7 +65,7 @@ pub fn open_downloads(version: &Version) {
     let result = unsafe { ShellExecuteW(None, w!("open"), &page, None, None, SW_SHOWNORMAL) };
     // 32 以下是錯誤代號
     if result.0 as usize <= 32 {
-        eprintln!("無法開啟下載頁：{}", result.0 as usize);
+        report::error(&format!("無法開啟下載頁：{}", result.0 as usize));
     }
 }
 
@@ -124,7 +125,7 @@ fn set_memory_target(
 pub fn limit_context_menu(window: &WebviewWindow) -> tauri::Result<()> {
     window.with_webview(|webview| {
         if let Err(error) = watch_context_menu(&webview.controller()) {
-            eprintln!("無法關閉瀏覽器的右鍵選單：{error}");
+            report::error(&format!("無法關閉瀏覽器的右鍵選單：{error}"));
         }
     })
 }
@@ -187,7 +188,7 @@ pub fn on_trouble(
 ) -> tauri::Result<()> {
     window.with_webview(move |webview| {
         if let Err(error) = watch_processes(&webview.controller(), report) {
-            eprintln!("無法得知畫面程序結束：{error}");
+            report::error(&format!("無法得知畫面程序結束：{error}"));
         }
     })
 }

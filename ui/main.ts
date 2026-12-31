@@ -3,12 +3,16 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { mount } from 'svelte'
 import './styles/base.css'
 import Main from './Main.svelte'
+import { watchErrors } from './state/errors.ts'
 import { Panel } from './state/panel.svelte.ts'
 import { Scenery } from './state/scenery.svelte.ts'
 import { tauriScenery } from './state/tauri-scenery.ts'
 import { importModule } from './state/tauri-modules.ts'
 import { TauriConnection } from './state/tauri.ts'
 import { WindowState } from './state/window.svelte.ts'
+
+// 建立其他東西以前就開始，一開始的錯誤才不會漏掉
+watchErrors(window, (text) => void invoke('page_error', { text }))
 
 const panel = new Panel({
   connection: new TauriConnection(),
