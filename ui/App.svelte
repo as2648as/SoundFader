@@ -314,7 +314,8 @@
     // 自己畫的排法可能要先換頁
     const isRevealed = target.type === 'fader' && panel?.revealOnLayout?.(target.id)
     await arranged()
-    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.showFallback()) return
+    // 等待時推桿可能已經移除，例如馬上復原
+    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.canReveal(target) || !panel.showFallback()) return
     // 備用的排法會折疊，原本的不一定會
     panel.reveal(target)
     await arranged()

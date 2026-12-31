@@ -1304,7 +1304,7 @@ export class Panel {
       items: message.items.map(({ title, body, target }) => ({
         title: say(title),
         body: body.map(say).join(separator),
-        target: target && this.#canReveal(target) ? target : null,
+        target: target && this.canReveal(target) ? target : null,
       })),
       buttons: progress === null ? message.buttons.map(({ id, label, primary }) => ({ id, label: say(label), primary })) : [],
       progress,
@@ -1312,7 +1312,8 @@ export class Panel {
     }
   }
 
-  #canReveal({ type, id }: Jump): boolean {
+  /** 目標還在，可以切換過去。 */
+  canReveal({ type, id }: Jump): boolean {
     const { faders, groups, pads } = this.#data
     return (type === 'fader' && id in faders) || (type === 'group' && id in groups) || (type === 'pad' && id in pads)
   }

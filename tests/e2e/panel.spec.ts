@@ -1,4 +1,4 @@
-import { expect, holdKey, openLayouts, outputButton, recordRequests, test } from './fixtures.ts'
+import { expect, holdKey, openLayouts, outputButton, painted, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -514,6 +514,29 @@ test.describe('訊息', () => {
     await page.getByRole('button', { name: '復原' }).click()
     await expect(panel.channel('ai')).toHaveCount(0)
     await expect(panel.pad('meeting')).toHaveCount(0)
+  })
+
+  test('點項目後畫面還沒更新就復原_不再切換到已經移除的推桿，排法不變', async ({ panel, page }) => {
+    await page.evaluate(() => window.useView('overview'))
+    await page.evaluate(() => window.fakeCore.propose())
+    await page.getByRole('button', { name: '同意並套用' }).click()
+    const item = page.getByRole('button', { name: '新增推桿「Chat → 虛擬麥克風」' })
+    const layout = await page.evaluate(() => window.panel.layout.id)
+    await item.evaluate(async (button: HTMLElement) => {
+      // 停住畫面更新，固定成「復原比更新畫面早」的順序
+      const { requestAnimationFrame } = window
+      const waiting: FrameRequestCallback[] = []
+      window.requestAnimationFrame = (run) => waiting.push(run)
+      const { id } = window.panel.toast!
+      button.click()
+      await window.panel.pressMessageButton(id, 'undo')
+      while (waiting.length === 0) await new Promise((done) => setTimeout(done))
+      window.requestAnimationFrame = requestAnimationFrame
+      waiting.forEach((run) => requestAnimationFrame(run))
+    })
+    await expect(panel.channel('ai')).toHaveCount(0)
+    await painted(page)
+    expect(await page.evaluate(() => window.panel.layout.id)).toBe(layout)
   })
 
   test('訊息的按鈕有風險_再按一次才執行，逾時取消', async ({ page }) => {
