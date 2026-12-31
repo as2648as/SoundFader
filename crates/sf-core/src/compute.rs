@@ -288,6 +288,14 @@ impl Core {
         self.host_mute(strip, temporary) || temporary && self.excluded(strip)
     }
 
+    /// 因為別的推桿獨奏而不出聲的項目，沒有獨奏時應該是什麼值；其他的沒有。
+    ///
+    /// 只有獨奏造成的靜音，使用者在軟體裡解除後不會搶回來。
+    pub(crate) fn without_solo(&self, item: &Item, id: &str) -> Option<Value> {
+        let strip = item.strip.as_ref().filter(|strip| self.excluded(strip))?;
+        self.strip_target(strip, id, item.kind, true, self.host_mute(strip, true))
+    }
+
     /// 這個項目應該是什麼值。`temporary` 是 false 時不含獨奏與「按住」，也就是解除後的樣子。
     pub(crate) fn target(
         &self,
@@ -297,19 +305,10 @@ impl Core {
         temporary: bool,
     ) -> Option<Value> {
         match (item.kind, &item.strip) {
-            (Kind::Volume, Some(strip)) => {
-                let range = self.range(strip)?;
-                // 不能靜音的推桿，不出聲時把音量降到最低
-                if !self.can_mute(strip) && self.is_silenced(strip, temporary) {
-                    return Some(Value::Level(clamp(Db::SILENCE, range)));
-                }
-                let own = add(self.volume(strip, temporary)?, self.offset(strip, id));
-                let sum = add(own, self.host_volume(strip, temporary));
-                Some(Value::Level(clamp(sum, range)))
+            (Kind::Volume | Kind::Mute, Some(strip)) => {
+                let is_silenced = self.is_silenced(strip, temporary);
+                self.strip_target(strip, id, item.kind, temporary, is_silenced)
             }
-            (Kind::Mute, Some(strip)) => Some(Value::Switch(
-                self.item_mute(strip, id, temporary)? || self.is_silenced(strip, temporary),
-            )),
             (Kind::Free, None) => self
                 .shifts(temporary, || Prop::value(&Key::new(plugin, id)))
                 .into_iter()
@@ -322,6 +321,28 @@ impl Core {
                 .cloned(),
             _ => None,
         }
+    }
+
+    fn strip_target(
+        &self,
+        strip: &str,
+        id: &str,
+        kind: Kind,
+        temporary: bool,
+        is_silenced: bool,
+    ) -> Option<Value> {
+        if kind == Kind::Mute {
+            let own = self.item_mute(strip, id, temporary)?;
+            return Some(Value::Switch(own || is_silenced));
+        }
+        let range = self.range(strip)?;
+        // 不能靜音的推桿，不出聲時把音量降到最低
+        if !self.can_mute(strip) && is_silenced {
+            return Some(Value::Level(clamp(Db::SILENCE, range)));
+        }
+        let own = add(self.volume(strip, temporary)?, self.offset(strip, id));
+        let sum = add(own, self.host_volume(strip, temporary));
+        Some(Value::Level(clamp(sum, range)))
     }
 
     pub(crate) fn item(&self, key: &Key) -> Option<&Item> {

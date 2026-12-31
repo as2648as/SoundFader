@@ -488,10 +488,18 @@ impl Core {
                 let Some(value) = self.target(name, id, item, true) else {
                     continue;
                 };
-                let unchanged = item
-                    .target
-                    .as_ref()
-                    .is_some_and(|target| same_value(target, &value));
+                let same = |a: Option<&Value>, b: Option<&Value>| {
+                    a.zip(b).is_some_and(|(a, b)| same_value(a, b))
+                };
+                // 獨奏中在軟體裡解除的不搶回來；但其他原因也要它不出聲時，要再送一次
+                let is_strip = item.strip.is_some();
+                let own = self.without_solo(item, id);
+                let own = own.or_else(|| is_strip.then(|| value.clone()));
+                let is_due = item.own_target.is_some()
+                    && !same(own.as_ref(), item.own_target.as_ref())
+                    && !same(own.as_ref(), item.actual.as_ref());
+                item.own_target = own;
+                let unchanged = same(item.target.as_ref(), Some(&value)) && !is_due;
                 if unchanged
                     && !touched
                         .iter()

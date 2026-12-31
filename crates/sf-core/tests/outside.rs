@@ -420,6 +420,60 @@ fn 獨奏中有一支在軟體裡解除後按總靜音_全部靜音() {
 }
 
 #[test]
+fn 獨奏中有一支在軟體裡解除後_結束暫時取消總靜音的按鈕_全部靜音() {
+    for until in [Until::Press, Until::Release] {
+        let mut group = Group::muted();
+        let unmute = mute_item(faders(&[&group.master]), false);
+        let pad = group.desk.pad(until, vec![unmute]);
+        group.desk.press(&pad);
+        group.desk.solo(&group.faders[0].clone(), true);
+        group.outside(&MUTES[1..2], false);
+        assert_eq!(group.actual(), [false, false, true]);
+        if until == Until::Press {
+            group.desk.press(&pad);
+        } else {
+            group.desk.release(&pad);
+        }
+        assert!(group.mutes().0);
+        assert_eq!(group.actual(), [true; 3]);
+    }
+}
+
+/// 不能靜音的推桿，總靜音與獨奏時改成把音量降到最低。
+#[test]
+fn 獨奏中不能靜音的推桿在軟體裡調高後_結束暫時取消總靜音的按鈕_降到最低() {
+    let mut group = Group::new();
+    let software = group.desk.software.get_mut(MIXER).unwrap();
+    software.values.remove(MUTES[1]);
+    group.desk.relist(MIXER);
+    group.desk.mute(&group.master.clone(), true);
+    let unmute = mute_item(faders(&[&group.master]), false);
+    let pad = group.desk.pad(Until::Press, vec![unmute]);
+    group.desk.press(&pad);
+    group.desk.solo(&group.faders[0].clone(), true);
+    group.desk.change_all(MIXER, &MUSIC, db(-5.0));
+    group.desk.press(&pad);
+    assert!(group.desk.muted(&group.master));
+    for id in MUSIC {
+        assert_eq!(*group.desk.value(MIXER, id), db(f64::NEG_INFINITY));
+    }
+}
+
+/// 結束程式時也會放開按住的按鈕。
+#[test]
+fn 獨奏中有一支在軟體裡解除後_按住取消總靜音時結束程式_全部靜音() {
+    let mut group = Group::muted();
+    let unmute = mute_item(faders(&[&group.master]), false);
+    let pad = group.desk.pad(Until::Release, vec![unmute]);
+    group.desk.press(&pad);
+    group.desk.solo(&group.faders[0].clone(), true);
+    group.outside(&MUTES[1..2], false);
+    group.desk.core.release_temporary(None);
+    group.desk.run();
+    assert_eq!(group.actual(), [true; 3]);
+}
+
+#[test]
 fn 屬於群組的選項_在總推桿上() {
     let mut desk = Desk::new();
     desk.connect(APPS);
