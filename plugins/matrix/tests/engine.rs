@@ -1734,6 +1734,23 @@ fn 剛開啟時裝置在Windows但沒有執行_重啟一次() {
     assert_eq!(world.matrix.take_commands(), [RESTART]);
 }
 
+#[test]
+fn 執行中才打開自動重啟_已經停止的裝置穩定後重啟一次_重複送同樣的設定不再重啟() {
+    let mut world = World::connected(Matrix::default());
+    world.restart_is_useless = true;
+    world.matrix.stopped.insert("WIN1.OUT".into());
+    world.return_device("WIN1.OUT", SCREEN);
+    world.run(60_000);
+    world.recover(true);
+    world.run(2900);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [RESTART]);
+    world.recover(true);
+    world.run(60_000);
+    assert_eq!(world.matrix.take_commands(), [""; 0]);
+}
+
 /// 沒有消失過，例如使用者在 Matrix 選了無法使用的裝置；查詢失敗也不能當成消失。
 #[test]
 fn 裝置一直在Windows但停止執行_不重啟() {

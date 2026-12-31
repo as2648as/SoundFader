@@ -15,9 +15,10 @@ use crate::vban::Side;
 /// 裝置回來後要連續看到它多久才算穩定；螢幕剛亮起時可能斷續出現。
 const STABLE_TIME: Duration = Duration::from_secs(3);
 
+#[derive(Default)]
 pub struct Recovery {
     enabled: bool,
-    /// 還沒檢查過裝置
+    /// 打開後還沒檢查過裝置；這時已經停止的也要處理
     is_first: bool,
     /// 沒有執行的裝置，內容是插槽與裝置名稱；改選別的裝置時重新判斷
     stopped: BTreeMap<(Side, String), Stopped>,
@@ -33,7 +34,7 @@ struct Stopped {
 enum Stage {
     /// 沒有看過它消失，或已經由使用者重啟過
     Ignored,
-    /// 消失過，或剛開啟時就沒有執行；回到 Windows 後要重啟
+    /// 消失過，或打開時就沒有執行；回到 Windows 後要重啟
     Waiting,
     /// 自動重啟過，還不知道有沒有恢復
     Restarted,
@@ -41,19 +42,13 @@ enum Stage {
     Failed,
 }
 
-impl Default for Recovery {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            is_first: true,
-            stopped: BTreeMap::new(),
-        }
-    }
-}
-
 impl Recovery {
     pub fn set_enabled(&mut self, enabled: bool, notifier: &Notifier) {
+        if enabled == self.enabled {
+            return;
+        }
         self.enabled = enabled;
+        self.is_first = enabled;
         if !enabled {
             for ((side, _), stopped) in std::mem::take(&mut self.stopped) {
                 stopped.withdraw(&side, notifier);
@@ -91,10 +86,10 @@ impl Recovery {
         system: &impl System,
         notifier: &Notifier,
     ) -> bool {
-        let is_first = std::mem::take(&mut self.is_first);
         if !self.enabled {
             return false;
         }
+        let is_first = std::mem::take(&mut self.is_first);
         self.stopped.retain(|(side, name), stopped| {
             let is_selected = devices
                 .find(side)
