@@ -238,7 +238,8 @@ options: [
 - `meter.peak`：移到最高點的峰值線。
 - `meter.watch((level, element) => …)`：自己決定要改什麼，`level` 是 0 到 1。
 - `meter.animate((time, element) => …)`：持續變化的效果。收到 `null` 時恢復原狀。
-- `meter.of({ lane, scale })`：單一聲道的音量，或換成平均分配的刻度。`channel.lanes` 是要分開畫的聲道。
+- `meter.of({ lane, scale })`：單一聲道的音量。`channel.lanes` 是要分開畫的聲道。
+  - `scale` 沒寫時和推桿的位置相同，內建的音量表都用這種刻度，同一個聲音的比例才會一致。寫 `linear` 是 -60 到 0 dB 平均分配。
 
 ## 放在哪裡
 
@@ -265,6 +266,7 @@ options: [
 | `--channel` | 這支推桿的顏色 |
 | `--panel`、`--raise`、`--groove`、`--line` | 外框底色、較亮的底色、凹槽與框線 |
 | `--text`、`--dim` | 文字與次要文字 |
+| `--meter-colors` | 音量表由小到大的漸層顏色，-10 dB 以下綠色、-6 到 -1 dB 黃色、0 dB 以上紅色，例如 `linear-gradient(0deg, var(--meter-colors))`。只適用和推桿相同的刻度 |
 | `--live`、`--hot`、`--solo` | 輔助色、過載與靜音、獨奏 |
 | `--title-column` | 橫向時各列共用的名稱寬度 |
 | `--fader-min`、`--fader-height`、`--fader-flex` | 直向時操作區的最小高度、使用者固定的高度，以及能不能拉高 |

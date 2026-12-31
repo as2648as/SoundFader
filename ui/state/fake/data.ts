@@ -790,9 +790,10 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetOptions: {},
   background: {
     source: 'solid',
+    depth: 'layered',
     mica: { blur: 60, dim: 80, saturation: 100 },
-    acrylic: { blur: 0, dim: 80, saturation: 100 },
-    image: { blur: 0, dim: 80, saturation: 100 },
+    acrylic: { blur: 0, dim: 65, saturation: 100 },
+    image: { blur: 0, dim: 65, saturation: 100 },
     place: { fit: 'fill', zoom: 100, x: 50, y: 50 },
   },
   accent: '#35e0c2',

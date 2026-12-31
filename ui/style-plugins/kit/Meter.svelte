@@ -6,13 +6,11 @@
   interface Props {
     channel: Channel
     meter: Meter
-    /** `fader` 和推桿的位置相同；`linear` 是獨立的音量表。 */
-    scale?: 'fader' | 'linear'
     /** 各聲道分開。 */
     split?: boolean
   }
 
-  let { channel, meter, scale = 'fader', split = false }: Props = $props()
+  let { channel, meter, split = false }: Props = $props()
 
   /** 兩個聲道一定放得下，不用量。 */
   const isMany = $derived(split && channel.lanes.length > 2)
@@ -28,12 +26,12 @@
 </script>
 
 <span
-  class={['meter', scale, { horizontal: channel.horizontal, split: isSplit, many: isMany }]}
+  class={['meter', { horizontal: channel.horizontal, split: isSplit, many: isMany }]}
   aria-hidden="true"
   {@attach isMany && measure}
 >
   {#each lanes as lane (lane)}
-    {const bar = $derived(meter.of({ lane, scale }))}
+    {const bar = $derived(meter.of({ lane }))}
     <span class="bar">
       <span class="cover" {@attach bar.cover}></span>
       {#if !channel.horizontal}<span class="peak" {@attach bar.peak}></span>{/if}
@@ -60,15 +58,13 @@
 
   /* 圓角邊緣是半透明的，遮罩蓋不滿就會漏出漸層的紅色。所以漸層內縮 2px，遮罩外擴 1px */
   .bar {
-    --colors: #1fae8f 0 60%, #d9c84a 80%, #ff5d77 97%;
-
     position: relative;
     flex: 1;
     min-width: 0;
     min-height: 0;
     border-radius: inherit;
     overflow: hidden;
-    background: linear-gradient(0deg, var(--colors)) 50% 100% / 100% calc(100% - 4px) no-repeat var(--groove);
+    background: linear-gradient(0deg, var(--meter-colors)) 50% 100% / 100% calc(100% - 4px) no-repeat var(--groove);
   }
 
   .split .bar {
@@ -79,12 +75,8 @@
     border-radius: 1px;
   }
 
-  .fader .bar {
-    --colors: #1fae8f 0 50%, #d9c84a 67%, #ff5d77 77%;
-  }
-
   .horizontal .bar {
-    background: linear-gradient(90deg, var(--colors)) 0 50% / calc(100% - 4px) 100% no-repeat var(--groove);
+    background: linear-gradient(90deg, var(--meter-colors)) 0 50% / calc(100% - 4px) 100% no-repeat var(--groove);
   }
 
   .cover {

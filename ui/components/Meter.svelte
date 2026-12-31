@@ -8,7 +8,7 @@
 </script>
 
 <span class="meter" aria-hidden="true">
-  <span class="cover" {@attach (cover) => board.cover({ id, scale: 'linear' }, () => true, cover)}></span>
+  <span class="cover" {@attach (cover) => board.cover({ id, scale: 'fader' }, () => true, cover)}></span>
 </span>
 
 <style>
@@ -20,7 +20,7 @@
     height: 100%;
     border-radius: inherit;
     overflow: hidden;
-    background: linear-gradient(90deg, #1fae8f 0 60%, #d9c84a 80%, #ff5d77 97%) 0 50% / calc(100% - 4px) 100% no-repeat
+    background: linear-gradient(90deg, var(--meter-colors)) 0 50% / calc(100% - 4px) 100% no-repeat
       var(--groove);
   }
 

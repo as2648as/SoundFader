@@ -40,6 +40,8 @@ choices! {
     /// 疊在底色上的圖從哪裡來：沒有、桌布、視窗後面，或自己的圖片
     BackgroundSource { Solid, Mica, Acrylic, Image }
     Fit { Fill, Contain }
+    /// 背景透出來時，各層的底色：每一區都一樣深，或每往內一層就再深一點
+    Depth { Even, Layered }
     /// 外部連線能做什麼，由少到多。沒有「自動套用」：改版面一律由使用者同意
     AccessLevel { Off, View, Control, Ask }
 }
@@ -97,6 +99,7 @@ pub struct Settings {
 #[serde(default)]
 pub struct Background {
     pub source: BackgroundSource,
+    pub depth: Depth,
     pub mica: Look,
     /// Windows 負責模糊與上色，所以只有壓暗有作用
     pub acrylic: Look,
@@ -157,8 +160,10 @@ impl Default for Background {
     fn default() -> Self {
         Self {
             source: BackgroundSource::Mica,
+            depth: Depth::Layered,
             mica: Look {
                 blur: 60.0,
+                dim: 80,
                 ..Look::default()
             },
             acrylic: Look::default(),
@@ -173,7 +178,7 @@ impl Default for Look {
         Self {
             blur: 0.0,
             // 後面是純白時，標題列與狀態列的文字仍看得清楚
-            dim: 80,
+            dim: 65,
             saturation: 100,
         }
     }

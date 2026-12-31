@@ -2,12 +2,20 @@
 :root {
   /* 要和 app/src/backdrop/effect.rs 的 BASE 一致，背景圖片外的部分才接得起來 */
   --bg: #0d1017;
-  /* 面板的不透明度；背景不是純色時會調低，讓背景透出來 */
-  --panel-alpha: 1;
-  --panel: rgb(20 25 36 / var(--panel-alpha));
-  --raise: rgb(32 40 56 / calc(var(--panel-alpha) + 0.1));
+  /*
+   * 由外到內的底色：外框 (標題列、狀態列與左側欄) 直接是視窗背景，接著是內容區、卡片、按鈕。
+   * 這裡是純色背景的；背景會透出來時，換成最後面的其中一組，每一組只有這些值不同。
+   */
+  --content: rgb(0 0 0 / 0.18);
+  --panel: #141924;
+  --raise: #202838;
+  --set-side: var(--panel);
+  --set-page: var(--panel);
+  --set-card: rgb(150 172 214 / 0.08);
   --well: rgb(6 9 15 / 0.38);
   --groove: #0a0d14;
+  /* 音量表由小到大的漸層，位置是推桿刻度上的 -10、-6、-1 與 0 dB：-10 以下綠色，-6 到 -1 黃色，0 dB 是過載，所以才是紅色 */
+  --meter-colors: #1fae8f 0 52%, #d9c84a 61.2% 72.7%, #ff5d77 75%;
   --popup: #1a2130;
   --popup-line: #4a5670;
   /** 開在狀態列上方的內容離視窗底部多遠。 */
@@ -15,8 +23,7 @@
   --popup-shadow: 0 12px 36px rgb(0 0 0 / 0.73);
   --popup-hover: #2b364b;
 
-  /* 設定頁：卡片、分隔線，以及列的尺寸。左右的線都由這些數字決定 */
-  --set-card: rgb(150 172 214 / 0.08);
+  /* 設定頁的分隔線與列的尺寸。左右的線都由這些數字決定 */
   --set-line: rgb(150 172 214 / 0.22);
   --set-pad: 16px;
   --set-icon: 20px;
@@ -36,4 +43,24 @@
   --hot: #ff5d77;
   --warn: #ffc53d;
   --solo: #f2c14e;
+}
+
+/* 每一區都和外框一樣深，卡片與按鈕只亮一點 */
+[data-depth='even'] {
+  --content: transparent;
+  --panel: rgb(150 172 214 / 0.08);
+  --raise: rgb(150 172 214 / 0.12);
+  --set-side: transparent;
+  --set-page: var(--content);
+  --set-card: var(--panel);
+}
+
+/* 每往內一層就再深一點 */
+[data-depth='layered'] {
+  --content: rgb(13 16 23 / 0.25);
+  --panel: rgb(20 25 36 / 0.25);
+  --raise: rgb(32 40 56 / 0.35);
+  --set-side: transparent;
+  --set-page: var(--content);
+  --set-card: var(--panel);
 }

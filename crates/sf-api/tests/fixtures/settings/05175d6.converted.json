@@ -25,6 +25,7 @@
       }
     },
     "background": {
+      "depth": "layered",
       "source": "mica",
       "mica": {
         "blur": 100.0,

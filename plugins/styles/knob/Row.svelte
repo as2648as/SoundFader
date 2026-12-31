@@ -25,7 +25,7 @@
     <div class="title"><Title {channel} {controls} /></div>
   {/if}
   <Dial {...props} />
-  <span class="signal"><Meter {channel} {meter} scale="linear" /></span>
+  <span class="signal"><Meter {channel} {meter} /></span>
   <div class={['level', { silent: channel.silent }]} {@attach controls.level}>{channel.level}</div>
   <div class="buttons"><Buttons {...props} /></div>
 </div>

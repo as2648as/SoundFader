@@ -187,7 +187,7 @@ export interface Meter {
    */
   animate: <E extends Element>(change: (time: number | null, element: E) => void) => Attachment<E>
   /**
-   * 單一聲道的音量，或換一把尺。`fader` (預設) 和推桿的位置相同，`linear` 是 -60 到 0 dB 平均分配。
+   * 單一聲道的音量，或換一把尺。`fader` (預設) 和推桿的位置相同，`linear` 是 -60 到 0 dB 平均分配，和內建的音量表不同。
    */
   of: (part: { lane?: number; scale?: 'fader' | 'linear' }) => Meter
 }

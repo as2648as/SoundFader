@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { placeImage } from '../layout/backdrop.ts'
+  import { baseDim, placeImage } from '../layout/backdrop.ts'
   import type { Background } from '../state/api.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
 
@@ -21,10 +21,10 @@
   let height = $state(0)
 
   $effect(() => {
-    if (kind === 'mica') void scenery.showWallpaper({ blur: micaBlur, saturation: micaSaturation, dim: micaDim })
+    if (kind === 'mica') void scenery.showWallpaper({ blur: micaBlur, saturation: micaSaturation, dim: baseDim(micaDim) })
   })
   $effect(() => {
-    if (kind === 'image' && hasImage) void scenery.showImage({ blur, saturation, dim })
+    if (kind === 'image' && hasImage) void scenery.showImage({ blur, saturation, dim: baseDim(dim) })
   })
 
   const image = $derived(kind === 'image' && hasImage ? scenery.image : null)
@@ -37,7 +37,7 @@
 <div
   class="backdrop {kind}"
   aria-hidden="true"
-  style:--opacity={background.acrylic.dim / 100}
+  style:--opacity={baseDim(background.acrylic.dim) / 100}
   bind:clientWidth={width}
   bind:clientHeight={height}
 >

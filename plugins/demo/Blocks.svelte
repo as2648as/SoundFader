@@ -98,7 +98,7 @@
     width: 24px;
     height: 100%;
     margin: auto;
-    background: linear-gradient(0deg, #1fae8f 50%, #d9c84a 67%, #ff5d77 77%);
+    background: linear-gradient(0deg, var(--meter-colors));
     mask: repeating-linear-gradient(0deg, #000 0 5px, transparent 5px 7px);
   }
 
@@ -106,7 +106,7 @@
     width: 100%;
     height: 14px;
     margin: 0;
-    background: linear-gradient(90deg, #1fae8f 50%, #d9c84a 67%, #ff5d77 77%);
+    background: linear-gradient(90deg, var(--meter-colors));
     mask: repeating-linear-gradient(90deg, #000 0 5px, transparent 5px 7px);
   }
 

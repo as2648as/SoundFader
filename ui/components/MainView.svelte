@@ -132,7 +132,7 @@
     padding: 8px;
     border: 1px solid var(--line);
     border-radius: 9px;
-    background: rgb(0 0 0 / 0.18);
+    background: var(--content);
     overflow: hidden;
   }
 

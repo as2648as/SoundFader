@@ -18,6 +18,12 @@ const scaleOf = (view: Size, image: Size, { fit, zoom }: ImageLook) => {
   return (pick(view.width / image.width, view.height / image.height) * zoom) / 100
 }
 
+/**
+ * 視窗的底要混入多少底色，百分比。外框、清單與設定頁的左側欄直接畫在它上面，
+ * 所以最多只透出一半，壓暗調到最低時文字仍看得見。
+ */
+export const baseDim = (dim: number) => (100 + dim) / 2
+
 /** 圖片左上角的位置與縮放倍率。 */
 export function placeImage(view: Size, image: Size, look: ImageLook) {
   const scale = scaleOf(view, image, look)

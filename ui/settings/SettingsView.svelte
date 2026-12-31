@@ -197,7 +197,6 @@
     flex: 1;
     grid-template-columns: 208px minmax(0, 1fr);
     min-height: 0;
-    background: var(--panel);
     line-height: 20px;
   }
 
@@ -220,6 +219,8 @@
 
   nav {
     --scrollbar: 0.4;
+
+    background: var(--set-side);
 
     display: flex;
     flex-direction: column;
@@ -309,12 +310,14 @@
 
   .bar {
     display: none;
+    background: var(--set-side);
   }
 
   .pane {
     container: pane / inline-size;
     min-width: 0;
     padding: 24px 24px 32px;
+    background: var(--set-page);
     overflow: hidden auto;
     scrollbar-gutter: stable both-edges;
   }

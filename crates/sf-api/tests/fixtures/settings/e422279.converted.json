@@ -25,6 +25,7 @@
     },
     "widgetOptions": {},
     "background": {
+      "depth": "layered",
       "source": "acrylic",
       "mica": {
         "blur": 60.0,

@@ -6,6 +6,8 @@
   import ImageSettings from './ImageSettings.svelte'
   import LookFields from './LookFields.svelte'
   import Card from './parts/Card.svelte'
+  import Pick from './parts/Pick.svelte'
+  import Row from './parts/Row.svelte'
   import Tiles from './parts/Tiles.svelte'
   import Wide from './parts/Wide.svelte'
 
@@ -14,6 +16,7 @@
   const background = $derived(panel.settings.background)
   const update = (change: BackgroundChange) => panel.updateSettings({ background: change })
   const KINDS = ['solid', 'mica', 'acrylic', 'image'] as const
+  const DEPTHS = ['even', 'layered'] as const
 </script>
 
 {#snippet picture(kind: (typeof KINDS)[number])}<i class={kind}></i>{/snippet}
@@ -34,6 +37,12 @@
     <LookFields look={background.acrylic} dimOnly note={t('acrylicNote')} onchange={(acrylic) => update({ acrylic })} />
   {:else if background.source === 'image'}
     <ImageSettings {panel} {scenery} />
+  {/if}
+  <!-- 純色時兩種相同 -->
+  {#if background.source !== 'solid'}
+    <Row title={t('depth')} note={t('depthNote')}>
+      <Pick label={t('depth')} options={DEPTHS.map((value) => ({ value, label: t(`depth.${value}`) }))} value={background.depth} onchange={(depth) => update({ depth })} />
+    </Row>
   {/if}
 </Card>
 

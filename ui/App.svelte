@@ -97,10 +97,11 @@
   const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
   const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
 
-  // 面板的顏色在根元素計算，所以不透明度也要設在那裡
+  // 各層的底色在根元素計算，所以在那裡選用哪一組；純色只有一種
   $effect(() => {
-    const alpha = settings && settings.background.source !== 'solid' ? '0.7' : '1'
-    document.documentElement.style.setProperty('--panel-alpha', alpha)
+    const { source, depth } = settings?.background ?? { source: 'solid' }
+    if (source === 'solid') delete document.documentElement.dataset.depth
+    else document.documentElement.dataset.depth = depth
   })
 
   /** 放在輔助色上的文字，依亮度選深色或白色。 */

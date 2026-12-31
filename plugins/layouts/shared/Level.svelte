@@ -4,7 +4,7 @@
 
   let { host, id }: { host: Host; id: string | null } = $props()
 
-  const meter = $derived(id === null ? null : host.meter(id, 'horizontal').of({ scale: 'linear' }))
+  const meter = $derived(id === null ? null : host.meter(id, 'horizontal'))
 </script>
 
 <span class={['level', { empty: !meter }]} aria-hidden="true">
@@ -20,7 +20,7 @@
     margin-top: 2px;
     border-radius: 2px;
     overflow: hidden;
-    background: linear-gradient(90deg, #1fae8f 0 60%, #d9c84a 80%, #ff5d77 97%) 0 50% / calc(100% - 4px) 100% no-repeat
+    background: linear-gradient(90deg, var(--meter-colors)) 0 50% / calc(100% - 4px) 100% no-repeat
       var(--groove);
 
     &.empty {

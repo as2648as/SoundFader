@@ -147,6 +147,43 @@ test.describe('選擇要看的輸出', () => {
 })
 
 test.describe('直接調整音量', () => {
+  test('同一個聲音_在清單、推桿與每種樣式的音量表都是相同的比例', async ({ page }) => {
+    /** 遮罩蓋住沒有聲音的部分，縮放的比例就是蓋住多少。 */
+    const covered = (cover: Locator) => cover.evaluate((element) => Number(/\(([\d.]+)\)/.exec((element as HTMLElement).style.transform)![1]))
+    await page.evaluate(() => window.fakeCore.holdLevels({ dac: [-51, -51] }))
+    // 推桿的刻度上，-51 dB 在 5.4%
+    await expect.poll(() => covered(row(page, 'dac').locator('.level .cover'))).toBeCloseTo(0.946, 3)
+    for (const [style, direction] of [['inside', 'vertical'], ['beside', 'vertical'], ['meter', 'vertical'], ['knob', 'horizontal']] as const) {
+      await page.evaluate(([id, to]) => {
+        window.useLayout('list', { direction: to })
+        window.panel.updateSettings({ style: `soundfader.styles/${id}` })
+      }, [style, direction] as const)
+      await expect.poll(() => covered(page.locator('main [data-channel=dac] .cover').first()), style).toBeCloseTo(0.946, 3)
+    }
+  })
+
+  for (const direction of ['vertical', 'horizontal'] as const) {
+    test(`音量表分開 ${direction}_兩端和推桿的行程對齊，0 dB 在同一條線上`, async ({ page }) => {
+      await page.evaluate((to) => {
+        window.useLayout('list', { direction: to })
+        window.panel.updateSettings({ style: 'soundfader.styles/beside' })
+        window.fakeCore.holdLevels({ dac: [0, 0] })
+      }, direction)
+      /** 沿著行程的方向：行程與音量表的頭尾，以及 0 dB 的線與聲音的盡頭。 */
+      const places = () =>
+        page.locator('main [data-channel=dac]').evaluate((channel, isRow) => {
+          const span = (selector: string) => {
+            const { left, right, top, bottom } = channel.querySelector(selector)!.getBoundingClientRect()
+            return isRow ? [left, right] : [top, bottom]
+          }
+          return { track: span('.track'), meter: span('.outer-meter'), zero: span('.zero')[0], end: span('.outer-meter .cover')[isRow ? 0 : 1] }
+        }, direction === 'horizontal')
+      await expect.poll(async () => Math.abs((await places()).zero - (await places()).end)).toBeLessThanOrEqual(2)
+      const { track, meter } = await places()
+      expect(meter.map(Math.round)).toEqual(track.map(Math.round))
+    })
+  }
+
   test('滑鼠指著一列的任何地方_底色都相同；正在顯示的那一列維持選取的底色', async ({ page }) => {
     const color = (id: string) => row(page, id).evaluate((element) => getComputedStyle(element).backgroundColor)
     const parts = ['.mute', '.name', '.toggle', '.volume']

@@ -9,7 +9,6 @@
 
   const meterInside = $derived(kind !== 'beside')
   const split = $derived(options.channels === 'split')
-  const scale = $derived(meterInside ? 'fader' : 'linear')
 
   /** 刻度畫成背景，不替每條線建立元素。 */
   const ticks = $derived.by(() => {
@@ -44,7 +43,7 @@
       {/if}
       {#if options.ticks}<span class="ticks" style:background={ticks}></span>{/if}
       {#if kind !== 'meter'}
-        <span class="rail"><span class="fill" {@attach options.effects === 'full' && glow(meter.of({ scale }))}></span></span>
+        <span class="rail"><span class="fill" {@attach options.effects === 'full' && glow(meter)}></span></span>
       {/if}
       {#if channel.reach < 1}<span class="beyond" style:--reach={channel.reach}></span>{/if}
       <span class="zero" style:--zero={channel.zero}></span>
@@ -52,7 +51,7 @@
     </span>
   </div>
   {#if !meterInside}
-    <span class={['outer-meter', { split }]}><Meter {channel} {meter} {split} scale="linear" /></span>
+    <span class={['outer-meter', { split }]}><Meter {channel} {meter} {split} /></span>
   {/if}
 </div>
 
@@ -191,9 +190,11 @@
     border-radius: 3px;
   }
 
+  /* 兩端和行程對齊，同一個 dB 才會在同一條線上；1px 是推桿框的外框 */
   .outer-meter {
     flex: none;
     width: var(--meter);
+    margin-block: calc(var(--inset) + 1px);
     border-radius: 4px;
 
     &.split {
@@ -454,6 +455,7 @@
       display: block;
       width: auto;
       height: var(--meter);
+      margin: 0 calc(var(--cap-length) / 2 + 6px);
       border-radius: 3px;
 
       &.split {

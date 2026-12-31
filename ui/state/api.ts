@@ -401,6 +401,8 @@ export interface Look {
 export interface Background {
   /** 圖從哪裡來：沒有、桌布、視窗後面，或自己的圖片。 */
   source: 'solid' | 'mica' | 'acrylic' | 'image'
+  /** 背景透出來時，每一區都一樣深，或每往內一層就再深一點。 */
+  depth: 'even' | 'layered'
   mica: Look
   /** Windows 負責模糊與上色，所以只有壓暗有作用。 */
   acrylic: Look
@@ -409,7 +411,7 @@ export interface Background {
   place: { fit: 'fill' | 'contain'; zoom: number; x: number; y: number }
 }
 
-export type BackgroundChange = { [K in keyof Background]?: K extends 'source' ? Background[K] : Partial<Background[K]> }
+export type BackgroundChange = { [K in keyof Background]?: K extends 'source' | 'depth' ? Background[K] : Partial<Background[K]> }
 
 /** 看過就不再自動出現的說明：第一次開啟、使用教學，以及關閉後會留在系統匣。 */
 export type Guide = 'setup' | 'tour' | 'tray'
@@ -438,6 +440,7 @@ export type SettingsChange = {
 
 export const changeBackground = (now: Background, change: BackgroundChange = {}): Background => ({
   source: change.source ?? now.source,
+  depth: change.depth ?? now.depth,
   mica: { ...now.mica, ...change.mica },
   acrylic: { ...now.acrylic, ...change.acrylic },
   image: { ...now.image, ...change.image },
