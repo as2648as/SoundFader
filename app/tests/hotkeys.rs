@@ -179,3 +179,38 @@ fn 顯示或隱藏SoundFader_在其他程式與視窗內都由主程式執行_�
     assert!(app.notes.iter().all(|(name, _)| name != "shortcut.run"));
     app.close();
 }
+
+#[test]
+fn 使用中換了鍵盤配置_同一個位置仍然執行原本的() {
+    let (world, keyboard) = world("hotkeys-layout");
+    let mut app = world.open();
+    set_global(&mut app, "layout1", "Ctrl+Alt+KeyY");
+    set_global(&mut app, "layout2", "Ctrl+Alt+KeyZ");
+    app.until(|_| keyboard.registered().len() == 2);
+    keyboard.set_german();
+    // 兩組的按鍵剛好互換，要都重新登記
+    app.until(|_| keyboard.follows_layout());
+    for (keys, id) in [("Ctrl+Alt+KeyY", "layout1"), ("Ctrl+Alt+KeyZ", "layout2")] {
+        keyboard.press(keys);
+        assert_eq!(app.note("shortcut.run")["id"], id);
+        keyboard.release();
+    }
+    app.until(|state| feature(state, "layout1")["problem"].is_null());
+    app.close();
+}
+
+#[test]
+fn 按住時換了鍵盤配置_放開按鈕() {
+    let (world, keyboard) = world("hotkeys-layout-hold");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let pad = add_talk(&world, &mut app);
+    set_global(&mut app, &pad, "Ctrl+Alt+KeyZ");
+    app.until(|_| keyboard.registered().len() == 1);
+    keyboard.press("Ctrl+Alt+KeyZ");
+    app.until(|_| !mic_muted(&world));
+    // 使用者還按著，但 Windows 已經把它當成別的按鍵
+    keyboard.set_german();
+    app.until(|_| mic_muted(&world));
+    app.close();
+}

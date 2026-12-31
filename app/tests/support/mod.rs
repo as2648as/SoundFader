@@ -20,7 +20,7 @@ use sf_api::{ApiError, Client, ConnectionId, HotkeyProblem, Request};
 use sf_core::Keys;
 use sf_host::{Logs, Timing};
 use sf_matrix_sim::{Matrix, Server};
-use soundfader_app::hotkeys::{Keyboard, OpenKeyboard, Waker};
+use soundfader_app::hotkeys::{Combo, Keyboard, OpenKeyboard, Waker};
 use soundfader_app::hub::{Config, Hub, Port};
 use soundfader_app::pick::Picker;
 use soundfader_app::tray_pads::TrayPads;
@@ -80,15 +80,33 @@ pub struct FakeKeyboard {
 
 #[derive(Default)]
 struct Pressing {
-    registered: BTreeMap<i32, Keys>,
+    registered: BTreeMap<i32, Combo>,
+    /// 換成 Y 與 Z 對調的鍵盤配置，例如德文
+    is_german: bool,
     /// 別的程式已經使用的按鍵
     taken: Vec<String>,
-    down: Option<String>,
+    down: Option<Combo>,
     pressed: VecDeque<i32>,
     is_in_front: bool,
     is_awake: bool,
     /// 正在使用這個鍵盤的執行緒
     users: usize,
+}
+
+fn modifiers(keys: Keys) -> [bool; 4] {
+    [keys.ctrl, keys.alt, keys.shift, keys.win]
+}
+
+impl Pressing {
+    fn combo(&self, keys: Keys) -> Combo {
+        let place = match keys.key {
+            "KeyY" if self.is_german => "KeyZ",
+            "KeyZ" if self.is_german => "KeyY",
+            key => key,
+        };
+        let key = sf_core::KEYS.iter().position(|key| *key == place).unwrap() as u16;
+        Combo { keys, key }
+    }
 }
 
 impl FakeKeyboard {
@@ -109,7 +127,11 @@ impl FakeKeyboard {
 
     pub fn registered(&self) -> Vec<String> {
         let state = self.state.lock().unwrap();
-        let mut keys: Vec<_> = state.registered.values().map(Keys::to_string).collect();
+        let mut keys: Vec<_> = state
+            .registered
+            .values()
+            .map(|combo| combo.keys.to_string())
+            .collect();
         keys.sort();
         keys
     }
@@ -119,14 +141,27 @@ impl FakeKeyboard {
         self.state.lock().unwrap().users > 0
     }
 
-    /// 按著一組已經登記的快捷鍵。
+    /// 登記的都是目前的配置在那個位置的按鍵。
+    pub fn follows_layout(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        let mut registered = state.registered.values();
+        registered.len() == 2 && registered.all(|combo| state.combo(combo.keys) == *combo)
+    }
+
+    pub fn set_german(&self) {
+        self.state.lock().unwrap().is_german = true;
+    }
+
+    /// 按著這幾個位置的按鍵；和 Windows 一樣，只看它們在目前的配置是哪個按鍵。
     #[track_caller]
     pub fn press(&self, keys: &str) {
         let mut state = self.state.lock().unwrap();
-        let registered = &state.registered;
-        let slot = registered.iter().find(|(_, own)| own.to_string() == keys);
+        let down = state.combo(Keys::parse(keys).unwrap());
+        let mut registered = state.registered.iter();
+        let slot = registered
+            .find(|(_, own)| own.key == down.key && modifiers(own.keys) == modifiers(down.keys));
         let slot = *slot.expect("沒有登記這組快捷鍵").0;
-        state.down = Some(keys.to_owned());
+        state.down = Some(down);
         state.pressed.push_back(slot);
         self.changed.notify_all();
     }
@@ -146,12 +181,18 @@ impl Drop for KeyboardUser {
 }
 
 impl Keyboard for KeyboardUser {
-    fn register(&mut self, slot: i32, keys: Keys) -> Result<(), HotkeyProblem> {
+    fn key_at(&self, keys: Keys) -> Option<u16> {
+        Some(self.0.state.lock().unwrap().combo(keys).key)
+    }
+
+    fn register(&mut self, slot: i32, combo: Combo) -> Result<(), HotkeyProblem> {
         let mut state = self.0.state.lock().unwrap();
-        if state.taken.contains(&keys.to_string()) {
+        let is_same =
+            |own: &Combo| own.key == combo.key && modifiers(own.keys) == modifiers(combo.keys);
+        if state.taken.contains(&combo.keys.to_string()) || state.registered.values().any(is_same) {
             return Err(HotkeyProblem::Taken);
         }
-        state.registered.insert(slot, keys);
+        state.registered.insert(slot, combo);
         Ok(())
     }
 
@@ -159,18 +200,17 @@ impl Keyboard for KeyboardUser {
         self.0.state.lock().unwrap().registered.remove(&slot);
     }
 
-    fn is_down(&self, keys: Keys) -> bool {
-        self.0.state.lock().unwrap().down == Some(keys.to_string())
+    fn is_down(&self, combo: Combo) -> bool {
+        self.0.state.lock().unwrap().down == Some(combo)
     }
 
     fn is_in_front(&self) -> bool {
         self.0.state.lock().unwrap().is_in_front
     }
 
-    fn wait(&mut self, limit: Option<Duration>) -> Option<i32> {
+    fn wait(&mut self, limit: Duration) -> Option<i32> {
         let state = self.0.state.lock().unwrap();
         let is_idle = |state: &mut Pressing| state.pressed.is_empty() && !state.is_awake;
-        let limit = limit.unwrap_or(WATCHDOG * 10);
         let waited = self.0.changed.wait_timeout_while(state, limit, is_idle);
         let mut state = waited.unwrap().0;
         state.is_awake = false;
