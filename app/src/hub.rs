@@ -463,9 +463,6 @@ impl Worker {
             // 還沒有插件連線，不會有要送給插件的要求
             worker.perform(outputs);
         }
-        // 沒有任何插件時，也要登記存檔的快捷鍵
-        let outputs = worker.api.tick(worker.time());
-        worker.perform(outputs);
         Ok(worker)
     }
 

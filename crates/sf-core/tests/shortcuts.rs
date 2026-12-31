@@ -142,6 +142,8 @@ fn 刪除按鈕_它的按鍵可以給別人用() {
     let pad = desk.pad(Until::Stay, Vec::new());
     set(&mut desk, &pad, "KeyM").unwrap();
     desk.core.remove_pad(&pad).unwrap();
+    // 存檔裡也不留下
+    assert!(!desk.core.layout().shortcuts.contains_key(&pad));
     set(&mut desk, "mute", "KeyM").unwrap();
 }
 
