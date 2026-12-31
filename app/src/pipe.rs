@@ -118,7 +118,8 @@ async fn talk(pipe: NamedPipeServer, hub: &Hub, log: &Log) {
     let Ok(connection) = connected else {
         return;
     };
-    log.write("pipe", &format!("{name} 已連線"));
+    // 連線與中斷會輪流發生，分成兩個來源，重複時才能各自合併
+    log.write(&format!("{name} 連線"), "已連線");
     let mut is_stuck = false;
     if is_welcomed {
         tokio::select! {
@@ -140,7 +141,7 @@ async fn talk(pipe: NamedPipeServer, hub: &Hub, log: &Log) {
     }
     // 放開它按住的按鈕與拖曳中的推桿
     hub.disconnect(connection);
-    log.write("pipe", &format!("{name} 已中斷"));
+    log.write(&format!("{name} 中斷"), "已中斷");
 }
 
 /// 對方結束連線，或送來太長的內容時返回。

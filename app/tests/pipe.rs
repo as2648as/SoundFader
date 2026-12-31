@@ -224,3 +224,29 @@ fn 內容看不懂或格式不支援_回報錯誤並繼續() {
     assert!(ai.call("state.get", json!({})).is_ok());
     app.close();
 }
+
+#[test]
+fn 反覆連線與中斷_紀錄檔各記一次與總次數() {
+    let world = World::new("pipe-log");
+    let mut app = world.open();
+    allow(&mut app, "view");
+    for _ in 0..5 {
+        let mut ai = Outside::connect(&world).unwrap();
+        ai.call("state.get", json!({})).unwrap();
+    }
+    app.close();
+    let files = std::fs::read_dir(world.dir.join("data/logs")).unwrap();
+    let mut files = files.map(|file| file.unwrap().path());
+    let file = files.find(|file| file.to_str().unwrap().contains("connections"));
+    let text = std::fs::read_to_string(file.unwrap()).unwrap();
+    let of = |what: &str| -> Vec<&str> {
+        let lines = text.lines().filter(|line| line.contains(what));
+        lines.map(|line| line.split_once("] ").unwrap().1).collect()
+    };
+    let connected = ["已連線", "相同的紀錄共 5 次：已連線"];
+    assert_eq!(of("[ai 連線]"), connected, "{text}");
+    // 最後一次中斷可能比程式結束晚
+    let ended = of("[ai 中斷]");
+    assert_eq!(ended[0], "已中斷", "{text}");
+    assert!(ended.len() <= 2, "{text}");
+}
