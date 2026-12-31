@@ -1,7 +1,7 @@
 //! 紀錄檔。所有紀錄都從 [`Log::write`] 進來，由同一個執行緒寫入，所以寫的人不必等磁碟。
 //!
 //! 每個名稱一份，依日期分檔。同一個來源連續出現相同的內容時只寫第一次，換了內容、換日或
-//! [`Logs::flush`] 時再補上總共幾次。
+//! [`Logs::flush`] 時再補上總共幾次。個人內容在寫入前就拿掉，見 `private.rs`。
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
@@ -13,6 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::SYSTEMTIME;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+
+use crate::private::Private;
 
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// 避免一直輸出錯誤的插件寫滿硬碟。
@@ -44,6 +46,7 @@ pub struct Log {
 #[derive(Default)]
 struct Shared {
     queue: Mutex<Queue>,
+    private: Mutex<Private>,
     changed: Condvar,
     flushed: Condvar,
 }
@@ -69,7 +72,10 @@ struct Entry {
 impl Logs {
     /// `dir` 專門放紀錄檔，超過 7 天的 `.log` 會自動刪除。有內容要寫時才建立。
     pub fn open(dir: PathBuf) -> Self {
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Shared {
+            private: Mutex::new(Private::of_user()),
+            ..Shared::default()
+        });
         let (work, target) = (shared.clone(), dir.clone());
         thread::spawn(move || work.run(&target));
         Self(Arc::new(Owner { dir, shared }))
@@ -85,6 +91,16 @@ impl Logs {
             logs: self.clone(),
             name: name.into(),
         }
+    }
+
+    /// 之後的紀錄都不寫出這段文字，例如使用者在插件設定填的內容。
+    pub fn hide(&self, word: &str) {
+        self.0.shared.private().hide(word);
+    }
+
+    /// 和寫進檔案時一樣，拿掉個人內容。
+    pub fn clean(&self, text: &str) -> String {
+        self.0.shared.private().clean(text)
     }
 
     /// 等到目前為止的紀錄都寫好，包含還沒寫出的次數。磁碟沒有回應時最多等 `limit`，回傳 `false`。
@@ -122,7 +138,7 @@ impl Log {
         queue.entries.push(Entry {
             name: self.name.clone(),
             source: source.to_owned(),
-            text: shorten(text.trim_end(), MAX_TEXT).replace('\n', "\n    "),
+            text: text.trim_end().to_owned(),
             time,
         });
         drop(queue);
@@ -133,11 +149,20 @@ impl Log {
     pub fn error(&self, source: &str, text: &str) {
         self.write(source, &format!("錯誤：{text}"));
     }
+
+    /// 和 [`Logs::flush`] 相同。
+    pub fn flush(&self, limit: Duration) -> bool {
+        self.logs.flush(limit)
+    }
 }
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn private(&self) -> MutexGuard<'_, Private> {
+        self.private.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn run(&self, dir: &Path) {
@@ -154,7 +179,10 @@ impl Shared {
             let is_flushing = asked != queue.done || is_closing;
             drop(queue);
 
-            for entry in entries {
+            for mut entry in entries {
+                // 先拿掉個人內容才截短，才不會留下切到一半的
+                let text = self.private().clean(&entry.text);
+                entry.text = shorten(&text, MAX_TEXT).replace('\n', "\n    ");
                 let file = files.entry(entry.name.clone());
                 let file = file.or_insert_with(|| DailyFile::new(dir, &entry.name));
                 file.lost += std::mem::take(&mut dropped);

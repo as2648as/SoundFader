@@ -159,3 +159,25 @@ fn 寫不進去_馬上返回且不反覆重試() {
     assert!(logs.flush(WATCHDOG));
     assert!(!dir.exists(), "一分鐘後才再試");
 }
+
+#[test]
+fn 個人內容_寫進檔案前就拿掉_截短時也不留下一部分() {
+    let dir = folder("private");
+    let logs = Logs::open(dir.clone());
+    logs.hide("我的工作室");
+    let log = logs.log("app");
+    let home = std::env::var("USERPROFILE").unwrap();
+    let user = std::env::var("USERNAME").unwrap();
+    log.write(
+        "save",
+        &format!("無法寫入 {home}\\設定\\layout.json：我的工作室"),
+    );
+    log.write("save", &format!("{user} 的耳機"));
+    // 截短的位置剛好在要隱藏的文字中間
+    log.write("long", &format!("{}我的工作室", "長".repeat(3998)));
+    assert!(logs.flush(WATCHDOG));
+    let lines = lines(&dir);
+    assert_eq!(lines[0], "[save] 無法寫入 …\\layout.json：***");
+    assert_eq!(lines[1], "[save] *** 的耳機");
+    assert!(!lines[2].contains('我'), "{}", lines[2]);
+}

@@ -8,6 +8,7 @@ mod host;
 mod job;
 mod log;
 mod package;
+mod private;
 mod process;
 mod restart;
 mod supervisor;
