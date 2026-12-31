@@ -510,6 +510,7 @@ test('教學期間的訊息_照常累積但不跳出，結束後也不補跳', a
 
 test('標題列與需要決定的對話框_教學期間仍可使用', async ({ page }) => {
   await start(page)
+  await page.evaluate(() => window.panel.updateSettings({ closeToTray: true }))
   const close = () => page.locator('header').getByRole('button', { name: '關閉' }).click()
   await close()
   const dialog = page.getByRole('dialog', { name: 'SoundFader 會留在系統匣' })

@@ -778,7 +778,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'system',
   startWithWindows: false,
   startHidden: false,
-  closeToTray: true,
+  closeToTray: false,
   alwaysOnTop: false,
   popup: 'needed',
   aiMark: 'flash',

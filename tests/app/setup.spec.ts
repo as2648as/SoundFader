@@ -72,7 +72,7 @@ test('第一次開啟與教學_中途關閉後再出現，完成後不再出現�
   await expect(tour(last.page)).toHaveCount(0)
 })
 
-test('先不建立_來源推桿都隱藏，總輸出仍可調整', async () => {
+test('先不建立_來源推桿都隱藏，總輸出仍可調整；按關閉就結束程式', async () => {
   world = new World('setup-later', true)
   const app = await world.open()
   await setup(app.page, 'plugins').locator('.primary').click()
@@ -81,4 +81,5 @@ test('先不建立_來源推桿都隱藏，總輸出仍可調整', async () => {
   await app.page.keyboard.press('Escape')
   await expectMasters(app.page)
   await expect(app.page.locator('[data-channel]')).toHaveCount(1)
+  await app.quit()
 })

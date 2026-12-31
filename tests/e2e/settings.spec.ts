@@ -658,8 +658,16 @@ test('背景很亮時_標題列與狀態列的文字對比至少 4.5', async ({ 
 
 test.describe('關閉視窗', () => {
   const close = (page: Page) => page.locator('header').getByRole('button', { name: '關閉' }).click()
+  const keepInTray = (page: Page) => page.evaluate(() => window.panel.updateSettings({ closeToTray: true }))
 
-  test('第一次關閉_先說明會留在系統匣，之後不再說明', async ({ page }) => {
+  test('沒有改過設定_直接結束，不必說明', async ({ page }) => {
+    await close(page)
+    expect(await page.evaluate(() => window.left)).toBe('quit')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('第一次縮到系統匣_先說明會留在系統匣，之後不再說明', async ({ page }) => {
+    await keepInTray(page)
     await close(page)
     await expect(page.getByRole('dialog')).toContainText('點系統匣的圖示就能再打開')
     expect(await page.evaluate(() => window.left)).toBeUndefined()
@@ -670,6 +678,7 @@ test.describe('關閉視窗', () => {
   })
 
   test('說明改成結束程式_存成關閉就結束', async ({ page }) => {
+    await keepInTray(page)
     await close(page)
     await page.getByRole('button', { name: '改成結束程式' }).click()
     expect(await page.evaluate(() => window.left)).toBe('quit')
@@ -677,6 +686,7 @@ test.describe('關閉視窗', () => {
   })
 
   test('在設定頁看說明時按 Esc_只關閉說明', async ({ page }) => {
+    await keepInTray(page)
     await openSettings(page, '一般')
     await close(page)
     await page.keyboard.press('Escape')

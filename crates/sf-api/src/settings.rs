@@ -132,7 +132,7 @@ impl Default for Settings {
             language: Language::System,
             start_with_windows: false,
             start_hidden: false,
-            close_to_tray: true,
+            close_to_tray: false,
             always_on_top: false,
             popup: Popup::Needed,
             ai_mark: AiMark::Flash,

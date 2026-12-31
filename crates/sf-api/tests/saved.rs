@@ -28,6 +28,12 @@ fn converts(old: &str, expected: &str) {
 }
 
 #[test]
+fn 第一次使用_關閉視窗時直接結束() {
+    let settings = Rig::new().state()["settings"].clone();
+    assert_eq!(settings["closeToTray"], false);
+}
+
+#[test]
 fn 由0_1_0開啟_設定相同() {
     converts(
         include_str!("fixtures/settings/0.1.0.json"),

@@ -57,7 +57,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Click an output title | Collapses or expands the output in the In order and Free placement layouts |
 | Click + on an output in the list | Shows that output as well |
 
-Closing the window keeps the app running in the system tray. This can be changed in Settings > General, where you can also choose to open SoundFader hidden in the tray.
+Closing the window quits the app. In Settings > General, you can keep it running in the system tray instead, and choose to open SoundFader hidden in the tray.
 
 ### Plugins
 
