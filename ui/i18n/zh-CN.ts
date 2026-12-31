@@ -253,7 +253,7 @@ export const zhCN: Messages = {
   'access.ask': '编辑前询问',
   'accessNote.off': 'AI 工具不能连接。',
   'accessNote.view': '可以读取推子与音量，不能修改。',
-  'accessNote.control': '可以调音量、静音与按按钮，不能修改布局。',
+  'accessNote.control': '可以调音量、静音与输出设备等选项，不能修改布局。',
   'accessNote.ask': '修改布局或设置前，会先在这个窗口请你同意。',
   copySetup: '复制连接设置',
   copied: '已复制',

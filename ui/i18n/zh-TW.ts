@@ -253,7 +253,7 @@ export const zhTW = {
   'access.ask': '編輯前詢問',
   'accessNote.off': 'AI 工具不能連線。',
   'accessNote.view': '可以讀取推桿與音量，不能修改。',
-  'accessNote.control': '可以調音量、靜音與按按鈕，不能修改版面。',
+  'accessNote.control': '可以調音量、靜音與輸出裝置等選項，不能修改版面。',
   'accessNote.ask': '修改版面或設定前，會先在這個視窗請你同意。',
   copySetup: '複製連線設定',
   copied: '已複製',

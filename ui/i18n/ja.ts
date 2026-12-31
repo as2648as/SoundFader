@@ -253,7 +253,7 @@ export const ja: Messages = {
   'access.ask': '編集前に確認',
   'accessNote.off': 'AI ツールは接続できません。',
   'accessNote.view': '読み取りだけできます。',
-  'accessNote.control': '音量・ミュート・ボタンを操作できますが、レイアウトは変更できません。',
+  'accessNote.control': '音量・ミュートと、出力デバイスなどの選択肢を変更できますが、レイアウトは変更できません。',
   'accessNote.ask': 'レイアウトや設定を変更する前に、この画面で確認します。',
   copySetup: '接続設定をコピー',
   copied: 'コピーしました',
