@@ -888,22 +888,20 @@ fn AI執行沒有風險的指令_一次一件且軟體跟著改變() {
     app.until(|state| state["commands"][&limit]["enabled"] == true);
     allow(&mut app, "control");
     let mut ai = Ai::start(&world, 20);
-    let is_limited = |state: &Json, max: f64| {
-        let faders = entries(state, "faders");
-        let mut own = faders.iter().filter(|fader| fader["plugin"] == DEMO);
-        own.any(|fader| fader["range"]["max"] == max)
+    // 有幾支推桿的上限固定是 0 dB
+    let limited = |state: &Json| {
+        let faders = entries(state, "faders").into_iter();
+        let is_limited = |fader: &&Json| fader["plugin"] == DEMO && fader["range"]["max"] == 0.0;
+        faders.filter(is_limited).count()
     };
-    // 範例插件一開始就限制在 0 dB
-    let unlimit = json!({ "type": "command", "command": format!("{DEMO}/unlimit") });
-    app.run("function.run", json!({ "function": unlimit }));
-    app.until(|state| is_limited(state, 12.0));
+    let before = limited(&app.state);
 
     for wrong in [json!({ "pad": "p1", "command": limit }), json!({})] {
         assert_eq!(ai.tool("press", wrong)["error"], "invalidParams");
     }
     let sent = ai.tool("press", json!({ "command": limit }));
     assert_eq!(sent["status"], "sent", "{sent}");
-    app.until(|state| is_limited(state, 0.0));
+    app.until(|state| limited(state) > before);
     app.close();
 }
 
