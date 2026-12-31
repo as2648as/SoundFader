@@ -113,6 +113,8 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
+    /* 關閉按鈕按得到的範圍超出右邊界，圖案才對齊 */
+    margin-right: -6px;
 
     b {
       flex: 1;
@@ -139,12 +141,11 @@
     font-size: 12px;
   }
 
-  /* 按得到的範圍超出右邊界，圖案才對齊 */
   .dismiss {
     flex: none;
     width: 26px;
     min-height: 26px;
-    margin: -3px -6px -3px 0;
+    margin: -3px 0;
     padding: 0 5px 0 0;
     border-color: transparent;
     background: none;
