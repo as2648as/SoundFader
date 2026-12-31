@@ -50,13 +50,15 @@ export const EFFECTS = {
   ],
 } satisfies StyleOption
 
-const BREATHE_MS = 1800
+/** 看得出在明暗，但變化不大也不快，才不會一直吸引目光。 */
+const BREATHE_MS = 3000
+const DIMMEST = 0.7
 
 /** 靜音鈕的明暗。 */
 export const breathe = (meter: Meter): Attachment<HTMLElement> =>
   meter.animate((time, element: HTMLElement) => {
-    const wave = time === null ? null : Math.cos(((time % BREATHE_MS) / BREATHE_MS) * 2 * Math.PI)
-    element.style.opacity = wave === null ? '' : (0.7 + 0.3 * wave).toFixed(3)
+    const wave = time === null ? null : (Math.cos(((time % BREATHE_MS) / BREATHE_MS) * 2 * Math.PI) + 1) / 2
+    element.style.opacity = wave === null ? '' : (DIMMEST + (1 - DIMMEST) * wave).toFixed(3)
   })
 
 /** 跟著聲音變亮。變化太小時看不出來，不更新。 */

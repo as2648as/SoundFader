@@ -226,7 +226,7 @@
     }
 
     :global(:is(svg, img)) {
-      filter: drop-shadow(0 0 2px rgb(var(--glow) / 0.5)) drop-shadow(0 0 6px rgb(var(--glow) / 0.5));
+      filter: drop-shadow(0 0 2px rgb(var(--glow) / 0.4)) drop-shadow(0 0 5px rgb(var(--glow) / 0.3));
     }
   }
 
