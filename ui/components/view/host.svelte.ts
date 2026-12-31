@@ -1,6 +1,6 @@
 /** 自己畫的排法與小工具使用的核心接口：每一次放上畫面都建立一份，移除時清掉它用到的所有東西。 */
 import { untrack } from 'svelte'
-import { clampDb, dbAt } from '../../layout/fader.ts'
+import { clampDb } from '../../layout/fader.ts'
 import type { Direction, OptionValue } from '../../layout-plugins/api.ts'
 import type { Host, HostState } from '../../layout-plugins/view.ts'
 import type { Path } from '../../state/api.ts'
@@ -185,7 +185,7 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
       else if (hasGroup(id) || channelOf(id)) panel.editor.openChannel(id)
     }),
 
-    dbAt,
+    dbAt: (position) => panel.scale.dbAt(position),
     meter,
     parts: createParts({ ...setup, lease: leases.add, isClosed: () => leases.closed, hold }),
   }

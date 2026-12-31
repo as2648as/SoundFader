@@ -3,6 +3,7 @@ import { flushSync } from 'svelte'
 import { shapeOf } from '../../components/fader/channel.ts'
 import { styleWith } from '../../components/fader/fallback.ts'
 import { LOCALES, locale } from '../../i18n/index.svelte.ts'
+import { Scale } from '../../layout/fader.ts'
 import { MeterBoard } from '../../state/meters.ts'
 import type { ChannelView } from '../../state/view.ts'
 import type { FaderStyleProps, Option, OptionValue, Place, ReadyStyle } from '../api.ts'
@@ -25,6 +26,7 @@ const CHANNEL: Omit<ChannelView, 'style' | 'styleOptions'> = {
   db: -6,
   levelNote: '',
   maxDb: 12,
+  scale: new Scale(12),
   lanes: [0, 1],
   muted: false,
   soloed: false,

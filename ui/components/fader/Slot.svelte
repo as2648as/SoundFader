@@ -9,7 +9,7 @@
   import { useMeters } from '../context.ts'
   import Grip from '../edit/Grip.svelte'
   import { channelOf, isSameChannel, shapeOf } from './channel.ts'
-  import { StyleControls } from './controls.ts'
+  import { StyleControls, travelOf } from './controls.ts'
   import { formAt, styleWith } from './fallback.ts'
   import { problemOf } from './inspect.ts'
   import { createMeter } from './meter.ts'
@@ -47,9 +47,11 @@
   let overload = $state(false)
   let hovered = $state(false)
   let dragging = $state(false)
+  /** 行程的長度。 */
+  let length = $state(0)
 
   const shown: Channel = $derived(
-    channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, solo: style.solo, overload, hovered, dragging }),
+    channelOf(channel, { horizontal, place, twoLines, soloButton: look.soloButton, solo: style.solo, overload, hovered, dragging, length }),
   )
   const sizeWhen = (fixed: number | null) =>
     place === 'compact'
@@ -134,6 +136,20 @@
       frame = requestAnimationFrame(check)
     })
     return () => cancelAnimationFrame(frame)
+  })
+
+  // 樣式可能換掉操作的元素，所以換樣式後要重新量
+  $effect(() => {
+    void [style, id, place]
+    const fader = controls.placed.get('fader')
+    if (!fader) return
+    const measure = () => {
+      if (fader.clientWidth > 0) length = Math.round(travelOf(fader, horizontal).length)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(fader)
+    return () => observer.disconnect()
   })
 
   const isRow = $derived(horizontal && (place === 'single' || place === 'group'))

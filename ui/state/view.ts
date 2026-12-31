@@ -1,5 +1,6 @@
 /** 元件要顯示的內容：由連線層整理好，元件不必認識控制接口的格式。 */
 import type { AiMark } from './ai-marks.ts'
+import type { Scale } from '../layout/fader.ts'
 import type { Json, OptionValue } from '../layout-plugins/api.ts'
 import type { ChipPart } from '../layout-plugins/view.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
@@ -27,6 +28,8 @@ export interface ChannelView {
   /** 軟體自己怎麼顯示這個音量，例如百分比；沒有時是空的。 */
   levelNote: string
   maxDb: number
+  /** 全部推桿共用的刻度。 */
+  scale: Scale
   /** 音量表各聲道分開時要畫的聲道，從 0 開始。 */
   lanes: number[]
   /** null 是沒有靜音功能。 */

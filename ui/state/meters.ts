@@ -1,5 +1,5 @@
 import { untrack } from 'svelte'
-import { positionOf } from '../layout/fader.ts'
+import { DEFAULT_MAX_DB, Scale } from '../layout/fader.ts'
 import type { MeterTable } from './api.ts'
 
 const SILENCE = -60
@@ -33,10 +33,7 @@ const HEADER_BYTES = 4
 
 const key = (id: string, channel?: number) => (channel === undefined ? id : `${id}:${channel}`)
 
-function scaled(db: number, scale: MeterTarget['scale']): number {
-  if (scale === 'fader') return positionOf(db)
-  return Math.min(1, Math.max(0, (db - SILENCE) / -SILENCE))
-}
+const linear = (db: number) => Math.min(1, Math.max(0, (db - SILENCE) / -SILENCE))
 
 /** 對照表中的一支推桿：合併的電平，以及各聲道在訊框裡的位置與電平。 */
 interface Source {
@@ -63,6 +60,14 @@ export class MeterBoard {
   #painters = new Set<Painter>()
   #version = -1
   #now = 0
+  #scale = new Scale(DEFAULT_MAX_DB)
+
+  /** 推桿的刻度改變了。 */
+  setScale(scale: Scale) {
+    if (scale === this.#scale) return
+    this.#scale = scale
+    this.#paint(this.#now)
+  }
 
   /** 換成新的對照表；仍在表內的音量表沿用目前的高度，其他的歸零。 */
   setTable({ version, columns }: MeterTable) {
@@ -129,8 +134,10 @@ export class MeterBoard {
     return () => this.#painters.delete(paint)
   }
 
-  #level = ({ id, channel, scale }: MeterTarget, part: 'shown' | 'peak') =>
-    scaled(this.#levels.get(key(id, channel))?.[part] ?? SILENCE, scale)
+  #level = ({ id, channel, scale }: MeterTarget, part: 'shown' | 'peak') => {
+    const db = this.#levels.get(key(id, channel))?.[part] ?? SILENCE
+    return scale === 'fader' ? this.#scale.positionOf(db) : linear(db)
+  }
 
   /** 音量表的遮罩，蓋住沒有聲音的部分。方向可能中途改變，所以每次都要看。 */
   cover(target: MeterTarget, isHorizontal: () => boolean, cover: HTMLElement): () => void {

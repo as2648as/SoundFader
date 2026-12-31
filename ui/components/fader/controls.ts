@@ -3,7 +3,7 @@ import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { t } from '../../i18n/index.svelte.ts'
 import { FaderWheel } from '../../layout/fader-wheel.ts'
-import { clampDb, dbAt, formatDb, MIN_DB, parseDb, positionOf } from '../../layout/fader.ts'
+import { clampDb, formatDb, MIN_DB, parseDb, type Scale } from '../../layout/fader.ts'
 import type { ChannelEvents, ChannelView } from '../../state/view.ts'
 import type { Controls } from '../../style-plugins/api.ts'
 import { arrowStep } from '../edit/drag.ts'
@@ -183,8 +183,8 @@ export class StyleControls {
   }
 
   #fader: Setup = (element, on, signal) => {
-    /** 移除時不能再讀取狀態，而且結束的要是同一支推桿，所以開始時就記下來。 */
-    let drag: { id: string; events: ChannelEvents; last: number; position: number; travel: Travel } | null = null
+    /** 移除時不能再讀取狀態，而且結束的要是同一支推桿，所以開始時就記下來。刻度中途改變時也用原本的。 */
+    let drag: { id: string; events: ChannelEvents; scale: Scale; last: number; position: number; travel: Travel } | null = null
     const fromWheel = new FaderWheel()
     const stepOf = ({ shiftKey }: { shiftKey: boolean }) => (shiftKey ? this.#state().fineStep : this.#state().step)
     const nudge = (db: number) => this.#set(Math.max(MIN_DB, this.#db) + db)
@@ -202,7 +202,8 @@ export class StyleControls {
       if (event.button !== 0 || isDisabled()) return
       const { channel, events, horizontal } = this.#state()
       const travel = travelOf(element, horizontal)
-      drag = { id: channel.id, events, last: along(event, travel), position: positionOf(this.#db), travel }
+      const { scale } = channel
+      drag = { id: channel.id, events, scale, last: along(event, travel), position: scale.positionOf(this.#db), travel }
       element.setPointerCapture(event.pointerId)
       element.focus({ preventScroll: true })
       event.preventDefault()
@@ -216,7 +217,7 @@ export class StyleControls {
       drag.last = at
       if (moved === 0 || isDisabled()) return
       drag.position = Math.min(1, Math.max(0, drag.position + moved))
-      drag.events.level(drag.id, clampDb(dbAt(drag.position), this.#state().channel.maxDb))
+      drag.events.level(drag.id, clampDb(drag.scale.dbAt(drag.position), this.#state().channel.maxDb))
     })
     const end = () => {
       if (!drag) return
@@ -343,13 +344,13 @@ function asButton(element: HTMLElement, on: Listen) {
 }
 
 /** 拖曳多遠是整段行程，以及往哪個方向拖。 */
-interface Travel {
+export interface Travel {
   length: number
   axis: 'x' | 'y' | 'both'
 }
 
 /** 自己指定行程的不是一條直的滑軌，例如旋鈕，所以往上或往右都是變大。 */
-function travelOf(element: HTMLElement, horizontal: boolean): Travel {
+export function travelOf(element: HTMLElement, horizontal: boolean): Travel {
   const style = getComputedStyle(element)
   const own = parseFloat(style.getPropertyValue('--drag-length'))
   if (own > 0) return { length: own, axis: 'both' }

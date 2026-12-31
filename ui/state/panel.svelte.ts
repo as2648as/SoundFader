@@ -6,7 +6,7 @@ import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
 import { FALLBACK_STYLE, styleWith } from '../components/fader/fallback.ts'
 import { accepts, checkShared, nearest, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
 import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
-import { MIN_DB } from '../layout/fader.ts'
+import { DEFAULT_MAX_DB, MIN_DB, Scale } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
 import { lanes } from '../layout/lanes.ts'
 import { shortNames } from '../layout/names.ts'
@@ -149,6 +149,8 @@ export class Panel {
   #toast = $state<string | null>(null)
   /** 正在顯示使用教學。 */
   touring = $state(false)
+  /** 全部推桿共用的刻度。 */
+  scale = $state.raw(new Scale(DEFAULT_MAX_DB))
   /** 正在拖曳調整、還沒存檔的大小。 */
   #previewing = $state.raw<Partial<Record<SizeName, number | null>>>({})
   /** 教學暫時切換的輸出，使用者自己切換後就以選的為準。 */
@@ -235,6 +237,7 @@ export class Panel {
     if (this.#snapshot && this.#snapshot.settings.layout !== layout) this.#unusable = null
     this.#ahead = snapshot.ticks - this.#options.now()
     this.#snapshot = snapshot
+    this.#fitScale()
     this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(layout), ownerOf(style)])
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
@@ -247,6 +250,15 @@ export class Panel {
         void this.#icons.load(icon.plugin, icon.id)
       }
     }
+  }
+
+  /** 刻度頂端是沒有隱藏的推桿中最高的上限，和現在顯示哪些無關，切換輸出時 0 dB 才不會移動。 */
+  #fitScale() {
+    const { groups, faders } = this.#data
+    const shown = Object.values(faders).filter((fader) => fader.listed && !fader.hidden && groups[fader.group]?.listed && !groups[fader.group].hidden)
+    const { top } = new Scale(Math.max(...shown.map(({ range }) => (range ? fromDb(range.max) : -Infinity))))
+    if (top !== this.scale.top) this.scale = new Scale(top)
+    this.meters.setScale(this.scale)
   }
 
   #metersFor: string | null = null
@@ -614,6 +626,7 @@ export class Panel {
       // 還沒送達的音量，軟體的文字仍是上一個
       levelNote: adjusting === undefined && fader.display !== null ? this.#texts.say(fader.display) : '',
       maxDb: fader.range ? fromDb(fader.range.max) : 0,
+      scale: this.scale,
       lanes: lanes(fader.channels),
       muted: fader.mute,
       soloed: fader.solo,

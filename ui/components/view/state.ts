@@ -1,7 +1,6 @@
 /** 把面板的狀態整理成插件從核心接口看到的內容。 */
 import type { Text } from '../../layout-plugins/api.ts'
 import type { FaderState, GroupState, HostState, PadState } from '../../layout-plugins/view.ts'
-import { positionOf } from '../../layout/fader.ts'
 import type { Option, Say, Snapshot } from '../../state/api.ts'
 import type { ChannelView, GroupView, PadView } from '../../state/view.ts'
 import { iconOf, isLocked, levelText } from '../fader/channel.ts'
@@ -80,7 +79,7 @@ const faderOf = (group: string, view: ChannelView, soloButton: boolean, overload
   color: view.color,
   db: view.db,
   maxDb: view.maxDb,
-  position: positionOf(view.db ?? -Infinity),
+  position: view.scale.positionOf(view.db ?? -Infinity),
   level: levelText(view),
   muted: view.muted,
   hasSolo: soloButton && !view.isMaster,

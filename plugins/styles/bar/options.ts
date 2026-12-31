@@ -31,7 +31,7 @@ const CHANNELS: Option = {
 
 const TICKS: Option = {
   id: 'ticks',
-  name: { en: 'Show scale (every 6 dB)', 'zh-TW': '顯示刻度 (每 6 dB)', 'zh-CN': '显示刻度 (每 6 dB)', ja: '目盛りを表示 (6 dB ごと)' },
+  name: { en: 'Show scale', 'zh-TW': '顯示刻度', 'zh-CN': '显示刻度', ja: '目盛りを表示' },
   type: 'switch',
   default: true,
 }

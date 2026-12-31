@@ -1,12 +1,9 @@
 /** 把推桿的狀態整理成樣式插件看到的內容。 */
 import { t } from '../../i18n/index.svelte.ts'
-import { formatDb, positionOf, TICKS } from '../../layout/fader.ts'
+import { formatDb } from '../../layout/fader.ts'
 import type { ChannelView, Icon } from '../../state/view.ts'
 import type { Channel, FaderStyle, Place, Shape } from '../../style-plugins/api.ts'
 import { DEFAULT_ICON, ICONS, type IconName } from '../base/icons.ts'
-
-const ZERO = positionOf(0)
-const TICK_POSITIONS = TICKS.map(positionOf)
 
 export interface Situation {
   horizontal: boolean
@@ -19,6 +16,8 @@ export interface Situation {
   overload: boolean
   hovered: boolean
   dragging: boolean
+  /** 行程幾 px，依它決定刻度的疏密；還沒量到時是 0。 */
+  length: number
 }
 
 export const iconOf = (icon: Icon): Channel['icon'] =>
@@ -34,8 +33,8 @@ export const isLocked = ({ enabled, db }: Pick<ChannelView, 'enabled' | 'db'>) =
 /** 現在可以調整音量；編輯版面時不行，但外觀不變。 */
 export const canSetLevel = ({ operable, db }: Pick<ChannelView, 'operable' | 'db'>) => operable && db !== null
 
-export const channelOf = (view: ChannelView, { soloButton, solo, ...situation }: Situation): Channel => {
-  const { db, missing, isMaster } = view
+export const channelOf = (view: ChannelView, { soloButton, solo, length, ...situation }: Situation): Channel => {
+  const { db, missing, isMaster, scale } = view
   const soloSpace = soloButton && solo === 'button'
   return {
     ...situation,
@@ -44,10 +43,10 @@ export const channelOf = (view: ChannelView, { soloButton, solo, ...situation }:
     titleStyle: view.titleStyle,
     color: view.color,
     master: isMaster,
-    position: positionOf(db ?? -Infinity),
-    zero: ZERO,
-    reach: positionOf(view.maxDb),
-    ticks: TICK_POSITIONS,
+    position: scale.positionOf(db ?? -Infinity),
+    zero: scale.positionOf(0),
+    reach: scale.positionOf(view.maxDb),
+    ticks: scale.ticks(length).map(scale.positionOf),
     level: levelText(view),
     lanes: view.lanes,
     hasMute: view.muted !== null,

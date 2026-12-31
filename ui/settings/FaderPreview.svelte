@@ -31,7 +31,7 @@
 
   let { panel, style, shown, aiMark = null }: Props = $props()
 
-  const SAMPLE: Omit<ChannelView, 'title' | 'style' | 'styleOptions'> = {
+  const SAMPLE: Omit<ChannelView, 'title' | 'scale' | 'style' | 'styleOptions'> = {
     id: 'preview',
     isMaster: false,
     icon: { kind: 'builtin', name: 'volume-high' },
@@ -57,7 +57,7 @@
 
   const FRAME_MS = 33
 
-  const sample = $derived({ ...SAMPLE, title: t('sampleFader'), style: panel.style, styleOptions: panel.styleOptionsOf(panel.style) })
+  const sample = $derived({ ...SAMPLE, scale: panel.scale, title: t('sampleFader'), style: panel.style, styleOptions: panel.styleOptionsOf(panel.style) })
   const faders = $derived(
     panel.groups.flatMap((group) => group.channels.filter(({ isMaster }) => !isMaster).map((channel) => ({ channel, group }))),
   )
@@ -104,6 +104,7 @@
 
   /** 宣告的音量是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
+  $effect(() => demo.setScale(panel.scale))
   $effect(() => {
     if (!shown) return
     const columns = JSON.parse(sounds) as { id: string; channel: number; sound: number }[]
