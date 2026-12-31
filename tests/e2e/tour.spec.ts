@@ -304,6 +304,25 @@ test('只用鍵盤_焦點只到卡片與可以操作的目標', async ({ page })
   await expect(at(page, 'settings')).toBeVisible()
 })
 
+// 電腦忙碌時，下一次按鍵會比畫面更新先到；停住畫面更新就每次都是這個順序
+test('換步驟後畫面還沒更新就再按 Enter_每一次都有作用', async ({ page }) => {
+  await start(page)
+  await arranged(page)
+  await expect(card(page).locator('.primary')).toBeFocused()
+  await page.evaluate(async () => {
+    const real = window.requestAnimationFrame.bind(window)
+    window.requestAnimationFrame = () => 0
+    // 已經排定的那一次執行完，之後就不再更新
+    for (let frame = 0; frame < 2; frame++) await new Promise(real)
+  })
+  for (let step = 0; step < 4; step++) {
+    await page.keyboard.press('Enter')
+    await expect(card(page)).toBeVisible()
+    await expect(card(page).locator('.primary')).toBeFocused()
+  }
+  await expect(at(page, 'settings')).toBeVisible()
+})
+
 for (const how of ['略過', 'Escape', '完成']) {
   test(`用「${how}」結束_記成看過，焦點在設定按鈕`, async ({ page }) => {
     await start(page)

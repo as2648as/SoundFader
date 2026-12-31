@@ -3,7 +3,7 @@
   目標隨時會移動或消失，所以每次更新畫面都重新量測，有改變才移動。
 -->
 <script lang="ts">
-  import { onMount, untrack } from 'svelte'
+  import { onMount, tick, untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import { Lock } from './lock.ts'
@@ -173,6 +173,11 @@
     ring.style.visibility = 'visible'
     last = JSON.stringify([around, area, card!.scrollHeight, locale.current])
   }
+
+  // 換步驟後不等下一次更新畫面就排好；新的卡片在那之前看不到，沒有焦點，這時按 Enter 會沒有作用
+  $effect(() => {
+    if (card && entered !== null) void tick().then(arrange)
+  })
 
   onMount(() => {
     let frame = requestAnimationFrame(function update() {
