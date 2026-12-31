@@ -13,19 +13,31 @@ pub fn of(state: &Json) -> &str {
 
 /// 視窗用的句子，直接讀介面的語言檔，不另外維護一份。
 pub fn sentence(language: &str, key: &str) -> Option<&'static str> {
+    macro_rules! texts {
+        ($language:literal) => {
+            [
+                include_str!(concat!("../../../ui/i18n/", $language, ".ts")),
+                include_str!(concat!("../../../ui/i18n/settings/", $language, ".ts")),
+            ]
+        };
+    }
     let texts = match language {
-        "zh-TW" => include_str!("../../../ui/i18n/zh-TW.ts"),
-        "zh-CN" => include_str!("../../../ui/i18n/zh-CN.ts"),
-        "ja" => include_str!("../../../ui/i18n/ja.ts"),
-        "en" => include_str!("../../../ui/i18n/en.ts"),
+        "zh-TW" => texts!("zh-TW"),
+        "zh-CN" => texts!("zh-CN"),
+        "ja" => texts!("ja"),
+        "en" => texts!("en"),
         _ => return None,
     };
-    // 每句一行：`  '代號': '句子',`；句子裡有單引號時改用雙引號包住
-    texts.lines().find_map(|line| {
-        let (name, sentence) = line.trim_start().strip_prefix('\'')?.split_once("': ")?;
+    // 每句一行：`  '代號': '句子',`，代號單純時沒有引號；句子裡有單引號時改用雙引號包住
+    texts.into_iter().flat_map(str::lines).find_map(|line| {
+        let (name, sentence) = line.trim_start().split_once(": ")?;
         let sentence = sentence.trim_end().strip_suffix(',')?;
-        let is_found = name == key && sentence.len() >= 2;
-        is_found.then(|| &sentence[1..sentence.len() - 1])
+        let quote = sentence
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '\'' | '"'))?;
+        let is_found = name.trim_matches('\'') == key;
+        is_found.then(|| sentence.strip_prefix(quote)?.strip_suffix(quote))?
     })
 }
 
@@ -62,6 +74,8 @@ mod tests {
                 "field.volume",
                 "name.master",
                 "target.missing",
+                "master",
+                "closeToTray",
             ] {
                 let sentence = super::sentence(language, key).unwrap_or_default();
                 assert!(

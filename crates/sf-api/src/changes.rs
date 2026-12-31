@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 use sf_core::{
     Amount, By, Core, FEATURES, FaderLayout, Function, GroupLayout, Id, Item, Key, Layout, Pad,
     Receipt, ShownLevel, Target, Until, display_key,
@@ -14,7 +14,7 @@ use crate::execute::State;
 use crate::message::{Jump, JumpKind, MessageItem};
 use crate::operation::{Op, Operation};
 use crate::view::default_name;
-use crate::{ApiError, Say};
+use crate::{ApiError, Say, setting_changes};
 
 const MAX_OPS: usize = 200;
 
@@ -94,15 +94,18 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
 
     for (id, pad) in &new.pads {
         let shortcut = shortcut_changes(old, new, id);
-        let name = Say::key(match old.pads.get(id) {
-            None => "change.pad.add",
-            Some(old) if old != pad || !shortcut.is_empty() => "change.pad.update",
+        let title = match old.pads.get(id) {
+            None => Say::key("change.pad.add").with("pad", pad_name(pad)),
+            // 修改的一律用原本的名稱，才看得出改的是哪一個
+            Some(old) if old != pad || !shortcut.is_empty() => {
+                Say::key("change.pad.update").with("pad", pad_name(old))
+            }
             Some(_) => continue,
-        });
+        };
         let mut body = pad_changes(core, old.pads.get(id), pad);
         body.extend(shortcut);
         items.push(MessageItem {
-            title: name.with("pad", pad_name(pad)),
+            title,
             body,
             target: Some(Jump::new(JumpKind::Pad, id)),
         });
@@ -128,13 +131,13 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
     for (id, fader) in &new.faders {
         let previous = old.faders.get(id);
         let body = fader_changes(core, previous, fader);
-        let key = match previous {
-            None => "change.fader.add",
-            Some(_) if !body.is_empty() => "change.fader.update",
+        let (key, named) = match previous {
+            None => ("change.fader.add", core),
+            Some(_) if !body.is_empty() => ("change.fader.update", &before.core),
             Some(_) => continue,
         };
         items.push(MessageItem {
-            title: Say::key(key).with("fader", strip_name(core, id)),
+            title: Say::key(key).with("fader", strip_name(named, id)),
             body,
             target: Some(Jump::new(JumpKind::Fader, id)),
         });
@@ -148,12 +151,17 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         let Some(previous) = old.sources.get(key) else {
             continue;
         };
-        let body = look_changes(&previous.look, &source.look, None, None);
+        let name = || source_name(core, key);
+        let body = look_changes(&previous.look, &source.look, name);
         if !body.is_empty() {
             let mut faders = new.faders.iter();
             let first = faders.find(|(_, fader)| fader.source_key().as_ref() == Some(key));
+            let title = Say::key("change.source.update");
             items.push(MessageItem {
-                title: Say::key("change.source.update").with("source", source_name(core, key)),
+                // 來源不一定有推桿可以跳過去，所以另外寫出識別碼
+                title: title
+                    .with("source", source_name(&before.core, key))
+                    .with("id", key.to_string()),
                 body,
                 target: first.map(|(id, _)| Jump::new(JumpKind::Fader, id)),
             });
@@ -167,7 +175,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         let body = group_changes(previous, group);
         if !body.is_empty() {
             items.push(MessageItem {
-                title: Say::key("change.group.update").with("group", group_name(group)),
+                title: Say::key("change.group.update").with("group", group_name(previous)),
                 body,
                 target: Some(Jump::new(JumpKind::Group, id)),
             });
@@ -252,7 +260,7 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         }
     }
 
-    let settings = setting_changes(before, after);
+    let settings = setting_changes::describe(before, after);
     if !settings.is_empty() {
         items.push(MessageItem {
             title: Say::key("change.settings"),
@@ -326,16 +334,24 @@ pub(crate) fn strip_name(core: &Core, id: &str) -> Say {
     };
     let group = layout.groups.get(&fader.group).map(group_name);
     let group = group.unwrap_or_else(|| Say::key("name.untitled"));
-    let Some(source) = fader.source_key() else {
+    if fader.is_master() {
         return Say::key("name.master").with("group", group);
-    };
-    let source = layout.sources.get(&source);
-    let own = fader.look.name.as_ref();
-    let name = own.or_else(|| source?.look.name.as_ref()).cloned();
-    let name = name.map(Say::from).or_else(|| default_name(layout, fader));
+    }
     Say::key("name.fader")
-        .with("fader", name.unwrap_or_else(|| Say::key("name.untitled")))
+        .with("fader", fader_name(core, fader))
         .with("group", group)
+}
+
+/// 推桿上看得到的名稱：自己的、來源的，都沒有時是軟體給的。
+fn fader_name(core: &Core, fader: &FaderLayout) -> Say {
+    let layout = core.layout();
+    let source = fader.source_key().and_then(|key| layout.sources.get(&key));
+    let own = fader.look.name.as_ref();
+    let own = own.or_else(|| source?.look.name.as_ref());
+    let name = own.cloned().map(Say::from);
+    let name = name.or_else(|| default_name(layout, fader));
+    // 只有總推桿沒有來源
+    name.unwrap_or_else(|| Say::key("master"))
 }
 
 pub(crate) fn option_name(core: &Core, key: &Key) -> Say {
@@ -531,7 +547,14 @@ fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) ->
         let new = source.map(|source| Say::key("field.newRoute").with("source", source));
         return new.into_iter().collect();
     };
-    let mut body = look_changes(&old.look, &fader.look, old.slot, fader.slot);
+    let mut body = look_changes(&old.look, &fader.look, || fader_name(core, fader));
+    if old.slot.is_some() != fader.slot.is_some() {
+        body.push(Say::key(if fader.slot.is_some() {
+            "field.locked"
+        } else {
+            "field.unlocked"
+        }));
+    }
     body.extend(shown_change(old.shown, fader.shown));
     if !old.is_same(fader) {
         body.push(Say::key("field.source"));
@@ -568,19 +591,11 @@ fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
     body
 }
 
-fn look_changes(
-    old: &sf_core::Look,
-    new: &sf_core::Look,
-    old_slot: Option<usize>,
-    new_slot: Option<usize>,
-) -> Vec<Say> {
+/// `name` 是改完之後看得到的名稱；取消自訂名稱時，是軟體給的名稱。
+fn look_changes(old: &sf_core::Look, new: &sf_core::Look, name: impl Fn() -> Say) -> Vec<Say> {
     let mut body = Vec::new();
     if old.name != new.name {
-        let name = new
-            .name
-            .clone()
-            .map_or_else(|| Say::key("name.untitled"), Say::from);
-        body.push(Say::key("field.name").with("value", name));
+        body.push(Say::key("field.name").with("value", name()));
     }
     if old.color != new.color {
         body.push(Say::key("field.color"));
@@ -594,43 +609,5 @@ fn look_changes(
     if old.style != new.style {
         body.push(Say::key("field.faderStyle"));
     }
-    if old_slot.is_some() != new_slot.is_some() {
-        body.push(Say::key(if new_slot.is_some() {
-            "field.locked"
-        } else {
-            "field.unlocked"
-        }));
-    }
     body
-}
-
-fn setting_changes(before: &State, after: &State) -> Vec<Say> {
-    let json = |state: &State| serde_json::to_value(&state.settings).unwrap_or_default();
-    let mut body = Vec::new();
-    list_settings("", &json(before), &json(after), &mut body);
-    body
-}
-
-/// 巢狀的設定逐項列出，例如 `image.dim`；第一次選的也一樣。
-fn list_settings(prefix: &str, old: &Json, new: &Json, body: &mut Vec<Say>) {
-    // 還原成預設值的選項不再有紀錄
-    for name in old.as_object().into_iter().flat_map(Map::keys) {
-        if new.get(name).is_none() {
-            let say = Say::key("field.setting").with("name", format!("{prefix}{name}"));
-            body.push(say.with("value", Say::key("field.setting.default")));
-        }
-    }
-    for (name, value) in new.as_object().into_iter().flatten() {
-        let before = &old[name];
-        let name = format!("{prefix}{name}");
-        if value.is_object() {
-            list_settings(&format!("{name}."), before, value, body);
-        } else if before != value {
-            let value = value
-                .as_str()
-                .map_or_else(|| value.to_string(), str::to_owned);
-            let say = Say::key("field.setting").with("name", name);
-            body.push(say.with("value", value));
-        }
-    }
 }

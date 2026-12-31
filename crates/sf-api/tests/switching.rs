@@ -239,7 +239,9 @@ fn AI還原預設值_說明列出改變的選項() {
     let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
     let preview = rig.call(ai, "changes.preview", ops).unwrap();
     let args = &preview["items"][0]["body"][0]["args"];
-    assert_eq!(args["name"], "styleOptions.test.base/tall.height");
+    let name = &args["name"]["args"];
+    assert_eq!(name["of"], json!({ "en": "test.base/tall" }));
+    assert_eq!(name["name"], "Height");
     assert_eq!(args["value"]["key"], "field.setting.default");
 }
 

@@ -240,8 +240,11 @@ fn 提案的內容_列出設定的新值與隱藏的程式() {
     assert_eq!(
         settings,
         [
-            (json!("accent"), json!("#112233")),
-            (json!("background.image.dim"), json!("40"))
+            (json!({ "key": "accent" }), json!("#112233")),
+            (
+                json!({ "key": "setting.part", "args": { "of": { "key": "image" }, "name": { "key": "dim" } } }),
+                json!("40")
+            )
         ]
     );
 }
@@ -375,8 +378,12 @@ fn AI第一次選排法的選項_逐項說明() {
     assert_eq!(
         lines,
         [
-            json!({ "name": "layout", "value": "test.layouts/pack" }),
-            json!({ "name": "layoutOptions.test.layouts/pack.columns", "value": "3" }),
+            json!({ "name": { "key": "layoutsPage" }, "value": "test.layouts/pack" }),
+            // 畫面還沒載入時不知道名稱
+            json!({
+                "name": { "key": "setting.part", "args": { "of": "test.layouts/pack", "name": "columns" } },
+                "value": "3",
+            }),
         ]
     );
 }

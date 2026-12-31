@@ -6,9 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 use sf_core::is_item_id;
 
-use sf_protocol::{Ability, Field, SettingValue};
+use sf_protocol::{Ability, Field, Languages, SettingValue};
 
-use crate::ApiError;
+use crate::{ApiError, Say};
 
 const MAX_ITEMS: usize = 32;
 /// 一個檔案回報的內容寫成 JSON 的長度
@@ -71,23 +71,53 @@ fn fields(item: &ModuleItem) -> serde_json::Result<Vec<Field>> {
     item.options.iter().map(Field::deserialize).collect()
 }
 
-/// 目前的排法、樣式與小工具宣告的選項；停用或還沒載入的不在裡面。
+/// 目前的排法、樣式與小工具宣告的名稱與選項；停用或還沒載入的不在裡面。
 #[derive(Clone, Debug, Default)]
-pub(crate) struct Declared(BTreeMap<(Ability, String), Vec<Field>>);
+pub(crate) struct Declared(BTreeMap<(Ability, String), DeclaredItem>);
+
+#[derive(Clone, Debug)]
+struct DeclaredItem {
+    name: BTreeMap<String, String>,
+    fields: Vec<Field>,
+}
 
 impl Declared {
     pub fn new<'a>(modules: impl Iterator<Item = (Ability, &'a ModuleView)>) -> Self {
         let items = modules.flat_map(|(ability, module)| {
             let items = module.items.iter();
-            items.filter_map(move |item| Some(((ability, item.id.clone()), fields(item).ok()?)))
+            items.filter_map(move |item| {
+                let declared = DeclaredItem {
+                    name: item.name.clone(),
+                    fields: fields(item).ok()?,
+                };
+                Some(((ability, item.id.clone()), declared))
+            })
         });
         Self(items.collect())
     }
 
+    fn fields(&self, ability: Ability, item: &str) -> Option<&[Field]> {
+        let item = self.0.get(&(ability, item.to_owned()))?;
+        Some(&item.fields)
+    }
+
+    /// 顯示的名稱；不知道，或沒有寫英文時是 `None`。
+    pub fn name(&self, ability: Ability, item: &str) -> Option<Say> {
+        let item = self.0.get(&(ability, item.to_owned()))?;
+        let name = |language: &str| item.name.get(language).cloned();
+        Some(Say::Languages(Languages {
+            en: name("en")?,
+            zh_tw: name("zh-TW"),
+            zh_cn: name("zh-CN"),
+            ja: name("ja"),
+        }))
+    }
+
     /// 選項的宣告；不知道時是 `None`。
     pub fn field(&self, ability: Ability, item: &str, option: &str) -> Option<&Field> {
-        let fields = self.0.get(&(ability, item.to_owned()))?;
-        fields.iter().find(|field| field.id == option)
+        self.fields(ability, item)?
+            .iter()
+            .find(|field| field.id == option)
     }
 
     /// 這個選項可不可以改成這個值；不知道宣告時都可以。
@@ -98,7 +128,7 @@ impl Declared {
         option: &str,
         value: &Json,
     ) -> Result<(), ApiError> {
-        let Some(fields) = self.0.get(&(ability, item.to_owned())) else {
+        let Some(fields) = self.fields(ability, item) else {
             return Ok(());
         };
         let field = fields.iter().find(|field| field.id == option);
@@ -123,7 +153,7 @@ impl Declared {
         saved: &BTreeMap<String, Json>,
         to: &str,
     ) -> Option<BTreeMap<String, Json>> {
-        let own = |item: &str| self.0.get(&(ability, item.to_owned()));
+        let own = |item: &str| self.fields(ability, item);
         let before = own(from);
         let read = |value: &Json| SettingValue::deserialize(value).ok();
         let shown = |id: &str| {

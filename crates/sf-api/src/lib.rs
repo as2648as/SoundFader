@@ -16,6 +16,7 @@ mod operation;
 mod page;
 mod remembered;
 mod say;
+mod setting_changes;
 mod settings;
 mod undo;
 mod update;

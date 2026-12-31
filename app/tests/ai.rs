@@ -942,6 +942,150 @@ fn AI改動後_回覆改了什麼_識別碼與目前的值_復原時也是() {
 }
 
 #[test]
+fn AI修改來源的名稱_回覆原本的名稱與識別碼_復原時寫出恢復後的名稱() {
+    let world = World::new("ai-rename-changes");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.run("settings.update", json!({ "language": "zh-TW" }));
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let source = named(&ai.tool("get_state", json!({}))["sources"], "Matrix In 1");
+    let params = json!({ "id": source["id"], "name": "遊戲" });
+    let ops = json!({ "ops": [{ "method": "source.update", "params": params }] });
+    let changed = |from: &str, to: &str| json!([{ "change": format!("修改來源「{from}」"), "details": [format!("名稱：{to}")], "id": source["id"] }]);
+
+    let apply = ai.begin_tool("apply_changes", ops);
+    answer(&mut app, "accept");
+    let applied = ai.end_tool(apply);
+    assert_eq!(applied["changes"], changed("Matrix In 1", "遊戲"));
+    let undo = ai.begin_tool("undo", json!({}));
+    answer(&mut app, "accept");
+    let undone = ai.end_tool(undo);
+    assert_eq!(undone["changes"], changed("遊戲", "Matrix In 1"));
+    app.close();
+}
+
+#[test]
+fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
+    let world = World::new("ai-settings-names");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "ask");
+    let name = |en: &str, tw: &str| json!({ "en": en, "zh-TW": tw, "zh-CN": tw, "ja": tw });
+    let direction = json!({
+        "id": "direction", "name": name("Direction", "方向"), "type": "choice", "default": "vertical",
+        "items": [
+            { "id": "vertical", "name": name("Vertical", "直向") },
+            { "id": "horizontal", "name": name("Horizontal", "橫向") },
+        ],
+    });
+    let height = json!({
+        "id": "height", "name": name("Height", "高度"), "type": "number", "min": 80, "max": 600,
+        "default": 100, "auto": name("Fill the window", "填滿視窗高度"),
+    });
+    for (plugin, ability, item, title) in [
+        (
+            LAYOUTS,
+            "layouts",
+            "soundfader.layouts/tabs",
+            name("Tabs", "分頁"),
+        ),
+        (
+            "soundfader.styles",
+            "styles",
+            "soundfader.styles/knob",
+            name("Knob", "旋鈕"),
+        ),
+    ] {
+        let load = app.state["plugins"][plugin][ability]["load"].clone();
+        let item = json!({ "id": item, "name": title, "options": [direction, height] });
+        let report = json!({ "plugin": plugin, "ability": ability, "load": load, "items": [item] });
+        app.run("page.module", report);
+    }
+    let look = json!({ "blur": 7, "dim": 33, "saturation": 44 });
+    let change = json!({
+        "language": "en", "startWithWindows": true, "startHidden": true, "closeToTray": true,
+        "alwaysOnTop": true, "popup": "all", "aiMark": "tag", "updateMode": "onQuit",
+        "betaUpdates": true, "logUsage": true,
+        "layout": "soundfader.layouts/tabs",
+        "layoutOptions": { "soundfader.layouts/tabs": { "direction": "horizontal", "height": "auto" } },
+        "widgets": { "soundfader.matrix/summary": false }, "widgetOptions": {},
+        "background": {
+            "source": "image", "mica": look, "acrylic": look, "image": look,
+            "place": { "fit": "contain", "zoom": 150, "x": 10, "y": 20 },
+        },
+        "accent": "#112233",
+        "style": "soundfader.styles/knob",
+        "styleOptions": { "soundfader.styles/knob": { "direction": "horizontal" } },
+        "soloButton": false, "step": 2, "fineStep": 0.2,
+    });
+    // 以後新增的設定也要有名稱
+    let settings = app.state["settings"].as_object().unwrap();
+    for field in settings.keys() {
+        assert!(change.get(field).is_some(), "{field}");
+    }
+    let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+    let mut ai = Ai::start(&world, 20);
+    for language in ["zh-CN", "ja", "en", "zh-TW"] {
+        app.run("settings.update", json!({ "language": language }));
+        let preview = ai.tool("preview_changes", ops.clone());
+        let change = &preview["changes"][0];
+        for line in change["details"].as_array().unwrap() {
+            let line = line.as_str().unwrap();
+            let is_code = |pair: &[u8]| {
+                pair[0].is_ascii_lowercase() && pair[1].is_ascii_uppercase()
+                    || pair[0] == b'.' && pair[1].is_ascii_alphabetic()
+            };
+            assert!(
+                !line.as_bytes().windows(2).any(is_code),
+                "{language} {line}"
+            );
+        }
+    }
+    let preview = ai.tool("preview_changes", ops);
+    assert_eq!(
+        preview["changes"][0]["details"],
+        json!([
+            "輔助色：#112233",
+            "AI 改動標示：只有標籤",
+            "視窗保持在最上層：開",
+            "壓克力 › 模糊度：7",
+            "壓克力 › 壓暗：33",
+            "壓克力 › 飽和度：44",
+            "圖片 › 模糊度：7",
+            "圖片 › 壓暗：33",
+            "圖片 › 飽和度：44",
+            "Mica › 模糊度：7",
+            "Mica › 壓暗：33",
+            "Mica › 飽和度：44",
+            "顯示方式：完整顯示",
+            "背景圖片位置 › X：10",
+            "背景圖片位置 › Y：20",
+            "縮放：150",
+            "視窗背景：圖片",
+            "接收測試版：開",
+            "關閉時縮到系統匣：開",
+            "按住 Shift 時每次調整：0.2",
+            "語言：English",
+            "排法：分頁",
+            "分頁 › 方向：橫向",
+            "分頁 › 高度：填滿視窗高度",
+            "記錄記憶體與 CPU 用量：開",
+            "主動跳出：全部",
+            "顯示獨奏按鈕 (S)：關",
+            "開啟時隱藏到系統匣：開",
+            "開機時自動啟動：開",
+            "滾輪與方向鍵每次調整：2",
+            "推桿樣式：旋鈕",
+            "旋鈕 › 方向：橫向",
+            "更新方式：結束時更新",
+            "狀態列的小工具 › 取樣率與延遲：關",
+        ])
+    );
+    app.close();
+}
+
+#[test]
 fn AI寫錯識別碼_說明該用哪一種() {
     let world = World::new("ai-wrong-id");
     let mut app = world.open();

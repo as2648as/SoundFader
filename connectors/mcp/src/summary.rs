@@ -93,10 +93,13 @@ pub fn done(items: &Json, state: &Json, texts: &Texts) -> Json {
         .map(|item| {
             let mut entry = change(item, texts);
             let target = &item["target"];
-            // 修改來源時，對象只是其中一支推桿
-            let is_source = item["title"]["key"] == "change.source.update";
-            let has_id = matches!(target["type"].as_str(), Some("fader" | "pad" | "group"));
-            if !has_id || is_source {
+            // 修改來源時，對象只是其中一支推桿，來源的識別碼寫在標題
+            let source = &item["title"]["args"]["id"];
+            if source.is_string() {
+                entry["id"] = source.clone();
+                return entry;
+            }
+            if !matches!(target["type"].as_str(), Some("fader" | "pad" | "group")) {
                 return entry;
             }
             entry["id"] = target["id"].clone();

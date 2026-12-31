@@ -51,7 +51,7 @@ const LIST_LAYOUT: &str = "soundfader.layouts/list";
 const INSIDE_STYLE: &str = "soundfader.styles/inside";
 
 /// 插件回報的摘要也是小工具，代號固定是這個
-const SUMMARY_WIDGET: &str = "summary";
+pub(crate) const SUMMARY_WIDGET: &str = "summary";
 const MAX_WIDGETS: usize = 256;
 
 /// 排法、樣式或小工具的選項寫成 JSON 的長度，各自全部加起來

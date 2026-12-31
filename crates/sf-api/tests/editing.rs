@@ -579,7 +579,7 @@ fn 修改來源的外觀_沒有自己設定的推桿一起改變_可以復原() 
 }
 
 #[test]
-fn AI修改來源_說明列出來源與新的名稱_沒有的來源與錯的欄位拒絕() {
+fn AI修改來源_說明列出原本與新的名稱_沒有的來源與錯的欄位拒絕() {
     let mut rig = ready();
     let music = rig.add("music", "main");
     let ai = rig.ai();
@@ -591,7 +591,10 @@ fn AI修改來源_說明列出來源與新的名稱_沒有的來源與錯的欄�
     assert_eq!(
         items,
         json!([{
-            "title": { "key": "change.source.update", "args": { "source": "音樂" } },
+            "title": {
+                "key": "change.source.update",
+                "args": { "source": "music", "id": format!("{MIXER}/music") },
+            },
             "body": [{ "key": "field.name", "args": { "value": "音樂" } }],
             "target": { "type": "fader", "id": music },
         }])
@@ -613,5 +616,43 @@ fn AI修改來源_說明列出來源與新的名稱_沒有的來源與錯的欄�
     ] {
         let error = rig.call(window, "source.update", params.clone());
         assert_eq!(error.unwrap_err().code, code, "{params}");
+    }
+}
+
+#[test]
+fn 取消自訂名稱_說明寫出之後看得到的名稱() {
+    let mut rig = ready();
+    let music = rig.add("music", "main");
+    let state = rig.state();
+    let master = state["groups"][&state["faders"][&music]["group"].as_str().unwrap()]["faders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|id| state["faders"][id.as_str().unwrap()]["master"] == true)
+        .unwrap()
+        .clone();
+    let source = json!(format!("{MIXER}/music"));
+    let ai = rig.ai();
+    for (method, id, visible) in [
+        ("source.update", &source, json!("music")),
+        // 推桿沒有自己的名稱時，顯示來源的
+        ("fader.update", &json!(music), json!("來源的名稱")),
+        ("fader.update", &master, json!({ "key": "master" })),
+    ] {
+        rig.run(method, json!({ "id": id, "name": "自訂" }));
+        let ops = json!({ "ops": [{ "method": method, "params": { "id": id, "name": null } }] });
+        let items = rig.call(ai, "changes.preview", ops).unwrap()["items"].clone();
+        assert_eq!(
+            items[0]["body"],
+            json!([{ "key": "field.name", "args": { "value": visible } }]),
+            "{items}"
+        );
+        // 總推桿的標題是「輸出的總輸出」，沒有自己的名稱
+        let is_named = items[0]["title"].to_string().contains("自訂");
+        assert_eq!(is_named, *id != master, "{items}");
+        rig.run(
+            "source.update",
+            json!({ "id": source, "name": "來源的名稱" }),
+        );
     }
 }
