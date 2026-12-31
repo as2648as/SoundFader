@@ -46,11 +46,16 @@ export class Assigning {
   /** 可以選擇換過來。 */
   readonly canReplace = $derived.by(() => this.#user !== undefined && !this.#user.fixed)
 
-  /** 在其他程式中不能用或沒有生效的原因。 */
+  /** 現在可以在其他程式中使用；不行的不顯示開關。 */
+  readonly canBeGlobal = $derived.by(() => {
+    const { keys, blocked } = this.#item()
+    return keys !== null && blocked === null
+  })
+
+  /** 打開了但沒有生效的原因。 */
   readonly globalNote = $derived.by(() => {
-    const { global, blocked, problem } = this.#item()
-    const reason = blocked ?? problem
-    return reason && `${global ? t('shortcutInactive') : ''}${t(`shortcutProblem.${reason}`)}`
+    const { problem } = this.#item()
+    return problem ? `${t('shortcutInactive')}${t(`shortcutProblem.${problem}`)}` : undefined
   })
 
   #record(on: boolean) {

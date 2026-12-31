@@ -188,23 +188,24 @@ test.describe('在其他程式中也有效', () => {
     await expect.poll(() => reach(page, 'micall')).toBe(true)
   })
 
-  test('不能打開的_說明原因', async ({ panel, page }) => {
+  test('不能在其他程式中使用的_不顯示開關，設定頁與側欄相同', async ({ panel, page }) => {
     await assign(page, 'edit', 'KeyE')
     await assign(page, 'mute', 'Ctrl+KeyM')
     await assign(page, 'restart', 'Ctrl+KeyG')
     await assign(page, 'listen', 'Ctrl+KeyL')
+    await assign(page, 'micall', 'Ctrl+KeyK')
     const { pads } = await panel.core()
     await openShortcuts(page)
-    for (const [name, reason] of [
-      [EDIT, /按鍵須包含 Ctrl、Alt 或 Win，或使用 F13 到 F24、媒體鍵/],
-      ['滑鼠指著的推桿靜音', /要用滑鼠指著推桿/],
-      [UNDO, /只能在 SoundFader 視窗內使用/],
-      [pads.restart.text, /要在 SoundFader 視窗確認/],
-      [pads.listen.text, /要從選單選擇/],
-    ] as const) {
-      await expect(toggle(page, name)).toBeDisabled()
-      await expect(row(page, name)).toContainText(reason)
+    await expect(toggle(page, pads.micall.text)).toBeVisible()
+    for (const name of [EDIT, '滑鼠指著的推桿靜音', UNDO, '重新載入介面', pads.restart.text, pads.listen.text]) {
+      await expect(row(page, name)).toBeVisible()
+      await expect(row(page, name)).not.toContainText(GLOBAL)
     }
+    await page.keyboard.press('Escape')
+    await panel.startEditing()
+    await panel.pad('restart').click()
+    await expect(panel.inspector().getByRole('button', { name: '快捷鍵 Ctrl+G' })).toBeVisible()
+    await expect(panel.inspector()).not.toContainText(GLOBAL)
   })
 
   test('打開後換成打字用的按鍵_說明原因並維持原本的', async ({ page }) => {
@@ -231,7 +232,7 @@ test.describe('在其他程式中也有效', () => {
     await expect(toggle(page, EDIT)).toBeChecked()
   })
 
-  test('打開後按鈕加上確認_說明目前沒有生效，仍然可以關掉', async ({ panel, page }) => {
+  test('打開後按鈕加上確認_開關消失', async ({ panel, page }) => {
     await page.evaluate(async () => {
       await window.fakeCore.request('shortcut.set', { id: 'outall', keys: 'F13', global: true })
       const { pads } = await window.fakeCore.request('state.get', {})
@@ -239,9 +240,8 @@ test.describe('在其他程式中也有效', () => {
     })
     const name = (await panel.core()).pads.outall.text
     await openShortcuts(page)
-    await expect(row(page, name)).toContainText('目前在其他程式中沒有生效。這顆按鈕要在 SoundFader 視窗確認')
-    await toggle(page, name).uncheck()
-    await expect(toggle(page, name)).toBeDisabled()
+    await expect(row(page, name)).toBeVisible()
+    await expect(toggle(page, name)).toHaveCount(0)
   })
 
   test('等待新的按鍵時_先停用已經在其他程式中有效的', async ({ page }) => {

@@ -1,4 +1,4 @@
-<!-- 一個快捷鍵：按鍵一列，有設定時多一列「在其他程式中也有效」。按鈕側欄用同樣的內容，見 ui/shortcuts/ShortcutField.svelte。 -->
+<!-- 一個快捷鍵：按鍵一列，可以在其他程式中使用時多一列「在其他程式中也有效」。按鈕側欄用同樣的內容，見 ui/shortcuts/ShortcutField.svelte。 -->
 <script lang="ts">
   import { tick } from 'svelte'
   import { t } from '../i18n/index.svelte.ts'
@@ -48,13 +48,8 @@
         <button type="button" onclick={() => settle(assigning.dismiss)}>{t('cancel')}</button>
       </Row>
     {/if}
-    {#if item.keys !== null && !item.fixed}
-      <Row
-        title={t('shortcutGlobal')}
-        note={assigning.globalNote ?? undefined}
-        bad={item.global}
-        disabled={item.blocked !== null && !item.global}
-      >
+    {#if assigning.canBeGlobal}
+      <Row title={t('shortcutGlobal')} note={assigning.globalNote} bad>
         <Toggle label="{item.name} {t('shortcutGlobal')}" checked={item.global} waits onchange={(on) => void assigning.setGlobal(on)} />
       </Row>
     {/if}

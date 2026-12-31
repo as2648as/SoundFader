@@ -36,12 +36,11 @@
       <button type="button" onclick={() => settle(assigning.dismiss)}>{t('cancel')}</button>
     </div>
   {/if}
-  {#if item.keys !== null}
+  {#if assigning.canBeGlobal}
     <SwitchRow
       label={t('shortcutGlobal')}
-      note={assigning.globalNote ?? undefined}
+      note={assigning.globalNote}
       checked={item.global}
-      disabled={item.blocked !== null && !item.global}
       waits
       onchange={(on) => void assigning.setGlobal(on)}
     />

@@ -71,7 +71,7 @@ To make a similar button, select a button while editing the layout and click "Du
 Assign keys in Settings > Shortcuts: editing the layout, opening settings, showing or hiding SoundFader, switching layouts, and muting or soloing the fader under the pointer. For your own buttons, select the button while editing the layout and assign the keys in the sidebar.
 
 - Only Ctrl+Z (undo while editing the layout) and Ctrl+R (reload the interface) are assigned at first. Ctrl+R cannot be changed.
-- Shortcuts work inside the SoundFader window. Turn on "Also works in other apps" to use one anywhere, even when the window is in the tray. The keys must then include Ctrl, Alt or Win, or be F13 to F24 or a media key.
+- Shortcuts work inside the SoundFader window. Turn on "Also works in other apps" to use one anywhere, even when the window is in the tray. The option appears when the keys include Ctrl, Alt or Win, or are F13 to F24 or a media key. It does not appear for buttons that must be confirmed in the window.
 - Pressing and releasing a shortcut is the same as pressing and releasing the button, so it also works for push-to-talk.
 - Keys are remembered by their position on the keyboard, so they stay in place when you change the keyboard layout.
 
