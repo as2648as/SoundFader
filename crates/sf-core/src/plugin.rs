@@ -186,6 +186,8 @@ pub(crate) struct Item {
     pub display: Option<Label>,
     /// 依規則算出來的值。只有它改變時才送出，所以在軟體裡另外改的不會被搶回去
     pub target: Option<Value>,
+    /// 上次重算時，沒有獨奏的話應該是什麼值；選項與開關沒有
+    pub own_target: Option<Value>,
     pub pending: Option<Pending>,
     /// `actual` 是軟體刻度比較粗的結果，和 `target` 不同也算是我們寫的
     pub is_rounded: bool,
@@ -275,6 +277,7 @@ impl Item {
             actual: None,
             display: None,
             target: None,
+            own_target: None,
             pending: None,
             is_rounded: false,
             latest: None,
@@ -291,6 +294,7 @@ impl Item {
         self.actual = None;
         self.display = None;
         self.target = None;
+        self.own_target = None;
         self.pending = None;
         self.is_rounded = false;
         self.latest = None;
