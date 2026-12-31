@@ -174,7 +174,7 @@
       {#if required}<small>{t(required === 'risky' ? 'confirmRisky' : 'confirmInside')}</small>{/if}
     </div>
     {#if !parent}
-      <ShortcutField host={editor.host} item={padItem(pad)} label={t('shortcut')} />
+      <ShortcutField host={editor.host} item={padItem(pad)} />
       <div class="whole">
         <button type="button" disabled={!copyPlace} onclick={() => void editor.addPad({ ...copyPlace!, text: pad.text, style: pad.style, function: whole })}>
           {t('copyPad')}

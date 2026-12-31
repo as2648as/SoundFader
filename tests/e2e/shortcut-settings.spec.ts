@@ -103,6 +103,7 @@ test('等待時按 Esc、Tab 或點別的地方_取消，不改變也不離開�
     await expect(keysOf(page, UNDO, '請按新的按鍵')).toBeVisible()
     await cancel()
     await expect(keysOf(page, UNDO, 'Ctrl+Z')).toBeVisible()
+    await expect(page.getByText(/用來操作畫面/)).toHaveCount(0)
   }
   await expect(page.getByRole('tabpanel', { name: '快捷鍵' })).toBeVisible()
 })
@@ -115,7 +116,7 @@ test('只用鍵盤_指定、換過來與清除都能完成', async ({ page }) =>
   await expect(page.getByRole('button', { name: '換過來' })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(keysOf(page, SETTINGS, 'Ctrl+Z')).toBeFocused()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Space')
   await expect(keysOf(page, SETTINGS, '未設定')).toBeFocused()
   await page.keyboard.press('Space')
@@ -157,7 +158,7 @@ test('編輯版面時改快捷鍵_算一步，可以復原', async ({ panel, pag
 
 test.describe('在其他程式中也有效', () => {
   const GLOBAL = '在其他程式中也有效'
-  const toggle = (page: Page, name: string) => row(page, name).locator('xpath=..').getByRole('checkbox', { name: `${name} ${GLOBAL}` })
+  const toggle = (page: Page, name: string) => row(page, name).getByRole('switch', { name: `${name} ${GLOBAL}` })
   const reach = (page: Page, id: string) =>
     page.evaluate(async (wanted) => {
       const { features, pads } = await window.fakeCore.request('state.get', {})
@@ -171,7 +172,6 @@ test.describe('在其他程式中也有效', () => {
     await page.keyboard.press('Control+Alt+e')
     await expect(toggle(page, EDIT)).not.toBeChecked()
     await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
     await page.keyboard.press('Space')
     await expect(toggle(page, EDIT)).toBeChecked()
     expect(await reach(page, 'edit')).toBe(true)
@@ -184,7 +184,7 @@ test.describe('在其他程式中也有效', () => {
     await assign(page, 'micall', 'Ctrl+Alt+KeyM')
     await panel.startEditing()
     await panel.pad('micall').click()
-    await panel.inspector().getByRole('checkbox', { name: `快捷鍵 ${GLOBAL}` }).check()
+    await panel.inspector().getByRole('checkbox', { name: GLOBAL }).check()
     await expect.poll(() => reach(page, 'micall')).toBe(true)
   })
 
@@ -203,7 +203,7 @@ test.describe('在其他程式中也有效', () => {
       [pads.listen.text, /要從選單選擇/],
     ] as const) {
       await expect(toggle(page, name)).toBeDisabled()
-      await expect(row(page, name).locator('xpath=..')).toContainText(reason)
+      await expect(row(page, name)).toContainText(reason)
     }
   })
 
@@ -239,7 +239,7 @@ test.describe('在其他程式中也有效', () => {
     })
     const name = (await panel.core()).pads.outall.text
     await openShortcuts(page)
-    await expect(row(page, name).locator('xpath=..')).toContainText('目前在其他程式中沒有生效。這顆按鈕要在 SoundFader 視窗確認')
+    await expect(row(page, name)).toContainText('目前在其他程式中沒有生效。這顆按鈕要在 SoundFader 視窗確認')
     await toggle(page, name).uncheck()
     await expect(toggle(page, name)).toBeDisabled()
   })
@@ -269,8 +269,9 @@ for (const [width, height] of [[400, 428], [620, 428], [1180, 800]] as const) {
           const area = document.querySelector<HTMLElement>(selector)!
           const problems = area.scrollWidth > area.clientWidth ? ['出現橫向捲軸'] : []
           const { left, right } = area.getBoundingClientRect()
-          for (const field of area.querySelectorAll('.shortcut')) {
-            const parts = [...field.querySelectorAll('.field > span:first-child, button, kbd, label')].map((one) => one.getBoundingClientRect())
+          for (const field of area.querySelectorAll('.shortcut, [data-shortcut]')) {
+            const parts = [...field.querySelectorAll('.title, .field > span:first-child, button, kbd, label')].map((one) => one.getBoundingClientRect())
+            // 選項那一列也有名稱，只看第一列的
             const [name, ...controls] = parts
             if (name.height > 80) problems.push(`${field.textContent} 的名稱被擠成 ${name.height}px 高`)
             for (const box of controls) {
@@ -285,9 +286,9 @@ for (const [width, height] of [[400, 428], [620, 428], [1180, 800]] as const) {
       if (await page.locator('.bar').isVisible()) await page.locator('.bar [data-pages]').click()
       await page.locator('[data-page=shortcuts]').click()
       // 第一個項目換成已經給復原用的按鍵，同時看得到最長的說明與選項
-      await page.locator('.shortcut .keys').first().click()
+      await page.locator('[data-shortcut] .keys').first().click()
       await page.keyboard.press('Control+z')
-      await expect(page.locator('.choices button')).toHaveCount(2)
+      await expect(page.locator('[data-shortcut=edit]').getByRole('button')).toHaveCount(4)
       expect(await check('[role=tabpanel]')).toEqual([])
       await page.locator('footer [data-tour=settings]').click()
       await page.evaluate(() => {

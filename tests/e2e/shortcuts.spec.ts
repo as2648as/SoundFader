@@ -160,11 +160,11 @@ test.describe('自訂按鈕', () => {
     await expect.poll(() => panel.coreLevel('f1')).toBe(-20)
   })
 
-  test('推桿有焦點時按數字_使用者指定的優先，沒有指定的仍由推桿處理', async ({ panel, page }) => {
-    await assign(page, 'micall', 'Digit0')
+  test('推桿有焦點時按 Page Up_使用者指定的優先，沒有指定的仍由推桿處理', async ({ panel, page }) => {
+    await assign(page, 'micall', 'PageUp')
     await panel.slider('f2').focus()
     const before = await panel.coreLevel('f2')
-    await page.keyboard.press('0')
+    await page.keyboard.press('PageUp')
     expect(await isMuted(page, 'f1')).toBe(true)
     expect(await panel.coreLevel('f2')).toBe(before)
     await page.keyboard.press('ArrowUp')
