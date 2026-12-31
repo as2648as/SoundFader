@@ -53,7 +53,7 @@
     z-index: 14;
     display: flex;
     flex-direction: column;
-    width: min(340px, calc(100% - 20px));
+    width: min(360px, calc(100% - 20px));
     max-height: calc(100% - 100px);
     border: 1px solid var(--popup-line);
     border-radius: 10px;
@@ -65,6 +65,7 @@
 
   .content {
     overflow: hidden auto;
+    scrollbar-gutter: stable;
   }
 
   .bar {

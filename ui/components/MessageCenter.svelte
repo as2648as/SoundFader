@@ -46,7 +46,7 @@
     z-index: 17;
     display: flex;
     flex-direction: column;
-    width: min(340px, calc(100% - 20px));
+    width: min(360px, calc(100% - 20px));
     max-height: calc(100% - 90px);
     border: 1px solid var(--popup-line);
     border-radius: 10px;
@@ -58,7 +58,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 8px 8px 12px;
+    padding: 12px 24px;
     border-bottom: 1px solid var(--line);
     font-weight: 600;
 
@@ -70,16 +70,22 @@
   }
 
   .list {
-    overflow: auto;
+    overflow: hidden auto;
+    scrollbar-gutter: stable;
   }
 
-  .message + .message {
-    border-top: 1px solid var(--line);
+  /* 右邊加上捲軸的 10px，和左邊相同 */
+  .message + .message::before {
+    content: '';
+    display: block;
+    height: 1px;
+    margin: 0 14px 0 24px;
+    background: var(--line);
   }
 
   p {
     margin: 0;
-    padding: 22px 12px;
+    padding: 22px 14px 22px 24px;
     color: var(--dim);
     text-align: center;
   }

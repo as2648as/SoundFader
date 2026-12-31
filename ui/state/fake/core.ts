@@ -102,6 +102,8 @@ export interface Scenario {
   padFails: boolean
 }
 
+type NewMessage = Pick<Message, 'kind' | 'level' | 'title'> & Partial<Message>
+
 export class FakeCore implements Connection {
   #state: Snapshot
   /** 上一次送出的內容，用來找出有變的部分。 */
@@ -556,7 +558,7 @@ export class FakeCore implements Connection {
 
   // ---- 訊息 ----
 
-  #post(message: Pick<Message, 'kind' | 'level' | 'title'> & Partial<Message>): string {
+  #post(message: NewMessage): string {
     const id = `m${this.#nextId++}`
     for (const old of Object.values(this.#state.messages)) {
       if (old.kind === message.kind && old.outcome === null) delete this.#state.messages[old.id]
@@ -953,6 +955,11 @@ export class FakeCore implements Connection {
 
   addTalkPad() {
     this.#scene(() => (this.#state.pads.talk = talkPad(this.#locale)))
+  }
+
+  /** 送出任意內容的訊息，用來看排版。 */
+  addMessage(message: NewMessage) {
+    this.#scene(() => void this.#post(message))
   }
 
   /** 更新的狀態；下載與安裝由測試一步一步推進。 */

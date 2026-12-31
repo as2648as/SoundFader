@@ -45,15 +45,17 @@
 </script>
 
 <article class={message.level}>
-  <header>
-    <i></i>
-    <b>{message.title}</b>
-    <time datetime={new Date(message.time).toISOString()} title={fullTime(message.time, language, hourCycle)}>
-      {shortTime(message.time, Date.now(), language, hourCycle)}
-    </time>
-    <button type="button" class="dismiss" aria-label={t('close')} onclick={ondismiss}>✕</button>
-  </header>
-  {#if message.body}<div class="body">{message.body}</div>{/if}
+  <i></i>
+  <div class="text">
+    <header>
+      <b>{message.title}</b>
+      <time datetime={new Date(message.time).toISOString()} title={fullTime(message.time, language, hourCycle)}>
+        {shortTime(message.time, Date.now(), language, hourCycle)}
+      </time>
+      <button type="button" class="dismiss" aria-label={t('close')} onclick={ondismiss}>✕</button>
+    </header>
+    {#if message.body}<div class="body">{message.body}</div>{/if}
+  </div>
   {#if items.length > 0}
     <ul>
       {#each items as { title, body, target }}
@@ -63,7 +65,7 @@
           {:else}
             <b>{title}</b>
           {/if}
-          <span>{body}</span>
+          {#if body}<span>{body}</span>{/if}
         </li>
       {/each}
     </ul>
@@ -86,17 +88,30 @@
 </article>
 
 <style>
+  /* 圓點自己一欄，其他都從標題的左邊對齊。放它的地方固定留出捲軸的 10px，右邊加起來才和左邊相同 */
   article {
     display: grid;
-    gap: 10px;
-    padding: 12px 6px 12px 12px;
+    grid-template-columns: 8px minmax(0, 1fr);
+    gap: 16px 10px;
+    padding: 22px 14px 22px 24px;
     font-size: 13px;
     line-height: 20px;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+
+    > :global(:not(i)) {
+      grid-column: 2;
+    }
+  }
+
+  .text {
+    display: grid;
+    gap: 8px;
   }
 
   header {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
 
     b {
@@ -107,9 +122,9 @@
   }
 
   i {
-    flex: none;
     width: 8px;
     height: 8px;
+    margin-top: 6px;
     border-radius: 50%;
     background: var(--live);
   }
@@ -119,42 +134,49 @@
   }
 
   time {
+    flex: none;
     color: var(--dim);
     font-size: 12px;
   }
 
+  /* 按得到的範圍超出右邊界，圖案才對齊 */
   .dismiss {
+    flex: none;
     width: 26px;
     min-height: 26px;
-    margin: -3px 0;
-    padding: 0;
+    margin: -3px -6px -3px 0;
+    padding: 0 5px 0 0;
     border-color: transparent;
     background: none;
     color: var(--dim);
+    text-align: right;
   }
 
   .body {
     max-height: 200px;
-    padding-right: 8px;
+    margin-right: -10px;
     color: var(--dim);
     /* 更新內容一行一項 */
     white-space: pre-line;
     overflow: auto;
-    overflow-wrap: anywhere;
+    scrollbar-gutter: stable;
   }
 
+  /* 同一組用一條線連起來 */
   ul {
     display: grid;
-    gap: 8px;
+    gap: 10px;
     margin: 0;
-    padding: 0 8px 0 0;
+    padding: 0 0 0 10px;
+    border-left: 2px solid var(--line);
     list-style: none;
+
+    &:has(span) {
+      gap: 12px;
+    }
   }
 
   li {
-    padding-left: 10px;
-    border-left: 2px solid var(--line);
-
     b {
       display: block;
       font-weight: 600;
@@ -172,7 +194,6 @@
     display: block;
     justify-self: start;
     max-width: 100%;
-    height: 20px;
     min-height: 0;
     padding: 0;
     border: 0;
