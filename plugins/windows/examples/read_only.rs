@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, OpenApp, Provider, Role, Session, SessionId,
-    SessionStatus, Spatial,
+    Assigned, Audio, Device, DeviceStatus, Event, Lost, OpenApp, Provider, Role, Session,
+    SessionId, SessionStatus, Spatial,
 };
 use sf_plugin_windows::mixer::Mixer;
 use sf_plugin_windows::windows_audio::{Signal, WindowsAudio};
@@ -49,7 +49,7 @@ impl Audio for ReadOnly {
     fn sessions(&mut self, device: &str) -> Vec<Session> {
         self.0.sessions(device)
     }
-    fn session_status(&mut self, session: SessionId) -> Option<SessionStatus> {
+    fn session_status(&mut self, session: SessionId) -> Result<SessionStatus, Lost> {
         self.0.session_status(session)
     }
     fn is_running(&self, process_id: u32) -> bool {

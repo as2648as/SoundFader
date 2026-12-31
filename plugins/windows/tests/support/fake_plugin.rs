@@ -116,6 +116,11 @@ fn replay(
                 }
                 signal(Event::DeviceReset(device.to_owned()));
             }
+            // 例如音訊服務停止：一直不能重新取得
+            ["event", "lose", device] => {
+                lock(windows).stale.insert(device.to_owned(), 100);
+                signal(Event::DeviceChanged(device.to_owned()));
+            }
             // 重新啟動後就恢復正常
             ["event", "crash"] if !is_starting => {
                 lock(windows).is_broken = true;

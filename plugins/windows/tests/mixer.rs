@@ -1342,6 +1342,24 @@ fn 裝置重建後_音量靜音音量表與虛擬音效都能用() {
     );
 }
 
+/// Windows 不一定會通知裝置重建了，也不一定比連線的通知早到。
+#[test]
+fn 沒有重建的通知_讀到失效時自己重新取得() {
+    for lost in [
+        Event::DeviceChanged(SPEAKERS.into()),
+        Event::SessionChanged(1),
+    ] {
+        let mut world = World::new(FakeWindows::default());
+        world.windows().stale.insert(SPEAKERS.to_owned(), 2);
+        world.signal(lost.clone());
+        world.run(20_000);
+        assert!(world.windows().stale.is_empty(), "{lost:?}");
+        assert_eq!(world.places().len(), 2, "{lost:?}");
+        assert_eq!(world.mixer.next_deadline(), None);
+        assert_eq!(world.set(BROWSER_VOLUME, Value::Level(Db(-20.0))), [""; 0]);
+    }
+}
+
 #[test]
 fn 重新取得太早仍然失效_再試幾次後恢復() {
     let mut world = World::new(FakeWindows::default());

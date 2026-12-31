@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use sf_plugin_windows::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, FormatKind, OpenApp, Program, Provider, Role,
-    Session, SessionId, SessionStatus, Spatial, SpatialError, SpatialFormat,
+    Assigned, Audio, Device, DeviceStatus, Event, FormatKind, Lost, OpenApp, Program, Provider,
+    Role, Session, SessionId, SessionStatus, Spatial, SpatialError, SpatialFormat,
 };
 use sf_plugin_windows::worker::Signals;
 
@@ -264,8 +264,12 @@ impl Audio for FakeAudio {
             .collect()
     }
 
-    fn session_status(&mut self, id: SessionId) -> Option<SessionStatus> {
-        self.lock().sessions.get(&id).map(|session| session.status)
+    fn session_status(&mut self, id: SessionId) -> Result<SessionStatus, Lost> {
+        let windows = self.lock();
+        let session = windows.sessions.get(&id).ok_or(Lost::Ended)?;
+        let checked = windows.check(&session.session.device);
+        checked.map_err(|_| Lost::Invalidated)?;
+        Ok(session.status)
     }
 
     fn is_running(&self, process_id: u32) -> bool {

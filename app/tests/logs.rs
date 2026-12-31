@@ -288,3 +288,38 @@ async fn 記錄用量_打開後才定時寫入_關閉後停止() {
     drop(settings);
     work.await.unwrap();
 }
+
+#[test]
+fn 裝置的音訊重建_只記一行並寫明影響幾條_沒有重新取得才算錯誤() {
+    let world = World::new("log-rebuild");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    world.windows_event(&["start", HEADPHONES, "30", "music.exe"]);
+    app.until(|state| {
+        entries(state, "faders")
+            .iter()
+            .any(|fader| fader["defaultNames"][0] == "music")
+    });
+    world.windows_event(&["rebuild", SPEAKERS]);
+    world.windows_event(&["lose", HEADPHONES]);
+    // 不能用的裝置最後不再列出
+    app.until(|state| {
+        let groups = entries(state, "groups");
+        let own = groups.iter().filter(|group| group["plugin"] == WINDOWS);
+        own.filter(|group| group["listed"] == true).count() == 1
+    });
+    app.close();
+    let text = read(&world, "soundfader.windows");
+    let own = text.lines().filter(|line| line.contains("[plugin] "));
+    let mut own: Vec<_> = own
+        .map(|line| line.split_once("[plugin] ").unwrap().1)
+        .collect();
+    own.sort_unstable();
+    assert_eq!(
+        own,
+        [
+            "Speakers 的音訊重建了，影響 2 條連線，2 條沒有再連線",
+            "錯誤：無法重新取得裝置 Headphones，不再列出，等下一次通知再試",
+        ]
+    );
+}

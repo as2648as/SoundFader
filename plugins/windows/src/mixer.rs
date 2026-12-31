@@ -12,8 +12,8 @@ use sf_protocol::{
 };
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, FormatKind, OpenApp, Program, Provider, Role,
-    Session, SessionId, SessionStatus, Spatial, SpatialError, SpatialFormat,
+    Assigned, Audio, Device, DeviceStatus, Event, FormatKind, Lost, OpenApp, Program, Provider,
+    Role, Session, SessionId, SessionStatus, Spatial, SpatialError, SpatialFormat,
 };
 use crate::page;
 
@@ -118,11 +118,14 @@ struct SessionState {
 }
 
 /// 重新取得裝置介面的進度。
+#[derive(Default)]
 struct Rebuild {
     /// 已經重新取得幾次
     done: usize,
     /// 下一次的時間；切換還沒完成時是 `None`
     due: Option<Duration>,
+    /// 重建期間斷線的連線，完成時一起寫進紀錄檔
+    affected: BTreeSet<SessionId>,
 }
 
 /// 還沒確認結果的移動。
@@ -433,7 +436,7 @@ impl<A: Audio> Mixer<A> {
                 }
                 let format = (item != SPATIAL_OFF).then_some(item.as_str());
                 // 切換時 Windows 會重建裝置的音訊，先準備好，斷線的程式才不會從畫面消失
-                let rebuild = Rebuild { done: 0, due: None };
+                let rebuild = Rebuild::default();
                 self.rebuilding.insert(device.clone(), rebuild);
                 self.audio.set_spatial(device, format);
                 let change = SpatialChange {
@@ -459,6 +462,7 @@ impl<A: Audio> Mixer<A> {
         action: impl Fn(&mut A, SessionId) -> std::result::Result<(), String>,
     ) -> std::result::Result<(), String> {
         let mut result = Ok(());
+        let mut invalidated = Vec::new();
         for device in &mut self.devices {
             for state in &mut device.sessions {
                 if !place.contains(&state.session) || state.ghost.is_some() {
@@ -472,10 +476,16 @@ impl<A: Audio> Mixer<A> {
                 if let Err(error) = action(&mut self.audio, state.session.id) {
                     result = Err(error);
                 }
-                if let Some(status) = self.audio.session_status(state.session.id) {
-                    state.status = status;
+                match self.audio.session_status(state.session.id) {
+                    Ok(status) => state.status = status,
+                    Err(Lost::Invalidated) => invalidated.push(state.session.id),
+                    // 結束時會另外收到通知
+                    Err(Lost::Ended) => {}
                 }
             }
+        }
+        for id in invalidated {
+            self.lose_session(id, Lost::Invalidated);
         }
         result
     }
@@ -615,7 +625,10 @@ impl<A: Audio> Mixer<A> {
                 let due = Some(self.now + REOPEN_DELAYS[0]);
                 self.rebuilding
                     .entry(device.id.clone())
-                    .or_insert(Rebuild { done: 0, due });
+                    .or_insert_with(|| Rebuild {
+                        due,
+                        ..Rebuild::default()
+                    });
             }
             // 原本就有的沿用之前的值，裝置才不會消失
             let Some(status) = status.or(known.as_ref().map(|state| state.status)) else {
@@ -690,8 +703,12 @@ impl<A: Audio> Mixer<A> {
 
     fn refresh_device(&mut self, id: &str) {
         let status = self.audio.device_status(id);
-        if let (Some(state), Some(status)) = (self.device_mut(id), status) {
-            state.status = status;
+        let is_rebuilding = self.rebuilding.contains_key(id);
+        match (self.device_mut(id), status) {
+            (Some(state), Some(status)) => state.status = status,
+            // 介面已經失效，但還沒收到重建的通知
+            (Some(_), None) if !is_rebuilding => self.start_rebuild(self.now, id),
+            _ => {}
         }
     }
 
@@ -778,10 +795,9 @@ impl<A: Audio> Mixer<A> {
         }
         // 一次重建會收到很多通知，已經排好的時間不往後延
         let due = now + REOPEN_DELAYS[0];
-        let planned = self.rebuilding.get(id).and_then(|rebuild| rebuild.due);
-        let due = Some(planned.map_or(due, |planned| planned.min(due)));
-        self.rebuilding
-            .insert(id.to_owned(), Rebuild { done: 0, due });
+        let rebuild = self.rebuilding.entry(id.to_owned()).or_default();
+        rebuild.done = 0;
+        rebuild.due = Some(rebuild.due.map_or(due, |planned| planned.min(due)));
     }
 
     fn continue_rebuilds(&mut self, now: Duration) {
@@ -815,12 +831,13 @@ impl<A: Audio> Mixer<A> {
 
     /// 到期限還沒重新連線的程式不再等；之後才連線的會收到通知。
     fn finish_rebuild(&mut self, id: &str) {
-        self.rebuilding.remove(id);
+        let rebuild = self.rebuilding.remove(id).unwrap_or_default();
         if self.audio.device_status(id).is_none() {
             // 繼續列出的話，會一直顯示重建前的音量
-            eprintln!("裝置 {id} 一直讀不到，不再列出，等下一次通知再試");
             let is_gone = |state: &mut DeviceState| state.device.id == id;
-            let removed = self.devices.extract_if(.., is_gone).collect();
+            let removed: Vec<_> = self.devices.extract_if(.., is_gone).collect();
+            let name = removed.first().map_or(id, |state| &state.device.name);
+            eprintln!("錯誤：無法重新取得裝置 {name}，不再列出，等下一次通知再試");
             self.strand_all(removed);
             return;
         }
@@ -833,9 +850,9 @@ impl<A: Audio> Mixer<A> {
             .extract_if(.., |state| state.lost.is_some())
             .collect();
         eprintln!(
-            "{} 的音訊介面已重新取得：{} 條連線，{} 條沒有回來",
+            "{} 的音訊重建了，影響 {} 條連線，{} 條沒有再連線",
             state.device.name,
-            state.sessions.len(),
+            rebuild.affected.len(),
             ended.len()
         );
         for ended in ended {
@@ -877,7 +894,7 @@ impl<A: Audio> Mixer<A> {
             self.refresh_session(known);
         }
         for ended in missing {
-            self.end_session(ended);
+            self.lose_session(ended, Lost::Ended);
         }
     }
 
@@ -912,7 +929,7 @@ impl<A: Audio> Mixer<A> {
         }
         let copied = is_new_place.then(|| mute_id(&Place::of(&first.session)));
         let is_audible = |status: SessionStatus| !status.muted;
-        if !self.audio.session_status(new.id).is_some_and(is_audible) {
+        if !self.audio.session_status(new.id).is_ok_and(is_audible) {
             return;
         }
         if let Err(error) = self.audio.set_session_mute(new.id, true) {
@@ -927,7 +944,7 @@ impl<A: Audio> Mixer<A> {
         if self.sessions().any(|state| state.session.id == session.id) {
             return;
         }
-        let Some(mut status) = self.audio.session_status(session.id) else {
+        let Ok(mut status) = self.audio.session_status(session.id) else {
             return;
         };
         if status.channels == 0 {
@@ -950,9 +967,12 @@ impl<A: Audio> Mixer<A> {
     }
 
     fn refresh_session(&mut self, id: SessionId) {
-        let Some(mut status) = self.audio.session_status(id) else {
-            self.end_session(id);
-            return;
+        let mut status = match self.audio.session_status(id) {
+            Ok(status) => status,
+            Err(lost) => {
+                self.lose_session(id, lost);
+                return;
+            }
         };
         let mut sessions = self
             .devices
@@ -967,9 +987,21 @@ impl<A: Audio> Mixer<A> {
         }
     }
 
-    /// 連線結束。程式還在執行時先留著，可能是裝置重建造成的，等它重新連線。
-    fn end_session(&mut self, id: SessionId) {
-        let Some(state) = self.sessions().find(|state| state.session.id == id) else {
+    /// 連線不能用了。程式還在執行時先留著，可能是裝置重建造成的，等它重新連線。
+    fn lose_session(&mut self, id: SessionId, lost: Lost) {
+        let find = |state: &&SessionState| state.session.id == id;
+        let Some(device) = self.sessions().find(find) else {
+            return;
+        };
+        let device = device.session.device.clone();
+        if lost == Lost::Invalidated && !self.rebuilding.contains_key(&device) {
+            // 重建的通知還沒到，也可能不會有
+            self.start_rebuild(self.now, &device);
+        }
+        if let Some(rebuild) = self.rebuilding.get_mut(&device) {
+            rebuild.affected.insert(id);
+        }
+        let Some(state) = self.sessions().find(find) else {
             return;
         };
         let session = &state.session;

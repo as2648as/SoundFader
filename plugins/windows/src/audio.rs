@@ -55,6 +55,14 @@ pub struct SessionStatus {
     pub channels: usize,
 }
 
+/// 為什麼讀不到一條連線。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lost {
+    Ended,
+    /// 裝置的音訊重建了，原本取得的介面都失效，要由 [`Audio::reopen`] 重新取得
+    Invalidated,
+}
+
 /// 裝置的虛擬音效。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spatial {
@@ -157,8 +165,7 @@ pub trait Audio {
     fn default_device(&self, role: Role) -> Option<String>;
     /// 裝置上還沒結束的連線。重複呼叫時，同一條連線要有相同的編號。
     fn sessions(&mut self, device: &str) -> Vec<Session>;
-    /// 連線已經結束時回傳 `None`。
-    fn session_status(&mut self, session: SessionId) -> Option<SessionStatus>;
+    fn session_status(&mut self, session: SessionId) -> Result<SessionStatus, Lost>;
     fn is_running(&self, process_id: u32) -> bool;
 
     fn set_device_volume(&mut self, device: &str, volume: f64) -> Result<(), String>;

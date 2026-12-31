@@ -17,10 +17,11 @@ use windows::Win32::Media::Audio::Endpoints::{
     IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioMeterInformation,
 };
 use windows::Win32::Media::Audio::{
-    AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl,
-    IAudioSessionControl2, IAudioSessionEvents, IAudioSessionManager2, IAudioSessionNotification,
-    IMMDevice, IMMDeviceEnumerator, IMMNotificationClient, ISimpleAudioVolume, MMDeviceEnumerator,
-    eCommunications, eMultimedia, eRender,
+    AUDCLNT_E_DEVICE_INVALIDATED, AudioSessionStateActive, AudioSessionStateExpired,
+    DEVICE_STATE_ACTIVE, IAudioSessionControl, IAudioSessionControl2, IAudioSessionEvents,
+    IAudioSessionManager2, IAudioSessionNotification, IMMDevice, IMMDeviceEnumerator,
+    IMMNotificationClient, ISimpleAudioVolume, MMDeviceEnumerator, eCommunications, eMultimedia,
+    eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, STGM_READ,
@@ -29,8 +30,8 @@ use windows::core::{IUnknown, Interface, PCWSTR, PWSTR, Result};
 use windows_core::HSTRING;
 
 use crate::audio::{
-    Assigned, Audio, Device, DeviceStatus, Event, OpenApp, Provider, Role, Session, SessionId,
-    SessionStatus, Spatial, SpatialError,
+    Assigned, Audio, Device, DeviceStatus, Event, Lost, OpenApp, Provider, Role, Session,
+    SessionId, SessionStatus, Spatial, SpatialError,
 };
 use crate::worker::Signals;
 use notifications::{DeviceEvents, SessionEvents, SessionsEvents, VolumeEvents};
@@ -100,6 +101,13 @@ fn friendly_name(device: &IMMDevice) -> Result<String> {
     Ok(name.to_string())
 }
 
+/// 裝置的音訊重建時，舊的介面全部失效，每個都會讀不到；重新取得後由 [`crate::mixer`] 記一次，這裡不逐個記。
+fn note(what: &str, error: &windows::core::Error) {
+    if error.code() != AUDCLNT_E_DEVICE_INVALIDATED {
+        eprintln!("{what}：{error}");
+    }
+}
+
 impl WindowsAudio {
     /// 要在使用它的執行緒呼叫。
     pub fn open(signals: Signals<Signal>) -> std::result::Result<Self, String> {
@@ -160,7 +168,7 @@ impl WindowsAudio {
                 // 正在重建時打不開，仍要列出，之後才會再試
                 match DeviceHandle::open(device, &id, &self.signals) {
                     Ok(handle) => drop(self.devices.insert(id.clone(), handle)),
-                    Err(error) => eprintln!("暫時無法讀取裝置 {name}：{error}"),
+                    Err(error) => note(&format!("暫時無法讀取裝置 {name}"), &error),
                 }
             }
             Ok(Device { id, name })
@@ -182,7 +190,7 @@ impl WindowsAudio {
             .into_iter()
             .filter_map(|control| {
                 self.open_session(device, &control)
-                    .inspect_err(|error| eprintln!("略過一條音訊連線：{error}"))
+                    .inspect_err(|error| note("略過一條音訊連線", error))
                     .ok()?
             })
             .collect();
@@ -368,7 +376,7 @@ impl Audio for WindowsAudio {
                 }
                 let session = self
                     .open_session(&device, &control)
-                    .inspect_err(|error| eprintln!("略過新的音訊連線：{error}"))
+                    .inspect_err(|error| note("略過新的音訊連線", error))
                     .ok()??;
                 Event::SessionAdded(session)
             }
@@ -412,7 +420,7 @@ impl Audio for WindowsAudio {
             Ok(handle) => {
                 self.devices.insert(id.to_owned(), handle);
             }
-            Err(error) => eprintln!("暫時無法重新取得裝置：{error}"),
+            Err(error) => note("暫時無法重新取得裝置", &error),
         }
     }
 
@@ -420,7 +428,7 @@ impl Audio for WindowsAudio {
         self.devices
             .get(device)?
             .status()
-            .inspect_err(|error| eprintln!("無法讀取裝置音量：{error}"))
+            .inspect_err(|error| note("無法讀取裝置音量", error))
             .ok()
     }
 
@@ -441,13 +449,13 @@ impl Audio for WindowsAudio {
 
     fn sessions(&mut self, device: &str) -> Vec<Session> {
         self.list_sessions(device).unwrap_or_else(|error| {
-            eprintln!("無法列出裝置上的程式：{error}");
+            note("無法列出裝置上的程式", &error);
             Vec::new()
         })
     }
 
-    fn session_status(&mut self, session: SessionId) -> Option<SessionStatus> {
-        let handle = self.sessions.get(&session)?;
+    fn session_status(&mut self, session: SessionId) -> std::result::Result<SessionStatus, Lost> {
+        let handle = self.sessions.get(&session).ok_or(Lost::Ended)?;
         // SAFETY: 只使用 COM 介面
         let status = unsafe {
             handle.control.GetState().and_then(|state| {
@@ -462,11 +470,19 @@ impl Audio for WindowsAudio {
                 }))
             })
         };
-        let status = status
-            .inspect_err(|error| eprintln!("無法讀取程式音量：{error}"))
-            .ok()
-            .flatten();
-        if status.is_none() {
+        let status = match status {
+            Ok(status) => status.ok_or(Lost::Ended),
+            Err(error) => {
+                note("無法讀取程式音量", &error);
+                let is_invalidated = error.code() == AUDCLNT_E_DEVICE_INVALIDATED;
+                Err(if is_invalidated {
+                    Lost::Invalidated
+                } else {
+                    Lost::Ended
+                })
+            }
+        };
+        if status.is_err() {
             self.sessions.remove(&session);
         }
         status
