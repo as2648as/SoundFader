@@ -3030,6 +3030,7 @@ dependencies = [
 name = "soundfader"
 version = "0.2.1"
 dependencies = [
+ "flate2",
  "reqwest",
  "semver",
  "serde",

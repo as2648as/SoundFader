@@ -84,6 +84,12 @@ impl Declared {
         Self(items.collect())
     }
 
+    /// 選項的宣告；不知道時是 `None`。
+    pub fn field(&self, ability: Ability, item: &str, option: &str) -> Option<&Field> {
+        let fields = self.0.get(&(ability, item.to_owned()))?;
+        fields.iter().find(|field| field.id == option)
+    }
+
     /// 這個選項可不可以改成這個值；不知道宣告時都可以。
     pub fn check(
         &self,

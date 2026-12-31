@@ -10,6 +10,7 @@
     "aiMark": "tag",
     "updateMode": "onQuit",
     "betaUpdates": false,
+    "logUsage": false,
     "layout": "soundfader.layouts/flow",
     "layoutOptions": {
       "soundfader.layouts/flow": {

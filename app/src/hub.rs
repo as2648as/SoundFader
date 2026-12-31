@@ -22,7 +22,7 @@ use sf_core::{Id, Phase, PluginEvent};
 use sf_host::{
     End, Log, Logs, PackageError, Plugin, PluginHost, PluginMessage, PluginPackage, Timing,
 };
-use sf_protocol::{Ability, GetIcon, Manifest};
+use sf_protocol::{Ability, GetIcon, Manifest, SettingValue};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
@@ -36,7 +36,7 @@ use crate::saver::{Saved, Saver};
 use crate::storage::{Content, Converted, SavedViews, Storage, VERSION, WindowPlace};
 use crate::texts;
 use crate::update::Updater;
-use crate::{backdrop, external};
+use crate::{backdrop, diagnostics, external};
 
 /// 最久多久重新看一次有沒有到期的事。
 const LONGEST_SLEEP: Duration = Duration::from_secs(30);
@@ -59,6 +59,8 @@ const LOG_LIMIT: Duration = Duration::from_secs(1);
 pub struct Config {
     pub data: PathBuf,
     pub logs: Logs,
+    /// 放進診斷資料的執行環境
+    pub environment: String,
     pub plugins: Vec<Installed>,
     pub timing: Timing,
     pub picker: Arc<dyn Picker>,
@@ -287,6 +289,7 @@ struct Worker {
     quitting: Vec<oneshot::Sender<bool>>,
     log: Log,
     logs: Logs,
+    environment: String,
     started: Instant,
     frame: Vec<u8>,
 }
@@ -383,6 +386,7 @@ impl Worker {
             quitting: Vec::new(),
             log,
             logs,
+            environment: config.environment,
             started,
             frame: Vec::new(),
         };
@@ -774,6 +778,14 @@ impl Worker {
         else {
             return;
         };
+        if let PluginRequest::Configure { request, .. } = &request {
+            // 插件可能把收到的設定印出來，所以在它收到之前就先隱藏
+            for value in request.values.values() {
+                if let SettingValue::Text(text) = value {
+                    self.logs.hide(text);
+                }
+            }
+        }
         let inputs = self.inputs.clone();
         let mut work: Pin<Box<dyn Future<Output = ()> + Send>> = Box::pin(async move {
             if let Some(event) = ask(handle, request).await {
@@ -859,6 +871,29 @@ impl Worker {
                 });
                 return Vec::new();
             }
+            AppAction::OpenLogs => {
+                let (picker, logs) = (self.picker.clone(), self.logs.clone());
+                self.finish_later(ticket, move || {
+                    logs.flush(LOG_LIMIT);
+                    std::fs::create_dir_all(logs.dir())?;
+                    picker.show(logs.dir())?;
+                    Ok(json!({}))
+                });
+                return Vec::new();
+            }
+            AppAction::ExportLogs => {
+                let (picker, logs) = (self.picker.clone(), self.logs.clone());
+                let (environment, settings) = (self.environment.clone(), self.api.summary());
+                self.finish_later(ticket, move || {
+                    let target = picker.save(&diagnostics::file_name());
+                    if let Some(target) = &target {
+                        logs.flush(LOG_LIMIT);
+                        diagnostics::export(target, &logs, &environment, &settings)?;
+                    }
+                    Ok(json!({ "saved": target.is_some() }))
+                });
+                return Vec::new();
+            }
             AppAction::AddPlugin => {
                 let (picker, inputs) = (self.picker.clone(), self.inputs.clone());
                 tokio::task::spawn_blocking(move || {
@@ -872,6 +907,16 @@ impl Worker {
             )),
         };
         self.api.finish(ticket, result, time)
+    }
+
+    /// 在可以等待檔案與視窗的執行緒執行，完成後才回覆。
+    fn finish_later(&self, ticket: u64, work: impl FnOnce() -> io::Result<Json> + Send + 'static) {
+        let inputs = self.inputs.clone();
+        tokio::task::spawn_blocking(move || {
+            let result =
+                work().map_err(|error| ApiError::new(ErrorCode::Failed, error.to_string()));
+            let _ = inputs.send(Input::Finish(ticket, result));
+        });
     }
 
     fn update(&mut self, action: UpdateAction) {

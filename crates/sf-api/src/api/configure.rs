@@ -187,7 +187,7 @@ impl Api {
     }
 }
 
-fn fields(form: &Form) -> impl Iterator<Item = &Field> {
+pub(super) fn fields(form: &Form) -> impl Iterator<Item = &Field> {
     form.groups.iter().flat_map(|group| &group.fields)
 }
 

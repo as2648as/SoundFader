@@ -1,5 +1,6 @@
 //! SoundFader 主程式和視窗無關的部分，測試不必開視窗就能執行。
 //!
+//! - [`diagnostics`]：匯出診斷資料。
 //! - [`external`]：外部插件的檔案。
 //! - [`hub`]：把控制接口、插件管理員與存檔接起來。
 //! - [`pick`]：請使用者選檔案。
@@ -14,9 +15,11 @@
 //! - [`autostart`]：開機啟動。
 //! - [`backdrop`]：視窗背景的圖片處理。
 //! - [`pipe`]：其他程式透過具名管道使用控制接口。
+//! - [`usage`]：記錄記憶體與 CPU 用量。
 
 pub mod autostart;
 pub mod backdrop;
+pub mod diagnostics;
 pub mod external;
 pub mod hub;
 mod links;
@@ -31,3 +34,4 @@ pub mod storage;
 mod texts;
 pub mod update;
 pub mod upgrade;
+pub mod usage;

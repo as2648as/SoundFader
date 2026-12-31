@@ -6,7 +6,7 @@
 pub mod updater;
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
@@ -74,6 +74,7 @@ pub struct World {
     /// 選檔視窗的答案；沒有時是取消
     pub chosen: Arc<Chosen>,
     pub updater: Option<Arc<dyn Updater>>,
+    pub environment: String,
 }
 
 #[derive(Default)]
@@ -86,6 +87,15 @@ impl Picker for Chosen {
 
     fn folder(&self) -> Option<PathBuf> {
         self.image()
+    }
+
+    fn save(&self, _: &str) -> Option<PathBuf> {
+        self.image()
+    }
+
+    fn show(&self, folder: &Path) -> io::Result<()> {
+        *self.0.lock().unwrap() = Some(folder.to_owned());
+        Ok(())
     }
 }
 
@@ -110,6 +120,7 @@ impl World {
             dir,
             chosen: Arc::default(),
             updater: None,
+            environment: "SoundFader".to_owned(),
         };
         // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
         world.install("matrix", "soundfader-matrix.exe", &["--port", "1"]);
@@ -169,6 +180,7 @@ impl World {
             let logs = Logs::open(self.dir.join("data/logs"));
             let hub = Hub::start(Config {
                 logs: logs.clone(),
+                environment: self.environment.clone(),
                 data: self.dir.join("data"),
                 plugins: plugins::builtin(&self.dir.join("plugins"), Some(self.server.port())),
                 timing: Timing::default(),

@@ -10,6 +10,7 @@
     "aiMark": "flash",
     "updateMode": "auto",
     "betaUpdates": true,
+    "logUsage": false,
     "layout": "soundfader.layouts/flow",
     "layoutOptions": {
       "soundfader.layouts/flow": {

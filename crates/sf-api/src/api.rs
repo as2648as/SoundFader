@@ -31,6 +31,7 @@ mod confirm;
 mod editing;
 mod report;
 mod setup;
+mod summary;
 mod update;
 
 const MAX_ACTIVITY: usize = 200;
@@ -157,6 +158,10 @@ pub enum AppAction {
     RemovePlugin(String),
     CheckPlugin(String),
     ChooseImage,
+    /// 開啟放紀錄檔的資料夾
+    OpenLogs,
+    /// 把紀錄檔與設定摘要存成一個檔案；位置由使用者選
+    ExportLogs,
     /// 再載入一次這些插件在畫面裡執行的檔案
     RestartModules(Vec<String>),
     /// AI 工具要啟動哪個程式
@@ -1063,6 +1068,12 @@ impl Api {
             }
             Operation::ImageChoose {} => {
                 return Ok(self.ask_app(caller, AppAction::ChooseImage));
+            }
+            Operation::LogsOpen {} => {
+                return Ok(self.ask_app(caller, AppAction::OpenLogs));
+            }
+            Operation::LogsExport {} => {
+                return Ok(self.ask_app(caller, AppAction::ExportLogs));
             }
             Operation::AccessSetup {} => {
                 return Ok(self.ask_app(caller, AppAction::AccessSetup));

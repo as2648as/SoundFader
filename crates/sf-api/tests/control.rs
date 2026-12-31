@@ -204,6 +204,8 @@ fn 只能在視窗操作的項目_外部連線一律拒絕() {
         ("access.set", json!({ "client": "ai", "level": "ask" })),
         ("plugin.enable", json!({ "id": "test.external" })),
         ("plugin.restart", json!({ "id": MIXER })),
+        ("logs.open", json!({})),
+        ("logs.export", json!({})),
         ("function.run", run_command(&format!("{MIXER}/restart"))),
     ] {
         let error = rig.call(ai, method, params).unwrap_err();

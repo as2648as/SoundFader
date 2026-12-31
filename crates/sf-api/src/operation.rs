@@ -155,6 +155,9 @@ operations! {
     "plugin.configure" Window PluginConfigure { id: String, values: SettingValues }
     "plugin.window" Window PluginWindow { id: String }
     "image.choose" Window ImageChoose {}
+    // 會開啟視窗，而且檔案要由使用者決定交給誰
+    "logs.open" Window LogsOpen {}
+    "logs.export" Window LogsExport {}
     "access.set" Window AccessSet { client: String, level: AccessLevel }
     "access.setup" Window AccessSetup {}
     // 安裝更新會執行下載的程式並重新啟動，只能由使用者決定

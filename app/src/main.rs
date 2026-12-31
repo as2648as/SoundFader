@@ -27,7 +27,7 @@ use sf_host::{Logs, Timing};
 use soundfader_app::autostart::UserStartup;
 use soundfader_app::hub::{Config, Hub};
 use soundfader_app::options::{Options, USAGE};
-use soundfader_app::{modules, pipe, plugins};
+use soundfader_app::{modules, pipe, plugins, usage};
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{App, AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::UI::HiDpi::{
@@ -198,8 +198,8 @@ fn open(
     };
     app.manage(Scenery::new(&options.data));
     let logs = Logs::open(options.data.join("logs"));
-    logs.log("soundfader")
-        .write("start", &environment::describe(app));
+    let environment = environment::describe(app);
+    logs.log("soundfader").write("start", &environment);
     let picker = Arc::new(SystemPicker(app.handle().clone()));
     let handle = app.handle().clone();
     let updater = Arc::new(AppUpdater::new(
@@ -219,11 +219,14 @@ fn open(
             plugins: plugins::builtin(&options.plugins, options.matrix_port),
             data: options.data,
             logs: logs.clone(),
+            environment,
             timing: Timing::default(),
             picker,
             updater: Some(updater),
         })?;
         pipe::start(&hub, &data, logs.log("connections"));
+        let usage = usage::follow(hub.settings(), logs.log("usage"), usage::INTERVAL);
+        tokio::spawn(usage);
         std::io::Result::Ok(hub)
     })?;
     let place = hub.window();

@@ -3,10 +3,20 @@
 
 mod support;
 
-use std::fs;
+use std::collections::BTreeMap;
+use std::fs::{self, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value as Json, json};
+use sf_api::{ErrorCode, Settings};
+use sf_host::Logs;
+use soundfader_app::usage;
 use support::*;
+use tokio::sync::watch;
+use tokio::time::sleep;
 
 const ROUTES: usize = 2;
 const DAC: &str = "Studio DAC ASIO";
@@ -115,4 +125,166 @@ fn 插件當掉後恢復_記下原因與中斷多久() {
     // 插件自己的紀錄有當掉的位置
     let own = read(&world, "soundfader.windows");
     assert!(own.contains("panicked at"), "{own}");
+}
+
+/// 用 Windows 內建的程式解開，確認別的程式也讀得懂；檔名 → 內容。
+fn unpack(archive: &Path) -> BTreeMap<String, String> {
+    let dir = archive.with_extension("unpacked");
+    fs::create_dir_all(&dir).unwrap();
+    let tar = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/tar.exe");
+    let mut command = Command::new(tar);
+    command.arg("-xf").arg(archive).arg("-C").arg(&dir);
+    assert!(command.status().unwrap().success());
+    let mut found = BTreeMap::new();
+    for (prefix, folder) in [("", dir.clone()), ("logs/", dir.join("logs"))] {
+        for file in fs::read_dir(folder).unwrap().flatten() {
+            if file.path().is_file() {
+                let name = format!("{prefix}{}", file.file_name().to_str().unwrap());
+                found.insert(name, fs::read_to_string(file.path()).unwrap());
+            }
+        }
+    }
+    found
+}
+
+const DEMO: &str = "soundfader.demo";
+
+#[test]
+fn 匯出診斷資料_包含環境_設定摘要與所有紀錄_沒有個人內容() {
+    let mut world = World::new("export");
+    let home = std::env::var("USERPROFILE").unwrap();
+    let user = std::env::var("USERNAME").unwrap();
+    world.environment = format!("SoundFader 0.0.0\n{home}\\環境");
+    world.install("demo", "sf-test-export.exe", &[]);
+    let folder = world.dir.join("下載");
+    fs::rename(world.plugin("demo"), &folder).unwrap();
+    // 更新前的版本留下的紀錄，還沒有拿掉個人內容
+    fs::create_dir_all(world.dir.join("data/logs")).unwrap();
+    let old = format!("無法讀取 {home}\\secret\\a.txt；{user} 的耳機；引擎叫做 My Studio\n");
+    fs::write(world.dir.join("data/logs/old.2026-01-01.log"), old).unwrap();
+
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    *world.chosen.0.lock().unwrap() = Some(folder);
+    app.run("plugin.add", json!({}));
+    app.run("plugin.enable", json!({ "id": DEMO }));
+    app.until(|state| state["plugins"][DEMO]["settings"][0].is_object());
+    let values = json!({ "name": "My Studio", "speed": "fast" });
+    app.run("plugin.configure", json!({ "id": DEMO, "values": values }));
+
+    let archive = world.dir.join("診斷.zip");
+    *world.chosen.0.lock().unwrap() = Some(archive.clone());
+    assert_eq!(app.run("logs.export", json!({})), json!({ "saved": true }));
+    app.close();
+
+    let files = unpack(&archive);
+    assert_eq!(files["environment.txt"], "SoundFader 0.0.0\n…\\環境");
+    assert_eq!(
+        files["logs/old.2026-01-01.log"],
+        "無法讀取 …\\a.txt；*** 的耳機；引擎叫做 ***\n"
+    );
+    let own = |(name, _): &(&String, &String)| name.starts_with("logs/soundfader.2");
+    let (_, own) = files.iter().find(own).unwrap();
+    assert!(own.contains("[soundfader.matrix] 已連線"), "{own}");
+    let settings: Json = serde_json::from_str(&files["settings.json"]).unwrap();
+    let demo = settings["plugins"].as_array().unwrap().iter();
+    let demo = demo.clone().find(|plugin| plugin["id"] == DEMO).unwrap();
+    // 選單的項目看得到，使用者填的文字看不到
+    assert_eq!(
+        demo["settings"],
+        json!({ "name": "(文字)", "speed": "fast" })
+    );
+    assert_eq!(settings["settings"]["logUsage"], false);
+    for (name, text) in &files {
+        let text = text.to_lowercase();
+        for hidden in [&user, "my studio", ":\\", ":/"] {
+            assert!(!text.contains(&hidden.to_lowercase()), "{name} 有 {hidden}");
+        }
+    }
+}
+
+#[test]
+fn 匯出診斷資料_取消或失敗時不留下檔案_原本的檔案不變() {
+    let world = World::new("export-failed");
+    let mut app = world.open();
+    let cancelled = app.run("logs.export", json!({}));
+    assert_eq!(cancelled, json!({ "saved": false }));
+
+    let place = world.dir.join("匯出");
+    fs::create_dir_all(&place).unwrap();
+    let archive = place.join("a.zip");
+    fs::write(&archive, "原本的").unwrap();
+    *world.chosen.0.lock().unwrap() = Some(archive.clone());
+    // 寫到一半時，有一份紀錄讀不到
+    let mut alone = OpenOptions::new();
+    alone.create(true).write(true).share_mode(0);
+    let locked = alone.open(world.dir.join("data/logs/z.log")).unwrap();
+    let failed = app.call("logs.export", json!({})).unwrap_err();
+    assert_eq!(failed.code, ErrorCode::Failed);
+    assert!(!failed.message.is_empty());
+    assert_eq!(fs::read_to_string(&archive).unwrap(), "原本的");
+    assert_eq!(fs::read_dir(&place).unwrap().count(), 1);
+
+    // 可以再試一次，並取代原本的
+    drop(locked);
+    assert_eq!(app.run("logs.export", json!({})), json!({ "saved": true }));
+    assert!(unpack(&archive).contains_key("environment.txt"));
+    app.close();
+}
+
+#[test]
+fn 開啟紀錄資料夾_還沒寫出的次數先寫好() {
+    let world = World::new("log-folder");
+    let mut app = world.open();
+    app.run("logs.open", json!({}));
+    let shown = world.chosen.0.lock().unwrap().clone().unwrap();
+    assert_eq!(shown, world.dir.join("data/logs"));
+    assert!(read(&world, "soundfader").contains("[start] 介面語言 "));
+    app.close();
+}
+
+#[tokio::test]
+async fn 記錄用量_打開後才定時寫入_關閉後停止() {
+    const INTERVAL: Duration = Duration::from_millis(10);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("usage");
+    let _ = fs::remove_dir_all(&dir);
+    let logs = Logs::open(dir.clone());
+    let written = || {
+        assert!(logs.flush(Duration::from_secs(20)));
+        let files = fs::read_dir(&dir).into_iter().flatten().flatten();
+        files
+            .map(|file| fs::read_to_string(file.path()).unwrap())
+            .collect::<String>()
+    };
+    let settings = watch::Sender::new(Settings::default());
+    let work = usage::follow(settings.subscribe(), logs.log("usage"), INTERVAL);
+    let work = tokio::spawn(work);
+    sleep(INTERVAL * 10).await;
+    assert_eq!(written(), "");
+
+    settings.send_modify(|settings| settings.log_usage = true);
+    let limit = Instant::now() + Duration::from_secs(20);
+    while written().is_empty() {
+        assert!(Instant::now() < limit);
+        sleep(INTERVAL).await;
+    }
+    let text = written();
+    let line = text.lines().next().unwrap().split_once("[usage] ").unwrap();
+    let program = std::env::current_exe().unwrap();
+    let program = program.file_name().unwrap().to_str().unwrap();
+    let own = line.1.split('，').find(|one| one.starts_with(program));
+    let numbers = own.unwrap()[program.len()..].trim();
+    let (memory, cpu) = numbers.split_once(" MB ").unwrap();
+    assert!(memory.parse::<f64>().unwrap() > 0.0, "{numbers}");
+    let cpu: f64 = cpu.trim_end_matches('%').parse().unwrap();
+    assert!((0.0..=100.0).contains(&cpu), "{numbers}");
+
+    settings.send_modify(|settings| settings.log_usage = false);
+    sleep(INTERVAL * 5).await;
+    let stopped = written();
+    sleep(INTERVAL * 10).await;
+    assert_eq!(written(), stopped);
+
+    drop(settings);
+    work.await.unwrap();
 }

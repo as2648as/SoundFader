@@ -10,6 +10,7 @@
     "aiMark": "none",
     "updateMode": "ask",
     "betaUpdates": false,
+    "logUsage": false,
     "layout": "soundfader.layouts/list",
     "layoutOptions": {
       "com.example.gone/stage": {

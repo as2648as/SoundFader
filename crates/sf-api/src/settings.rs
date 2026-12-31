@@ -74,6 +74,8 @@ pub struct Settings {
     pub update_mode: UpdateMode,
     /// 也接收 GitHub 上標成 Pre-release 的版本
     pub beta_updates: bool,
+    /// 定時把記憶體與 CPU 用量寫進紀錄檔
+    pub log_usage: bool,
 
     /// 主畫面的排法，以及使用者改過的選項。
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
@@ -141,6 +143,7 @@ impl Default for Settings {
             ai_mark: AiMark::Flash,
             update_mode: UpdateMode::Ask,
             beta_updates: false,
+            log_usage: false,
             layout: LIST_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
             widgets: BTreeMap::new(),

@@ -13,6 +13,8 @@ name = "soundfader_app"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# 和 tauri 建置時用的是同一份
+flate2 = "1.1.11"
 # 和更新功能用同一份，連線方式由 tauri-plugin-updater 的 features 決定
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
 semver = "1.0.28"
@@ -37,8 +39,11 @@ windows = { version = "0.62.2", features = [
   "Win32_Security_Cryptography",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
+  "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_LibraryLoader",
+  "Win32_System_ProcessStatus",
   "Win32_System_Registry",
+  "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_System_Variant",
   "Win32_UI_HiDpi",
