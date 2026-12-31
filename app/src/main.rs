@@ -7,6 +7,7 @@ mod browser;
 mod cover;
 mod desktop;
 mod dialogs;
+mod environment;
 mod failure;
 mod instance;
 mod scenery;
@@ -197,6 +198,8 @@ fn open(
     };
     app.manage(Scenery::new(&options.data));
     let logs = Logs::open(options.data.join("logs"));
+    logs.log("soundfader")
+        .write("start", &environment::describe(app));
     let picker = Arc::new(SystemPicker(app.handle().clone()));
     let handle = app.handle().clone();
     let updater = Arc::new(AppUpdater::new(

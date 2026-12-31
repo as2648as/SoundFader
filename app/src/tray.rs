@@ -146,7 +146,7 @@ fn system_language(system: &[String]) -> Language {
     supported.unwrap_or(Language::English)
 }
 
-fn system_languages() -> Vec<String> {
+pub fn system_languages() -> Vec<String> {
     let (mut count, mut length) = (0, 0);
     // SAFETY: 第一次只詢問長度；第二次的緩衝區就是這個長度。
     unsafe {

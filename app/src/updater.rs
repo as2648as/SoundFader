@@ -17,12 +17,11 @@ use serde::Deserialize;
 use sf_api::{Release, UpdateProblem, UpdateSetup};
 use sf_host::Log;
 use soundfader_app::update::{Updater, Work, installer_arguments};
-use tauri::utils::config::BundleType;
-use tauri::utils::platform::bundle_type;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_updater::{Error, Update, UpdaterBuilder, UpdaterExt};
 
 use crate::browser;
+use crate::environment::is_installed;
 
 const CHECK_LIMIT: Duration = Duration::from_secs(30);
 const CONNECT_LIMIT: Duration = Duration::from_secs(15);
@@ -85,8 +84,7 @@ impl<R: Runtime> AppUpdater<R> {
     ) -> Self {
         let setup = UpdateSetup {
             version: app.package_info().version.to_string(),
-            // 打包安裝檔時才會寫進執行檔，免安裝版沒有
-            can_install: bundle_type() == Some(BundleType::Nsis),
+            can_install: is_installed(),
             automatic: !is_isolated && !cfg!(debug_assertions),
         };
         Self {

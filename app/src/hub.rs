@@ -19,12 +19,15 @@ use sf_api::{
     UpdateAction, UpdateEvent,
 };
 use sf_core::{Id, Phase, PluginEvent};
-use sf_host::{Log, Logs, PackageError, Plugin, PluginHost, PluginMessage, PluginPackage, Timing};
+use sf_host::{
+    End, Log, Logs, PackageError, Plugin, PluginHost, PluginMessage, PluginPackage, Timing,
+};
 use sf_protocol::{Ability, GetIcon, Manifest};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep_until};
 
+use crate::links::Links;
 use crate::modules::Modules;
 use crate::pick::Picker;
 use crate::pipe;
@@ -279,6 +282,7 @@ struct Worker {
     window: Option<WindowPlace>,
     save_at: Option<Instant>,
     stopping: Vec<Stopping>,
+    links: Links,
     /// 結束期間又要求結束的，要一起等到完成
     quitting: Vec<oneshot::Sender<bool>>,
     log: Log,
@@ -375,6 +379,7 @@ impl Worker {
             window: loaded.window,
             save_at: None,
             stopping: Vec::new(),
+            links: Links::default(),
             quitting: Vec::new(),
             log,
             logs,
@@ -413,12 +418,20 @@ impl Worker {
             let outputs = worker.api.set_updater(setup, time);
             worker.perform(outputs);
         }
-        let enabled: Vec<String> = worker
+        let enabled: Vec<(String, String)> = worker
             .api
             .enabled_plugins()
-            .map(|plugin| plugin.id.clone())
+            .map(|plugin| (plugin.id.clone(), plugin.version.clone()))
             .collect();
-        for id in enabled {
+        let plugins = enabled
+            .iter()
+            .map(|(id, version)| format!("{id} {version}"));
+        let plugins = plugins.collect::<Vec<_>>().join("、");
+        let language = json!(worker.settings.borrow().language);
+        let language = language.as_str().unwrap_or_default();
+        let text = format!("介面語言 {language}，啟用的插件：{plugins}");
+        worker.log.write("start", &text);
+        for (id, _) in enabled {
             let outputs = worker.start_plugin(&id, true, true);
             // 還沒有插件連線，不會有要送給插件的要求
             worker.perform(outputs);
@@ -477,6 +490,7 @@ impl Worker {
         // 不再接收插件的訊息，否則插件管理員會等我們
         drop(self.arrived);
         tokio::join!(self.saver.close(save_limit), self.keeper.shutdown());
+        self.log.write("app", "已結束");
         let logs = self.logs;
         let _ = tokio::task::spawn_blocking(move || logs.flush(LOG_LIMIT)).await;
     }
@@ -536,6 +550,7 @@ impl Worker {
                 let current = &self.api.layout().group_order;
                 self.arranged.take_if(|arranged| arranged != current);
                 let outputs = self.api.plugin(&plugin, *event, time);
+                self.note_link(&plugin, None);
                 self.run_outputs(outputs).await;
                 if is_catalog && self.arranged.is_some() {
                     let order = self.default_order();
@@ -654,6 +669,11 @@ impl Worker {
             }
             Arrived::Event(event) => event,
         };
+        let failure = match &event {
+            sf_host::PluginEvent::Restarting { failure, .. }
+            | sf_host::PluginEvent::Ended(End::GaveUp(failure)) => Some(failure.to_string()),
+            _ => None,
+        };
         let Some(event) = translate(event) else {
             return;
         };
@@ -669,7 +689,18 @@ impl Worker {
         }
         let time = self.time();
         let outputs = self.api.plugin(plugin, event, time);
+        self.note_link(plugin, failure.as_deref());
         self.run_outputs(outputs).await;
+    }
+
+    fn note_link(&mut self, plugin: &str, failure: Option<&str>) {
+        let phase = self.api.phase(plugin);
+        let change = self.links.change(plugin, phase, failure, Instant::now());
+        match (change, failure) {
+            (Some(text), Some(_)) => self.log.error(plugin, &text),
+            (Some(text), None) => self.log.write(plugin, &text),
+            (None, _) => {}
+        }
     }
 
     fn epoch(&self, plugin: &str) -> Option<u64> {

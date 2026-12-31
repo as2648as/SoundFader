@@ -783,9 +783,13 @@ impl Api {
         self.flush(time)
     }
 
+    pub fn phase(&self, plugin: &str) -> Phase {
+        self.state.core.phase(plugin)
+    }
+
     /// 是否已經連到軟體。
     pub fn is_connected(&self, plugin: &str) -> bool {
-        self.state.core.phase(plugin) == Phase::Connected
+        self.phase(plugin) == Phase::Connected
     }
 
     /// 插件最後一次的清單。
