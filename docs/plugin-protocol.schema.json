@@ -1827,6 +1827,10 @@
           ],
           "description": "按下時要做什麼；沒寫時不能按"
         },
+        "hidden": {
+          "description": "預設不顯示；使用者選過要不要顯示之後，以使用者的為準",
+          "type": "boolean"
+        },
         "icon": {
           "description": "16 x 16 的 SVG path，用線條畫",
           "type": [

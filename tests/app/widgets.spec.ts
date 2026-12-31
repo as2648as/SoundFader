@@ -12,7 +12,7 @@ const widget = (page: Page, id: string) => page.locator(`footer [data-widget="${
 const CLOCK = 'com.example.clock/clock'
 const SUMMARY = 'soundfader.matrix/summary'
 
-test('時鐘_同意後立即顯示並自己走，沒有被內容安全政策擋下；關掉後重新開啟仍不顯示', async () => {
+test('時鐘_同意後立即顯示並自己走，沒有被內容安全政策擋下；關掉後重新開啟仍不顯示。Matrix 的摘要打開後才顯示', async () => {
   world = new World('widget-clock')
   world.addPlugin('com.example.clock', 'Clock kit', 'widgets', `export default [${clockWidget}]`)
   const app = await world.open()
@@ -22,7 +22,11 @@ test('時鐘_同意後立即顯示並自己走，沒有被內容安全政策擋�
   await expect(clock).toHaveText(/^\d\d:\d\d:\d\d$/)
   const first = await clock.innerText()
   await expect.poll(() => clock.innerText()).not.toBe(first)
+  await expect(widget(app.page, SUMMARY)).toHaveCount(0)
+  await app.page.getByRole('tab', { name: 'Matrix', exact: true }).click()
+  await app.page.getByRole('switch', { name: '取樣率與延遲' }).click()
   await expect(widget(app.page, SUMMARY)).toContainText('kHz')
+  await app.page.getByRole('tab', { name: 'Clock kit', exact: true }).click()
   await app.page.getByRole('switch', { name: '時鐘' }).click()
   await expect(clock).toHaveCount(0)
   expect(app.errors).toEqual([])

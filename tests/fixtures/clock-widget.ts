@@ -27,6 +27,8 @@ export const clockWidget = `{
 interface Chip {
   id: string
   name?: string
+  /** 宣告預設不顯示。 */
+  hidden?: boolean
   /** 放在 `mount` 的最前面，可以用 `{ target, host, options, onerror }`。 */
   before?: string
   /** 零件的內容。 */
@@ -36,8 +38,8 @@ interface Chip {
 }
 
 /** 用現成零件畫一塊內容的小工具。 */
-export const chipWidget = ({ id, name = id, before = '', chip = `{ text: '${id}' }`, update = '' }: Chip) => `{
-  api: 1, id: '${id}', name: { en: ${JSON.stringify(name)} },
+export const chipWidget = ({ id, name = id, hidden, before = '', chip = `{ text: '${id}' }`, update = '' }: Chip) => `{
+  api: 1, id: '${id}', name: { en: ${JSON.stringify(name)} }, hidden: ${hidden},
   mount(target, { host, options }, onerror) {
     window.widgetHost = host
     ${before}

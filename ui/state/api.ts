@@ -69,8 +69,8 @@ export interface Plugin {
   widgets: Module | null
   /** 正在控制的軟體名稱與版本。以下在插件沒有執行時都是空的 */
   software: Say | null
-  /** 狀態列的小工具，代號固定是 `summary`。 */
-  summary: { name: Say; value: Say; icon: string | null; note: Say | null; action: Fn | null } | null
+  /** 狀態列的小工具，代號固定是 `summary`；`hidden` 是預設不顯示。 */
+  summary: { name: Say; value: Say; icon: string | null; note: Say | null; action: Fn | null; hidden: boolean } | null
   info: InfoSection[]
   settings: FieldGroup[]
   /** 可以開啟插件自己的視窗。 */
@@ -371,7 +371,7 @@ export interface Settings {
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
   /** 釘選在工具列的排法；和 `layout` 一樣不一定找得到。 */
-  /** 狀態列的小工具要不要顯示；沒有寫的都顯示。 */
+  /** 使用者選過要不要顯示的小工具；沒有寫的由插件決定。 */
   widgets: Record<string, boolean>
   widgetOptions: Record<string, Record<string, OptionValue>>
 

@@ -1461,6 +1461,7 @@ fn 設定頁_列出引擎與各輸出的狀態_離線後不留舊的數字() {
     let info = world.notifications("info").pop().unwrap();
     assert_eq!(info["software"], "VB-Audio Matrix 2.0.3.0");
     assert_eq!(info["summary"]["value"], "48 kHz · 1.3 ms");
+    assert_eq!(info["summary"]["hidden"], true);
     assert_eq!(row(&info, 0, "info.sampleRate").0, "48 kHz");
     assert_eq!(row(&info, 0, "info.buffer").0, "64 samples");
     assert_eq!(row(&info, 0, "info.latency").0["args"]["ms"], 1.3);

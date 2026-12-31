@@ -309,14 +309,14 @@ fn 小工具的顯示與選項_各自記住並檢查格式_移除插件後忘記
 }
 
 #[test]
-fn 摘要可以附圖示_提示與按下的動作_動作和按鈕的功能格式相同() {
+fn 摘要可以附圖示_提示_按下的動作與預設不顯示_動作和按鈕的功能格式相同() {
     let mut rig = Rig::new();
     run_plugin(&mut rig);
     let summary = |rig: &mut Rig| rig.state()["plugins"][MIXER]["summary"].clone();
     let plain = summary(&mut rig);
     assert_eq!(
         plain,
-        json!({ "name": "取樣率", "value": "48 kHz", "icon": null, "note": null, "action": null })
+        json!({ "name": "取樣率", "value": "48 kHz", "icon": null, "note": null, "action": null, "hidden": false })
     );
     for (action, expected) in [
         (
@@ -328,12 +328,13 @@ fn 摘要可以附圖示_提示與按下的動作_動作和按鈕的功能格式
             json!({ "type": "set", "until": "stay", "items": [{ "option": format!("{MIXER}/rate"), "item": "48" }] }),
         ),
     ] {
-        let info = json!({ "summary": { "name": "a", "value": "b", "icon": "M1 1h2", "note": "c", "action": action } });
+        let info = json!({ "summary": { "name": "a", "value": "b", "icon": "M1 1h2", "note": "c", "action": action, "hidden": true } });
         let info: Info = serde_json::from_value(info).unwrap();
         rig.event(MIXER, PluginEvent::Info(info));
         let shown = summary(&mut rig);
         assert_eq!(shown["icon"], "M1 1h2");
         assert_eq!(shown["note"], "c");
         assert_eq!(shown["action"], expected);
+        assert_eq!(shown["hidden"], true);
     }
 }

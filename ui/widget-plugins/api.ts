@@ -14,6 +14,8 @@ export interface Widget {
   name: Text
   /** 主程式依宣告畫出選項，不認得它們的意思。 */
   options?: Option[]
+  /** 預設不顯示；使用者選過要不要顯示之後，以使用者的為準。 */
+  hidden?: boolean
   /** 畫進 `target`：高 24 px，最寬 260 px。返回時畫面要已經出現。沒有顯示時不會呼叫。 */
   mount(target: HTMLElement, props: WidgetProps, onerror: (error: unknown) => void): MountedWidget
 }

@@ -312,7 +312,7 @@ export function matrixPage(
     },
   ]
   const icon = 'M1.5 8h2.5l2-5 3.5 10 2-5h3'
-  const summary = { name: text('summary'), value: online ? '48 kHz · 1.3 ms' : '—', icon, note: null, action: null }
+  const summary = { name: text('summary'), value: online ? '48 kHz · 1.3 ms' : '—', icon, note: null, action: null, hidden: true }
   return { ...NO_PAGE, software: 'VB-Audio Matrix Coconut 2.0.3.0', summary, info, settings }
 }
 

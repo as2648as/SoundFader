@@ -16,6 +16,8 @@ async function openWithWidgets(page: Page, ...widgets: string[]) {
 
 const widget = (page: Page, id: string) => page.locator(`footer [data-widget="external/${id}"]`)
 const summary = (page: Page) => page.locator('footer [data-widget="matrix/summary"]')
+/** Matrix 的摘要預設不顯示。 */
+const showSummary = (page: Page) => page.evaluate(() => window.panel.setWidgetShown('matrix/summary', true))
 const more = (page: Page) => page.getByRole('button', { name: '其他小工具' })
 const list = (page: Page) => page.getByRole('dialog', { name: '其他小工具' })
 const menu = (page: Page) => page.getByRole('menu', { name: '狀態列顯示' })
@@ -57,6 +59,7 @@ test.describe('自己走的時鐘', () => {
   })
 
   test('停用插件_停止執行，其他小工具不變；再啟用時照原本的選擇', async ({ page }) => {
+    await showSummary(page)
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await expect(widget(page, 'clock')).toHaveCount(0)
     await expect(summary(page)).toHaveText('48 kHz · 1.3 ms')
@@ -162,8 +165,24 @@ test.describe('現成零件', () => {
 })
 
 test.describe('右鍵選單', () => {
+  test('插件宣告預設不顯示的_列在選單但沒有勾選，打開後記住；沒有宣告的照舊顯示', async ({ page }) => {
+    await openWithWidgets(page, clockWidget, chipWidget({ id: 'extra', hidden: true }))
+    await expect(widget(page, 'clock')).toBeVisible()
+    await expect(widget(page, 'extra')).toHaveCount(0)
+    await expect(summary(page)).toHaveCount(0)
+    await openMenu(page)
+    const items = menu(page).getByRole('menuitemcheckbox')
+    expect(await items.evaluateAll((all) => all.map((one) => one.getAttribute('aria-checked')))).toEqual(['false', 'true', 'false'])
+    await items.nth(0).click()
+    await items.nth(2).click()
+    await expect(summary(page)).toBeVisible()
+    await expect(widget(page, 'extra')).toBeVisible()
+    expect((await saved(page)).widgets).toEqual({ 'matrix/summary': true, 'external/extra': true })
+  })
+
   test('列出全部小工具與來源_勾選立即改變，選單不關閉', async ({ page }) => {
     await openWithWidgets(page, clockWidget, chipWidget({ id: 'other', name: 'Other' }))
+    await showSummary(page)
     await openMenu(page)
     const items = menu(page).getByRole('menuitemcheckbox')
     await expect(items).toHaveText([/取樣率與延遲\s*Matrix/, /時鐘\s*Demo/, /Other\s*Demo/])
@@ -181,6 +200,7 @@ test.describe('右鍵選單', () => {
   })
 
   test('只用鍵盤_從狀態列的按鈕開啟選單，選擇後焦點回到原處', async ({ page }) => {
+    await showSummary(page)
     const settings = page.getByRole('button', { name: '設定', exact: true })
     await settings.focus()
     await page.keyboard.press('Shift+F10')
@@ -213,6 +233,7 @@ const CROWD = [
 for (const language of ['zh-TW', 'zh-CN', 'ja', 'en'] as const) {
   test(`語言 ${language}_很多小工具與很長的文字，各種寬度、排法與編輯都不超出、不重疊`, async ({ page }) => {
     await openWithWidgets(page, ...CROWD)
+    await showSummary(page)
     await page.evaluate((to) => {
       window.fakeCore.setWindows(true)
       window.fakeCore.addManyOutputs()
@@ -276,6 +297,7 @@ test.describe('出錯與停用', () => {
     await page.addInitScript({ content: `window.externalWidgets = [{ api: 9, id: 'x' }]` })
     await openPanel(page)
     await enableExternal(page, 'widgets')
+    await showSummary(page)
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await page.getByRole('tab', { name: 'Demo' }).click()
     await expect(page.getByRole('tabpanel')).toContainText('無法使用「Demo」的小工具')
@@ -297,6 +319,7 @@ test.describe('出錯與停用', () => {
 
 test.describe('插件回報的摘要', () => {
   test('軟體離線_不顯示舊的值；停用插件後消失', async ({ page }) => {
+    await showSummary(page)
     await expect(summary(page)).toHaveText('48 kHz · 1.3 ms')
     await page.evaluate(() => window.fakeCore.setOffline(true))
     await expect(summary(page)).toHaveText('—')
@@ -305,6 +328,7 @@ test.describe('插件回報的摘要', () => {
   })
 
   test('兩個插件都有_各自是一個小工具，依插件的順序', async ({ page }) => {
+    await showSummary(page)
     await page.evaluate(() => {
       window.fakeCore.setWindows(true)
       window.fakeCore.addWindowsSummary('192 kHz')
@@ -326,6 +350,7 @@ test('摘要有動作時_是按鈕，按下執行，說明用插件寫的', asyn
 })
 
 test('第一次開啟時不顯示_設定頁與編輯版面時照樣顯示', async ({ panel, page }) => {
+  await showSummary(page)
   await page.getByRole('button', { name: '設定', exact: true }).click()
   await expect(summary(page)).toBeVisible()
   await page.keyboard.press('Escape')

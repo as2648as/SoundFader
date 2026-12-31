@@ -715,13 +715,13 @@ export class Panel {
   #widgetsOf({ id: plugin, name, enabled, summary }: Plugin): WidgetView[] {
     const { say } = this.#texts
     const source = say(name)
-    /** 沒選過的都顯示。 */
-    const isShown = (id: string) => this.settings.widgets[id] ?? true
+    /** 使用者的選擇優先，沒選過的看插件的預設。 */
+    const isShown = (id: string, hidden = false) => this.settings.widgets[id] ?? !hidden
     const own = this.#modules.items(plugin, 'widgets').map((module) => ({
       id: module.id,
       name: textOf(module.name, locale.current),
       source,
-      shown: isShown(module.id) && !this.#brokenWidgets.has(module),
+      shown: isShown(module.id, module.hidden) && !this.#brokenWidgets.has(module),
       module,
     }))
     const id = `${plugin}/${SUMMARY_WIDGET}`
@@ -733,7 +733,7 @@ export class Panel {
       tip: summary.note === null ? `${source}：${label}` : say(summary.note),
       action: summary.action ?? undefined,
     }
-    return [...own, { id, name: label, source, shown: isShown(id), chip }]
+    return [...own, { id, name: label, source, shown: isShown(id, summary.hidden), chip }]
   }
 
   widgetsOf = (plugin: string) => this.widgets.filter(({ id }) => ownerOf(id) === plugin)

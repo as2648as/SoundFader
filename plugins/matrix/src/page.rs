@@ -255,6 +255,7 @@ pub fn info(
             name: text("info.summary"),
             value: summary.map_or_else(unknown, Label::from),
             icon: Some("M1.5 8h2.5l2-5 3.5 10 2-5h3".to_owned()),
+            hidden: true,
             ..Summary::default()
         })),
         sections,

@@ -152,6 +152,11 @@
     background: var(--line);
   }
 
+  /* 後面沒有小工具時不必分隔 */
+  .lamps + .line:not(:global(:has(+ [data-widget]))) {
+    display: none;
+  }
+
   /* 小工具與編輯版面的工具也用同樣的按鈕 */
   footer :global {
     .tool {

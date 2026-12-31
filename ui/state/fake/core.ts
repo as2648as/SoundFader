@@ -792,7 +792,7 @@ export class FakeCore implements Connection {
 
   /** Windows 沒有摘要；加上後，狀態列會有兩個。 */
   addWindowsSummary(value: string, more: Partial<Plugin['summary']> = {}) {
-    this.#scene(() => (this.#windowsSummary = { name: value, value, icon: null, note: null, action: null, ...more }))
+    this.#scene(() => (this.#windowsSummary = { name: value, value, icon: null, note: null, action: null, hidden: false, ...more }))
   }
 
   setWindows(on: boolean) {

@@ -77,7 +77,7 @@ pub struct Settings {
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
     pub layout: String,
     pub layout_options: Options,
-    /// 狀態列的小工具要不要顯示；沒有選過的都顯示
+    /// 使用者選過要不要顯示的小工具；沒有選過的由插件決定
     pub widgets: BTreeMap<String, bool>,
     pub widget_options: Options,
 

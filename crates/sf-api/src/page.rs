@@ -29,6 +29,8 @@ pub struct SummaryView {
     pub note: Option<Say>,
     /// 和按鈕的功能相同的格式
     pub action: Option<Function>,
+    /// 使用者沒選過要不要顯示時，先不顯示
+    pub hidden: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -182,6 +184,7 @@ impl PageView {
                         Function::option(Key::new(plugin, id), item.clone())
                     }
                 }),
+                hidden: summary.hidden,
             }),
             info: info.sections.iter().map(section).collect(),
             settings: form.groups.iter().map(group).collect(),

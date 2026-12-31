@@ -38,6 +38,9 @@ pub struct Summary {
     /// 按下時要做什麼；沒寫時不能按
     #[serde(default, skip_serializing_if = "is_default")]
     pub action: Option<NoticeAction>,
+    /// 預設不顯示；使用者選過要不要顯示之後，以使用者的為準
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub hidden: bool,
 }
 
 /// 一段資訊。沒有標題的列在「狀態」，有標題的放在頁面最後。

@@ -4,17 +4,18 @@ import type { Widget } from './api.ts'
 
 function readWidget(plugin: string, value: unknown): Widget {
   if (!isObject(value)) fail('匯出的陣列裡有不是小工具的內容')
-  const { api, id, name, options = [], mount } = value
+  const { api, id, name, options = [], hidden = false, mount } = value
   if (typeof id !== 'string' || !CODE.test(id)) fail(`代號「${String(id)}」${CODE_RULE}`)
   const where = `小工具 ${id} `
   if (api !== 1) fail(`${where}的 api 要是 1`)
   checkText(`${where}的 name `, name)
   const own = readOptions(plugin, where, options)
+  if (typeof hidden !== 'boolean') fail(`${where}的 hidden 要是 true 或 false`)
   if (typeof mount !== 'function') fail(`${where}的 mount 要是函式`)
   const widget = value as unknown as Widget
   return {
     // 複製一份，插件之後改自己的物件時，畫面不會跟著變
-    ...(JSON.parse(JSON.stringify({ api, name })) as Widget),
+    ...(JSON.parse(JSON.stringify({ api, name, hidden })) as Widget),
     options: own,
     id: `${plugin}/${id}`,
     mount: (target, props, onerror) => widget.mount(target, props, onerror),
