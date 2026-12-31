@@ -7,7 +7,7 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use sf_core::{Function, Id, Lamp, Owner, PluginEvent, Target, Until};
+use sf_core::{FaderPatch, Function, Id, Lamp, Owner, PluginEvent, Target, Until};
 use sf_protocol::{Connection, Db, Value};
 use support::*;
 
@@ -462,6 +462,116 @@ fn 任何操作交錯_送出的音量不超過12dB且畫面和軟體一致() {
             }
         }
         assert_eq!(desk.core.next_deadline(), None, "種子 {seed}");
+    }
+}
+
+/// 每個音量項目的最大音量。
+fn limits_of(desk: &Desk) -> BTreeMap<String, f64> {
+    let faders = desk.core.layout().faders.values();
+    let items = faders.flat_map(|fader| {
+        let ids = fader.last.volumes.iter();
+        ids.map(|id| (id.clone(), fader.limit().0))
+    });
+    items.collect()
+}
+
+/// 隨機做一件事；傳回是不是改變最大音量。`outside` 是在軟體裡設過，或調低上限時已經有的音量。
+fn act_with_limits(
+    random: &mut Random,
+    scene: &mut Scene,
+    outside: &mut BTreeMap<String, Vec<f64>>,
+) -> bool {
+    let desk = &mut scene.desk;
+    let strip = random.pick(&scene.strips).clone();
+    match random.below(12) {
+        0..=2 => press(desk, random.pick(&scene.pads)),
+        3 => desk.release(random.pick(&scene.pads)),
+        4 => solo(desk, random.pick(&scene.faders), random.chance()),
+        5 | 6 => {
+            let _ = desk.core.set_volume(ME, &strip, Db(random.level()));
+        }
+        7 | 8 => {
+            let ids: &[&str] = match random.below(3) {
+                0 => &["mic>main.left"],
+                1 => &["music>main.left", "music>main.right"],
+                _ => &["music>main.left", "music>main.right", "web>main.left"],
+            };
+            let level = random.level().min(24.0);
+            for id in ids {
+                outside.entry((*id).to_owned()).or_default().push(level);
+            }
+            desk.change_all(MIXER, ids, db(level));
+        }
+        9 => {
+            desk.status(MIXER, Connection::Offline);
+            desk.status(MIXER, Connection::Connected);
+        }
+        _ => {
+            // 調低後目前的音量不變，之後也可以恢復成它
+            for software in desk.software.values() {
+                for (id, value) in &software.values {
+                    if let Value::Level(db) = value {
+                        outside.entry(id.clone()).or_default().push(db.0);
+                    }
+                }
+            }
+            // 按鈕開啟期間調低時，結束後恢復的是按下前的音量
+            for fader in desk.core.layout().faders.values() {
+                for id in &fader.last.volumes {
+                    let offset = fader.level.offsets.get(id).map_or(0.0, |db| db.0);
+                    let own = fader.level.db.map(|db| db.0 + offset);
+                    outside.entry(id.clone()).or_default().extend(own);
+                }
+            }
+            let max = random.chance().then(|| random.level().max(-60.0));
+            let patch = FaderPatch {
+                max_db: Some(max),
+                ..FaderPatch::default()
+            };
+            desk.core.update_fader(ME, &strip, patch).unwrap();
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn 任意改變最大音量_送出的不超過當時的上限_除非是恢復原本的音量() {
+    for seed in 1..=SEEDS {
+        let mut random = Random(seed);
+        let mut scene = scene(&mut random);
+        let mut outside = BTreeMap::new();
+        for _ in 0..60 {
+            scene.desk.forget_sent();
+            let is_limiting = act_with_limits(&mut random, &mut scene, &mut outside);
+            let desk = &mut scene.desk;
+            desk.run();
+            let limits = limits_of(desk);
+            for item in desk.software.values().flat_map(|software| &software.sent) {
+                assert!(!is_limiting, "種子 {seed}：改變最大音量時送出 {item:?}");
+                let Value::Level(db) = item.value else {
+                    continue;
+                };
+                let original = outside.get(&item.id).into_iter().flatten();
+                let is_original = original.into_iter().any(|it| (it - db.0).abs() < 0.051);
+                let limit = limits.get(&item.id).copied().unwrap_or(12.0);
+                assert!(
+                    db.0 <= limit + 1e-6 || is_original,
+                    "種子 {seed}：{} 送出 {db}，最大音量是 {limit}",
+                    item.id
+                );
+            }
+        }
+        // 使用者調整後一定在上限內
+        for fader in &scene.faders {
+            let desk = &mut scene.desk;
+            if desk.core.set_volume(ME, fader, Db(100.0)).is_ok() {
+                desk.run();
+                let state = desk.core.strip(fader);
+                let max = state.range.unwrap().max.0;
+                assert!(state.db.unwrap().0 <= max, "種子 {seed}");
+            }
+        }
     }
 }
 

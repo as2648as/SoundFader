@@ -159,7 +159,10 @@ export interface Fader {
   db: Db | null
   /** 軟體自己怎麼顯示這個音量；插件沒有提供時是 null。 */
   display: Say | null
-  range: { min: Db; max: Db } | null
+  /** `max` 是實際的上限：`maxDb` 和 `software` 中較低的。`software` 是軟體自己的上限，沒有時是 null。 */
+  range: { min: Db; max: Db; software: number | null } | null
+  /** 使用者設定的最大音量；null 是預設的 +12。 */
+  maxDb: number | null
   mute: boolean | null
   solo: boolean
   silent: boolean
@@ -590,6 +593,8 @@ export interface LookChange {
 }
 
 export interface FaderChange extends LookChange {
+  /** null 是恢復預設。 */
+  maxDb?: number | null
   hidden?: boolean
   locked?: boolean
   /** 只有可以接收來源的群組能換；和目前相同時是重新接通。 */

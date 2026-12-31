@@ -8,7 +8,7 @@ use crate::compute::{affects, aims, props_of};
 use crate::core::{Core, Effect, Engaged, Event, Kept, Owner, Spot, is_live};
 use crate::function::{Amount, Item};
 use crate::layout::FaderLayout;
-use crate::level::{FULL, add, from_user};
+use crate::level::{add, from_user};
 use crate::pad::{Change, Prop, PropKind, Shift, Subject, Target};
 use crate::plugin::Cause;
 use crate::receipt::Obstacle;
@@ -360,6 +360,12 @@ impl Core {
 
     /// 使用者直接設定的值：成為新的基本值，並脫離所有按鈕。
     pub(crate) fn apply(&mut self, prop: &Prop, shift: &Shift) {
+        self.rein_in(prop);
+        self.put_back_to(prop, shift);
+    }
+
+    /// 和 [`Self::apply`] 相同，但用來恢復原本的值，所以不受最大音量影響。
+    pub(crate) fn put_back_to(&mut self, prop: &Prop, shift: &Shift) {
         self.forget_kept(prop);
         self.note_change(prop);
         match shift {
@@ -443,7 +449,10 @@ impl Core {
                 .iter_mut()
                 .find(|it| it.target == target && it.shift.kind() == shift.kind());
             match same {
-                Some(change) => change.shift = shift.after(&change.shift),
+                Some(change) => {
+                    let range = self.loudest_limit(&change.target);
+                    change.shift = shift.after(&change.shift, range);
+                }
                 None => changes.push(Change {
                     target,
                     shift,
@@ -465,7 +474,8 @@ impl Core {
                     for subject in subjects {
                         match level {
                             Some(Amount::To(db)) => {
-                                put(subject.clone(), Shift::Level(from_user(*db, FULL)));
+                                let range = self.loudest_limit(&subject);
+                                put(subject.clone(), Shift::Level(from_user(*db, range)));
                             }
                             Some(Amount::By(by)) => put(subject.clone(), Shift::Adjust(*by)),
                             None => {}

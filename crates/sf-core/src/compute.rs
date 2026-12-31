@@ -2,12 +2,12 @@
 
 use sf_protocol::{Availability, Db, Label, Range, Scope, Value};
 
+use crate::Key;
 use crate::core::{Core, Engaged};
 use crate::layout::{FaderLayout, Id, Layout, Level, is_shown};
-use crate::level::{FULL, add, clamp, from_user, same, same_value};
+use crate::level::{DEFAULT_MAX_DB, HIGHEST_MAX_DB, add, clamp, from_user, same, same_value};
 use crate::pad::{Change, Prop, PropKind, Shift, Subject, Target};
 use crate::plugin::{Item, Kind};
-use crate::{Key, MAX_DB};
 
 /// 推桿或總推桿目前的樣子。
 #[derive(Clone, Debug, PartialEq)]
@@ -120,18 +120,93 @@ impl Core {
         fader.map_or(&[], |fader| &fader.last.meters)
     }
 
-    /// 可用範圍；沒有音量時是 `None`。
+    /// 軟體接受的範圍；由 SoundFader 計算的總音量沒有軟體的上限。沒有音量時是 `None`。
+    fn software_range(&self, strip: &str) -> Option<Range> {
+        if self.is_computed(strip, PropKind::Volume) {
+            return Some(Range {
+                min: Db::SILENCE,
+                max: Db(HIGHEST_MAX_DB),
+            });
+        }
+        let last = &self.layout.faders.get(strip)?.last;
+        (!last.volumes.is_empty()).then_some(last.range)
+    }
+
+    /// 軟體自己的上限；由 SoundFader 計算的總音量沒有。
+    pub fn software_max(&self, strip: &str) -> Option<Db> {
+        let range = self.software_range(strip)?;
+        (!self.is_computed(strip, PropKind::Volume)).then_some(range.max)
+    }
+
+    /// 從 SoundFader 調整時的範圍：使用者設定的最大音量與軟體的上限中較低的。沒有音量時是 `None`。
     pub(crate) fn range(&self, strip: &str) -> Option<Range> {
-        let range = if self.is_computed(strip, PropKind::Volume) {
-            FULL
-        } else {
-            let last = &self.layout.faders.get(strip)?.last;
-            (!last.volumes.is_empty()).then_some(last.range)?
-        };
+        let range = self.software_range(strip)?;
+        let limit = self.layout.faders.get(strip)?.limit();
         Some(Range {
-            max: Db(range.max.0.min(MAX_DB)),
+            max: Db(range.max.0.min(limit.0)),
             ..range
         })
+    }
+
+    /// 對象裡最高的最大音量。同一個效果可能有好幾支，各自的上限在計算時才套用。
+    pub(crate) fn loudest_limit(&self, target: &Subject) -> Range {
+        let faders = self.layout.faders.iter();
+        let limits = faders
+            .filter(|(id, _)| match target {
+                Subject::Fader(own) => own == *id,
+                Subject::Kind(kind) => is_kind(&self.layout, id, kind),
+                Subject::Value(_) => false,
+            })
+            .map(|(_, fader)| fader.limit().0);
+        Range {
+            min: Db::SILENCE,
+            max: Db(limits.reduce(f64::max).unwrap_or(DEFAULT_MAX_DB)),
+        }
+    }
+
+    /// 送給軟體的上限：最大音量。維持軟體裡原本的音量時不壓低它，等使用者調整才降下來。
+    fn ceiling(&self, strip: &str, temporary: bool) -> Option<Range> {
+        let range = self.range(strip)?;
+        let original = self.level(strip)?.db.filter(|db| db.0 > range.max.0);
+        let Some(original) = original else {
+            return Some(range);
+        };
+        let is_plain = |id: &str| self.shifts(temporary, || Prop::volume(id)).is_empty();
+        let is_original = is_plain(strip)
+            && self
+                .computed_master(strip, PropKind::Volume)
+                .is_none_or(|master| {
+                    is_plain(master) && same(self.host_volume(strip, temporary), Db(0.0))
+                });
+        let software = self.software_range(strip)?;
+        Some(Range {
+            max: if is_original {
+                Db(original.0.min(software.max.0))
+            } else {
+                range.max
+            },
+            ..range
+        })
+    }
+
+    /// 使用者調整總推桿時，在軟體裡調得比最大音量高的推桿也降下來。
+    pub(crate) fn rein_in(&mut self, master: &Prop) {
+        if master.kind != PropKind::Volume || !self.is_computed(&master.id, master.kind) {
+            return;
+        }
+        let ids: Vec<Id> = self.layout.faders.keys().cloned().collect();
+        for id in ids {
+            let is_follower = self.computed_master(&id, PropKind::Volume) == Some(&master.id);
+            let Some(range) = self.range(&id).filter(|_| is_follower) else {
+                continue;
+            };
+            let is_over = |level: &Level| level.db.is_some_and(|db| db.0 > range.max.0);
+            if self.level(&id).is_some_and(is_over)
+                && let Some(level) = self.level_mut(&id)
+            {
+                level.db = Some(range.max);
+            }
+        }
     }
 
     pub(crate) fn can_mute(&self, strip: &str) -> bool {
@@ -184,7 +259,7 @@ impl Core {
         let mut db = self.level(strip)?.db;
         for shift in self.shifts(temporary, || Prop::volume(strip)) {
             match shift {
-                Shift::Level(value) => db = Some(*value),
+                Shift::Level(value) => db = Some(clamp(*value, range)),
                 Shift::Adjust(by) => {
                     db = db.map(|db| from_user(add(clamp(db, range), Db(*by)), range));
                 }
@@ -194,9 +269,12 @@ impl Core {
         db
     }
 
-    /// 畫面上推桿的位置。
+    /// 畫面上推桿的位置。在軟體裡調得比最大音量高時照實顯示。
     pub(crate) fn shown_volume(&self, strip: &str) -> Option<Db> {
-        Some(clamp(self.volume(strip, true)?, self.range(strip)?))
+        Some(clamp(
+            self.volume(strip, true)?,
+            self.software_range(strip)?,
+        ))
     }
 
     /// 音量還在等軟體確認時沒有，否則會是上一個音量的文字。
@@ -242,7 +320,10 @@ impl Core {
     /// 由 SoundFader 計算的總音量；軟體自己有總音量時不必加上去。
     pub(crate) fn host_volume(&self, strip: &str, temporary: bool) -> Db {
         self.computed_master(strip, PropKind::Volume)
-            .and_then(|master| Some(clamp(self.volume(master, temporary)?, self.range(master)?)))
+            .and_then(|master| {
+                let range = self.software_range(master)?;
+                Some(clamp(self.volume(master, temporary)?, range))
+            })
             .unwrap_or(Db(0.0))
     }
 
@@ -342,7 +423,7 @@ impl Core {
         }
         let own = add(self.volume(strip, temporary)?, self.offset(strip, id));
         let sum = add(own, self.host_volume(strip, temporary));
-        Some(Value::Level(clamp(sum, range)))
+        Some(Value::Level(clamp(sum, self.ceiling(strip, temporary)?)))
     }
 
     pub(crate) fn item(&self, key: &Key) -> Option<&Item> {

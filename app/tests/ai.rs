@@ -1011,6 +1011,41 @@ fn AI改動後_回覆改了什麼_識別碼與目前的值_復原時也是() {
 }
 
 #[test]
+fn AI要求的音量超過最大音量_回覆實際使用的值_調高上限要使用者同意() {
+    let world = World::new("ai-max-volume");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.run("settings.update", json!({ "language": "zh-TW" }));
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("Matrix In 1", DAC);
+    let set = json!({ "ops": [{ "method": "fader.set", "params": { "id": system, "db": 40 } }] });
+    let applied = ai.tool("apply_changes", set.clone());
+    let change = &applied["changes"][0];
+    assert_eq!(change["db"], 12.0);
+    assert_eq!(change["details"], json!(["設為 12 dB"]));
+
+    let raise = json!({ "method": "fader.update", "params": { "id": system, "maxDb": 30 } });
+    let apply = ai.begin_tool("apply_changes", json!({ "ops": [raise] }));
+    app.until(|state| proposals(state).len() == 1);
+    assert_eq!(app.state["faders"][&system]["maxDb"], Json::Null);
+    answer(&mut app, "accept");
+    let applied = ai.end_tool(apply);
+    assert_eq!(
+        applied["changes"][0]["details"],
+        json!(["最大音量改為 30 dB"])
+    );
+    // Matrix 最高 24
+    let state = ai.tool("get_state", json!({}));
+    let dac = named(&state["outputs"], DAC);
+    let fader = named(&dac["faders"], "Matrix In 1");
+    assert_eq!(fader["max_db"], 24.0, "{fader}");
+    let applied = ai.tool("apply_changes", set);
+    assert_eq!(applied["changes"][0]["db"], 24.0);
+    app.close();
+}
+
+#[test]
 fn AI修改來源的名稱_回覆原本的名稱與識別碼_復原時寫出恢復後的名稱() {
     let world = World::new("ai-rename-changes");
     let mut app = world.open();

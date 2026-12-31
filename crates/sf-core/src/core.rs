@@ -500,11 +500,10 @@ impl Core {
                     && !same(own.as_ref(), item.actual.as_ref());
                 item.own_target = own;
                 let unchanged = same(item.target.as_ref(), Some(&value)) && !is_due;
-                if unchanged
-                    && !touched
-                        .iter()
-                        .any(|prop| self.affects(prop, name, id, item))
-                {
+                let is_touched = touched
+                    .iter()
+                    .any(|prop| self.affects(prop, name, id, item));
+                if unchanged && !is_touched {
                     continue;
                 }
                 let same =

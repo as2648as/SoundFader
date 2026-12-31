@@ -3,7 +3,7 @@
   import { t } from '../../i18n/index.svelte.ts'
   import { MASTERS, type Change, type Fader, type Item, type Target } from '../../state/api.ts'
   import type { Editor } from '../../state/editor.svelte.ts'
-  import { fadersOf, LEVEL_RANGE, parseTarget, retarget, targetKey, usableItems } from '../../state/pad-rules.ts'
+  import { fadersOf, levelRange, parseTarget, retarget, targetKey, usableItems } from '../../state/pad-rules.ts'
   import NumberInput from '../base/NumberInput.svelte'
   import Segmented from '../base/Segmented.svelte'
 
@@ -103,7 +103,7 @@
       onchange={setVolume}
     />
     {#if volume !== 'keep'}
-      {const [min, max] = $derived(LEVEL_RANGE[volume])}
+      {const [min, max] = $derived(levelRange(volume, aimed))}
       <div class="level">
         {#key volume}
           <NumberInput

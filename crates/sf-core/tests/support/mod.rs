@@ -669,7 +669,7 @@ impl Software {
             group: group.to_owned(),
             source: Some(source.to_owned()),
             range: Range {
-                max: Db(12.0),
+                max: Db(24.0),
                 ..Range::default()
             },
             volumes,

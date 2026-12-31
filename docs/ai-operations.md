@@ -38,16 +38,21 @@
 
 - `fader.set`：`{"id", "db"}`
   - 設定音量。總輸出用輸出的 `master`。
+  - 超過 `max_db` 時停在 `max_db`，回覆寫的是實際使用的值。
 - `fader.mute`：`{"id", "mute": true}`
 - `fader.add`：`{"group": 輸出, "source": 來源, "name"?, "color"?: "#rrggbb", "icon"?}`
   - 新增推桿。已經接通的路由都會自動列出，所以沒有推桿的就是還沒接通；會建立路由，並先保持靜音。
   - 復原後推桿改成隱藏，軟體裡的路由仍在。
-- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "title"?, "style"?, "hidden"?, "locked"?, "source"?}`
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "title"?, "style"?, "maxDb"?, "hidden"?, "locked"?, "source"?}`
   - 名稱、顏色、圖示與隱藏都只改這一支。同一個來源的每一支要一起改時用 `source.update`。
   - `source` 換成控制別的來源，只限 `can_add_faders` 是 `true` 的輸出，總輸出不能用。原本的來源仍然接通，會另外列出一支推桿。
   - `removable` 的推桿寫上原本的 `source` 是重新接通，並先保持靜音。
   - `title` 是標題顯示什麼：`text` 名稱、`icon` 圖示、`both` 兩者。`icon` 是圖示的代號，只能用小寫英文、數字與 `-`，最多 40 個字。
   - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用來源的樣式；來源也沒有指定時用全部推桿的樣式。可以用的樣式見 `settings.update`。
+  - `maxDb` 是最大音量，也就是從 SoundFader 最高能調到幾 dB：-60 到 48，`null` 是恢復預設的 12。改變它不會改變目前的音量。
+    - 實際的上限是 `max_db`，也就是它和軟體的上限中較低的；Matrix 最高 24，Windows 的程式與裝置最高 0。
+    - 超過 12 可能非常大聲，提出前先告訴使用者。
+    - 使用者在軟體裡調得更高時 `db` 會大於 `max_db`；下一次調整才會降下來。
 - `fader.remove`：`{"id"}`
   - 只限 `removable` 的推桿，也就是軟體裡沒有這條路由的。其他的改用 `hidden`，刪了也會再列出來。
 - `source.update`：`{"id": 來源, "name"?, "color"?, "icon"?, "title"?, "style"?}`

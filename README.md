@@ -65,6 +65,8 @@ Closing the window quits the app. In Settings > General, you can keep it running
 
 The tray menu cannot be used for buttons that must be held or confirmed. A red dot on the icon means that a button is currently muting something.
 
+Faders go up to +12 dB. To change this for a fader, select it while editing the layout and set "Maximum volume" in the sidebar, up to +24 dB for Matrix. Anything above +12 dB can be very loud.
+
 To make a similar button, select a button while editing the layout and click "Duplicate button". The copy has no shortcut.
 
 ### Shortcuts

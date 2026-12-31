@@ -253,7 +253,8 @@ impl Core {
                 let is_detached = change.detached.contains(&prop.id);
                 match hits.iter_mut().find(|(hit, _)| hit.prop == prop) {
                     Some((hit, detached)) => {
-                        hit.shift = change.shift.after(&hit.shift);
+                        let range = self.loudest_limit(&change.target);
+                        hit.shift = change.shift.after(&hit.shift, range);
                         *detached = is_detached;
                     }
                     None => hits.push((

@@ -270,6 +270,39 @@ impl Core {
         true
     }
 
+    /// 改了最大音量：聲音維持現在的樣子，當成是在軟體裡設的，使用者調整時才套用新的上限。
+    pub(crate) fn keep_sound(&mut self, name: &str) {
+        let Some(mut plugin) = self.plugins.remove(name) else {
+            return;
+        };
+        for (id, item) in &mut plugin.items {
+            if item.kind != Kind::Volume {
+                continue;
+            }
+            let pending = item.pending.as_ref().map(|pending| &pending.value);
+            let current = pending.or(item.actual.as_ref()).cloned();
+            let Some((current, old)) = current.zip(item.target.as_ref()) else {
+                continue;
+            };
+            let target = self.target(name, id, item, true);
+            let is_same = |other: &Value| target.as_ref().is_some_and(|it| same_value(it, other));
+            if is_same(old) {
+                continue;
+            }
+            item.is_rounded = false;
+            item.news = (!is_same(&current)).then_some(News {
+                value: current,
+                from: NewsFrom::Outside,
+            });
+            item.target = target;
+        }
+        self.plugins.insert(name.to_owned(), plugin);
+        self.follow_software(name);
+        for prop in self.changed_props(name) {
+            self.adopt(name, &prop);
+        }
+    }
+
     fn outside_mute(&self, id: &str, name: &str, plugin: &Plugin) -> Option<(Prop, Shift)> {
         let master = Prop::mute(id);
         if !self.is_computed(id, master.kind) {
@@ -304,6 +337,7 @@ impl Core {
         let is_zero = |db: Db| same(db, Db(0.0));
         let total = self.shown_volume(id)?;
         let own_total = self.level(id)?.db?;
+        let is_plain = is_zero(total) && !self.is_stacked(&master);
         // 每一支改變的推桿，以及能不能用它自己的位置表示
         let mut changed: BTreeMap<&Id, bool> = BTreeMap::new();
         for (item, value, is_new) in self.outside_news(&master, name, plugin) {
@@ -313,7 +347,11 @@ impl Core {
             let max = self.range(strip).map(|range| range.max);
             let total = if is_new { own_total } else { total };
             let own = subtract(*db, total).zip(max);
-            let fits = is_zero(total) || own.is_some_and(|(own, max)| own <= max || same(own, max));
+            // 超過最大音量的只有總推桿沒有作用時才能照實顯示，見 `Core::ceiling`
+            let fits = own.is_some_and(|(own, max)| {
+                let is_within = [own, *db].iter().all(|db| *db <= max || same(*db, max));
+                is_within || is_plain
+            });
             *changed.entry(strip).or_insert(true) &= fits;
         }
         let is_one_enough =

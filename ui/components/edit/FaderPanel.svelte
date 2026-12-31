@@ -5,6 +5,7 @@
   import Segmented from '../base/Segmented.svelte'
   import SwitchRow from '../base/SwitchRow.svelte'
   import LockField from './LockField.svelte'
+  import MaxVolumeField from './MaxVolumeField.svelte'
   import NameField from './NameField.svelte'
   import RouteFields from './RouteFields.svelte'
   import Section from './Section.svelte'
@@ -27,6 +28,7 @@
 <NameField {editor} {fader} title={t('nameAndColor')} />
 <TitleFields {editor} {fader} />
 <StyleField {editor} {fader} />
+{#if fader.range}<MaxVolumeField {editor} {fader} />{/if}
 {#if !fader.master && editor.host.data().groups[fader.group].routable}<RouteFields {editor} {fader} />{/if}
 <Section title={t('signalPath')}>
   <Segmented

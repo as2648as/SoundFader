@@ -8,7 +8,7 @@ use sf_protocol::{Availability, Db, Fader, Group, ItemState, Source};
 
 use crate::Key;
 use crate::function::PadChoice;
-use crate::level::add;
+use crate::level::{DEFAULT_MAX_DB, add};
 use crate::pad::{Pad, Target};
 use crate::shortcut::Shortcut;
 
@@ -159,6 +159,9 @@ pub struct FaderLayout {
     /// 外部連線新建立的路由，只能在本機視窗解除靜音
     pub guarded: bool,
     pub level: Level,
+    /// 使用者設定的最大音量；沒有時是 [`crate::DEFAULT_MAX_DB`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_db: Option<f64>,
     /// 插件最後一次的描述；還沒取得時是空的
     pub last: Fader,
     /// 插件最後一次有沒有列出；沒有就不顯示，設定留著
@@ -176,6 +179,11 @@ pub struct SourceLayout {
 }
 
 impl FaderLayout {
+    /// 從 SoundFader 最高能調到多少；實際上還要看軟體的上限。
+    pub fn limit(&self) -> Db {
+        Db(self.max_db.unwrap_or(DEFAULT_MAX_DB))
+    }
+
     pub fn source_key(&self) -> Option<Key> {
         Some(Key::new(&self.plugin, self.source.as_ref()?))
     }
@@ -205,7 +213,7 @@ impl FaderLayout {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Level {
-    /// 可能超過上限：總推桿很低時，在軟體裡另外調高的音量
+    /// 可能超過最大音量：在軟體裡另外調高的，照實顯示，使用者調整時才降下來
     pub db: Option<Db>,
     pub mute: Option<bool>,
     /// 各音量項目和推桿的差距，只記有差距的

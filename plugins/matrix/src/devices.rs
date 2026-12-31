@@ -57,7 +57,7 @@ const SLOTS: [&str; 43] = [
 ];
 /// Matrix 的最低音量；真的 Matrix 也用它表示沒有聲音。
 pub const SILENT_GAIN: f64 = -100.0;
-const MAX_GAIN: f64 = 12.0;
+const MAX_GAIN: f64 = 24.0;
 
 /// 要查詢的插槽名稱。Windows 插槽的輸入與輸出要分開查。
 pub fn slot_names() -> impl Iterator<Item = String> {

@@ -1,4 +1,5 @@
 /** 假資料的內容，和模擬頁相同。開發與測試介面時不需要核心與插件。 */
+import { DEFAULT_MAX_DB } from '../../layout/fader.ts'
 import communicationsIcon from '../../../plugins/windows/icons/communications.svg?raw'
 import defaultIcon from '../../../plugins/windows/icons/default.svg?raw'
 import spatialIcon from '../../../plugins/windows/icons/spatial.svg?raw'
@@ -385,7 +386,7 @@ export const windowsPage = (device: string, communications: string, values: Reco
   ],
 })
 
-const MAX_DB: Record<PluginId, number> = { matrix: 12, windows: 0, [LAYOUTS]: 0, [STYLES]: 0 }
+export const SOFTWARE_MAX: Record<PluginId, number> = { matrix: 24, windows: 0, [LAYOUTS]: 0, [STYLES]: 0 }
 
 export const fader = (
   id: string,
@@ -408,7 +409,8 @@ export const fader = (
   ownLook: false,
   db,
   display: null,
-  range: { min: '-inf', max: MAX_DB[plugin] },
+  range: { min: '-inf', max: Math.min(DEFAULT_MAX_DB, SOFTWARE_MAX[plugin]), software: SOFTWARE_MAX[plugin] },
+  maxDb: null,
   mute: false,
   solo: false,
   silent: false,

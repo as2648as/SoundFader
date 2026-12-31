@@ -11,7 +11,7 @@ use crate::core::{Core, Owner};
 use crate::function::{Amount, Function, Item, Until};
 use crate::lamp::{Problem, commands_of};
 use crate::layout::{FaderLayout, Id, Layout, Level, Look, ShownLevel, Title};
-use crate::level::{same, same_value};
+use crate::level::{FLOOR_DB, HIGHEST_MAX_DB, same, same_value};
 use crate::operate::By;
 use crate::pad::{
     COLUMNS, Pad, PadStyle, Prop, ROWS, Shift, Subject, Target, check_color, check_name,
@@ -47,6 +47,9 @@ pub struct FaderPatch {
     pub title: Option<Option<Title>>,
     #[serde(deserialize_with = "written")]
     pub style: Option<Option<String>>,
+    /// 從 SoundFader 最高能調到幾 dB
+    #[serde(rename = "maxDb", deserialize_with = "written")]
+    pub max_db: Option<Option<f64>>,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
     /// 和目前相同時，軟體裡沒有這條路由就重新接通
@@ -200,6 +203,10 @@ impl Core {
             style: patch.style,
         };
         looks.apply(&mut look)?;
+        let is_limit = |max: &f64| (FLOOR_DB..=HIGHEST_MAX_DB).contains(max);
+        if patch.max_db.flatten().is_some_and(|max| !is_limit(&max)) {
+            return Err(Error::Invalid("最大音量要在 -60 到 48 dB 之間"));
+        }
 
         if fader.is_master() && patch.source.is_some() {
             return Err(Error::Unsupported("總推桿沒有來源"));
@@ -224,6 +231,11 @@ impl Core {
         }
         if let Some(fader) = self.layout.faders.get_mut(id) {
             fader.look = look;
+            if let Some(max) = patch.max_db {
+                fader.max_db = max.map(|max| (max * 10.0).round() / 10.0);
+                let plugin = fader.plugin.clone();
+                self.keep_sound(&plugin);
+            }
         }
         self.layout_changed = true;
         Ok(())
@@ -616,6 +628,16 @@ impl Core {
         for id in &changed {
             self.unbind(id);
         }
+        let faders = self.layout.faders.iter();
+        let relimited: BTreeSet<String> = faders
+            .filter(|(id, old)| {
+                layout
+                    .faders
+                    .get(*id)
+                    .is_some_and(|new| new.limit() != old.limit())
+            })
+            .map(|(_, fader)| fader.plugin.clone())
+            .collect();
         let mut plugins = BTreeSet::new();
         for (id, fader) in &mut layout.faders {
             match self.layout.faders.get(id) {
@@ -652,6 +674,9 @@ impl Core {
         layout.item_states.clone_from(&self.layout.item_states);
         layout.next_id = layout.next_id.max(self.layout.next_id);
         self.layout = layout;
+        for plugin in relimited {
+            self.keep_sound(&plugin);
+        }
         self.layout_changed = true;
         let faders = &self.layout.faders;
         self.engaged.retain(|engaged| match &engaged.spot.owner {
@@ -749,7 +774,7 @@ impl Core {
         } else if self.held_by_other(prop, by) {
             Obstacle::Held
         } else {
-            self.apply(prop, shift);
+            self.put_back_to(prop, shift);
             return;
         };
         if is_changed {

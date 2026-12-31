@@ -9,8 +9,8 @@ use sf_core::{
     Phase, Problem, Title,
 };
 use sf_protocol::{
-    Ability, Availability, Catalog, Db, ItemState, Label, Range, Scope, SettingValues, Text,
-    Usability, Value,
+    Ability, Availability, Catalog, Db, ItemState, Label, Scope, SettingValues, Text, Usability,
+    Value,
 };
 
 use crate::api::PluginInfo;
@@ -148,6 +148,8 @@ pub struct FaderView {
     pub db: Option<Db>,
     pub display: Option<Say>,
     pub range: Option<RangeView>,
+    /// 使用者設定的最大音量；`None` 是預設
+    pub max_db: Option<f64>,
     pub mute: Option<bool>,
     pub solo: bool,
     pub silent: bool,
@@ -177,16 +179,10 @@ const MASTER_COLOR: &str = "#dfe6f2";
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct RangeView {
     pub min: Db,
+    /// 最大音量與軟體的上限中較低的
     pub max: Db,
-}
-
-impl From<Range> for RangeView {
-    fn from(range: Range) -> Self {
-        Self {
-            min: range.min,
-            max: range.max,
-        }
-    }
+    /// 軟體自己的上限；沒有時是 `None`
+    pub software: Option<Db>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -852,7 +848,12 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         own_look: fader.look != Look::default(),
         db: state.db,
         display: state.display.map(|text| Say::label(&fader.plugin, &text)),
-        range: state.range.map(Into::into),
+        range: state.range.map(|range| RangeView {
+            min: range.min,
+            max: range.max,
+            software: from.core.software_max(id),
+        }),
+        max_db: fader.max_db,
         mute: state.mute,
         solo: state.solo,
         silent: state.silent,

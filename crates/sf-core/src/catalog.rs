@@ -323,6 +323,7 @@ impl Core {
             slot: None,
             guarded: false,
             level: Level::default(),
+            max_db: None,
             last: Fader::default(),
             listed: true,
         }

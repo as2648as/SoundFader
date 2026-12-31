@@ -1,6 +1,7 @@
 /** 假的核心：照控制接口回應，規則只做到能讓畫面走到每種狀態。 */
 import { systemLocale, type Locale } from '../../i18n/index.svelte.ts'
 import { arrange, rearrange } from '../../layout/order.ts'
+import { DEFAULT_MAX_DB } from '../../layout/fader.ts'
 import { isFree } from '../../layout/pads.ts'
 import { fadersOf } from '../pad-rules.ts'
 import {
@@ -69,6 +70,7 @@ import {
   windowsPage,
   windowsSection,
   type Declared,
+  SOFTWARE_MAX,
   type PluginId,
   type SourceId,
 } from './data.ts'
@@ -267,8 +269,8 @@ export class FakeCore implements Connection {
       groups: each(groups, ({ name, hidden, folded, layoutData }) => ({ name, hidden, folded, layoutData })),
       faders: each(
         faders,
-        ({ name, defaultNames, color, icon, title, style, ownLook, hidden, slot, source, channels }) =>
-          ({ name, defaultNames, color, icon, title, style, ownLook, hidden, slot, source, channels }),
+        ({ name, defaultNames, color, icon, title, style, ownLook, hidden, slot, source, channels, maxDb }) =>
+          ({ name, defaultNames, color, icon, title, style, ownLook, hidden, slot, source, channels, maxDb }),
       ),
       pads: each(pads, ({ x, y, w, h, text, style, function: fn }) => ({ x, y, w, h, text, style, function: fn })),
       hiddenItems: each(options, ({ items }) => Object.fromEntries(items.map(({ id, listed }) => [id, listed]))),
@@ -402,7 +404,8 @@ export class FakeCore implements Connection {
         fader.enabled = group.online && ['active', 'idle'].includes(fader.availability)
         fader.silent =
           fader.mute === true || (!fader.master && (faders[group.id].mute === true || (soloing && !fader.solo)))
-        fader.range = { min: '-inf', max: group.plugin === 'windows' || this.scenario.limited ? 0 : 12 }
+        const software = group.plugin === 'windows' || this.scenario.limited ? 0 : SOFTWARE_MAX[group.plugin as PluginId]
+        fader.range = { min: '-inf', max: Math.min(software, fader.maxDb ?? DEFAULT_MAX_DB), software }
       }
     }
     for (const plugin of Object.values(plugins)) Object.assign(plugin, this.#pageOf(plugin))
@@ -1151,7 +1154,7 @@ export class FakeCore implements Connection {
       this.#joinGroup(group, id)
       return { id }
     },
-    'fader.update': ({ id, hidden, locked, source, name, color, icon, title, style }) => {
+    'fader.update': ({ id, hidden, locked, source, maxDb, name, color, icon, title, style }) => {
       const { faders } = this.#state
       const fader = faders[id]
       if (!fader) throw new ApiError('notFound', id)
@@ -1183,6 +1186,7 @@ export class FakeCore implements Connection {
         fader.slot = locked ? shown.indexOf(id) : null
       }
       if (hidden !== undefined) fader.hidden = hidden
+      if (maxDb !== undefined) fader.maxDb = maxDb
       return {}
     },
     'source.update': ({ id, ...looks }) => {

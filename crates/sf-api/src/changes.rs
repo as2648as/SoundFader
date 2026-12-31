@@ -555,6 +555,9 @@ fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) ->
             "field.unlocked"
         }));
     }
+    if old.limit() != fader.limit() {
+        body.push(Say::key("field.maxDb").with_number("db", fader.limit().0));
+    }
     body.extend(shown_change(old.shown, fader.shown));
     if !old.is_same(fader) {
         body.push(Say::key("field.source"));

@@ -318,7 +318,7 @@ impl Matrix {
         let point = self.inner.points.entry((input, output)).or_insert(NO_POINT);
         match (property, value.parse::<f64>()) {
             ("dBGain", Ok(gain)) => {
-                let max = if self.limited { 0.0 } else { 12.0 };
+                let max = if self.limited { 0.0 } else { 24.0 };
                 point.gain = (gain.clamp(-100.0, max) * 10.0).round() / 10.0;
             }
             ("Mute", Ok(muted)) => point.muted = muted != 0.0,

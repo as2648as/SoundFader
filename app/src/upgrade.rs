@@ -25,7 +25,7 @@ const PROGRAMS: &str = "soundfader.windows";
 /// 由 `SoundFader` 計算的總音量沒有軟體的範圍。
 const TOTAL_RANGE: Range = Range {
     min: Db::SILENCE,
-    max: Db(sf_core::MAX_DB),
+    max: Db(sf_core::DEFAULT_MAX_DB),
 };
 
 /// 轉換的結果。
@@ -848,6 +848,7 @@ fn strip<'a>(bound: &Bound<'a>, group: &Id, source: &str, code: &str) -> Strip<'
             slot: old.slot,
             guarded: old.guarded,
             level: old.level.clone(),
+            max_db: None,
             listed: part.is_none_or(|part| part.when_absent != WhenAbsent::Unlisted),
             last,
         },
@@ -892,6 +893,7 @@ fn master(old: &old::Group, group: &Id, code: &str) -> Option<FaderLayout> {
         slot: old.slot,
         guarded: false,
         level: old.level.clone(),
+        max_db: None,
         last: Fader {
             id: code.to_owned(),
             group: code.to_owned(),

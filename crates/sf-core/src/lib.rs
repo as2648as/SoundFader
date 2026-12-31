@@ -39,7 +39,7 @@ pub use lamp::{Countdown, Lamp, Needs, PadState, Pick, Problem, Reason};
 pub use layout::{
     FaderLayout, GroupLayout, Id, Layout, Level, Look, ShownLevel, SourceLayout, Title,
 };
-pub use level::MAX_DB;
+pub use level::DEFAULT_MAX_DB;
 pub use old_pads::{Converted, convert_pads};
 pub use operate::By;
 pub use pad::{Align, Change, Pad, PadStyle, Prop, PropKind, Shift, Subject, Target};

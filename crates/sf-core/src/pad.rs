@@ -3,11 +3,11 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use sf_protocol::{Db, Value};
+use sf_protocol::{Db, Range, Value};
 
 use crate::function::Function;
 use crate::layout::Id;
-use crate::level::{FULL, add, from_user};
+use crate::level::{add, from_user};
 use crate::{Error, Key};
 
 pub const COLUMNS: u8 = 8;
@@ -217,9 +217,9 @@ impl Shift {
     }
 
     /// 對同一個東西接在 `before` 後面的結果。
-    pub(crate) fn after(&self, before: &Self) -> Self {
+    pub(crate) fn after(&self, before: &Self, range: Range) -> Self {
         match (before, self) {
-            (Self::Level(db), Self::Adjust(by)) => Self::Level(from_user(add(*db, Db(*by)), FULL)),
+            (Self::Level(db), Self::Adjust(by)) => Self::Level(from_user(add(*db, Db(*by)), range)),
             (Self::Adjust(before), Self::Adjust(by)) => Self::Adjust(before + by),
             _ => self.clone(),
         }

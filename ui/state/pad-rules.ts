@@ -2,7 +2,7 @@
 import { groupsOf, masterOf } from './master.ts'
 import { MASTERS, type Change, type Fader, type Fn, type Item, type Option, type Path, type Problem, type Snapshot, type Target } from './api.ts'
 
-/** 音量可以設定的範圍，單位 dB；`db` 的最低代表沒有聲音。 */
+/** 音量可以設定的範圍，單位 dB；`db` 的最低代表沒有聲音，最高依對象的上限，見 {@link levelRange}。 */
 export const LEVEL_RANGE = { db: [-60, 12], by: [-60, 60] } as const
 
 /** 最長等 24 小時。 */
@@ -62,6 +62,13 @@ export const fadersOf = (target: Target, faders: Snapshot['faders']): Fader[] =>
   'kind' in target
     ? Object.values(faders).filter((fader) => fader.kinds.includes(target.kind))
     : target.faders.map((id) => faders[id]).filter((fader) => fader !== undefined)
+
+/** 對象裡有一支可以調得更高時，就能設到那麼高；其他的執行時各自停在自己的上限。 */
+export function levelRange(how: 'db' | 'by', aimed: readonly Fader[]): readonly [min: number, max: number] {
+  const [min, max] = LEVEL_RANGE[how]
+  if (how === 'by') return [min, max]
+  return [min, Math.max(max, ...aimed.map(({ range }) => (typeof range?.max === 'number' ? range.max : max)))]
+}
 
 /** 對象在選單裡的值。 */
 export const targetKey = (target: Target): string =>

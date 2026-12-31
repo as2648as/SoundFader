@@ -1,6 +1,8 @@
 export const MIN_DB = -60
 /** 沒有改過的最大音量，也是刻度頂端最低的位置。 */
 export const DEFAULT_MAX_DB = 12
+/** 使用者可以把最大音量設到多高，和核心檢查的相同。 */
+export const HIGHEST_MAX_DB = 48
 
 type Point = readonly [db: number, position: number]
 

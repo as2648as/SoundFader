@@ -943,7 +943,7 @@ fn 設定超出範圍的音量_套用上下限() {
     assert_eq!(
         world.matrix.take_commands(),
         [
-            "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain = 12.0;",
+            "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain = 24.0;",
             "Point(VAIO1.IN[1],ASIO32.OUT[1]).dBGain = -100.0;"
         ]
     );
@@ -1272,7 +1272,7 @@ fn Matrix限制增益_提醒並把上限降到0_重新檢查後恢復() {
     world.matrix.limited = false;
     world.engine.run(world.now, "recheckLimit").unwrap();
     assert_eq!(world.notifications("withdraw"), [json!({"id":"limited"})]);
-    assert_eq!(max(&mut world), Db(12.0));
+    assert_eq!(max(&mut world), Db(24.0));
 }
 
 #[test]
