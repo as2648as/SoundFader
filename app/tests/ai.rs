@@ -25,6 +25,8 @@ struct Ai {
     input: Option<ChildStdin>,
     output: Receiver<Json>,
     last_id: u64,
+    /// 連線時送給 AI 的說明
+    instructions: String,
 }
 
 impl Ai {
@@ -58,8 +60,9 @@ impl Ai {
             input,
             output,
             last_id: 0,
+            instructions: String::new(),
         };
-        ai.request(
+        let hello = ai.request(
             "initialize",
             json!({
                 "protocolVersion": "2025-11-25",
@@ -67,6 +70,7 @@ impl Ai {
                 "clientInfo": { "name": "test", "version": "1" },
             }),
         );
+        ai.instructions = hello["instructions"].as_str().unwrap().to_owned();
         ai.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
         ai
     }
@@ -211,6 +215,15 @@ fn 開會模式_從找出來源到同意套用與復原() {
     heard.retain(|fader| fader["output"] == DAC);
     assert_eq!(heard.len(), 1, "{active}");
     let game = heard[0].clone();
+    // 不能新增到輸出的程式也有聲音，但不在 sources；說明要寫清楚
+    let mut playing = active["faders"].as_array().unwrap().iter();
+    assert!(
+        playing.any(|fader| fader["output"] == "Speakers"),
+        "{active}"
+    );
+    let tools = ai.request("tools/list", json!({}))["tools"].clone();
+    let listen = named(&tools, "find_active_sources")["description"].to_string();
+    assert!(listen.contains("sources 是空的不代表沒有聲音"), "{listen}");
 
     let ops = example_ops(
         "開會模式",
@@ -686,6 +699,32 @@ fn 工具與說明_不必開啟SoundFader就能取得() {
         let guide = ai.tool("check_plugin", arguments);
         assert!(guide["document"].as_str().unwrap().starts_with(title));
     }
+    // 文件裡連到的其他插件文件也要拿得到
+    let mut found = vec!["plugin-development".to_owned()];
+    for index in 0.. {
+        let Some(name) = found.get(index).cloned() else {
+            break;
+        };
+        let guide = ai.tool("check_plugin", json!({ "doc": name }));
+        let text = guide["document"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{name}：{guide}"));
+        let linked = text.split("](").skip(1).filter_map(|rest| {
+            let (link, _) = rest.split_once(".md")?;
+            (link.contains("plugin") && !link.contains([')', '/'])).then(|| link.to_owned())
+        });
+        for name in linked {
+            if !found.contains(&name) {
+                found.push(name);
+            }
+        }
+    }
+    assert_eq!(found.len(), 9, "{found:?}");
+    for name in &found {
+        let uri = format!("soundfader://{name}");
+        let mut listed = resources.as_array().unwrap().iter();
+        assert!(listed.any(|resource| resource["uri"] == uri), "{uri}");
+    }
     let refused = ai.tool("check_plugin", json!({ "doc": "guide" }));
     assert_eq!(refused["error"], "invalidParams");
 
@@ -779,6 +818,10 @@ fn 按住與要確認的按鈕和指令_AI連按兩次也不執行_並請使用�
     app.until_ready(ROUTES);
     allow(&mut app, "ask");
     let mut ai = Ai::start(&world, 20);
+    let is_clear = ai
+        .instructions
+        .contains("不論 user_only_reason 是什麼，都只能由使用者");
+    assert!(is_clear, "{}", ai.instructions);
     let system = app.fader("Matrix In 1", DAC);
     let restart = format!("{MATRIX}/restart");
     let mut confirm = mute(&system, "press");
@@ -1081,6 +1124,41 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
             "更新方式：結束時更新",
             "狀態列的小工具 › 取樣率與延遲：關",
         ])
+    );
+    app.close();
+}
+
+#[test]
+fn 工具說明裡的按鈕範例_可以直接使用() {
+    let world = World::new("ai-example-pad");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.run("settings.update", json!({ "language": "zh-TW" }));
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let tools = ai.request("tools/list", json!({}))["tools"].clone();
+    let text = named(&tools, "apply_changes")["description"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (system, music) = (app.fader("Matrix In 1", DAC), app.fader("Matrix In 2", DAC));
+    let example = text.split_once("pad.add ").unwrap().1;
+    let example = example.replace("\"f1\"", &json!(system).to_string());
+    let example = example.replace("\"f2\"", &json!(music).to_string());
+    let mut read = serde_json::Deserializer::from_str(&example).into_iter::<Json>();
+    let params = read.next().unwrap().unwrap();
+    let preview = ai.tool(
+        "preview_changes",
+        json!({ "ops": [{ "method": "pad.add", "params": params }] }),
+    );
+    assert_eq!(
+        preview["changes"][0]["details"],
+        json!([
+            "Matrix In 1 → Studio DAC ASIO 靜音",
+            "Matrix In 2 → Studio DAC ASIO 設為 -30 dB",
+            "再按一次恢復原狀",
+        ]),
+        "{preview}"
     );
     app.close();
 }

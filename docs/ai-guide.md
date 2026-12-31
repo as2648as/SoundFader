@@ -21,9 +21,10 @@
 1. 用 `get_state` 找出要用的輸出、推桿與來源。
    - 識別碼與名稱每台電腦都不同，不要猜。
 2. 分不清哪個是哪個時，請使用者播放聲音，再用 `find_active_sources`。預設聽 5 秒，可以用 `seconds` 指定 1 到 30。
+   - `faders` 是有聲音的推桿。`sources` 只有可以新增到輸出的來源，其他的來源只會出現在 `faders`。
 3. 改動比較多時，先用 `preview_changes` 確認內容，它不會改變任何東西。只調音量、靜音或選項時可以略過。不帶 `ops` 時回傳所有操作的寫法與範例。
 4. 用 `apply_changes` 套用。改動版面或設定時，它會等使用者在 SoundFader 視窗同意。
-   - `applied`：已經套用，軟體也確認了。`changes` 列出改了什麼、識別碼與推桿目前的值，不必再讀一次。
+   - `applied`：已經套用，軟體也確認了。`changes` 列出改了什麼、識別碼與推桿目前的值，不必再讀一次。修改時，標題寫的是原本的名稱。
    - 錯誤 `notApplied`：有一部分沒有生效，`failed` 列出是哪幾項與原因，見 [ai-operations.md](ai-operations.md)「套用的結果」。
    - `waiting`：使用者還沒決定，每次最多等 50 秒。用相同的 `ops` 再呼叫一次會繼續等，不會重複提出；改送別的內容會撤回還沒決定的那一份。
    - `rejected`：使用者拒絕。先問使用者想怎麼改。
@@ -38,7 +39,7 @@
 
 1. 用 `get_state` 找出按鈕，記下 `id`。名稱相同時用位置 (`x`、`y`) 與 `function` 分辨，仍不確定就問使用者。
 2. 確認可以按：
-   - 有 `user_only` 時不能按，請使用者自己在 SoundFader 視窗按。`user_only_reason` 是原因：
+   - 有 `user_only` 時不能按，請使用者自己在 SoundFader 視窗按。使用者口頭同意，也不能由 AI 按。`user_only_reason` 是原因：
      - `hold`：要一直按住。
      - `confirm`：有風險，或使用者設定要再按一次確認。
      - `unmute`：會解除 AI 新建路由的靜音。
