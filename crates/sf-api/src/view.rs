@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{
-    Core, FaderLayout, Id, Key, Lamp, Layout, Look, Pad, Path, Phase, Problem, Reason, Title,
+    Core, FaderLayout, Id, Key, Lamp, Layout, Look, Needs, Pad, Path, Phase, Problem, Reason, Title,
 };
 use sf_protocol::{
     Ability, Availability, Catalog, Db, ItemState, Label, Range, Scope, SettingValues, Text,
@@ -204,7 +204,18 @@ pub struct PadView {
     pub wait: Option<WaitView>,
     pub enabled: bool,
     pub needs: NeedsView,
+    /// 不開選單而直接選的每一項；按下不會開啟選單時不列出
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub picks: Vec<PickView>,
     pub problems: Vec<ProblemView>,
+}
+
+/// 選單的一項，見 [`sf_core::Pick`]。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PickView {
+    pub at: Path,
+    pub enabled: bool,
+    pub needs: NeedsView,
 }
 
 /// 倒數；`ends` 和快照的 `ticks` 是同一個時鐘，單位是毫秒。
@@ -221,6 +232,17 @@ pub struct NeedsView {
     pub hold: bool,
     pub confirm: bool,
     pub menu: bool,
+}
+
+impl From<Needs> for NeedsView {
+    fn from(needs: Needs) -> Self {
+        Self {
+            person: needs.person,
+            hold: needs.hold,
+            confirm: needs.confirm,
+            menu: needs.menu,
+        }
+    }
 }
 
 /// 不能執行的地方。
@@ -489,12 +511,16 @@ impl Snapshot {
                     seconds: wait.seconds,
                 }),
                 enabled: state.enabled,
-                needs: NeedsView {
-                    person: state.needs.person,
-                    hold: state.needs.hold,
-                    confirm: state.needs.confirm,
-                    menu: state.needs.menu,
-                },
+                needs: state.needs.into(),
+                picks: state
+                    .picks
+                    .into_iter()
+                    .map(|pick| PickView {
+                        at: pick.at,
+                        enabled: pick.enabled,
+                        needs: pick.needs.into(),
+                    })
+                    .collect(),
                 problems: state.problems.into_iter().map(problem_view).collect(),
             };
             snapshot.pads.insert(id.clone(), view);

@@ -56,6 +56,14 @@ impl Press<'_> {
     }
 }
 
+/// 一次按下的目標，見 [`Core::aim`]。
+pub(crate) struct Aim {
+    pub spot: Spot,
+    /// 按下是結束，不是開始
+    pub is_on: bool,
+    pub needs: Needs,
+}
+
 impl Core {
     /// 按下按鈕。`pick` 是選單的哪一項，空的是按鈕本身。
     pub fn press_pad(
@@ -155,47 +163,23 @@ impl Core {
         {
             return Err(Error::Invalid("沒有這個選項"));
         }
-        let from_menu = !pick.is_empty() && self.menu_of(owner).is_some_and(|at| at == choose);
-        // 直接選最外層的一項時，不必先結束另一項；在裡面的要從頭開始
-        let at = if from_menu || choose.is_empty() {
-            pick
-        } else {
-            &[]
-        };
-        let spot = Spot {
-            owner: owner.clone(),
-            at: at.to_vec(),
-        };
-        let function = root.at(at).unwrap_or(root);
-        let is_on = self.is_on(&spot, function);
-        if is_on {
-            self.check(by, self.needs_to_end(&spot, function))?;
-        } else {
+        let Aim { spot, is_on, needs } = self.aim(owner, root, pick);
+        let at = spot.at.as_slice();
+        if !is_on {
             let problems = self.problems(root);
             if problems.iter().any(|it| it.reason != Reason::Missing) {
                 return Err(Error::Unsupported("等待之後有不能執行的步驟"));
             }
-            if !self.can_start(function) {
+            if !self.can_start(root.at(at).unwrap_or(root)) {
                 return Err(Error::Offline(match owner {
                     Owner::Pad(id) | Owner::Solo(id) => id.clone(),
                     Owner::Function(_) => String::new(),
                 }));
             }
-            let (mut needs, is_done) = self.needs_to_start(&spot, function, pick);
-            if is_done {
-                needs = needs.with(self.needs_after(&spot, root));
-            }
-            if !at.is_empty() && !from_menu && root.confirm() {
-                needs = needs.with(Needs {
-                    person: true,
-                    confirm: true,
-                    ..Needs::default()
-                });
-            }
-            self.check(by, needs)?;
-            if needs.confirm && !self.confirm(by, &spot, now) {
-                return Ok(Pressed::Confirm);
-            }
+        }
+        self.check(by, needs)?;
+        if needs.confirm && !self.confirm(by, &spot, now) {
+            return Ok(Pressed::Confirm);
         }
         self.arms.retain(|arm| arm.actor != by.actor);
         let press = Press {
@@ -229,6 +213,41 @@ impl Core {
         } else {
             Pressed::Done
         })
+    }
+
+    /// 按下或選了其中一項時，會從哪裡開始或結束，以及需要什麼。
+    pub(crate) fn aim(&self, owner: &Owner, root: &Function, pick: &[usize]) -> Aim {
+        let choose = &pick[..pick.len().saturating_sub(1)];
+        let from_menu = !pick.is_empty() && self.menu_of(owner).is_some_and(|at| at == choose);
+        // 直接選最外層的一項時，不必先結束另一項；在裡面的要從頭開始
+        let at = if from_menu || choose.is_empty() {
+            pick
+        } else {
+            &[]
+        };
+        let spot = Spot {
+            owner: owner.clone(),
+            at: at.to_vec(),
+        };
+        let function = root.at(at).unwrap_or(root);
+        let is_on = self.is_on(&spot, function);
+        let needs = if is_on {
+            self.needs_to_end(&spot, function)
+        } else {
+            let (mut needs, is_done) = self.needs_to_start(&spot, function, pick);
+            if is_done {
+                needs = needs.with(self.needs_after(&spot, root));
+            }
+            if !at.is_empty() && !from_menu && root.confirm() {
+                needs = needs.with(Needs {
+                    person: true,
+                    confirm: true,
+                    ..Needs::default()
+                });
+            }
+            needs
+        };
+        Aim { spot, is_on, needs }
     }
 
     /// 唯一的檢查：這個來源能不能執行。推桿的靜音也用它。

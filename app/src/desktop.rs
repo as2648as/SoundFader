@@ -16,6 +16,7 @@ use soundfader_app::backdrop;
 use soundfader_app::page_watch::{ENDING, Page, TIMING, is_stuck_at_end, until_stuck};
 use soundfader_app::report;
 use soundfader_app::storage::WindowPlace;
+use soundfader_app::tray_pads::TrayPads;
 use soundfader_app::update::restart_arguments;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window, Wry};
@@ -26,7 +27,7 @@ use crate::bridge::Bridge;
 use crate::browser::{self, Trouble};
 use crate::cover::Cover;
 use crate::instance::Instance;
-use crate::tray::{Shown, Tray};
+use crate::tray::{Actions, Shown, Tray};
 use crate::updater::AppUpdater;
 use crate::{failure, window_frame};
 
@@ -200,11 +201,22 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
     let mut settings = app.state::<Bridge>().hub.settings();
     let mut current = settings.borrow_and_update().clone();
     let mut has_views = app.state::<Bridge>().hub.has_views();
+    // 這裡只等核心接受連線，不等插件
+    let pads = tauri::async_runtime::block_on(TrayPads::connect(&app.state::<Bridge>().hub))?;
+    let mut shown_pads = pads.pads();
+    app.manage(pads);
     let shown = Shown {
         language: current.language,
         has_views: *has_views.borrow_and_update(),
+        pads: shown_pads.borrow_and_update().clone(),
     };
-    let mut tray = Tray::new(app, shown, open, reopen_plain, quit)?;
+    let actions = Actions {
+        toggle,
+        press: |app, pad, at| app.state::<TrayPads>().press(pad, at),
+        reopen_plain,
+        quit,
+    };
+    let mut tray = Tray::new(app, shown, actions)?;
     let mut autostart =
         program.map(|program| Autostart::new(UserStartup, program, current.start_with_windows));
     if let Some(window) = app.get_webview_window(MAIN) {
@@ -231,6 +243,7 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
             let changed = tokio::select! {
                 changed = settings.changed() => changed,
                 changed = has_views.changed() => changed,
+                changed = shown_pads.changed() => changed,
             };
             if changed.is_err() {
                 return;
@@ -239,6 +252,7 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
             let shown = Shown {
                 language: next.language,
                 has_views: *has_views.borrow_and_update(),
+                pads: shown_pads.borrow_and_update().clone(),
             };
             let _ = tray.update(shown);
             update_needs_answer(&app);
@@ -274,6 +288,21 @@ fn undo_autostart(app: &AppHandle, before: &Settings) {
             params: Some(json!({ "startWithWindows": before.start_with_windows })),
         };
         bridge.hub.request(connection, request);
+    }
+}
+
+/// 顯示或隱藏視窗。開著就收起，不管是不是被其他程式蓋住；最小化時看不到，所以是叫出。
+pub fn toggle(app: &AppHandle) {
+    let desktop = app.state::<Desktop>();
+    if !desktop.is_in_use() {
+        open(app);
+        return;
+    }
+    // 還在開啟時，畫好後也不顯示
+    desktop.is_wanted.store(false, Ordering::SeqCst);
+    desktop.cover.finish();
+    if let Some(window) = app.get_webview_window(MAIN) {
+        to_tray(&window.as_ref().window());
     }
 }
 

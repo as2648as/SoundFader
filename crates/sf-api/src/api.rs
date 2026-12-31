@@ -54,6 +54,8 @@ pub struct Time {
 pub enum Client {
     /// 本機的 SoundFader 視窗，權限全開
     Window,
+    /// 系統匣選單。也是本機的使用者，但看不到畫面、不能按住，所以要確認的不能從這裡按
+    Tray,
     /// 外部連線的名稱，例如 `ai`；權限由使用者設定，預設關閉
     External(String),
 }
@@ -62,6 +64,7 @@ impl Client {
     fn name(&self) -> &str {
         match self {
             Self::Window => "window",
+            Self::Tray => "tray",
             Self::External(name) => name,
         }
     }
@@ -633,10 +636,10 @@ impl Api {
         self.flush(time)
     }
 
-    /// `None` 是本機視窗，沒有限制。
+    /// `None` 是本機的使用者，沒有限制。
     fn access_of(&self, client: &Client) -> Option<AccessLevel> {
         match client {
-            Client::Window => None,
+            Client::Window | Client::Tray => None,
             Client::External(name) => {
                 Some(self.access.get(name).copied().unwrap_or(AccessLevel::Off))
             }

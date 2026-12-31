@@ -12,6 +12,7 @@
 //! - [`modules`]：插件在畫面裡執行的檔案。
 //! - [`options`]：啟動參數。
 //! - [`page_watch`]：判斷畫面是不是停住了。
+//! - [`tray_pads`]：系統匣選單裡的按鈕。
 //! - [`update`]：更新用到的網路與安裝檔。
 //! - [`autostart`]：開機啟動。
 //! - [`backdrop`]：視窗背景的圖片處理。
@@ -34,6 +35,7 @@ pub mod report;
 mod saver;
 pub mod storage;
 mod texts;
+pub mod tray_pads;
 pub mod update;
 pub mod upgrade;
 pub mod usage;

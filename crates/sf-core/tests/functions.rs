@@ -213,6 +213,32 @@ fn 外部連線新建的路由_在視窗按一次按鈕就解除靜音() {
 }
 
 #[test]
+fn 選單的每一項_列出直接選它需要什麼() {
+    let (mut desk, mic, music) = both();
+    let mut asks = stay(vec![mute_action(&[&music])]);
+    let Function::Set { confirm, .. } = &mut asks else {
+        unreachable!()
+    };
+    *confirm = true;
+    let pad = desk.function(menu(vec![
+        stay(vec![mute_action(&[&mic])]),
+        hold_set(vec![mute_action(&[&mic])]),
+        asks,
+    ]));
+    let picks = desk.core.pad(&pad).unwrap().picks;
+    let needs: Vec<_> = picks
+        .iter()
+        .map(|pick| (pick.at.clone(), pick.needs.hold, pick.needs.person))
+        .collect();
+    let expected = [
+        (vec![0], false, false),
+        (vec![1], true, false),
+        (vec![2], false, true),
+    ];
+    assert_eq!(needs, expected);
+}
+
+#[test]
 fn 亮著的按鈕再按會解除外部連線新建路由的靜音_外部連線不能按() {
     let mut desk = Desk::new();
     desk.connect(MIXER);

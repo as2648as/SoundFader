@@ -8,6 +8,7 @@ use crate::core::{Core, Engaged, Halt, Owner, Spot, Stop};
 use crate::function::{Function, Item, Path, Until};
 use crate::operate::{Hit, opposite};
 use crate::pad::{Shift, Target};
+use crate::press::Aim;
 
 /// 燈號以實際狀態為準，不是只記有沒有按過。亮代表再按一次或放開會關掉。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +36,17 @@ pub struct PadState {
     pub wait: Option<Countdown>,
     pub enabled: bool,
     pub needs: Needs,
+    /// 按下會開啟選單時，不開選單而直接選每一項需要什麼
+    pub picks: Vec<Pick>,
     pub problems: Vec<Problem>,
+}
+
+/// 選單的一項。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pick {
+    pub at: Path,
+    pub enabled: bool,
+    pub needs: Needs,
 }
 
 /// 等待的時間；`ends` 和呼叫端傳入的時間相同。
@@ -86,7 +97,7 @@ impl Core {
         let stop = self.run(&owner).and_then(|run| run.stop.as_ref());
         let menu = stop.filter(|stop| matches!(stop.reason, Halt::Menu { .. }));
         let menu = menu.map(|stop| stop.at.clone());
-        let is_on = self.is_on(&spot, function);
+        let Aim { is_on, needs, .. } = self.aim(&owner, function, &[]);
         let problems = self.problems(function);
         let choose = menu.as_deref().unwrap_or_default();
         let commands = commands_of(function);
@@ -115,13 +126,33 @@ impl Core {
             enabled: is_on
                 || !problems.iter().any(|it| it.reason != Reason::Missing)
                     && self.can_start(function),
-            needs: if is_on {
-                self.needs_to_end(&spot, function)
+            needs,
+            picks: if needs.menu {
+                self.picks(&owner, function)
             } else {
-                self.needs_to_start(&spot, function, &[]).0
+                Vec::new()
             },
             problems,
         })
+    }
+
+    fn picks(&self, owner: &Owner, root: &Function) -> Vec<Pick> {
+        let mut functions = root.walk().into_iter();
+        let choose = functions.find(|(_, it)| matches!(it, Function::Choose { .. }));
+        let Some((choose, Function::Choose { choices, .. })) = choose else {
+            return Vec::new();
+        };
+        let picks = (0..choices.len()).map(|index| {
+            let at = [choose.as_slice(), &[index]].concat();
+            let aim = self.aim(owner, root, &at);
+            let function = root.at(&aim.spot.at).unwrap_or(root);
+            Pick {
+                enabled: aim.is_on || self.can_start(function),
+                needs: aim.needs,
+                at,
+            }
+        });
+        picks.collect()
     }
 
     pub(crate) fn lamp(&self, spot: &Spot, function: &Function) -> Lamp {

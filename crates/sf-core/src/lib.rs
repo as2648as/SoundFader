@@ -34,7 +34,7 @@ pub use edit::{FaderPatch, NewFader, PadPlace, SourcePatch};
 pub use function::{Amount, Function, Item, PadChoice, Path, Until};
 pub use items::display_key;
 pub use key::Key;
-pub use lamp::{Countdown, Lamp, Needs, PadState, Problem, Reason};
+pub use lamp::{Countdown, Lamp, Needs, PadState, Pick, Problem, Reason};
 pub use layout::{
     FaderLayout, GroupLayout, Id, Layout, Level, Look, ShownLevel, SourceLayout, Title,
 };

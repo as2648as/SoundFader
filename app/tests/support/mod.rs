@@ -20,6 +20,7 @@ use sf_host::{Logs, Timing};
 use sf_matrix_sim::{Matrix, Server};
 use soundfader_app::hub::{Config, Hub, Port};
 use soundfader_app::pick::Picker;
+use soundfader_app::tray_pads::TrayPads;
 use soundfader_app::update::Updater;
 use soundfader_app::{pipe, plugins};
 use tokio::runtime::Runtime;
@@ -237,6 +238,14 @@ impl World {
     pub fn assert_no_writes(&self) {
         assert_eq!(self.matrix_writes(), [""; 0]);
         assert_eq!(self.windows_writes(), [""; 0]);
+    }
+}
+
+impl App {
+    /// 像系統匣一樣連到同一個主程式。
+    pub fn tray(&self) -> TrayPads {
+        let connected = TrayPads::connect(&self.hub);
+        self.runtime.block_on(connected).unwrap()
     }
 }
 
