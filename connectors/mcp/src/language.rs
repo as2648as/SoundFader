@@ -1,4 +1,4 @@
-//! 跟隨系統時使用的語言，和 SoundFader 視窗選的相同，名稱才對得起來。
+//! 使用的語言和 SoundFader 視窗選的相同，名稱與句子才對得起來。
 
 use serde_json::Value as Json;
 use windows::Win32::Globalization::GetUserDefaultLocaleName;
@@ -9,6 +9,24 @@ pub fn of(state: &Json) -> &str {
         None | Some("system") => system(),
         Some(language) => language,
     }
+}
+
+/// 視窗用的句子，直接讀介面的語言檔，不另外維護一份。
+pub fn sentence(language: &str, key: &str) -> Option<&'static str> {
+    let texts = match language {
+        "zh-TW" => include_str!("../../../ui/i18n/zh-TW.ts"),
+        "zh-CN" => include_str!("../../../ui/i18n/zh-CN.ts"),
+        "ja" => include_str!("../../../ui/i18n/ja.ts"),
+        "en" => include_str!("../../../ui/i18n/en.ts"),
+        _ => return None,
+    };
+    // 每句一行：`  '代號': '句子',`；句子裡有單引號時改用雙引號包住
+    texts.lines().find_map(|line| {
+        let (name, sentence) = line.trim_start().strip_prefix('\'')?.split_once("': ")?;
+        let sentence = sentence.trim_end().strip_suffix(',')?;
+        let is_found = name == key && sentence.len() >= 2;
+        is_found.then(|| &sentence[1..sentence.len() - 1])
+    })
 }
 
 fn system() -> &'static str {
@@ -34,6 +52,25 @@ fn supported(locale: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     #![allow(non_snake_case)]
+
+    /// 說明變更會用到的句子；語言檔改了寫法時要發現。
+    #[test]
+    fn 變更的句子_四種語言都讀得到() {
+        for language in ["zh-TW", "zh-CN", "ja", "en"] {
+            for key in [
+                "change.fader.add",
+                "field.volume",
+                "name.master",
+                "target.missing",
+            ] {
+                let sentence = super::sentence(language, key).unwrap_or_default();
+                assert!(
+                    !sentence.is_empty() && !sentence.contains('\''),
+                    "{language} {key}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn 系統語言_換成支援的語言() {

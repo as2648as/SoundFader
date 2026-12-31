@@ -76,10 +76,8 @@ fn 插件確認音量_靜音與選項後_才回報已套用() {
     assert_eq!(applied["failed"], Json::Null);
 
     let undo = json!({ "undo": applied["undo"] });
-    assert_eq!(
-        rig.call(ai, "changes.undo", undo),
-        Ok(json!({ "status": "done" }))
-    );
+    let done = rig.call(ai, "changes.undo", undo).unwrap();
+    assert_eq!(done["status"], "done");
     assert_eq!(rig.software[MIXER].values[LEFT], core::db(-6.0));
 }
 
@@ -250,7 +248,7 @@ fn 復原沒有送到_回報失敗且可以再復原一次() {
     rig.start(MIXER);
     assert_eq!(rig.state()["faders"][&music]["db"], -20.0);
     let done = rig.call(ai, "changes.undo", undo).unwrap();
-    assert_eq!(done, json!({ "status": "done" }));
+    assert_eq!(done["status"], "done");
     assert_eq!(rig.state()["faders"][&music]["db"], -6.0);
 }
 

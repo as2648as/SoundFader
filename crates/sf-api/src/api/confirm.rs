@@ -5,20 +5,28 @@ use serde_json::json;
 use sf_core::{Key, Obstacle, Receipt, Unapplied};
 
 use super::{Answer, Api, Caller, Output};
+use crate::message::MessageItem;
 use crate::{ConnectionId, ErrorCode, Say};
 
-/// 有結果後要回報什麼。
+/// 有結果後要回報什麼。`items` 是改了哪些內容，和預覽的格式相同。
 pub(super) enum Awaiting {
-    /// 直接套用的整批，內容是復原用的識別碼
-    Applied(String),
+    /// 直接套用的整批，`undo` 是復原用的識別碼
+    Applied {
+        undo: String,
+        items: Vec<MessageItem>,
+    },
     /// 直接復原。成功才拿掉這份紀錄，失敗時可以再復原一次
-    Undone(String),
+    Undone {
+        undo: String,
+        items: Vec<MessageItem>,
+    },
     /// 使用者同意的提案，通知提出的連線
     Accepted {
         connection: ConnectionId,
         message: String,
         /// 復原用的識別碼；提案本身就是復原時沒有
         undo: Option<String>,
+        items: Vec<MessageItem>,
     },
 }
 
@@ -60,8 +68,8 @@ impl Api {
         };
         let is_done = unapplied.is_empty();
         let has_ops = match &awaiting {
-            Awaiting::Applied(_) => true,
-            Awaiting::Undone(_) => false,
+            Awaiting::Applied { .. } => true,
+            Awaiting::Undone { .. } => false,
             Awaiting::Accepted { undo, .. } => undo.is_some(),
         };
         let failed: Vec<Failed> = unapplied
@@ -69,9 +77,9 @@ impl Api {
             .map(|unapplied| self.explain_unapplied(unapplied, has_ops))
             .collect();
         match awaiting {
-            Awaiting::Applied(undo) => {
+            Awaiting::Applied { undo, items } => {
                 let json = if is_done {
-                    json!({ "status": "applied", "undo": undo })
+                    json!({ "status": "applied", "undo": undo, "items": items })
                 } else {
                     // 沒有改變任何東西時不留紀錄，否則下次復原會停在這裡，輪不到先前的改動
                     if !has_effect {
@@ -82,10 +90,10 @@ impl Api {
                 };
                 self.reply_later(ticket, Ok(json));
             }
-            Awaiting::Undone(undo) => {
+            Awaiting::Undone { undo, items } => {
                 let json = if is_done {
                     self.close_undo(&undo);
-                    json!({ "status": "done" })
+                    json!({ "status": "done", "items": items })
                 } else {
                     json!({ "status": "failed", "failed": failed })
                 };
@@ -95,11 +103,14 @@ impl Api {
                 connection,
                 message,
                 undo,
+                items,
             } => {
                 if !self.connections.contains_key(&connection) {
                     return;
                 }
-                let mut params = json!({ "message": message, "accepted": true, "undo": undo });
+                let mut params = json!({
+                    "message": message, "accepted": true, "undo": undo, "items": items,
+                });
                 if !is_done {
                     params["failed"] = json!(failed);
                 }

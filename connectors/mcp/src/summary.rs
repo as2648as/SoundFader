@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value as Json, json};
 
+use crate::language;
+
 /// 名稱太長時截斷；正常的名稱不會這麼長。
 const MAX_NAME: usize = 100;
 
@@ -25,7 +27,7 @@ fn clean(text: &str) -> String {
         .collect()
 }
 
-/// 換成看得懂的文字；SoundFader 自己的句子只列出代號與內容。
+/// 換成看得懂的文字；SoundFader 自己的句子用視窗的文字，沒有的只列出代號與內容。
 pub fn say(text: &Json, texts: &Texts) -> String {
     let Some(key) = text["key"].as_str() else {
         // 插件也可以直接寫各種語言，沒有這種語言時用英文
@@ -37,52 +39,69 @@ pub fn say(text: &Json, texts: &Texts) -> String {
         .into_iter()
         .flatten()
         .map(|(name, value)| {
-            let value = if value.is_number() {
-                value.to_string()
-            } else {
-                say(value, texts)
-            };
-            (name.as_str(), value)
+            // -20.0 寫成 -20，和視窗相同
+            let number = value.as_f64().map(|number| number.to_string());
+            (name.as_str(), number.unwrap_or_else(|| say(value, texts)))
         })
         .collect();
-    let argument = |name: &str| arguments.get(name).cloned().unwrap_or_default();
+    let fill = |sentence: &str| {
+        let mut sentence = sentence.to_owned();
+        for (name, value) in &arguments {
+            sentence = sentence.replace(&format!("{{{name}}}"), value);
+        }
+        sentence
+    };
     if let Some(plugin) = text["plugin"].as_str() {
         let sentence = texts
             .plugins
             .get(plugin)
             .and_then(|texts| texts[key].as_str());
-        let mut sentence = sentence.unwrap_or(key).to_owned();
-        for (name, value) in &arguments {
-            sentence = sentence.replace(&format!("{{{name}}}"), value);
-        }
-        return clean(&sentence);
+        return clean(&fill(sentence.unwrap_or(key)));
     }
-    match key {
-        "name.fader" => format!("{} → {}", argument("fader"), argument("group")),
-        "name.master" => format!("{} (總輸出)", argument("group")),
-        "name.joined" => format!("{} + {}", argument("a"), argument("b")),
-        "name.untitled" => "未命名".to_owned(),
-        "target.source" => format!("{} (所有輸出)", argument("source")),
-        _ if arguments.is_empty() => key.to_owned(),
-        _ => {
-            let values: Vec<_> = arguments.values().map(String::as_str).collect();
-            format!("{key}: {}", values.join(", "))
-        }
+    if let Some(sentence) = language::sentence(&texts.language, key) {
+        return fill(sentence);
     }
+    if arguments.is_empty() {
+        return key.to_owned();
+    }
+    let values: Vec<_> = arguments.values().map(String::as_str).collect();
+    format!("{key}: {}", values.join(", "))
 }
 
 /// 變更清單的每一項。
 pub fn changes(items: &Json, texts: &Texts) -> Json {
+    let items = items.as_array().into_iter().flatten();
+    items.map(|item| change(item, texts)).collect()
+}
+
+fn change(item: &Json, texts: &Texts) -> Json {
+    let lines = item["body"].as_array().into_iter().flatten();
+    json!({
+        "change": say(&item["title"], texts),
+        "details": lines.map(|line| say(line, texts)).collect::<Vec<_>>(),
+    })
+}
+
+/// 已經執行的每一項，加上識別碼；推桿另外列出目前的值，軟體的刻度可能和要求的不同。
+pub fn done(items: &Json, state: &Json, texts: &Texts) -> Json {
+    let items = items.as_array().into_iter().flatten();
     items
-        .as_array()
-        .into_iter()
-        .flatten()
         .map(|item| {
-            let lines = item["body"].as_array().into_iter().flatten();
-            json!({
-                "change": say(&item["title"], texts),
-                "details": lines.map(|line| say(line, texts)).collect::<Vec<_>>(),
-            })
+            let mut entry = change(item, texts);
+            let target = &item["target"];
+            // 修改來源時，對象只是其中一支推桿
+            let is_source = item["title"]["key"] == "change.source.update";
+            let has_id = matches!(target["type"].as_str(), Some("fader" | "pad" | "group"));
+            if !has_id || is_source {
+                return entry;
+            }
+            entry["id"] = target["id"].clone();
+            let id = target["id"].as_str().unwrap_or_default();
+            let fader = &state["faders"][id];
+            if fader.is_object() {
+                level(&mut entry, fader);
+            }
+            entry
         })
         .collect()
 }
@@ -272,13 +291,13 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         summary["layouts"] = choices(state, "layouts", texts);
         summary["styles"] = choices(state, "styles", texts);
         summary["widgets"] = choices(state, "widgets", texts);
-        summary["update"] = update(&state["update"], texts);
+        summary["update"] = update(&state["update"]);
     }
     summary
 }
 
 /// 執行中的版本，以及上次檢查更新的結果。
-fn update(update: &Json, texts: &Texts) -> Json {
+fn update(update: &Json) -> Json {
     let mut entry = json!({ "current": update["current"], "state": update["state"] });
     set(
         &mut entry,
@@ -290,9 +309,13 @@ fn update(update: &Json, texts: &Texts) -> Json {
         entry["version"] = update["version"].clone();
         entry["beta"] = update["beta"].clone();
     }
-    if !update["problem"].is_null() {
-        entry["problem"] = say(&update["problem"], texts).into();
-    }
+    // 說明文件列出的是代號
+    set(
+        &mut entry,
+        "problem",
+        &update["problem"]["key"],
+        &Json::Null,
+    );
     entry
 }
 

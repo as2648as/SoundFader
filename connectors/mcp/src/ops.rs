@@ -8,7 +8,7 @@ use crate::link::Problem;
 use crate::summary::{Texts, say};
 
 /// 可以放進 `ops` 的操作，都寫在 `docs/ai-operations.md`。
-pub const METHODS: [&str; 16] = [
+pub const METHODS: [&str; 17] = [
     "fader.set",
     "fader.mute",
     "fader.add",
@@ -24,6 +24,7 @@ pub const METHODS: [&str; 16] = [
     "pad.place",
     "pad.remove",
     "function.run",
+    "option.item.update",
     "settings.update",
 ];
 
@@ -57,7 +58,7 @@ pub fn locate(mut problem: Problem, error: &Json) -> Problem {
     problem
 }
 
-pub fn explain(mut problem: Problem, ops: &[Json]) -> Problem {
+pub fn explain(mut problem: Problem, ops: &[Json], state: &Json) -> Problem {
     let Some(op) = problem.op.and_then(|op| ops.get(op)) else {
         return problem;
     };
@@ -71,7 +72,58 @@ pub fn explain(mut problem: Problem, ops: &[Json]) -> Problem {
                            get_state 標示 user_only 的不能由 AI 執行，請使用者自己在 SoundFader 視窗按。"
             .to_owned();
     }
+    if problem.code != "notFound" {
+        return problem;
+    }
+    let given = op["params"]["id"].as_str();
+    let given = given.filter(|_| method.starts_with("fader."));
+    let master = given.and_then(|id| {
+        let mut faders = state["faders"].as_object()?.iter();
+        faders.find(|(_, fader)| fader["master"] == true && fader["group"] == id)
+    });
+    match (given, master) {
+        (Some(id), Some((master, _))) => Problem {
+            message: format!("{id} 是輸出，不是推桿。它的總輸出是推桿 {master}。"),
+            ..problem
+        },
+        _ => which_id(problem),
+    }
+}
+
+/// 說明識別碼從哪裡來。
+pub fn which_id(mut problem: Problem) -> Problem {
+    if problem.code == "notFound" {
+        problem.message += "。要寫 get_state 列出的 id，不是名稱：推桿像 f1、輸出像 g1、按鈕像 p1，\
+                            來源、選項、開關與指令像 <插件>/<代號>。內容可能已經改變，請重新讀取。";
+    }
     problem
+}
+
+/// 選了沒有的排法或樣式時先擋下。SoundFader 會照收，因為提供它的插件可能之後才啟用。
+pub fn check_choices(state: &Json, ops: &[Json]) -> Result<(), Problem> {
+    for (index, op) in ops.iter().enumerate() {
+        if op["method"] != "settings.update" {
+            continue;
+        }
+        for (field, ability) in [("layout", "layouts"), ("style", "styles")] {
+            let Some(chosen) = op["params"][field].as_str() else {
+                continue;
+            };
+            let plugins = state["plugins"].as_object().into_iter().flatten();
+            let items = plugins.filter_map(|(_, it)| it[ability]["items"].as_array());
+            let ids: Vec<_> = items.flatten().filter_map(|it| it["id"].as_str()).collect();
+            // 視窗還沒載入時不知道有哪些
+            if ids.is_empty() || ids.contains(&chosen) {
+                continue;
+            }
+            let message = format!("沒有 {chosen}，{field} 可以用：{}", ids.join("、"));
+            return Err(Problem {
+                op: Some(index),
+                ..Problem::new("invalidParams", message)
+            });
+        }
+    }
+    Ok(())
 }
 
 /// 插件沒有確認的部分；全部生效時是 `None`。

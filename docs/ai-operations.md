@@ -114,7 +114,9 @@
       - `items` 的 `id` 是可以填的值；數字在 `min` 與 `max` 之間並從 `min` 起對齊 `step`，有 `auto` 時也可以填 `"auto"`。
       - 沒有這個選項，或值不符合時，整批都不套用。只填 `get_state` 列出的排法，沒列出的不會檢查。
       - 有 `when` 的選項，只在其他選項是那些值時有作用。
-    - 內建的有四種：`soundfader.layouts/list` 清單、`tabs` 分頁、`flow` 依序排列、`grid` 自由擺放。
+    - 內建的有四種：
+      - `soundfader.layouts/list` 清單、`soundfader.layouts/tabs` 分頁。
+      - `soundfader.layouts/flow` 依序排列、`soundfader.layouts/grid` 自由擺放。
       - `direction` 是推桿方向：`vertical` 或 `horizontal`。
       - `faderAlign` 是直向的推桿對齊：`left`、`center`、`right`。
       - `verticalHeight` 與 `horizontalHeight` 是推桿高度，自由擺放沒有。

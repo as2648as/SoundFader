@@ -308,6 +308,10 @@ fn AI列出排法並選擇_使用者同意後才改變() {
             "default": "auto", "auto": "Fill the window", "when": { "size": "s" },
         }] }])
     );
+    let wrong = json!({ "method": "settings.update", "params": { "layout": "grid" } });
+    let refused = ai.tool("apply_changes", json!({ "ops": [wrong] }));
+    let message = refused["message"].as_str().unwrap_or_default();
+    assert!(message.contains("soundfader.layouts/grid"), "{refused}");
     let params = json!({ "layout": grid["id"], "layoutOptions": { "soundfader.layouts/grid": { "size": "s" } } });
     let ops = json!({ "ops": [{ "method": "settings.update", "params": params }] });
     let apply = ai.begin_tool("apply_changes", ops);
@@ -674,6 +678,16 @@ fn 工具與說明_不必開啟SoundFader就能取得() {
         let refused = ai.tool("check_plugin", json!({ "path": path }));
         assert_eq!(refused["error"], "invalidParams", "{path}");
     }
+    // 不是每個 AI 工具都能讀資源，所以寫插件的文件也從這裡取得
+    for (arguments, title) in [
+        (json!({}), "# 開發 SoundFader 插件"),
+        (json!({ "doc": "plugin-page" }), "# "),
+    ] {
+        let guide = ai.tool("check_plugin", arguments);
+        assert!(guide["document"].as_str().unwrap().starts_with(title));
+    }
+    let refused = ai.tool("check_plugin", json!({ "doc": "guide" }));
+    assert_eq!(refused["error"], "invalidParams");
 
     // AI 工具結束時，程式也要跟著結束
     ai.input = None;
@@ -874,17 +888,79 @@ fn AI執行沒有風險的指令_一次一件且軟體跟著改變() {
     app.until(|state| state["commands"][&limit]["enabled"] == true);
     allow(&mut app, "control");
     let mut ai = Ai::start(&world, 20);
+    let is_limited = |state: &Json, max: f64| {
+        let faders = entries(state, "faders");
+        let mut own = faders.iter().filter(|fader| fader["plugin"] == DEMO);
+        own.any(|fader| fader["range"]["max"] == max)
+    };
+    // 範例插件一開始就限制在 0 dB
+    let unlimit = json!({ "type": "command", "command": format!("{DEMO}/unlimit") });
+    app.run("function.run", json!({ "function": unlimit }));
+    app.until(|state| is_limited(state, 12.0));
 
     for wrong in [json!({ "pad": "p1", "command": limit }), json!({})] {
         assert_eq!(ai.tool("press", wrong)["error"], "invalidParams");
     }
     let sent = ai.tool("press", json!({ "command": limit }));
     assert_eq!(sent["status"], "sent", "{sent}");
-    app.until(|state| {
-        let faders = entries(state, "faders");
-        let mut own = faders.iter().filter(|fader| fader["plugin"] == DEMO);
-        own.any(|fader| fader["range"]["max"] == 0.0)
-    });
+    app.until(|state| is_limited(state, 0.0));
+    app.close();
+}
+
+#[test]
+fn AI改動後_回覆改了什麼_識別碼與目前的值_復原時也是() {
+    let world = World::new("ai-changes");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    app.run("settings.update", json!({ "language": "zh-TW" }));
+    allow(&mut app, "ask");
+    let mut ai = Ai::start(&world, 20);
+    let system = app.fader("Matrix In 1", DAC);
+    let level = json!({ "method": "fader.set", "params": { "id": system, "db": -20 } });
+    let changed = |detail: &str| json!({ "change": "調整推桿「Matrix In 1 → Studio DAC ASIO」", "details": [detail] });
+    let preview = ai.tool("preview_changes", json!({ "ops": [level] }));
+    assert_eq!(preview["changes"], json!([changed("設為 -20 dB")]));
+
+    let done = |detail: &str, db: f64| {
+        let mut entry = changed(detail);
+        entry["id"] = json!(system);
+        entry["db"] = json!(db);
+        entry["mute"] = json!(false);
+        json!([entry])
+    };
+    let applied = ai.tool("apply_changes", json!({ "ops": [level] }));
+    assert_eq!(applied["changes"], done("設為 -20 dB", -20.0));
+    let undone = ai.tool("undo", json!({}));
+    assert_eq!(undone["changes"], done("設為 0 dB", 0.0));
+
+    let params = json!({ "text": "安靜", "function": mute(&system, "press") });
+    let ops = json!({ "ops": [{ "method": "pad.add", "params": params }] });
+    let apply = ai.begin_tool("apply_changes", ops);
+    answer(&mut app, "accept");
+    let added = ai.end_tool(apply)["changes"][0].clone();
+    assert_eq!(added["change"], "新增按鈕「安靜」");
+    assert_eq!(shown(&mut ai, "pads", id(&added))["text"], "安靜");
+    app.close();
+}
+
+#[test]
+fn AI寫錯識別碼_說明該用哪一種() {
+    let world = World::new("ai-wrong-id");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    allow(&mut app, "control");
+    let mut ai = Ai::start(&world, 20);
+    let dac = named(&ai.tool("get_state", json!({}))["outputs"], DAC);
+    for (wrong, hint) in [
+        (id(&dac), dac["master"].as_str().unwrap()),
+        ("Matrix In 1", "get_state"),
+    ] {
+        let op = json!({ "method": "fader.set", "params": { "id": wrong, "db": -20 } });
+        let refused = ai.tool("apply_changes", json!({ "ops": [op] }));
+        assert_eq!(refused["error"], "notFound");
+        let message = refused["message"].as_str().unwrap();
+        assert!(message.contains(hint), "{message}");
+    }
     app.close();
 }
 

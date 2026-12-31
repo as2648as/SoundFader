@@ -115,17 +115,18 @@ impl Api {
         }
     }
 
-    /// 在副本上全部成功才換過來；回傳復原用的識別碼與要等插件確認的項目。
+    /// 在副本上全部成功才換過來；回傳復原用的識別碼、改了哪些內容，以及要等插件確認的項目。
     pub(super) fn apply_batch(
         &mut self,
         client: &str,
         by: By,
         ops: &[Op],
         time: Time,
-    ) -> Result<(String, Receipt), ApiError> {
+    ) -> Result<(String, Vec<MessageItem>, Receipt), ApiError> {
         let mut next = self.state.clone();
         let receipt = changes::run(&mut next, by, ops, time)?;
-        Ok((self.replace_state(client, next, None)?, receipt))
+        let items = describe(&self.state, &next);
+        Ok((self.replace_state(client, next, None)?, items, receipt))
     }
 
     fn replace_state(
@@ -198,9 +199,11 @@ impl Api {
             let proposed = self.propose(caller.connection, client, change, time);
             return proposed.map(Answer::Now);
         }
+        let items = describe(&self.state, &next);
         self.adopt_state(next);
         if !by.local {
-            return Ok(self.answer_when_settled(caller, Awaiting::Undone(id), receipt));
+            let awaiting = Awaiting::Undone { undo: id, items };
+            return Ok(self.answer_when_settled(caller, awaiting, receipt));
         }
         self.close_undo(&id);
         Ok(Answer::Now(json!({ "status": "done" })))
@@ -448,13 +451,14 @@ impl Api {
             return Ok(());
         }
         self.record(client, "changes.apply".to_owned(), None, time.utc);
+        // 給使用者看的拿掉了新東西的識別碼，這裡要保留
+        let items = describe(&self.state, &next);
         if let Change::Undo(undo) = &proposal.change {
             self.adopt_state(next);
             self.close_undo(undo);
-            self.accepted(id, proposal.connection, None, receipt);
+            self.accepted(id, proposal.connection, None, items, receipt);
             return Ok(());
         }
-        let before = self.state.clone();
         let message = self.messages.next_id();
         let undo = self.replace_state(client, next, Some(message))?;
         let title = Say::key("change.applied").with("client", Client::say(client));
@@ -462,9 +466,9 @@ impl Api {
             .button("undo", false)
             .button("keep", true);
         applied.attention = true;
-        applied.items = describe(&before, &self.state);
+        applied.items.clone_from(&items);
         self.messages.post(applied, time.utc);
-        self.accepted(id, proposal.connection, Some(undo), receipt);
+        self.accepted(id, proposal.connection, Some(undo), items, receipt);
         Ok(())
     }
 
@@ -474,6 +478,7 @@ impl Api {
         message: &str,
         connection: ConnectionId,
         undo: Option<String>,
+        items: Vec<MessageItem>,
         receipt: Receipt,
     ) {
         self.messages.dismiss(message);
@@ -483,6 +488,7 @@ impl Api {
             connection,
             message: message.to_owned(),
             undo,
+            items,
         };
         self.follow(self.last_number, awaiting, receipt);
     }

@@ -1002,9 +1002,9 @@ impl Api {
                     }
                     self.propose(connection, client, Change::Ops(ops), time)?
                 } else {
-                    let (undo, receipt) = self.apply_batch(client.name(), by, &ops, time)?;
+                    let (undo, items, receipt) = self.apply_batch(client.name(), by, &ops, time)?;
                     if !by.local {
-                        let awaiting = Awaiting::Applied(undo);
+                        let awaiting = Awaiting::Applied { undo, items };
                         return Ok(self.answer_when_settled(caller, awaiting, receipt));
                     }
                     json!({ "status": "applied", "undo": undo })
