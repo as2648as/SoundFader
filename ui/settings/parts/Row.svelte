@@ -1,6 +1,7 @@
 <!--
   一個設定是一列：圖示、標題與說明、一個控制項。沒有圖示也留位置，標題才會在同一條線；
   放不下時控制項換到下一行，右緣不變。尺寸在 ui/styles/tokens.css 的 `--set-*`。
+  窄視窗的說明移到下面用整列的寬度，圖示與控制項對齊標題；標題先自己換行，剩不到 80px 才讓控制項換行。
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte'
@@ -141,6 +142,37 @@
 
     > :global(button:not(.primary)) {
       color: var(--text);
+    }
+  }
+
+  @container panel (max-width: 735px) {
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px var(--set-gap);
+      align-content: center;
+    }
+
+    .line,
+    .text {
+      display: contents;
+    }
+
+    .icon {
+      flex: none;
+    }
+
+    .title {
+      flex: 1 1 80px;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    small {
+      flex: 1 0 100%;
+      order: 1;
+      padding-left: calc(var(--set-icon) + var(--set-gap));
+      overflow-wrap: anywhere;
     }
   }
 
