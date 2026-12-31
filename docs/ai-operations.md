@@ -18,7 +18,7 @@
 ```
 
 - `as` 替新增的東西取代號，後面的項目用 `"$代號"` 引用。
-- 音量單位是 dB，從 `"-inf"` 到推桿的上限。
+- 音量單位是 dB，從 `"-inf"` 到推桿的上限 (`max_db`，沒列出時是 12)，四捨五入到 0.1；-60 以下當成沒有聲音。
 - 沒寫的欄位不變；名稱、顏色、圖示寫 `null` 恢復預設。
 - 同一批剛新增的推桿還沒接通，不能設定它的音量或靜音，但可以放進按鈕。
 
@@ -26,11 +26,11 @@
 
 - `applied`：全部生效。音量、靜音與選項要等軟體確認，插件沒有回覆時最多等幾秒。
 - 錯誤 `notApplied`：已經執行，但 `failed` 列出的沒有生效；其他的已經生效，可以用 `undo` 復原。
-  - 格式是 `{"op", "id", "error", "message"}`。`op` 是第幾項，從 0 開始；`id` 是推桿、輸出或選項。
+  - 格式是 `{"op"?, "id", "error", "message"}`。`op` 是第幾項，從 0 開始，復原時沒有；`id` 是推桿、輸出、選項或開關。
   - `error` 是 `failed`：軟體沒有照設定改變，`message` 有原因。同樣的內容再試一次通常也不行。
   - `error` 是 `offline`：軟體離線，或插件沒有回覆而重新啟動。等 `get_state` 的 `software` 恢復 `connected` 再試。
-  - `error` 是 `held` 或 `conflict`：使用者正在調整同一項，先問使用者。
-- 其他錯誤：全部都沒有執行，`op` 是有問題的那一項。
+  - `error` 是 `held`：使用者正在拖曳同一項。`error` 是 `conflict`：確認前又被別的操作改掉。兩種都先問使用者。
+- 其他錯誤：全部都沒有執行。有 `op` 時，它是有問題的那一項。
 
 沒有生效的調整不會留著，軟體恢復後也不會補上；目前的值以 `get_state` 為準。
 
@@ -39,14 +39,15 @@
 - `fader.set`：`{"id", "db"}`
   - 設定音量。總輸出用輸出的 `master`。
 - `fader.mute`：`{"id", "mute": true}`
-- `fader.add`：`{"group": 輸出, "source": 來源, "name"?, "color"?: "#rrggbb"}`
+- `fader.add`：`{"group": 輸出, "source": 來源, "name"?, "color"?: "#rrggbb", "icon"?}`
   - 新增推桿。已經接通的路由都會自動列出，所以沒有推桿的就是還沒接通；會建立路由，並先保持靜音。
   - 復原後推桿改成隱藏，軟體裡的路由仍在。
-- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "style"?, "hidden"?, "locked"?, "source"?}`
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "title"?, "style"?, "hidden"?, "locked"?, "source"?}`
   - 名稱、顏色、圖示與隱藏都只改這一支。同一個來源的每一支要一起改時用 `source.update`。
   - `source` 換成控制別的來源，只限 `can_add_faders` 是 `true` 的輸出，總輸出不能用。原本的來源仍然接通，會另外列出一支推桿。
   - `removable` 的推桿寫上原本的 `source` 是重新接通，並先保持靜音。
-  - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用全部推桿的樣式。可以用的樣式見 `settings.update`。
+  - `title` 是標題顯示什麼：`text` 名稱、`icon` 圖示、`both` 兩者。`icon` 是圖示的代號，只能用小寫英文、數字與 `-`，最多 40 個字。
+  - `style` 單獨指定這一支的樣式，`null` 是取消指定，改用來源的樣式；來源也沒有指定時用全部推桿的樣式。可以用的樣式見 `settings.update`。
 - `fader.remove`：`{"id"}`
   - 只限 `removable` 的推桿，也就是軟體裡沒有這條路由的。其他的改用 `hidden`，刪了也會再列出來。
 - `source.update`：`{"id": 來源, "name"?, "color"?, "icon"?, "title"?, "style"?}`
@@ -59,6 +60,7 @@
   - 一次換好輸出的順序、收合、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只收合一個輸出時用 `group.update`。
   - 內容的格式由排法決定。內建的「分頁」「依序排列」沒有內容可以改，「清單」與「自由擺放」見下面。
   - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
+  - 每個輸出的 `data` 最多 2 KB，`shared` 最多 16 KB，都不能超過 16 層；`order` 沒列出的輸出留在原位。
   - 「清單」(`soundfader.layouts/list`) 只用 `shared`：`{"version": 1, "open": [輸出], "folded": [插件]}`。
     - `open` 是同時顯示的輸出，兩個以上才寫；只看一個時是空的。
     - `folded` 是清單裡收合的段落，以插件的識別碼表示，例如 `matrix`。
@@ -67,13 +69,16 @@
     - `w`、`h` 是目前看到的格數，用來判斷收合後誰要靠回來，不會改變大小。要改大小時寫 `sizes`：`{"strips"|"rows"|"strips-folded"|"rows-folded": [寬, 高]}`，`null` 是依內容決定。
     - `form` 單獨決定這個輸出的方向：`strips` 直向、`rows` 橫向，沒寫就用這種排法的 `direction` 選項。
     - 位置重疊時 `turn` 大的留在原位，其他的移到空位。改動時一次寫出所有輸出的位置，並讓 `turn` 大於 `shared` 的 `turn`。
-    - 所有輸出的 `data` 與 `shared` 都寫 `null` 就重新依順序排好。
+    - `shared` 是 `{"version": 1, "turn": 最後一次的次序, "reset": {"vertical": 次序, "horizontal": 次序}}`。改位置時，`data` 與 `shared` 寫同一個新的 `turn`，`reset` 照原本的值寫回。
+    - 所有輸出的 `data` 與 `shared` 都寫 `null` 就重新依順序排好，直向與橫向都會清掉。只重排一個方向時，只寫 `shared`：`turn` 與那個方向的 `reset` 都寫比所有 `turn` 更大的次序，另一個方向的 `reset` 維持原本的值。
 
 ## 按鈕
 
 - `pad.add`：`{"text", "function", "x"?, "y"?, "w"?, "h"?, "style"?}`
-  - 按鈕區是 8 欄 4 列，`x` 與 `y` 從 0 開始。沒寫位置時自動找空位，預設寬 2 高 1。
+  - 按鈕區是 8 欄 4 列，`x` 與 `y` 從 0 開始。沒寫位置時自動找空位，預設寬 2 高 1；`x` 與 `y` 要一起寫，少一個就兩個都重新找。
   - `function` 是按下時做什麼，見「功能」。
+  - `text` 與選單項目的 `name` 最多 40 個字，不能換行。
+  - `style` 是文字的樣子：`size` (11 到 28，預設 14)、`bold`、`italic`、`align` (`left`、`center`、`right`，預設 `center`)、`color` 與 `background` (`#rrggbb`，`null` 是預設)。`pad.update` 只寫要改的即可。
 - `pad.update`：`{"id", …要改的欄位}`
   - `function` 要整個寫出來，不能只寫其中一部分。
 - `pad.place`：`{"pads": [{"id", "x", "y", "w"?, "h"?}]}`
@@ -90,21 +95,29 @@
   - 項目要不要列在選單。有些選項共用一份設定，例如每個裝置的虛擬音效格式，改一個就全部改變。
 - `settings.update`：`{…要改的欄位}`
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
+  - `language` 是介面語言：`system` (預設)、`zh-TW`、`zh-CN`、`ja`、`en`。
+  - `startWithWindows` 是開機時自動啟動，`alwaysOnTop` 是視窗保持在最上層，預設都是 `false`。
+  - `closeToTray` 是關閉視窗時縮到系統匣，預設是 `false`，也就是直接結束程式。
+  - `soloButton` 是顯示獨奏按鈕，預設是 `true`。改成 `false` 會一併解除目前的獨奏。
+  - `popup` 是哪些訊息主動跳出：`needed` 需要處理的 (預設)、`all` 全部、`none` 不跳出。
+  - `aiMark` 是怎麼標示 AI 的改動：`flash` 閃動加標籤 (預設)、`tag` 只有標籤、`none` 不標示。
+  - `accent` 是輔助色，寫成 `#rrggbb`，預設是 `#35e0c2`。
+  - `step` 是滾輪與方向鍵每次調整幾 dB，`fineStep` 是按住 Shift 時；都是 0.1 到 6，預設 1 與 0.5。
   - `startHidden` 是開啟時隱藏到系統匣，預設是 `false`。下次開啟時生效，不影響目前的視窗。
     - 設為 `true` 後，開機自動啟動與使用者自己開啟都不顯示視窗。按系統匣圖示或再開啟一次才會顯示。
   - `layout` 是主畫面的排法，`layoutOptions` 是各種排法的選項：`{"<排法>": {"<選項>": 值}}`。方向、推桿高度、對齊與清單的位置都是排法的選項，每種排法各記一份。
-    - 第一次換到一種排法時，代號相同的選項沿用原本那一種目前的值，其他用預設值；用過的恢復上次的選項。
+    - 第一次換到一種排法時，代號相同、而且新的排法接受的選項沿用目前的值，其他用預設值；用過的恢復上次的選項。
     - 還原一種排法的預設值：`{"layoutOptions": {"soundfader.layouts/flow": null}}`。
     - 排法由插件提供，識別碼像 `soundfader.layouts/flow`。`get_state` 帶 `settings: true` 時，`layouts` 列出目前可以選的排法、選項與可以填的值。
       - `items` 的 `id` 是可以填的值；數字在 `min` 與 `max` 之間並從 `min` 起對齊 `step`，有 `auto` 時也可以填 `"auto"`。
-      - 沒有這個選項，或值不符合時，整批都不套用。
+      - 沒有這個選項，或值不符合時，整批都不套用。只填 `get_state` 列出的排法，沒列出的不會檢查。
       - 有 `when` 的選項，只在其他選項是那些值時有作用。
     - 內建的有四種：`soundfader.layouts/list` 清單、`tabs` 分頁、`flow` 依序排列、`grid` 自由擺放。
       - `direction` 是推桿方向：`vertical` 或 `horizontal`。
       - `faderAlign` 是直向的推桿對齊：`left`、`center`、`right`。
       - `verticalHeight` 與 `horizontalHeight` 是推桿高度，自由擺放沒有。
-      - 清單另有 `side` (`left` 或 `right`) 與 `listWidth` (64 到 320 px)；依序排列另有 `columns`，是每列幾個 (`auto` 或 `"1"` 到 `"4"`)。
-    - 用清單看一個輸出並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。
+      - 清單另有 `side` (`left` 或 `right`) 與 `listWidth` (64 到 320 px)；依序排列另有 `columns`，是每列最多幾個 (`auto` 或 `"1"` 到 `"4"`)，視窗不夠寬時會減少。
+    - 換成清單並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。之前同時顯示好幾個輸出時會照舊；要只看一個，另外用 `group.arrange` 把 `shared` 的 `open` 寫成 `[]`，並保留原本的 `folded`。看哪一個由使用者在清單點選。
     - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/flow": {"direction": "vertical", "verticalHeight": 300}}}`。
   - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式、沿用與還原都和排法相同。推桿標題是樣式的選項 `title`。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
@@ -125,7 +138,7 @@
     - 打開後約一分鐘內檢查；`updateMode` 是 `off` 時不會，要請使用者在「設定 → 關於」按「檢查更新」。
   - `get_state` 帶 `settings: true` 時，`update` 是上次檢查更新的結果，只能讀取。檢查、下載與安裝由使用者操作，或依 `updateMode` 進行。
     - `current` 是執行中的版本。`version` 是找到的新版，`beta` 代表它是不是測試版；沒有新版時都不列出。
-    - `state` 是 `idle` (還沒有結果)、`checking`、`latest` (已經是最新)、`available`、`downloading`、`ready` (已下載，等著安裝)、`installing` 或 `failed`。
+    - `state` 是 `idle` (還沒有結果，或自動檢查失敗，這時會有 `problem`)、`checking`、`latest` (已經是最新)、`available`、`downloading`、`ready` (已下載，等著安裝)、`installing` 或 `failed` (使用者按的檢查失敗)。
     - `problem` 是檢查失敗的原因：`update.unreachable` 是連不上、次數限制或內容看不懂。
     - `can_install` 是 `false` 時是免安裝版，要請使用者自己下載。
 
@@ -147,15 +160,15 @@
   - `press`：再按一次恢復原狀。
   - `release`：放開就恢復原狀。
 - `items` 的每一項是下列其中一種：
-  - 推桿：`{"faders": ["f1", "f2"]}` 或 `{"kind": 來源}`，加上 `"db": -20` 或 `"by": -12`、`"mute": true`，至少寫一個，沒寫的不變。
+  - 推桿：`{"faders": ["f1", "f2"]}` 或 `{"kind": 來源}`，加上 `"db": -20` 或 `"by": -12` (只能擇一，`by` 是 -60 到 60)、`"mute": true`，至少寫一個，沒寫的不變。
     - `faders` 可以包含總輸出。
     - `kind` 是這個來源或程式在所有輸出的推桿，之後才出現的也算，寫法和推桿的 `source` 相同。`"soundfader/master"` 是所有總輸出。
   - 選項：`{"option": 選項, "item": 項目}`
   - 開關：`{"switch": 開關, "on": true}`
-- `"capture": true` 寫在 `set`，`items` 會換成目前的音量、靜音與選項，也就是「記下目前的狀態」。
+- `"capture": true` 寫在 `pad.add` 或 `pad.update` 的 `set`：儲存按鈕時，`items` 換成當時讀得到的音量、靜音與選項，也就是「記下目前的狀態」。不包含開關與有 `user_only` 的選項；原本寫在 `items`、當時讀不到的會留著。`function.run` 不能用。
 - 按鈕亮著或還沒做完時，再按一次就結束，並恢復 `press` 與 `release` 改過的內容。
 - `wait` 之後沒有人在場，所以後面不能放 `release`、開啟選單的 `choose`、有 `confirm` 或 `user_only` 的內容。`get_state` 的 `problems` 會列出哪一步不能執行。
-- 一顆按鈕最多 500 項、10 層。
+- 一顆按鈕最多 500 項、10 層。每個功能與 `items` 的每一項各算一項。
 
 ### 例子
 
