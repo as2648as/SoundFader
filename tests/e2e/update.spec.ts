@@ -98,6 +98,8 @@ test.describe('關於', () => {
 })
 
 test('編輯版面與開著對話框_回報不能重新啟動，結束後恢復', async ({ page, panel }) => {
+  // 關閉時縮到系統匣，第一次才有說明的對話框
+  await page.evaluate(() => window.panel.updateSettings({ closeToTray: true }))
   const activity = () => page.evaluate(() => window.fakeCore.activity)
   await expect.poll(activity).toEqual([false])
   await panel.startEditing()

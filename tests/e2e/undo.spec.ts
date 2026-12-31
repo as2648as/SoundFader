@@ -187,6 +187,8 @@ test('改變的地方目前看不到_復原後切換過去', async ({ panel, pag
 })
 
 test('開著對話框時_Ctrl+Z 沒有作用', async ({ panel, page }) => {
+  // 關閉時縮到系統匣，第一次才有說明的對話框
+  await page.evaluate(() => window.panel.updateSettings({ closeToTray: true }))
   await panel.startEditing()
   await panel.editChannel('f1')
   await panel.inspector().getByRole('button', { name: '鎖定位置' }).click()
