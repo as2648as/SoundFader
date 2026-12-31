@@ -205,3 +205,12 @@ fn 取消登記前已經按下的_不執行() {
     rig.perform(outputs);
     assert_eq!(rig.state()["pads"][&pad]["lamp"], "off");
 }
+
+#[test]
+fn AI不能顯示或隱藏視窗() {
+    let (mut rig, _) = ready();
+    let ai = rig.ai();
+    let error = rig.call(ai, "window.toggle", json!({})).unwrap_err();
+    assert_eq!(error.code, ErrorCode::LocalOnly);
+    assert_eq!(rig.toggled, 0);
+}

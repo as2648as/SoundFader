@@ -633,6 +633,8 @@ export interface Methods {
   'pad.press': [params: ById & { at?: Path }, result: PadPressed]
   /** `id` 是功能或按鈕。`keys` 是 null 時清除；`replace` 是按鍵已經有別的用途時換過來。 */
   'shortcut.set': [params: ById & { keys?: string | null; global?: boolean; replace?: boolean }, result: Nothing]
+  /** 顯示或隱藏視窗，和點系統匣圖示相同。 */
+  'window.toggle': [params: Nothing, result: Nothing]
   /** 正在等使用者按下新的快捷鍵，這時在其他程式中也有效的都先停用。 */
   'shortcut.record': [params: { on: boolean }, result: Nothing]
   /** 手放開時就送出，不管是哪一種功能。 */

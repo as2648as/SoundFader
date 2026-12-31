@@ -71,6 +71,7 @@ export const FEATURES: Record<string, FeatureEntry> = {
     isShown: (_, stage) => stage === 'settings',
     run: (host) => host.toggleSettings(),
   },
+  window: { icon: 'application-outline', scope: 'settings', run: ({ panel }) => panel.toggleWindow() },
   mute: {
     icon: 'volume-off',
     section: 'faders',

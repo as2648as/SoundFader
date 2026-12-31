@@ -34,6 +34,8 @@ pub struct Rig {
     pub hotkeys: Vec<Hotkey>,
     /// 叫出視窗的次數
     pub shown: usize,
+    /// 顯示或隱藏視窗的次數
+    pub toggled: usize,
     pub session: SessionFile,
     /// 存檔停住，只留最新的一次
     pub is_disk_paused: bool,
@@ -100,6 +102,7 @@ impl Rig {
             updates: Vec::new(),
             hotkeys: Vec::new(),
             shown: 0,
+            toggled: 0,
             session,
             is_disk_paused: false,
             unsaved: None,
@@ -199,6 +202,7 @@ impl Rig {
                 Output::Disconnect(connection) => self.closed.push(connection),
                 Output::Hotkeys(hotkeys) => self.hotkeys = hotkeys,
                 Output::ShowWindow => self.shown += 1,
+                Output::ToggleWindow => self.toggled += 1,
                 Output::Plugin { plugin, request } => {
                     let name = plugin.clone();
                     if let PluginRequest::Configure { .. } | PluginRequest::Open { .. } = request {

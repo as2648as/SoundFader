@@ -188,6 +188,7 @@ operations! {
         #[serde(default)]
         names: BTreeMap<Id, String>,
     }
+    "window.toggle" Window WindowToggle {}
     // 使用者正在指定新的快捷鍵，這時先不登記，才不會按了就執行。連線結束時自動恢復
     "shortcut.record" Window ShortcutRecord { on: bool }
     // 使用者正在操作視窗；`busy` 是正在編輯版面或開著對話框，這時不能自動重新啟動

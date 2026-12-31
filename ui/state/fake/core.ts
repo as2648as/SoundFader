@@ -159,6 +159,8 @@ export class FakeCore implements Connection {
   #shortcuts: SavedShortcuts = {}
   /** 其他程式已經使用的按鍵。 */
   readonly takenKeys = new Set<string>()
+  /** 要求顯示或隱藏視窗的次數。 */
+  windowToggles = 0
   /** 畫面說正在指定新的快捷鍵。 */
   isRecording = false
   /** 刪除的推桿與按鈕，復原時放回去。 */
@@ -1304,6 +1306,10 @@ export class FakeCore implements Connection {
       }
       this.#shortcuts[id] = { keys, global }
       this.#letGo(id)
+      return {}
+    },
+    'window.toggle': () => {
+      this.windowToggles++
       return {}
     },
     'shortcut.record': ({ on }) => {

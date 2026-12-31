@@ -394,6 +394,7 @@ export const ja: Messages = {
   'shortcut.edit': 'レイアウト編集の開始と終了',
   'shortcut.undo': 'レイアウト編集中に 1 つ前に戻す',
   'shortcut.settings': '設定を開く',
+  'shortcut.window': 'SoundFader の表示と非表示を切り替え',
   'shortcut.mute': 'マウスが指すフェーダーをミュート',
   'shortcut.solo': 'マウスが指すフェーダーをソロ',
   'shortcut.layout': '{number} 番目の配置に切り替え',

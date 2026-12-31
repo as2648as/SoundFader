@@ -186,6 +186,13 @@ impl Keyboard for KeyboardUser {
     }
 }
 
+fn count(calls: &Arc<AtomicUsize>) -> Arc<dyn Fn() + Send + Sync> {
+    let calls = calls.clone();
+    Arc::new(move || {
+        calls.fetch_add(1, Ordering::SeqCst);
+    })
+}
+
 /// 一份設定、一組插件資料夾與一個假的 Matrix；可以重複開啟主程式。
 pub struct World {
     pub server: Server,
@@ -197,6 +204,8 @@ pub struct World {
     pub keyboard: Option<Arc<FakeKeyboard>>,
     /// 叫出視窗的次數
     pub shown: Arc<AtomicUsize>,
+    /// 顯示或隱藏視窗的次數
+    pub toggled: Arc<AtomicUsize>,
     pub environment: String,
 }
 
@@ -245,6 +254,7 @@ impl World {
             updater: None,
             keyboard: None,
             shown: Arc::default(),
+            toggled: Arc::default(),
             environment: "SoundFader".to_owned(),
         };
         // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
@@ -312,12 +322,8 @@ impl World {
                 picker: self.chosen.clone(),
                 updater: self.updater.clone(),
                 keyboard: self.keyboard.clone().map(FakeKeyboard::opener),
-                show_window: {
-                    let shown = self.shown.clone();
-                    Arc::new(move || {
-                        shown.fetch_add(1, Ordering::SeqCst);
-                    })
-                },
+                show_window: count(&self.shown),
+                toggle_window: count(&self.toggled),
             })
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));

@@ -394,6 +394,7 @@ export const zhTW = {
   'shortcut.edit': '進入或離開編輯版面',
   'shortcut.undo': '編輯版面時復原上一步',
   'shortcut.settings': '開啟設定',
+  'shortcut.window': '顯示或隱藏 SoundFader',
   'shortcut.mute': '滑鼠指著的推桿靜音',
   'shortcut.solo': '滑鼠指著的推桿獨奏',
   'shortcut.layout': '切換到第 {number} 個排法',

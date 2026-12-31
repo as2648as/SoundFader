@@ -123,6 +123,8 @@ pub enum Output {
     Hotkeys(Vec<Hotkey>),
     /// 叫出視窗並帶到最上層
     ShowWindow,
+    /// 顯示或隱藏視窗，和點系統匣圖示相同
+    ToggleWindow,
     /// 權限被關閉，要中斷連線
     Disconnect(ConnectionId),
 }
@@ -869,8 +871,12 @@ impl Api {
         self.flush(time)
     }
 
-    /// 本身的功能由畫面執行。`in_front` 是正在使用 SoundFader 的視窗。
+    /// 需要畫面的功能由畫面執行。`in_front` 是正在使用 SoundFader 的視窗。
     fn run_feature(&mut self, feature: &Feature, in_front: bool) {
+        if feature.elsewhere == Elsewhere::Host {
+            self.outputs.push(Output::ToggleWindow);
+            return;
+        }
         let opens = feature.elsewhere == Elsewhere::Open && !in_front;
         if opens {
             self.outputs.push(Output::ShowWindow);
@@ -1065,6 +1071,10 @@ impl Api {
                 press_result(core.run_function(by, function, time.ticks)?)
             }
 
+            Operation::WindowToggle {} => {
+                self.outputs.push(Output::ToggleWindow);
+                json!({})
+            }
             Operation::ShortcutRecord { on } => {
                 if on {
                     self.recording = Some(connection);

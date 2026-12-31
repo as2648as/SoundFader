@@ -98,7 +98,7 @@
     - `get_state` 列出 `blocked` 的現在不能從其他程式按，也不能打開：`confirm` 要在視窗確認、`menu` 要從選單選、`pointer` 要用滑鼠指著、`window` 只在視窗內有用、`typing` 是打字用的按鍵。
     - `problem` 是設定了但沒有生效：`taken` 已經由 Windows 或其他程式使用。
   - 功能的代號與目前的按鍵，在 `get_state` 帶 `settings: true` 時列在 `shortcuts`，`fixed` 的不能改：
-    - `edit` 進入或離開編輯版面、`undo` 復原上一步、`settings` 開啟設定、`reload` 重新載入介面。
+    - `edit` 進入或離開編輯版面、`undo` 復原上一步、`settings` 開啟設定、`window` 顯示或隱藏 SoundFader、`reload` 重新載入介面。
     - `mute`、`solo` 對滑鼠指著的推桿靜音與獨奏。
     - `layout1` 到 `layout9` 切換到第幾個排法，順序和 `layouts` 相同。
 

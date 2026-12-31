@@ -32,6 +32,8 @@ pub enum Elsewhere {
     Run,
     /// 先叫出視窗再執行，因為看不到畫面時沒有意義
     Open,
+    /// 由主程式自己執行，和畫面無關，所以畫面還沒載入或看不到時也一樣
+    Host,
     /// 不能設成在其他程式中也有效，以及原因
     Never(KeyProblem),
 }
@@ -71,10 +73,12 @@ impl Feature {
     }
 }
 
-pub const FEATURES: [Feature; 15] = [
+pub const FEATURES: [Feature; 16] = [
     Feature::new("edit", Elsewhere::Open),
     Feature::new("undo", Elsewhere::Never(KeyProblem::Window)).ctrl("KeyZ"),
     Feature::new("settings", Elsewhere::Open),
+    // 顯示或隱藏 SoundFader
+    Feature::new("window", Elsewhere::Host),
     // 對滑鼠指著的推桿
     Feature::new("mute", Elsewhere::Never(KeyProblem::Pointer)),
     Feature::new("solo", Elsewhere::Never(KeyProblem::Pointer)),
@@ -374,7 +378,7 @@ impl Core {
         let problem = match (Feature::find(id), self.layout.pads.get(id)) {
             (Some(feature), _) => match feature.elsewhere {
                 Elsewhere::Never(problem) => Some(problem),
-                Elsewhere::Run | Elsewhere::Open => None,
+                Elsewhere::Run | Elsewhere::Open | Elsewhere::Host => None,
             },
             (None, Some(pad)) => {
                 let aim = self.aim(&Owner::Pad(id.to_owned()), &pad.function, &[]);

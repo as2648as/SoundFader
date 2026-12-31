@@ -46,6 +46,19 @@ test.describe('本身的功能', () => {
     await expect(settingsPage(page)).toHaveCount(0)
   })
 
+  test('顯示或隱藏 SoundFader_主畫面與設定頁都有作用，輸入文字時沒有', async ({ panel, page }) => {
+    await assign(page, 'window', 'KeyH')
+    const count = () => page.evaluate(() => window.fakeCore.windowToggles)
+    await page.keyboard.press('h')
+    await expect.poll(count).toBe(1)
+    await panel.level('f1').click()
+    await page.keyboard.press('h')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.keyboard.press('h')
+    await expect.poll(count).toBe(2)
+  })
+
   test('設定頁開著時按編輯的快捷鍵_回到主畫面開始編輯', async ({ page }) => {
     await assign(page, 'edit', 'KeyE')
     await page.getByRole('button', { name: '設定', exact: true }).click()
@@ -168,7 +181,8 @@ test.describe('自訂按鈕', () => {
     expect(await isMuted(page, 'f1')).toBe(true)
     expect(await panel.coreLevel('f2')).toBe(before)
     await page.keyboard.press('ArrowUp')
-    await expect.poll(() => panel.coreLevel('f2')).not.toBe(before)
+    // 剛才的 Page Up 沒有調整，所以只多一格
+    await expect.poll(() => panel.coreLevel('f2')).toBe(Number(before) + 1)
   })
 
   test('輸入法開著或換了鍵盤配置_同一個位置仍然有效', async ({ page }) => {

@@ -25,7 +25,7 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 快捷鍵的功能清單在 `crates/sf-core/src/shortcut.rs`，設定頁、按鍵處理與 AI 工具都讀它。增加功能時：
 
-- 加一列，並用 `Elsewhere` 決定在其他程式中按下時怎麼執行：`Run` 直接執行，視窗縮在系統匣時也一樣；`Open` 先叫出視窗；`Never` 不能設成在其他程式中也有效，並附原因。
+- 加一列，並用 `Elsewhere` 決定在其他程式中按下時怎麼執行：`Run` 直接執行，視窗縮在系統匣時也一樣；`Open` 先叫出視窗；`Host` 由主程式執行，不經過畫面；`Never` 不能設成在其他程式中也有效，並附原因。
 - 在 `ui/shortcuts/features.ts` 寫執行方式，並在語言檔加上名稱。
 
 用 `--data` 開啟的副本不會向 Windows 登記快捷鍵，才不會搶走正在使用的 SoundFader 的按鍵。

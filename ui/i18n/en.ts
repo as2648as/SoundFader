@@ -394,6 +394,7 @@ export const en: Messages = {
   'shortcut.edit': 'Start or finish editing the layout',
   'shortcut.undo': 'Undo last edit while editing the layout',
   'shortcut.settings': 'Open settings',
+  'shortcut.window': 'Show or hide SoundFader',
   'shortcut.mute': 'Mute the fader under the pointer',
   'shortcut.solo': 'Solo the fader under the pointer',
   'shortcut.layout': 'Switch to layout {number}',

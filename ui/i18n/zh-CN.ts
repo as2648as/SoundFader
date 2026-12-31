@@ -394,6 +394,7 @@ export const zhCN: Messages = {
   'shortcut.edit': '进入或离开编辑布局',
   'shortcut.undo': '编辑布局时撤销上一步',
   'shortcut.settings': '打开设置',
+  'shortcut.window': '显示或隐藏 SoundFader',
   'shortcut.mute': '鼠标指向的推子静音',
   'shortcut.solo': '鼠标指向的推子独奏',
   'shortcut.layout': '切换到第 {number} 个排法',

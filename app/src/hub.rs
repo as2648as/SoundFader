@@ -71,6 +71,8 @@ pub struct Config {
     pub keyboard: Option<OpenKeyboard>,
     /// 叫出視窗並帶到最上層；不能等它完成
     pub show_window: Arc<dyn Fn() + Send + Sync>,
+    /// 顯示或隱藏視窗；不能等它完成
+    pub toggle_window: Arc<dyn Fn() + Send + Sync>,
 }
 
 /// 一條連線的另一端，例如視窗。內容會依序送達。
@@ -286,6 +288,7 @@ struct Worker {
     updater: Option<Arc<dyn Updater>>,
     hotkeys: Hotkeys,
     show_window: Arc<dyn Fn() + Send + Sync>,
+    toggle_window: Arc<dyn Fn() + Send + Sync>,
     /// 正在下載的更新
     download: Option<AbortHandle>,
     data: PathBuf,
@@ -392,6 +395,7 @@ impl Worker {
                 let _ = pressed.send(Input::Hotkey(event));
             }),
             show_window: config.show_window,
+            toggle_window: config.toggle_window,
             download: None,
             data: config.data,
             unsaved: loaded.unsaved,
@@ -789,6 +793,7 @@ impl Worker {
                 Output::Update(action) => self.update(action),
                 Output::Hotkeys(wanted) => self.hotkeys.set(wanted),
                 Output::ShowWindow => (self.show_window)(),
+                Output::ToggleWindow => (self.toggle_window)(),
                 Output::Disconnect(connection) => {
                     self.ports.remove(&connection);
                 }

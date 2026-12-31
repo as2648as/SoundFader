@@ -220,11 +220,13 @@ fn open(
     app.manage(updater.clone());
     // 測試用的副本不能搶走使用者正在用的按鍵
     let keyboard = (!options.is_isolated()).then(hotkeys::system);
-    let handle = app.handle().clone();
-    let show_window = Arc::new(move || {
-        let app = handle.clone();
-        let _ = handle.run_on_main_thread(move || desktop::open(&app));
-    });
+    let on_window = |act: fn(&AppHandle)| {
+        let handle = app.handle().clone();
+        Arc::new(move || {
+            let app = handle.clone();
+            let _ = handle.run_on_main_thread(move || act(&app));
+        })
+    };
     let hub = tauri::async_runtime::block_on(async {
         let data = options.data.clone();
         let hub = Hub::start(Config {
@@ -236,7 +238,8 @@ fn open(
             picker,
             updater: Some(updater),
             keyboard,
-            show_window,
+            show_window: on_window(desktop::open),
+            toggle_window: on_window(desktop::toggle),
         })?;
         pipe::start(&hub, &data, logs.log("connections"));
         let usage = usage::follow(hub.settings(), logs.log("usage"), usage::INTERVAL);

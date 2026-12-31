@@ -788,7 +788,7 @@ const shortcutFeature = (id: string, name: ShortcutFeature['name'], keys: string
 
 /** 可以用快捷鍵執行的功能，和核心的清單相同。 */
 export const FEATURES: Omit<ShortcutFeature, 'keys' | 'global' | 'problem'>[] = [
-  ...['edit', 'undo', 'settings', 'mute', 'solo'].map((id) =>
+  ...['edit', 'undo', 'settings', 'window', 'mute', 'solo'].map((id) =>
     shortcutFeature(id, { key: `shortcut.${id}` }, id === 'undo' ? 'Ctrl+KeyZ' : null)),
   ...Array.from({ length: 9 }, (_, index) =>
     shortcutFeature(`layout${index + 1}`, { key: 'shortcut.layout', args: { number: index + 1 } })),

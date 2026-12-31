@@ -963,6 +963,9 @@ export class Panel {
 
   setMute = (id: string, mute: boolean) => this.#send(this.#request('fader.mute', { id, mute }))
 
+  /** 顯示或隱藏視窗；從視窗內按就是隱藏。 */
+  toggleWindow = () => this.#send(this.#request('window.toggle', {}))
+
   setSolo = (id: string, solo: boolean) => this.#send(this.#request('fader.solo', { id, solo }))
 
   /** 由這個視窗開啟選單的按鈕；看不到選單時要關閉。 */

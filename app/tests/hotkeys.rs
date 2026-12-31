@@ -163,3 +163,19 @@ fn 重新開啟程式_依存檔登記並執行功能_需要看畫面的先叫出
     assert_eq!(world.shown.load(Ordering::SeqCst), 1);
     app.close();
 }
+
+#[test]
+fn 顯示或隱藏SoundFader_在其他程式與視窗內都由主程式執行_不經過畫面() {
+    let (world, keyboard) = world("hotkeys-window");
+    let mut app = world.open();
+    set_global(&mut app, "window", TALK);
+    app.until(|_| keyboard.registered() == [TALK]);
+    app.run("window.toggle", json!({}));
+    assert_eq!(world.toggled.load(Ordering::SeqCst), 1);
+    keyboard.press(TALK);
+    app.until(|_| world.toggled.load(Ordering::SeqCst) == 2);
+    assert_eq!(world.shown.load(Ordering::SeqCst), 0);
+    // 沒有請畫面執行
+    assert!(app.notes.iter().all(|(name, _)| name != "shortcut.run"));
+    app.close();
+}
