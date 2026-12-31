@@ -538,7 +538,7 @@ fn 在Matrix只改一個接點的音量_顯示最大聲的() {
 }
 
 #[test]
-fn 總輸出不是0dB時在Matrix調整_算在推桿上() {
+fn 總輸出不是0dB時在Matrix調整一支_只動那一支() {
     let mut world = World::open();
     world.set_volume(TOTAL, Db(-6.0));
     world.run(1000);
@@ -548,6 +548,91 @@ fn 總輸出不是0dB時在Matrix調整_算在推桿上() {
     world.assert_synced();
     assert_eq!((world.shown(TOTAL), world.shown(MUSIC)), (-6.0, -4.0));
     world.assert_nothing_sent();
+}
+
+/// Matrix 的預設按 A (套用)：整組設成 0 dB 並解除靜音。
+#[test]
+fn 總輸出不是0dB時在Matrix套用整組0dB_總輸出回到0dB且拉動後不超過原本的音量() {
+    for total in [-11.6, -13.0] {
+        let mut world = World::open_with(|layout, _| {
+            let hidden = find(layout, WEB);
+            layout.faders.get_mut(&hidden).unwrap().shown = Some(false);
+        });
+        // 左右有差距的推桿
+        world.change_point(4, Some(-3.0), None);
+        world.run(1000);
+        world.set_mute(CHAT, true);
+        world.set_volume(TOTAL, Db(total));
+        world.run(1000);
+        world.assert_synced();
+        world.matrix.take_commands();
+
+        world.change(&FADERS, Some(0.0), Some(false));
+        world.run(1000);
+        world.assert_synced();
+        assert_eq!(world.shown(TOTAL), 0.0);
+        assert_eq!(FADERS.map(|id| world.shown(id)), [0.0; 5]);
+        assert_eq!(world.mutes(), [false; 5]);
+        world.assert_nothing_sent();
+
+        world.set_volume(TOTAL, Db(-5.0));
+        world.run(1000);
+        world.set_volume(TOTAL, Db(0.0));
+        world.run(1000);
+        world.assert_synced();
+        for id in FADERS {
+            assert!(
+                world.points(id).iter().all(|(gain, _)| *gain == 0.0),
+                "{id}"
+            );
+        }
+    }
+}
+
+/// 拖曳的速度與 Matrix 的回覆時間都不固定；讀回的延遲不能被當成在 Matrix 改變。
+#[test]
+fn 快速拖曳總輸出與推桿_總輸出一直是拖曳的位置() {
+    for seed in 1..=3_u64 {
+        let mut state = seed;
+        let mut below = |limit: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1);
+            (state >> 33) % limit
+        };
+        let mut world = World::open();
+        world.matrix.delay = Duration::from_millis(5 + below(60));
+        let mut total = 0.0;
+        for step in 0..60 {
+            let db = below(400) as f64 / -10.0;
+            let fader = FADERS[below(5) as usize];
+            match below(10) {
+                0..=5 => {
+                    total = db;
+                    world.set_volume(TOTAL, Db(db));
+                }
+                6 | 7 => world.set_volume(fader, Db(db)),
+                8 => world.set_mute(fader, below(2) == 0),
+                _ => {
+                    let id = world.id(fader);
+                    world.core.set_solo(&id, below(2) == 0).unwrap();
+                }
+            }
+            for _ in 0..below(60) {
+                world.run(1);
+                assert_eq!(world.shown(TOTAL), total, "種子 {seed} 第 {step} 步");
+            }
+        }
+        world.core.clear_solos();
+        world.run(2000);
+        assert_eq!(world.shown(TOTAL), total, "種子 {seed}");
+        world.assert_synced();
+
+        world.change(&FADERS, Some(-1.5), Some(false));
+        world.run(1000);
+        world.assert_synced();
+        assert_eq!(FADERS.map(|id| world.shown(id)), [-1.5; 5], "種子 {seed}");
+    }
 }
 
 #[test]

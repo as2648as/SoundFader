@@ -1,6 +1,6 @@
 //! 沒有送到的調整要退回，不能一直顯示成新的值，也不能在插件恢復後突然生效。
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 
 use sf_protocol::{Db, Value};
@@ -8,7 +8,7 @@ use sf_protocol::{Db, Value};
 use crate::Key;
 use crate::core::{Core, Spot};
 use crate::layout::{Id, Level};
-use crate::level::{clamp, same_value};
+use crate::level::{add, clamp, same, same_value, subtract};
 use crate::pad::{Prop, PropKind, Shift};
 use crate::plugin::{Item, Kind, News, NewsFrom, Plugin};
 
@@ -189,10 +189,11 @@ impl Core {
             return;
         };
         for (id, item) in &mut plugin.items {
+            // 是我們的值沒有送到或重新計算才不同，不是在軟體裡改的
             let from = item
                 .news
                 .as_ref()
-                .map_or(NewsFrom::Outside, |news| news.from);
+                .map_or(NewsFrom::Answered, |news| news.from);
             // 要還原的、照抄的與新增的項目有自己的處理方式
             let is_plain = !matches!(
                 from,
@@ -203,13 +204,19 @@ impl Core {
                 Some(_) => None,
                 None => item.actual.as_ref(),
             };
-            let Some(current) = current.filter(|_| is_plain && !item.is_rounded).cloned() else {
+            let Some(current) = current.filter(|_| is_plain).cloned() else {
                 continue;
             };
             if !includes(self, item) {
                 continue;
             }
             let target = self.target(name, id, item, true);
+            // 停在接近的值也算我們寫的，該有的值沒變就不必處理
+            let is_kept = item.target.as_ref().zip(target.as_ref());
+            if item.is_rounded && is_kept.is_some_and(|(a, b)| same_value(a, b)) {
+                continue;
+            }
+            item.is_rounded = false;
             let is_same = target
                 .as_ref()
                 .is_some_and(|target| same_value(target, &current));
@@ -222,7 +229,7 @@ impl Core {
         self.plugins.insert(name.to_owned(), plugin);
     }
 
-    /// 在軟體裡一次靜音整個群組、總靜音時解除，或總推桿在最底時調高：改變的是總推桿。
+    /// 在軟體裡一次靜音整個群組、總靜音時解除，或音量的改變不能只動一支推桿表示：改變的是總推桿。
     ///
     /// 回傳有沒有改變；改變後其他推桿的值要重新比較。
     pub(crate) fn follow_software(&mut self, name: &str) -> bool {
@@ -235,20 +242,23 @@ impl Core {
             .flat_map(|(id, _)| {
                 [
                     self.outside_mute(id, name, plugin),
-                    self.outside_raise(id, name, plugin),
+                    self.outside_volume(id, name, plugin),
                 ]
             })
             .flatten()
             .collect();
         for (prop, shift) in &changes {
-            if let Some(level) = self.level_mut(&prop.id) {
-                match shift {
-                    Shift::Mute(on) => level.mute = Some(*on),
-                    Shift::Level(db) => level.db = Some(*db),
-                    _ => {}
+            match shift {
+                Shift::Mute(on) => {
+                    if let Some(level) = self.level_mut(&prop.id) {
+                        level.mute = Some(*on);
+                    }
                 }
+                _ => self.fold_volume(&prop.id),
             }
             self.detach(prop);
+            // 以軟體的為準，之後沒送到也不退回更早的值
+            self.unproven.retain(|change| change.prop != *prop);
         }
         if changes.is_empty() {
             return false;
@@ -283,34 +293,88 @@ impl Core {
         (muted > 1).then_some((master, Shift::Mute(true)))
     }
 
-    fn outside_raise(&self, id: &str, name: &str, plugin: &Plugin) -> Option<(Prop, Shift)> {
+    /// 能不能只動一支推桿就表示這次的改變；不能時總推桿回到 0 dB，每一支顯示軟體裡的音量。
+    ///
+    /// 同時改變好幾支時如果都算在推桿上，之後拉回總推桿會比軟體原本的大聲。
+    fn outside_volume(&self, id: &str, name: &str, plugin: &Plugin) -> Option<(Prop, Shift)> {
         let master = Prop::volume(id);
-        let is_lowest =
-            self.is_computed(id, master.kind) && self.shown_volume(id) == Some(Db::SILENCE);
-        let is_open = is_lowest && self.is_opened(&master, name, plugin);
-        is_open.then_some((master, Shift::Level(Db(0.0))))
+        if !self.is_computed(id, master.kind) {
+            return None;
+        }
+        let is_zero = |db: Db| same(db, Db(0.0));
+        let total = self.shown_volume(id)?;
+        let own_total = self.level(id)?.db?;
+        // 每一支改變的推桿，以及能不能用它自己的位置表示
+        let mut changed: BTreeMap<&Id, bool> = BTreeMap::new();
+        for (item, value, is_new) in self.outside_news(&master, name, plugin) {
+            let (Some(strip), Value::Level(db)) = (&item.strip, value) else {
+                continue;
+            };
+            let max = self.range(strip).map(|range| range.max);
+            let total = if is_new { own_total } else { total };
+            let own = subtract(*db, total).zip(max);
+            let fits = is_zero(total) || own.is_some_and(|(own, max)| own <= max || same(own, max));
+            *changed.entry(strip).or_insert(true) &= fits;
+        }
+        let is_one_enough =
+            (changed.len() < 2 || is_zero(total)) && changed.values().all(|fits| *fits);
+        (!is_one_enough).then_some((master, Shift::Level(Db(0.0))))
     }
 
-    /// 這個總推桿讓整個群組沒有聲音時，在軟體裡讓其中一個出聲。
+    /// 總推桿回到 0 dB，把它的音量併入群組的每一支。未接通的也要，之後接通才不會變大聲。
+    fn fold_volume(&mut self, master: &str) {
+        let Some(total) = self.shown_volume(master) else {
+            return;
+        };
+        let group = self.layout.faders.get(master).map(|fader| &fader.group);
+        let faders = self.layout.faders.iter();
+        let strips = faders.filter(|(_, fader)| !fader.is_master() && Some(&fader.group) == group);
+        let folded: Vec<(Id, Db)> = strips
+            .filter_map(|(id, fader)| {
+                let db = add(fader.level.db?, total);
+                Some((id.clone(), clamp(db, self.range(id)?)))
+            })
+            .chain([(master.to_owned(), Db(0.0))])
+            .collect();
+        for (id, db) in folded {
+            if let Some(level) = self.level_mut(&id) {
+                level.db = Some(db);
+            }
+        }
+    }
+
+    /// 總靜音時，在軟體裡讓其中一個出聲。
     fn is_opened(&self, master: &Prop, name: &str, plugin: &Plugin) -> bool {
+        let mut news = self.outside_news(master, name, plugin);
+        news.any(|(item, value, _)| self.is_audible(item, value))
+    }
+
+    /// 受這個總推桿影響的項目裡，在軟體裡改變的，以及剛出現而且有聲音的。最後是「是不是剛出現」。
+    fn outside_news<'a>(
+        &'a self,
+        master: &'a Prop,
+        name: &'a str,
+        plugin: &'a Plugin,
+    ) -> impl Iterator<Item = (&'a Item, &'a Value, bool)> {
         // 剛出現的推桿與項目還沒有按鈕的效果，之後會加上；只看使用者自己設定的總推桿
         let is_own = self
             .level(&master.id)
             .is_some_and(|level| match master.kind {
                 PropKind::Mute => level.mute == Some(true),
-                _ => level.db == Some(Db::SILENCE),
+                _ => level.db.is_some_and(|db| !same(db, Db(0.0))),
             });
-        plugin.items.iter().any(|(id, item)| {
-            let Some(news) = item.news.as_ref().filter(|_| self.follows(item, master)) else {
-                return false;
-            };
+        plugin.items.iter().filter_map(move |(id, item)| {
+            let news = item.news.as_ref().filter(|_| self.follows(item, master))?;
             let is_new = news.from == NewsFrom::Added
                 || item
                     .prop(name, id)
                     .is_some_and(|prop| self.is_unread(&prop));
-            (is_outside(news) || is_new)
-                && (is_own || !is_new)
-                && self.is_audible(item, &news.value)
+            let is_changed = if is_new {
+                is_own && self.is_audible(item, &news.value)
+            } else {
+                is_outside(news)
+            };
+            is_changed.then_some((item, &news.value, is_new))
         })
     }
 

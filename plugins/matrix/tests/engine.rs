@@ -752,49 +752,103 @@ fn 在Matrix改音量與靜音_半秒內回報() {
     );
 }
 
-/// 九個接點要分兩個封包讀，改變時可能只讀了一半；分開回報會被當成一支一支靜音。
-#[test]
-fn 在Matrix一次靜音整個輸出_不論讀到哪裡都用同一則訊息回報() {
-    let points = [
-        "VAIO1.IN/1>ASIO32.OUT/1",
-        "VAIO1.IN/2>ASIO32.OUT/2",
-        "VAIO2.IN/1>ASIO32.OUT/1",
-        "VAIO2.IN/2>ASIO32.OUT/2",
-        "VAIO3.IN/1>ASIO32.OUT/1",
-        "VAIO3.IN/2>ASIO32.OUT/2",
-        "VBAN1.IN/1>ASIO32.OUT/1",
-        "VBAN1.IN/1>ASIO32.OUT/2",
-        "VBAN1.IN/2>ASIO32.OUT/2",
-    ];
-    let mute_all = |matrix: &mut Matrix, muted: bool| {
-        for point in points {
-            let (input, output) = point.split_once('>').unwrap();
-            let channel = |id: &str| id.replace('/', "[") + "]";
-            matrix.set_point(&channel(input), &channel(output), -3.0, muted);
-        }
-    };
+/// 接到同一個輸出的九個接點，要分兩個封包讀。
+const POINTS: [&str; 9] = [
+    "VAIO1.IN/1>ASIO32.OUT/1",
+    "VAIO1.IN/2>ASIO32.OUT/2",
+    "VAIO2.IN/1>ASIO32.OUT/1",
+    "VAIO2.IN/2>ASIO32.OUT/2",
+    "VAIO3.IN/1>ASIO32.OUT/1",
+    "VAIO3.IN/2>ASIO32.OUT/2",
+    "VBAN1.IN/1>ASIO32.OUT/1",
+    "VBAN1.IN/1>ASIO32.OUT/2",
+    "VBAN1.IN/2>ASIO32.OUT/2",
+];
+
+fn change_all(matrix: &mut Matrix, gain: f64, muted: bool) {
+    for point in POINTS {
+        change(matrix, point, gain, muted);
+    }
+}
+
+fn change(matrix: &mut Matrix, point: &str, gain: f64, muted: bool) {
+    let (input, output) = point.split_once('>').unwrap();
+    let channel = |id: &str| id.replace('/', "[") + "]";
+    matrix.set_point(&channel(input), &channel(output), gain, muted);
+}
+
+/// 九個接點都是 −3 dB、沒有靜音，而且已經回報過。
+fn watch_all() -> World {
     let mut matrix = Matrix::default();
-    mute_all(&mut matrix, false);
+    change_all(&mut matrix, -3.0, false);
     let mut world = World::connected(matrix);
-    let ids = points.map(|point| [format!("g:{point}"), format!("m:{point}")]);
+    let ids = POINTS.map(|point| [format!("g:{point}"), format!("m:{point}")]);
     let ids: Vec<&str> = ids.iter().flatten().map(String::as_str).collect();
     world.watch(&ids, &[]);
     world.run(3000);
     let first = world.notifications("state");
     assert_eq!(first.len(), 1);
     assert_eq!(first[0]["items"].as_array().unwrap().len(), 18);
+    world
+}
 
+/// 改變時可能只讀了一半；分開回報會被當成一支一支改變。
+#[test]
+fn 在Matrix一次改變整個輸出_不論讀到哪裡都用同一則訊息回報() {
+    for (gain, muted) in [(-3.0, true), (-9.0, false)] {
+        let mut world = watch_all();
+        for offset in 0..220 {
+            world.run(offset);
+            world.messages();
+            let is_changed = offset % 2 == 0;
+            let gain = if is_changed { gain } else { -3.0 };
+            change_all(&mut world.matrix, gain, muted && is_changed);
+            world.run(500);
+            let states = world.notifications("state");
+            assert_eq!(states.len(), 1, "{offset}");
+            let items = states[0]["items"].as_array().unwrap();
+            assert_eq!(items.len(), 9, "{offset}");
+            let value = if muted {
+                json!(is_changed)
+            } else {
+                json!(gain)
+            };
+            assert!(items.iter().all(|item| item["value"] == value), "{offset}");
+        }
+    }
+}
+
+/// Matrix 套用預設時可能一個接點一個接點改。
+#[test]
+fn 在Matrix逐一改變整個輸出_收齊後用同一則訊息回報() {
+    let mut world = watch_all();
     for offset in 0..220 {
         world.run(offset);
         world.messages();
-        let muted = offset % 2 == 0;
-        mute_all(&mut world.matrix, muted);
+        let gain = if offset % 2 == 0 { -9.0 } else { -3.0 };
+        for point in POINTS {
+            change(&mut world.matrix, point, gain, false);
+            world.run(1);
+        }
         world.run(500);
         let states = world.notifications("state");
         assert_eq!(states.len(), 1, "{offset}");
-        let items = states[0]["items"].as_array().unwrap();
-        assert_eq!(items.len(), 9, "{offset}");
-        assert!(items.iter().all(|item| item["value"] == muted), "{offset}");
+        assert_eq!(states[0]["items"].as_array().unwrap().len(), 9, "{offset}");
+    }
+}
+
+#[test]
+fn 在Matrix整個輸出慢慢變小聲_過程中持續回報() {
+    let mut world = watch_all();
+    let mut silence = 0;
+    for step in 1..=300 {
+        change_all(&mut world.matrix, -3.0 - f64::from(step) / 10.0, false);
+        world.run(10);
+        silence += 10;
+        if !world.notifications("state").is_empty() {
+            silence = 0;
+        }
+        assert!(silence < 1000, "第 {step} 次改變時");
     }
 }
 
