@@ -784,6 +784,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiMark: 'flash',
   updateMode: 'ask',
   betaUpdates: false,
+  logUsage: false,
   layout: `${LAYOUTS}/list`,
   layoutOptions: {},
   widgets: {},

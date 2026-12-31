@@ -122,6 +122,8 @@ export class FakeCore implements Connection {
   chosenAbilities: Ability[] = ['device']
   /** 選檔視窗的答案：檔名、取消，或打不開。 */
   chosenImage: string | null | Error = null
+  /** 匯出診斷資料的結果；false 是取消。 */
+  exported: boolean | Error = true
   /** 使用者改過的插件設定。 */
   #configured: Record<string, Record<string, SettingValue>> = {}
   #windowsSummary: Plugin['summary'] = null
@@ -1245,6 +1247,11 @@ export class FakeCore implements Connection {
       const message = this.#state.messages[id]
       if (!message) throw new ApiError('notFound', id)
       return this.#act(message, button)
+    },
+    'logs.open': () => ({}),
+    'logs.export': () => {
+      if (this.exported instanceof Error) throw new ApiError('failed', this.exported.message)
+      return { saved: this.exported }
     },
     'image.choose': () => {
       const { chosenImage: name } = this

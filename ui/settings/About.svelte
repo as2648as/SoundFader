@@ -5,6 +5,7 @@
   import type { Panel } from '../state/panel.svelte.ts'
   import Card from './parts/Card.svelte'
   import Pick from './parts/Pick.svelte'
+  import Row from './parts/Row.svelte'
   import Section from './parts/Section.svelte'
   import Toggle from './parts/Toggle.svelte'
   import Wide from './parts/Wide.svelte'
@@ -39,6 +40,34 @@
         return ''
     }
   })
+
+  let opening = $state('')
+  let exporting = $state(false)
+  /** 上一次匯出的結果。 */
+  let exported = $state<{ text: string; failed: boolean } | null>(null)
+
+  const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+  async function openLogs() {
+    opening = ''
+    try {
+      await panel.request('logs.open', {})
+    } catch (error) {
+      opening = t('openLogsFailed', { reason: reason(error) })
+    }
+  }
+
+  async function exportLogs() {
+    exporting = true
+    exported = null
+    try {
+      const { saved } = await panel.request('logs.export', {})
+      if (saved) exported = { text: t('exportLogsDone'), failed: false }
+    } catch (error) {
+      exported = { text: t('exportLogsFailed', { reason: reason(error) }), failed: true }
+    }
+    exporting = false
+  }
 </script>
 
 <Section>
@@ -79,6 +108,20 @@
   </Card>
   <Card icon="school-outline" title={t('tour')}>
     {#snippet control()}<button type="button" onclick={ontour}>{t('tourReplay')}</button>{/snippet}
+  </Card>
+</Section>
+<Section title={t('diagnostics')}>
+  <Card icon="folder-open-outline" title={t('logs')} note={opening || t('logsNote')} bad={opening !== ''} live={opening ? 'alert' : undefined}>
+    {#snippet control()}<button type="button" onclick={openLogs}>{t('openLogs')}</button>{/snippet}
+  </Card>
+  <Card icon="content-save-outline" title={t('exportLogs')} note={t('exportLogsNote')}>
+    {#snippet control()}<button type="button" disabled={exporting} onclick={exportLogs}>{t('exportLogsButton')}</button>{/snippet}
+    {#if exported}<Row title={exported.text} live={exported.failed ? 'alert' : 'status'} />{/if}
+  </Card>
+  <Card icon="pulse" title={t('logUsage')} note={t('logUsageNote')}>
+    {#snippet control()}
+      <Toggle label={t('logUsage')} checked={panel.settings.logUsage} onchange={(logUsage) => panel.updateSettings({ logUsage })} />
+    {/snippet}
   </Card>
 </Section>
 

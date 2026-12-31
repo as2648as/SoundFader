@@ -95,6 +95,36 @@ test.describe('關於', () => {
     await page.getByRole('button', { name: '開啟下載頁' }).click()
     expect(await page.evaluate(() => window.fakeCore.openedDownloads)).toBe(1)
   })
+
+  test('匯出診斷資料_先說明包含什麼，取消時不說明，失敗時寫出原因', async ({ page }) => {
+    await openAbout(page)
+    // 最小的寬版視窗也要能操作
+    await page.setViewportSize({ width: 620, height: 428 })
+    const tab = page.getByRole('tabpanel')
+    const button = tab.getByRole('button', { name: '匯出…' })
+    await expect(tab.getByText('內容包含裝置與應用程式的名稱')).toBeVisible()
+    const exportAs = async (result: boolean | string) => {
+      await page.evaluate((to) => (window.fakeCore.exported = typeof to === 'string' ? new Error(to) : to), result)
+      await button.click()
+      await expect(button).toBeEnabled()
+    }
+    await exportAs('磁碟空間不足')
+    await expect(tab.getByRole('alert')).toHaveText('無法匯出：磁碟空間不足')
+    await exportAs(false)
+    await expect(tab.getByRole('alert')).toHaveCount(0)
+    await expect(tab.getByText('已經匯出。')).toHaveCount(0)
+    await exportAs(true)
+    await expect(tab.getByText('已經匯出。')).toBeInViewport()
+  })
+
+  test('記錄記憶體與 CPU 用量_預設關閉，打開後存到核心', async ({ page }) => {
+    await openAbout(page)
+    await page.setViewportSize({ width: 620, height: 428 })
+    const usage = page.getByLabel('記錄記憶體與 CPU 用量')
+    await expect(usage).not.toBeChecked()
+    await usage.check()
+    expect(await page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings.logUsage)).toBe(true)
+  })
 })
 
 test('編輯版面與開著對話框_回報不能重新啟動，結束後恢復', async ({ page, panel }) => {

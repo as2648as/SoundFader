@@ -365,6 +365,8 @@ export interface Settings {
   updateMode: UpdateMode
   /** 也接收 GitHub 上標成 Pre-release 的版本。 */
   betaUpdates: boolean
+  /** 定時把記憶體與 CPU 用量寫進紀錄檔。 */
+  logUsage: boolean
 
   /** 主畫面的排法，寫成「插件識別碼/排法代號」；插件可能停用或移除了，不一定找得到。 */
   layout: string
@@ -611,6 +613,10 @@ export interface Methods {
   'message.clear': [params: Nothing, result: Nothing]
   'message.act': [params: ById & { button: string }, result: Pressed]
   'settings.update': [params: SettingsChange, result: Nothing]
+  /** 用檔案總管開啟。 */
+  'logs.open': [params: Nothing, result: Nothing]
+  /** 位置由使用者選；`saved` 是 false 時取消了。 */
+  'logs.export': [params: Nothing, result: { saved: boolean }]
   'image.choose': [params: Nothing, result: { name: string | null }]
   'plugin.enable': [params: ById, result: Nothing]
   'plugin.disable': [params: ById, result: Nothing]

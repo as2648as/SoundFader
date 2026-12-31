@@ -126,6 +126,26 @@ cargo run -p sf-plugin-windows --example read_only -- 10    # 唯讀列出裝置
 
 不要用檢查工具檢查 `target/plugins/windows`：它會把目前的音量、預設裝置等設定寫回電腦。自動測試已用假的 Windows 音效檢查過。
 
+## 紀錄檔
+
+放在設定資料夾的 `logs/`，每份檔案每天最多 10 MB，保留 7 天：
+
+| 檔案 | 內容 |
+|---|---|
+| `soundfader.<日期>.log` | 開啟時的環境、每個插件的連線變化、程式當掉與畫面沒有處理的例外 |
+| `<插件識別碼>.<日期>.log` | 插件的錯誤輸出與重新啟動 |
+| `connections.<日期>.log` | AI 工具等外部連線 |
+| `updates.<日期>.log` | 檢查與下載更新的失敗 |
+| `usage.<日期>.log` | 每分鐘的記憶體與 CPU，只有打開「設定 → 關於 → 記錄記憶體與 CPU 用量」時才寫。CPU 以整台電腦為 100% |
+
+所有紀錄都經過 `crates/sf-host/src/log.rs`，由背景的執行緒寫入，所以：
+
+- 同一個來源連續出現相同的內容時只寫第一次，換了內容、換日或正常結束時補上總共幾次。會輪流出現的內容要分成不同的來源，才能各自合併。
+- 需要注意的問題用 `Log::error`，在檔案裡可以用「錯誤」找到。主程式拿不到 `Log` 的地方用 `app/src/report.rs`，不要只用 `eprintln!`，正式版沒有主控台。
+- 寫入前拿掉個人內容 (`private.rs`)：絕對路徑只留下最後一段，使用者名稱與插件設定的文字換成 `***`。
+
+「匯出診斷資料」把執行環境 (`environment.txt`)、設定摘要 (`settings.json`) 與所有紀錄檔放進一個壓縮檔，見 `app/src/diagnostics.rs`。
+
 ## AI 連接
 
 ```sh
@@ -136,7 +156,7 @@ cargo build -p sf-mcp    # 產生 target/debug/soundfader-mcp.exe；pnpm build �
 - 每次最多等使用者同意 50 秒。要改時在 `args` 加上 `--approval-wait <秒>`，並比 AI 工具自己的時限短。
 - 權限由主程式強制，連線程式不能放寬。
 - `docs/ai-*.md` 會放進程式提供給 AI。範例由 `app/tests/ai.rs` 實際套用，新增範例時要一起加入。
-- 連線紀錄在設定資料夾的 `logs/connections.<日期>.log`。
+- 連線紀錄在設定資料夾的 `logs/connections.<日期>.log`，見[紀錄檔](#紀錄檔)。
 
 ## 檢查
 
