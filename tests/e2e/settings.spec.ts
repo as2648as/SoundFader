@@ -631,10 +631,9 @@ test.describe('窄視窗的頁面清單', () => {
   })
 })
 
-test('背景很亮時_標題列與狀態列的文字對比至少 4.5', async ({ page }) => {
-  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 20 } } }))
-  await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.2)')
-  const contrasts = await page.evaluate(() => {
+/** 畫面上每一段文字在純白背景前的對比。 */
+const contrastsOnWhite = (page: Page, source: 'mica' | 'acrylic' | 'image') =>
+  page.evaluate((from) => {
     const numbers = (color: string) => color.match(/[\d.]+/g)!.map(Number)
     const over = (color: string, under: number[]) => {
       const [r, g, b, alpha = 1] = numbers(color)
@@ -644,16 +643,48 @@ test('背景很亮時_標題列與狀態列的文字對比至少 4.5', async ({ 
       const [r, g, b] = color.map((one) => (one / 255 <= 0.04045 ? one / 255 / 12.92 : ((one / 255 + 0.055) / 1.055) ** 2.4))
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    // 後面是白色的視窗
-    const behind = over(getComputedStyle(document.querySelector('.backdrop')!).backgroundColor, [255, 255, 255])
-    return ['.app > header', '.app > footer'].map((name) => {
-      const { backgroundColor, color } = getComputedStyle(document.querySelector(name)!)
-      const under = over(backgroundColor, behind)
-      const [bright, dark] = [light(over(color, under)), light(under)]
-      return (bright + 0.05) / (dark + 0.05)
-    })
-  })
-  for (const contrast of contrasts) expect(contrast).toBeGreaterThanOrEqual(4.5)
+    const backdrop = over(`rgb(13 16 23 / ${window.panel.settings.background[from].dim / 100})`, [255, 255, 255])
+    const found: { text: string; contrast: number }[] = []
+    const app = document.querySelector('.app')!
+    const walker = document.createTreeWalker(app, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const element = node.parentElement!
+      const text = node.textContent!.trim()
+      if (!text || !element.checkVisibility({ checkOpacity: true }) || element.closest(':disabled, option')) continue
+      let under = backdrop
+      const chain: Element[] = []
+      for (let one: Element | null = element; one && one !== app; one = one.parentElement) chain.unshift(one)
+      for (const one of chain) under = over(getComputedStyle(one).backgroundColor, under)
+      const [bright, dark] = [light(over(getComputedStyle(element).color, under)), light(under)].sort((a, b) => b - a)
+      found.push({ text, contrast: (bright + 0.05) / (dark + 0.05) })
+    }
+    return found
+  }, source)
+
+test('預設的壓暗配純白背景_主畫面與設定頁的文字對比至少 4.5', async ({ page }) => {
+  await page.evaluate(() => window.fakeCore.setWindows(true))
+  const check = async () => {
+    for (const source of ['mica', 'acrylic', 'image'] as const) {
+      await page.evaluate((to) => window.panel.updateSettings({ background: { source: to } }), source)
+      const texts = await contrastsOnWhite(page, source)
+      expect(texts.length).toBeGreaterThan(20)
+      expect(texts.filter(({ contrast }) => contrast < 4.5), source).toEqual([])
+    }
+  }
+  await check()
+  await openSettings(page, '一般')
+  await check()
+})
+
+test('標題列、狀態列與設定頁_透出的背景由壓暗決定，不另外疊底色', async ({ page }) => {
+  await openSettings(page, '一般')
+  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 20 } } }))
+  await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.2)')
+  for (const bar of ['.app > header', '.app > footer']) await expect(page.locator(bar)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const settings = await page.locator('[data-page]').first().evaluate((one) => getComputedStyle(one.closest('.settings')!).backgroundColor)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.useView('overview'))
+  await expect(page.locator('main .card').first()).toHaveCSS('background-color', settings)
 })
 
 test.describe('關閉視窗', () => {
@@ -750,8 +781,8 @@ test.describe('背景', () => {
     await openSettings(page, '外觀')
     await page.getByRole('button', { name: '圖片', exact: true }).click()
     await page.getByRole('button', { name: '選擇圖片…' }).click()
-    // 左上的顏色是 (190, 70, 60)，壓暗 60%
-    expect(await colorAt(page, 5, 5)).toEqual([84, 38, 38])
+    // 左上的顏色是 (190, 70, 60)，壓暗 80%
+    expect(await colorAt(page, 5, 5)).toEqual([48, 27, 30])
     await page.getByRole('slider', { name: '縮放' }).fill('300')
     const position = page.getByRole('group', { name: '背景圖片位置' })
     const box = (await position.boundingBox())!
@@ -788,7 +819,7 @@ test.describe('背景', () => {
     // 左上的顏色是 (190, 70, 60)，一半混入底色 (13, 16, 23)
     await expect.poll(() => colorAt(page, 5, 5)).toEqual([102, 43, 42])
     await page.getByRole('button', { name: '壓克力' }).click()
-    await expect(dim).toHaveValue('65')
+    await expect(dim).toHaveValue('80')
     await page.getByRole('button', { name: 'Mica' }).click()
     await expect(dim).toHaveValue('50')
   })

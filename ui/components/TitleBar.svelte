@@ -59,7 +59,6 @@
     height: 38px;
     padding-left: 12px;
     border-bottom: 1px solid var(--line);
-    background: var(--bar);
   }
 
   .logo {

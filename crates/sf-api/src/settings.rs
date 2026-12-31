@@ -155,15 +155,13 @@ impl Default for Settings {
 
 impl Default for Background {
     fn default() -> Self {
-        let look = |blur, dim| Look {
-            blur,
-            dim,
-            ..Look::default()
-        };
         Self {
             source: BackgroundSource::Mica,
-            mica: look(60.0, 80),
-            acrylic: look(0.0, 65),
+            mica: Look {
+                blur: 60.0,
+                ..Look::default()
+            },
+            acrylic: Look::default(),
             image: Look::default(),
             place: Place::default(),
         }
@@ -174,7 +172,8 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             blur: 0.0,
-            dim: 60,
+            // 後面是純白時，標題列與狀態列的文字仍看得清楚
+            dim: 80,
             saturation: 100,
         }
     }

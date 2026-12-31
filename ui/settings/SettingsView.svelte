@@ -197,7 +197,7 @@
     flex: 1;
     grid-template-columns: 208px minmax(0, 1fr);
     min-height: 0;
-    background: var(--set-page);
+    background: var(--panel);
     line-height: 20px;
   }
 

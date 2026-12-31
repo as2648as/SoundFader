@@ -13,7 +13,7 @@
   let { panel, scenery }: { panel: Panel; scenery: Scenery } = $props()
 
   const DEFAULT = {
-    image: { blur: 0, dim: 60, saturation: 100 },
+    image: { blur: 0, dim: 80, saturation: 100 },
     place: { fit: 'fill', zoom: 100, x: 50, y: 50 },
   } as const
   /** 方向鍵每次移動的距離，單位是視窗上的 px；加按 Shift 微調。 */
