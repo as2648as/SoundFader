@@ -43,7 +43,7 @@ export const settingsJa = {
   depth: '背景の濃さ',
   'depth.even': '均一',
   'depth.layered': '段階的',
-  depthNote: '均一はウィンドウ全体が同じ濃さ、段階的は内側ほど濃くなります。',
+  depthNote: '「均一」は全体が同じ濃さ、「段階的」は内側ほど濃くなります。',
   saturation: '彩度',
   resetImage: '調整をリセット',
   moveImage: 'プレビューをドラッグ、または矢印キーで位置を調整。',

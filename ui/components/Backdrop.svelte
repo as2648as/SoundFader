@@ -21,10 +21,10 @@
   let height = $state(0)
 
   $effect(() => {
-    if (kind === 'mica') void scenery.showWallpaper({ blur: micaBlur, saturation: micaSaturation, dim: baseDim(micaDim) })
+    if (kind === 'mica') void scenery.showWallpaper({ blur: micaBlur, saturation: micaSaturation, dim: micaDim })
   })
   $effect(() => {
-    if (kind === 'image' && hasImage) void scenery.showImage({ blur, saturation, dim: baseDim(dim) })
+    if (kind === 'image' && hasImage) void scenery.showImage({ blur, saturation, dim })
   })
 
   const image = $derived(kind === 'image' && hasImage ? scenery.image : null)

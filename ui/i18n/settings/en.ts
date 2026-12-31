@@ -43,7 +43,7 @@ export const settingsEn = {
   depth: 'Area shading',
   'depth.even': 'Even',
   'depth.layered': 'Layered',
-  depthNote: 'Even keeps the whole window at one shade. Layered makes each inner area a little darker.',
+  depthNote: 'Even keeps the whole window at one shade. Layered gets darker toward the inside.',
   saturation: 'Saturation',
   resetImage: 'Reset adjustments',
   moveImage: 'Drag the preview or use the arrow keys to move the image.',

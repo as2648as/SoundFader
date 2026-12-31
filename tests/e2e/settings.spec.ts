@@ -631,9 +631,9 @@ test.describe('窄視窗的頁面清單', () => {
   })
 })
 
-/** 畫面上每一段文字在純白背景前的對比。 */
-const contrastsOnWhite = (page: Page, source: 'mica' | 'acrylic' | 'image') =>
-  page.evaluate((from) => {
+/** 後面整片是 `behind` 這個顏色時，畫面上每一段文字的對比。 */
+const contrasts = (page: Page, behind: number[]) =>
+  page.evaluate((shown) => {
     const numbers = (color: string) => color.match(/[\d.]+/g)!.map(Number)
     const over = (color: string, under: number[]) => {
       const [r, g, b, alpha = 1] = numbers(color)
@@ -643,7 +643,10 @@ const contrastsOnWhite = (page: Page, source: 'mica' | 'acrylic' | 'image') =>
       const [r, g, b] = color.map((one) => (one / 255 <= 0.04045 ? one / 255 / 12.92 : ((one / 255 + 0.055) / 1.055) ** 2.4))
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    const backdrop = over(`rgb(13 16 23 / ${window.panel.settings.background[from].dim / 100})`, [255, 255, 255])
+    const { background } = window.panel.settings
+    if (background.source === 'solid') throw new Error('純色看不到後面')
+    // 視窗的底最多只透出一半
+    const backdrop = over(`rgb(13 16 23 / ${(100 + background[background.source].dim) / 200})`, shown)
     const found: { text: string; contrast: number }[] = []
     const app = document.querySelector('.app')!
     const walker = document.createTreeWalker(app, NodeFilter.SHOW_TEXT)
@@ -659,16 +662,18 @@ const contrastsOnWhite = (page: Page, source: 'mica' | 'acrylic' | 'image') =>
       found.push({ text, contrast: (bright + 0.05) / (dark + 0.05) })
     }
     return found
-  }, source)
+  }, behind)
 
 test('預設的壓暗配純白背景_主畫面與設定頁的文字對比至少 4.5', async ({ page }) => {
   await page.evaluate(() => window.fakeCore.setWindows(true))
   const check = async () => {
     for (const source of ['mica', 'acrylic', 'image'] as const) {
-      await page.evaluate((to) => window.panel.updateSettings({ background: { source: to } }), source)
-      const texts = await contrastsOnWhite(page, source)
-      expect(texts.length).toBeGreaterThan(20)
-      expect(texts.filter(({ contrast }) => contrast < 4.5), source).toEqual([])
+      for (const depth of ['even', 'layered'] as const) {
+        await page.evaluate((to) => window.panel.updateSettings({ background: to }), { source, depth })
+        const texts = await contrasts(page, [255, 255, 255])
+        expect(texts.length).toBeGreaterThan(20)
+        expect(texts.filter(({ contrast }) => contrast < 4.5), `${source} ${depth}`).toEqual([])
+      }
     }
   }
   await check()
@@ -676,15 +681,42 @@ test('預設的壓暗配純白背景_主畫面與設定頁的文字對比至少 
   await check()
 })
 
-test('標題列、狀態列與設定頁_透出的背景由壓暗決定，不另外疊底色', async ({ page }) => {
+test('壓暗調到最低_後面是深色或淺色時，兩種深淺的文字都看得見', async ({ page }) => {
+  const check = async () => {
+    for (const depth of ['even', 'layered'] as const) {
+      await page.evaluate((to) => window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 20 }, depth: to } }), depth)
+      for (const behind of [[34, 66, 92], [232, 226, 218]]) {
+        const texts = await contrasts(page, behind)
+        expect(texts.filter(({ contrast }) => contrast < 2.4), `${depth} ${behind}`).toEqual([])
+      }
+    }
+  }
+  await check()
   await openSettings(page, '一般')
-  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 20 } } }))
-  await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.2)')
-  for (const bar of ['.app > header', '.app > footer']) await expect(page.locator(bar)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-  const settings = await page.locator('[data-page]').first().evaluate((one) => getComputedStyle(one.closest('.settings')!).backgroundColor)
+  await check()
+})
+
+test('背景透出來時_主畫面與設定頁的外框直接是視窗的底，內容區同一種深淺；純色時不能選深淺', async ({ page }) => {
+  const color = (selector: string) => page.locator(selector).first().evaluate((one) => getComputedStyle(one).backgroundColor)
+  const NONE = 'rgba(0, 0, 0, 0)'
+  await openSettings(page, '外觀')
+  const depths = page.getByRole('group', { name: '區塊深淺' })
+  await expect(depths).toHaveCount(0)
+  await page.getByRole('button', { name: '壓克力' }).click()
+  await page.getByRole('slider', { name: '壓暗' }).fill('20')
+  await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.6)')
+  await expect(depths.getByRole('button', { name: '分層' })).toHaveAttribute('aria-pressed', 'true')
+  for (const [name, content] of [['分層', 'rgba(13, 16, 23, 0.25)'], ['一致', NONE]]) {
+    await depths.getByRole('button', { name }).click()
+    for (const side of ['.app > header', '.app > footer', '.settings nav']) expect(await color(side), `${name} ${side}`).toBe(NONE)
+    expect(await color('.settings [role=tabpanel]'), name).toBe(content)
+  }
+  expect((await settingsOf(page)).background.depth).toBe('even')
   await page.keyboard.press('Escape')
-  await page.evaluate(() => window.useView('overview'))
-  await expect(page.locator('main .card').first()).toHaveCSS('background-color', settings)
+  expect(await color('.list')).toBe(NONE)
+  expect(await color('main .frame')).toBe(NONE)
+  await page.evaluate(() => window.panel.updateSettings({ background: { depth: 'layered' } }))
+  await expect.poll(() => color('main .frame')).toBe('rgba(13, 16, 23, 0.25)')
 })
 
 test.describe('關閉視窗', () => {
@@ -781,8 +813,8 @@ test.describe('背景', () => {
     await openSettings(page, '外觀')
     await page.getByRole('button', { name: '圖片', exact: true }).click()
     await page.getByRole('button', { name: '選擇圖片…' }).click()
-    // 左上的顏色是 (190, 70, 60)，壓暗 80%
-    expect(await colorAt(page, 5, 5)).toEqual([48, 27, 30])
+    // 左上的顏色是 (190, 70, 60)，壓暗 65%；底最多透出一半，所以混入 82.5% 的底色
+    expect(await colorAt(page, 5, 5)).toEqual([44, 25, 29])
     await page.getByRole('slider', { name: '縮放' }).fill('300')
     const position = page.getByRole('group', { name: '背景圖片位置' })
     const box = (await position.boundingBox())!
@@ -805,9 +837,9 @@ test.describe('背景', () => {
     await page.evaluate(() => window.panel.updateSettings({ background: { source: 'mica' } }))
     await expect(page.locator('.backdrop canvas')).toHaveCount(1)
     // 桌面 1920 × 1080 的中央是四種顏色的交界，視窗在 (100, 80)，所以交界在 (860, 460)
-    await expect.poll(() => colorAt(page, 850, 450)).toEqual([48, 27, 30])
-    expect(await colorAt(page, 870, 450)).toEqual([22, 37, 56])
-    expect(await colorAt(page, 850, 470)).toEqual([24, 45, 36])
+    await expect.poll(() => colorAt(page, 850, 450)).toEqual([31, 21, 27])
+    expect(await colorAt(page, 870, 450)).toEqual([18, 26, 40])
+    expect(await colorAt(page, 850, 470)).toEqual([19, 30, 30])
   })
 
   test('切換背景來源_每種各自記住調整', async ({ page }) => {
@@ -816,10 +848,10 @@ test.describe('背景', () => {
     await page.getByRole('button', { name: 'Mica' }).click()
     await expect(dim).toHaveValue('80')
     await dim.fill('50')
-    // 左上的顏色是 (190, 70, 60)，一半混入底色 (13, 16, 23)
-    await expect.poll(() => colorAt(page, 5, 5)).toEqual([102, 43, 42])
+    // 左上的顏色是 (190, 70, 60)，混入 75% 的底色 (13, 16, 23)
+    await expect.poll(() => colorAt(page, 5, 5)).toEqual([57, 30, 32])
     await page.getByRole('button', { name: '壓克力' }).click()
-    await expect(dim).toHaveValue('80')
+    await expect(dim).toHaveValue('65')
     await page.getByRole('button', { name: 'Mica' }).click()
     await expect(dim).toHaveValue('50')
   })
@@ -835,7 +867,7 @@ test.describe('背景', () => {
     await openSettings(page, '外觀')
     await page.getByRole('button', { name: '壓克力' }).click()
     await page.getByRole('slider', { name: '壓暗' }).fill('40')
-    await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.4)')
+    await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.7)')
     await expect(page.getByLabel(/^(模糊度|飽和度)/)).toHaveCount(0)
     for (const under of ['html', 'body', '.app']) {
       await expect(page.locator(under)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')

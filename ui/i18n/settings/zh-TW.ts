@@ -44,7 +44,7 @@ export const settingsZhTW = {
   depth: '區塊深淺',
   'depth.even': '一致',
   'depth.layered': '分層',
-  depthNote: '一致時整個視窗同一種深淺；分層時每往內一層就再深一點。',
+  depthNote: '「一致」整個視窗同一種深淺，「分層」越往內越深。',
   saturation: '飽和度',
   resetImage: '還原圖片調整',
   moveImage: '拖曳預覽或按方向鍵移動圖片。',

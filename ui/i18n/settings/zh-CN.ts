@@ -43,7 +43,7 @@ export const settingsZhCN = {
   depth: '区块深浅',
   'depth.even': '一致',
   'depth.layered': '分层',
-  depthNote: '一致时整个窗口同一种深浅；分层时每往内一层就再深一点。',
+  depthNote: '“一致”整个窗口同一种深浅，“分层”越往内越深。',
   saturation: '饱和度',
   resetImage: '还原图片调整',
   moveImage: '拖动预览或按方向键移动图片。',

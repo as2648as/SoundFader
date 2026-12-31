@@ -220,11 +220,10 @@
   nav {
     --scrollbar: 0.4;
 
-    background: var(--set-side);
-
     display: flex;
     flex-direction: column;
     gap: 2px;
+    background: var(--set-side);
     min-height: 0;
     padding: 12px 8px;
     border-right: 1px solid var(--set-line);

@@ -1,3 +1,4 @@
+import { baseDim } from '../layout/backdrop.ts'
 import type { Look } from './api.ts'
 
 /** 一個螢幕在桌面上的範圍，單位是實際像素。 */
@@ -18,7 +19,7 @@ export interface ScenerySource {
   screens(): Promise<{ screens: Screen[]; hasWallpaper: boolean; origin: Point }>
   /** 調整後的桌布；`blur` 是實際像素。 */
   wallpaper(screen: number, look: Look): Promise<ImageData>
-  /** 使用者的圖片，參數和設定相同。 */
+  /** 使用者的圖片，參數的單位和設定相同。 */
   image(look: Look): Promise<ImageData>
 }
 
@@ -79,7 +80,7 @@ export class Scenery {
 
   /** 重新讀取桌布並調整。換桌布、換螢幕與調整都用這個。 */
   showWallpaper(look: Look): Promise<void> {
-    this.#look = look
+    this.#look = { ...look, dim: baseDim(look.dim) }
     return this.#wallpaperWork.run(async () => {
       const { screens, hasWallpaper, origin } = await this.#source.screens()
       this.hasWallpaper = hasWallpaper
@@ -117,7 +118,7 @@ export class Scenery {
 
   showImage(look: Look): Promise<void> {
     return this.#imageWork.run(async () => {
-      const frame = await this.#source.image(look)
+      const frame = await this.#source.image({ ...look, dim: baseDim(look.dim) })
       const canvas = this.image?.canvas ?? document.createElement('canvas')
       paint(canvas, frame)
       this.image = { canvas }
