@@ -464,10 +464,13 @@ impl Core {
         needs
     }
 
-    /// 恢復原狀沒有風險；唯一的例外是把外部連線新建的路由解除靜音。
+    /// 恢復原狀沒有風險，但有兩個例外：把外部連線新建的路由解除靜音，以及放掉別人正按住的按鈕。
     pub(crate) fn needs_to_end(&self, spot: &Spot, function: &Function) -> Needs {
         let mut needs = Needs::default();
         if self.is_started(spot, function) {
+            needs.hold = function.walk().into_iter().any(|(at, inner)| {
+                self.own_needs(inner).hold && self.is_started(&spot.at(&at), inner)
+            });
             return needs;
         }
         for (_, _, item) in function.items() {

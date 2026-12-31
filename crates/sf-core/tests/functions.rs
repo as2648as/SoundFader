@@ -248,6 +248,9 @@ fn 看不到畫面的來源_不能開選單也不能按住_指定選項就可以
     };
     assert!(press(&mut desk, shortcut, &talk, &[]));
     assert!(desk.muted(&mic));
+    // 再按一次就是結束，也不能替按住的人放開
+    assert!(!press(&mut desk, REMOTE, &talk, &[]));
+    assert!(desk.muted(&mic));
     desk.core.release_actor(5, desk.now);
     desk.run();
     assert!(!desk.muted(&mic));
