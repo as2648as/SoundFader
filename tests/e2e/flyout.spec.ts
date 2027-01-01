@@ -91,6 +91,19 @@ test('收合的程式有獨奏_標題標示 S', async ({ page }) => {
   await expect(output(page, 'ws').locator('b')).toHaveText('S')
 })
 
+test('輸出的圖示上下對齊；裝置中斷時變淡，和其他排法相同', async ({ page }) => {
+  await open(page)
+  const icons = await page.locator('[data-flyout] .name > :first-child').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().left))
+  expect(icons).toHaveLength(2)
+  expect(icons[0]).toBe(icons[1])
+  await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'matrix' }))
+  const faders = output(page, 'dac').locator('.faders')
+  await expect(faders).toHaveCSS('opacity', '1')
+  await page.evaluate(() => window.fakeCore.setOffline(true))
+  await expect(faders).toHaveCSS('opacity', '0.45')
+  await expect(output(page, 'ws').locator('.faders')).toHaveCSS('opacity', '1')
+})
+
 test('內容很多_外框停在最大高度並可以捲動，開啟主視窗的按鈕仍看得到；捲軸出現時推桿不移動', async ({ page }) => {
   await open(page)
   const before = await columns(page)

@@ -73,7 +73,7 @@
   <span class="text">{group.name}</span>
 {/snippet}
 
-<section aria-label={group.name} data-group={group.id} {@attach fromAction(host.parts.drop, () => ({ id: group.id }))}>
+<section class={{ offline: group.offline }} aria-label={group.name} data-group={group.id} {@attach fromAction(host.parts.drop, () => ({ id: group.id }))}>
   <!-- 裡面的按鈕用鍵盤也能開啟同一個選單 -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="title" {oncontextmenu}>
@@ -143,6 +143,11 @@
     }
   }
 
+  /* 和主畫面的其他排法相同 */
+  .offline > * {
+    opacity: 0.45;
+  }
+
   .title {
     display: flex;
     align-items: center;
@@ -196,6 +201,11 @@
     min-height: 34px;
     padding: 3px 8px;
     text-align: left;
+  }
+
+  /* 不能選的沒有外框，仍留位置，圖示才會和可以選的對齊 */
+  div.name {
+    border: 1px solid transparent;
   }
 
   .more {
