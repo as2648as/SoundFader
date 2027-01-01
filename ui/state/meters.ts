@@ -1,4 +1,4 @@
-import { untrack } from 'svelte'
+import { flushSync, untrack } from 'svelte'
 import { DEFAULT_MAX_DB, Scale } from '../layout/fader.ts'
 import type { MeterTable } from './api.ts'
 
@@ -61,12 +61,13 @@ export class MeterBoard {
   #version = -1
   #now = 0
   #scale = new Scale(DEFAULT_MAX_DB)
+  #isWaiting = false
 
   /** 推桿的刻度改變了。 */
   setScale(scale: Scale) {
     if (scale === this.#scale) return
     this.#scale = scale
-    this.#paint(this.#now)
+    this.#paint()
   }
 
   /** 換成新的對照表；仍在表內的音量表沿用目前的高度，其他的歸零。 */
@@ -93,7 +94,7 @@ export class MeterBoard {
       }
     })
     this.#version = version
-    this.#paint(this.#now)
+    this.#paint()
   }
 
   receive(frame: ArrayBuffer, now: number) {
@@ -110,12 +111,22 @@ export class MeterBoard {
       }
       update(combined, loudest, now)
     }
-    this.#paint(now)
+    this.#now = now
+    this.#paint()
   }
 
-  #paint(now: number) {
-    this.#now = now
-    for (const paint of this.#painters) paint(now)
+  /**
+   * 等這個工作裡的狀態都更新到畫面上才更新音量表。核心的訊息累積時會連續處理，
+   * 這時已經不存在的推桿還在畫面上，讀它的內容會出錯。同一個工作收到好幾筆也只更新一次。
+   */
+  #paint() {
+    if (this.#isWaiting) return
+    this.#isWaiting = true
+    queueMicrotask(() => {
+      this.#isWaiting = false
+      flushSync()
+      for (const paint of this.#painters) paint(this.#now)
+    })
   }
 
   /** 正在更新的音量表與效果有幾個；換畫面後要回到原本的數量。 */
