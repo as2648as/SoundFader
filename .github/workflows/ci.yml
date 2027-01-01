@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, 'release/**']
   pull_request:
-  # 發布前也要跑一次
+  # 發布時，標籤指到的 commit 還沒有通過紀錄才會執行
   workflow_call:
 
 permissions:
