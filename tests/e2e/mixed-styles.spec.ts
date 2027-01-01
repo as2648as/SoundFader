@@ -1,6 +1,6 @@
 /** 單獨替某一支推桿指定樣式：指定的方式，以及同一個畫面混用時的排列與操作。 */
 import type { Page } from '@playwright/test'
-import { expect, painted, test, type PanelPage } from './fixtures.ts'
+import { arranged, expect, painted, test, type PanelPage } from './fixtures.ts'
 
 test.use({ viewport: { width: 1180, height: 800 } })
 
@@ -80,6 +80,76 @@ const field = (panel: PanelPage, name = '推桿的樣式') => panel.inspector().
 const chosen = (panel: PanelPage, name?: string) => field(panel, name).locator('[aria-pressed=true]')
 const onlyThis = (panel: PanelPage) => panel.inspector().getByRole('checkbox', { name: '只改這一支' })
 const clear = (panel: PanelPage) => panel.inspector().getByRole('button', { name: /取消單獨指定/ })
+
+/** 一組推桿上方與下方的空白：上緣最高的與下緣最低的，離放它的空間多遠。 */
+const blanks = (page: Page, id: string) =>
+  page.locator(`[data-channel=${id}]`).evaluate((one) => {
+    const group = one.closest('.group')!
+    const room = group.parentElement!.getBoundingClientRect()
+    const strips = [...group.querySelectorAll('[data-channel]')].map((strip) => strip.getBoundingClientRect())
+    return {
+      above: Math.min(...strips.map(({ top }) => top)) - room.top,
+      below: room.bottom - Math.max(...strips.map(({ bottom }) => bottom)),
+    }
+  })
+
+/** 下方固定多留幾 px 給左右的捲軸。 */
+const SCROLLBAR = 6
+
+test('同一組的高度全部固定_整排上下置中，有會拉長的就靠下；清單、分頁與卡片都相同', async ({ page }) => {
+  const centered = async (id: string, where: string) => {
+    const { above, below } = await blanks(page, id)
+    expect(above, where).toBeGreaterThan(20)
+    expect(Math.abs(above - below), `${where} ${above} ${below}`).toBeLessThanOrEqual(SCROLLBAR)
+  }
+  await page.evaluate(() => window.useStyle('knob'))
+  for (const layout of ['list', 'tabs']) {
+    await page.evaluate((to) => window.useLayout(to, { direction: 'vertical' }), layout)
+    for (const [width, height] of [[400, 428], [1192, 961]]) {
+      await page.setViewportSize({ width, height })
+      await painted(page)
+      await centered('f1', `${layout} ${width}`)
+    }
+  }
+  // 只剩一支
+  await page.evaluate(async () => {
+    for (const id of ['f2', 'f3', 'f4', 'dac']) await window.fakeCore.request('fader.update', { id, hidden: true })
+  })
+  await painted(page)
+  await expect(page.locator('.group [data-channel]')).toHaveCount(1)
+  await centered('f1', '只有一支')
+  await page.evaluate(async () => {
+    for (const id of ['f2', 'f3', 'f4', 'dac']) await window.fakeCore.request('fader.update', { id, hidden: false })
+  })
+
+  // 同一列的卡片一樣高，旁邊的是直條時旋鈕那張會多出空間
+  await page.evaluate(() => window.useLayout('flow', { direction: 'vertical', columns: '2' }))
+  await assign(page, { f6: 'soundfader.styles/inside' })
+  await arranged(page)
+  expect((await blanks(page, 'f6')).above).toBeLessThan(20)
+  await centered('f1', '卡片')
+
+  await page.evaluate(() => window.useLayout('list', { direction: 'vertical' }))
+  await assign(page, { f2: 'soundfader.styles/inside' })
+  await painted(page)
+  const [knob, bar] = await Promise.all(['f1', 'f2'].map((id) => page.locator(`[data-channel=${id}]`).boundingBox()))
+  expect(knob!.y + knob!.height).toBeCloseTo(bar!.y + bar!.height, 0)
+  expect(knob!.y).toBeGreaterThan(bar!.y + 20)
+})
+
+test('高度固定的放不下_從上緣開始看得到，可以捲動到最下面與最右邊', async ({ page, panel }) => {
+  await page.evaluate(() => window.useStyle('knob'))
+  await page.evaluate(() => window.useLayout('list', { direction: 'vertical' }))
+  await page.setViewportSize({ width: 400, height: 260 })
+  await painted(page)
+  const { above } = await blanks(page, 'f1')
+  expect(above).toBeGreaterThanOrEqual(0)
+  const title = panel.channel('f1').locator('[data-title]')
+  await expect(title).toBeInViewport({ ratio: 1 })
+  const last = panel.channel('dac').getByRole('button', { name: '靜音' })
+  await last.scrollIntoViewIfNeeded()
+  await expect(last).toBeInViewport({ ratio: 1 })
+})
 
 test('在編輯側欄指定樣式_只有這一支改變，改全部推桿時不變，可以用鍵盤取消', async ({ page, panel }) => {
   await panel.startEditing()

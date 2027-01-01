@@ -64,6 +64,12 @@
     }
   }
 
+  /* 推桿的高度全部固定時沒有可以填滿的，整排在空間裡上下置中；混用時由會拉長的填滿，固定的靠下 */
+  .vertical:not(:has(> :global(:not(.rigid)))) {
+    max-height: max-content;
+    margin-block: auto;
+  }
+
   .vertical.folded {
     justify-content: center;
   }
