@@ -132,7 +132,7 @@ README 與使用說明的圖片由預覽的假資料產生，介面改變後重�
 node tests/e2e/capture-readme.ts [只產生名稱開頭相同的]    # 更新 docs/images/，中英文各一套
 ```
 
-- 首頁的動畫、亮點圖與分享預覽圖的內容在 `tests/e2e/readme/scenes.ts`，圖裡的文字在 `words.ts`。動畫約 10 秒，每一格都要截圖，所以重拍要幾分鐘；超過 5 MB 會停止。
+- 首頁的動畫、小面板的動畫、亮點圖與分享預覽圖的內容在 `tests/e2e/readme/scenes.ts`，圖裡的文字在 `words.ts`。動畫約 10 秒，每一格都要截圖，所以重拍要幾分鐘；超過 5 MB 會停止。
 - 程式用一般的名稱與自製的圖示，不放真實軟體的商標，也不放自己電腦的裝置名稱。
 - 只能呈現已經有的功能。
 - 分享預覽圖放在 `target/readme/social-preview.png`，改變後由擁有者到 GitHub 的「Settings → General → Social preview」上傳。
@@ -281,7 +281,9 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
    - 還在執行、沒有通過或查不到時，執行一次完整檢查，通過才建置。
 5. 檢查草稿，再依有沒有把握選一種發布。草稿一律先標成 Pre-release，避免沒有確認就送給所有人；要重做時先刪除草稿再重新執行。
    - 用 `gh release download v<版本> --dir <資料夾>` 下載草稿的全部檔案來核對，並留到下一步比對。
-   - 大型版本在發布說明最前面的文字下方加一張圖。不寫進 `CHANGELOG.md`，因為 SoundFader 裡會變成一串網址。
+   - 大型版本為最重要的新功能做一段短動圖，首頁的亮點與發布說明共用；小修正版不做。
+     - 放在發布說明最前面的文字下方，不寫進 `CHANGELOG.md`，因為 SoundFader 裡會變成一串網址。
+     - 圖要在推送標籤前做好並提交，發布說明才能用標籤的網址，例如 `https://raw.githubusercontent.com/as2648as/SoundFader/v<版本>/docs/images/flyout-clip.webp`。
    - 已經用建置好的程式試用過、確認沒問題：直接發布成正式版，所有使用者都收得到。
 
      ```sh
