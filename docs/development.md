@@ -177,7 +177,7 @@ pnpm check
 
 - 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
 - 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
-- 推送到 main 與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
+- 推送到 main、`release/` 開頭的分支與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
 - GitHub 的 Windows 是伺服器版，字型不同，所以在那裡 (環境變數 `GITHUB_ACTIONS` 是 `true`) 略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行；介面測試開始時會印出有沒有略過。
 
 正式版的畫面有內容安全政策，插件的檔案也由主程式提供，這些在預覽裡測不到。修改插件的載入方式後，先執行 `pnpm build` 再實際開啟正式版檢查：
@@ -204,9 +204,24 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 
 ## 發布
 
+分支：
+
+- `main` 放下一版的開發。功能分支先 rebase 到 `main`，再快轉合併 (`git merge --ff-only`)，不留合併 commit。
+- 功能做齊後，從 `main` 開 `release/<版本號>`，例如 `release/0.3.0`，之後只收修正。`v0.3.0` 與它的修正版 `v0.3.1` 都掛在 `release/0.3.0`；下一個功能版本再開 `release/0.4.0`。
+- 修正先提交到 release 分支，再 cherry-pick 回 `main`。
+
+步驟都在 release 分支進行：
+
 1. 修改 `Cargo.toml` 的 `[workspace.package] version`。版本只寫在這裡；執行 `cargo check` 更新 `Cargo.lock`。
 2. 在 `CHANGELOG.md` 加上這個版本的一節，用「### 更新後會改變」「### 新功能」「### 修正」分類。它會接在發布頁的下載表格後面，也會以純文字顯示在 SoundFader 裡「有新版」的內容。
-3. 提交後推送標籤 `v<版本>`。GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
+3. 提交並推送 release 分支，再建立有說明的標籤並推送：
+
+   ```sh
+   git tag -a v<版本> -m "SoundFader <版本>"
+   git push origin v<版本>
+   ```
+
+   GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
 4. 檢查草稿，保留「Set as a pre-release」後按發布，這一版就是測試版，只有打開「接收測試版」的使用者收得到。要重做時先刪除草稿再重新執行。
 5. 用測試版確認安裝、更新與這一版的改動。發現問題時不更換已經發布的檔案，修正後用下一個版本號從第 1 步重來。
 6. 確認沒問題後，把同一個版本改成正式版，所有使用者才收得到。安裝檔與簽章不必重做，已經裝了這個測試版的使用者也不必更新：
