@@ -178,7 +178,7 @@ const isCurrent = data !== null && data.turn > (shared?.reset ?? 0)
    - 自己畫主畫面的排法加到 `plugins/layouts/layouts.ts`，這兩項檢查不包含它。
 3. 特有的行為寫在 `plugins/layouts/layouts.test.ts`，較多時放在自己的資料夾，例如 `plugins/layouts/grid/grid.test.ts`。拖曳等操作寫在 `tests/e2e/`，照 `tests/e2e/layout-free.spec.ts` 的方式。
 4. 更新列出內建排法的測試：`tests/e2e/` 的 `overview-layout.spec.ts`、`settings.spec.ts`、`smallest.spec.ts`、`mixed-styles.spec.ts`、`toolbar.spec.ts`、`tour.spec.ts` 與 `fixtures.ts` 的 `chooseLayout`，以及 `tests/app/layouts.spec.ts` 與 `scripts/build-plugin.test.ts`。
-5. 模擬頁的截圖比對 (`tests/e2e/mockup.spec.ts`) 失敗時，先確認只有預期的地方不同，再更新模擬頁並重新產生基準圖，指令見[開發說明](development.md)的「介面」。基準圖不能用目前的畫面產生；模擬頁沒有對應的內容時，調整 `tests/e2e/scenes.ts`，不比對那一部分。
+5. 模擬頁的截圖比對 (`tests/e2e/mockup.spec.ts`) 失敗時，先確認只有預期的地方不同，再更新完整模擬頁並重新產生基準圖，指令見[開發說明](development.md)的「介面」。基準圖不能用目前的畫面產生；模擬頁沒有對應的內容時，調整 `tests/e2e/scenes.ts`，不比對那一部分。
 6. 執行 `pnpm check`，再執行 `pnpm build` 與 `pnpm check:app`。
 
 內建排法有選項或存的內容時，把格式寫進 [ai-operations.md](ai-operations.md) 的 `settings.update` 或 `group.arrange`，AI 工具才知道怎麼設定。

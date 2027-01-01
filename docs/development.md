@@ -112,7 +112,14 @@ pnpm dev:ui           # 開啟 http://localhost:1420/preview.html，修改後立
 pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.html，可直接用瀏覽器開啟
 ```
 
-介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。`tests/e2e/mockup/` 的基準圖由介面模擬頁產生。模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo；改版後要重新產生：
+介面測試使用電腦已有的 Edge 或 WebView2，不會下載瀏覽器。
+
+模擬頁是設計介面時用的單一 HTML 檔，不在這個 repo，分成兩種：
+
+- 小任務模擬頁：每個小任務一份，只放這次新增或修改的功能，以及看懂它所需的最少周邊畫面。討論中的修改只改這一份。
+- 完整模擬頁：整個專案只有一份，用來展示全部功能。擁有者確認小任務的設計後，才把定案的做法加進來；沒選上的做法不加。
+
+`tests/e2e/mockup/` 的基準圖由完整模擬頁產生，改版後要重新產生：
 
 ```sh
 node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
