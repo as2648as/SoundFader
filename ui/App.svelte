@@ -31,12 +31,12 @@
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
   import type { Scenery } from './state/scenery.svelte.ts'
-  import type { Opening } from './state/window.svelte.ts'
+  import type { FlyoutPreview, Opening } from './state/window.svelte.ts'
 
   interface Props {
     panel: Panel
     scenery: Scenery
-    controls: {
+    controls: FlyoutPreview & {
       maximized: boolean
       /** 從系統匣的小面板叫出視窗後要做的事；做了就清掉。 */
       opening: Opening | null
@@ -142,6 +142,7 @@
     if (event.key !== 'Escape' || event.defaultPrevented) return
     if (popup) popups.close(true)
     else if (panel.ready && panel.touring) void endTour()
+    else if (controls.previewing) controls.preview(false)
     else if (inSettings) toggleSettings()
     else if (panel.editor.selection) panel.editor.select(null)
     else panel.editor.leave()
@@ -289,7 +290,7 @@
   />
   {#if settings}
     {#if inSettings}
-      <SettingsView {panel} {scenery} page={settingsPage} {measured} onback={toggleSettings} ontour={startTour} />
+      <SettingsView {panel} {scenery} page={settingsPage} {measured} preview={controls} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView {panel} {popups} />
     {/if}

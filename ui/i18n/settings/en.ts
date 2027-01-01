@@ -150,6 +150,8 @@ export const settingsEn = {
   layoutsPage: 'Layouts',
   flyout: 'Tray panel',
   flyoutNote: 'The panel that opens when you click the tray icon. Its layout, style and hidden items are separate from the main window.',
+  previewFlyout: 'Preview the panel',
+  previewFlyoutNote: 'Opens the real panel and keeps it open while you make changes here. It closes when you leave this page or switch to another app.',
   'sizes.sidebar': 'Sidebar width',
   'sizes.padRow': 'Button height',
   stylesPage: 'Styles',

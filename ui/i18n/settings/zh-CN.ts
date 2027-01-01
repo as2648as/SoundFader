@@ -150,6 +150,8 @@ export const settingsZhCN = {
   layoutsPage: '排法',
   flyout: '系统托盘小面板',
   flyoutNote: '点系统托盘图标时打开的小面板。排法、样式与隐藏的项目都和主画面分开。',
+  previewFlyout: '预览小面板',
+  previewFlyoutNote: '打开真正的小面板，调整时会一直开着，改了什么马上看得到。离开这一页或切换到其他程序就收起。',
   'sizes.sidebar': '侧栏宽度',
   'sizes.padRow': '按钮高度',
   stylesPage: '样式',

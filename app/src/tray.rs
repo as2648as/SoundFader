@@ -19,6 +19,7 @@ use windows::core::PWSTR;
 
 use crate::icon_wheel;
 
+const ID: &str = "main";
 const NAME: &str = "SoundFader";
 /// Windows 的提示最多 127 個 UTF-16 字元。
 const TIP: usize = 127;
@@ -68,7 +69,7 @@ impl Tray {
         if let Err(error) = icon_wheel::listen(move |notches| (actions.turn)(&wheel, notches)) {
             report::error(&format!("無法接收圖示上的滾輪：{error}"));
         }
-        let mut builder = TrayIconBuilder::new()
+        let mut builder = TrayIconBuilder::with_id(ID)
             .tooltip(tip(&shown, &system_languages()))
             .menu(&menu(app, &shown)?)
             .show_menu_on_left_click(false)
@@ -132,6 +133,12 @@ impl Tray {
         }
         Ok(())
     }
+}
+
+/// 圖示在桌面上的範圍；圖示還沒建立或系統沒有回報時是 `None`。
+pub fn place(app: &AppHandle) -> Option<RECT> {
+    let rect = app.tray_by_id(ID)?.rect().ok()??;
+    Some(area(&rect))
 }
 
 /// 系統回報的範圍已經是實際像素。

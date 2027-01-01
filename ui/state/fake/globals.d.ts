@@ -24,7 +24,7 @@ declare global {
     /** 全部推桿改用內建的一種樣式，並改它的選項。 */
     useStyle: (key: string, options?: Record<string, OptionValue>) => void
     /** 主視窗的按鈕與從小面板叫出後要做的事。 */
-    controls: { opening: Opening | null }
+    controls: { opening: Opening | null; previewing: boolean }
     /** 小面板對主程式的要求，依序。 */
     flyout: unknown[][]
     /** 關閉視窗後怎麼離開。 */

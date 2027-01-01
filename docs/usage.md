@@ -91,7 +91,7 @@ To make a similar button, select a button while editing the layout and click "Du
 
 The main output is the Windows default output. The panel shows it at the top, and lists other outputs only while an app is playing on them. Click the name of the main output to switch to another one, click the arrow to collapse the apps, or drag an app's name to another output.
 
-To open the window, click "Open SoundFader" at the bottom of the panel. Click elsewhere or press Esc to close the panel. Choose its layout and fader style in Settings > Tray panel.
+To open the window, click "Open SoundFader" at the bottom of the panel. Click elsewhere or press Esc to close the panel. Choose its layout and fader style in Settings > Tray panel. Turn on "Preview the panel" there to keep it open and see each change as you make it.
 
 Hiding, collapsing or pinning in the panel affects only the panel, not the main window, and vice versa. To show hidden items in the panel again, use "Hidden" at the bottom of Settings > Tray panel. Volume, mute, names and order are the same in both.
 

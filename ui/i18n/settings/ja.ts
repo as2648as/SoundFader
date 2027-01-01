@@ -150,6 +150,8 @@ export const settingsJa = {
   layoutsPage: 'レイアウト',
   flyout: 'トレイのミニパネル',
   flyoutNote: 'トレイのアイコンをクリックすると開くパネルです。レイアウト、スタイル、非表示の項目はメイン画面とは別です。',
+  previewFlyout: 'ミニパネルをプレビュー',
+  previewFlyoutNote: '実際のパネルを開き、ここで設定している間は開いたままにします。このページを離れるか、他のアプリに切り替えると閉じます。',
   'sizes.sidebar': 'サイドバーの幅',
   'sizes.padRow': 'ボタンの高さ',
   stylesPage: 'スタイル',

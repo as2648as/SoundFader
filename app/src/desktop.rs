@@ -28,7 +28,7 @@ use crate::bridge::Bridge;
 use crate::browser::{self, Trouble};
 use crate::cover::Cover;
 use crate::instance::Instance;
-use crate::tray::{Actions, Shown, Tray};
+use crate::tray::{self, Actions, Shown, Tray};
 use crate::updater::AppUpdater;
 use crate::{build_window, failure, flyout, window_frame};
 
@@ -46,6 +46,8 @@ pub enum WindowEvent {
     Opening { opening: Json },
     /// 小面板的內容要不要貼著上緣
     Placed { top: bool },
+    /// 小面板打開或收起了，通知主視窗
+    Previewing { on: bool },
     /// 視窗內容左上角在桌面上的位置
     Moved { x: i32, y: i32 },
     /// 桌布或螢幕可能改變了
@@ -128,6 +130,8 @@ pub struct Desktop {
     given_up: Mutex<Option<Trouble>>,
     /// 小面板的內容貼著上緣
     is_flyout_top: AtomicBool,
+    /// 主視窗正在調整小面板，焦點換到主視窗時要留著
+    is_flyout_kept: AtomicBool,
 }
 
 impl Desktop {
@@ -146,6 +150,7 @@ impl Desktop {
             round: Mutex::default(),
             given_up: Mutex::default(),
             is_flyout_top: AtomicBool::new(false),
+            is_flyout_kept: AtomicBool::new(false),
         }
     }
 
@@ -213,6 +218,11 @@ pub fn window_events(
     let screen = desktop.screen(window.label());
     let mut events = screen.events.lock().unwrap_or_else(PoisonError::into_inner);
     *events = Some(channel);
+    drop(events);
+    if screen.label == MAIN {
+        // 重新載入後不在原本的那一頁
+        keep_flyout(window.app_handle().clone(), desktop, false);
+    }
 }
 
 /// 視窗是不是最大化；還沒顯示時是顯示後的狀態，那時網頁的大小不會再變，不能等顯示後才更新。
@@ -242,7 +252,7 @@ pub fn page_ready(window: WebviewWindow, desktop: State<'_, Desktop>) {
     let is_wanted = screen.is_wanted.load(Ordering::SeqCst);
     if screen.label == FLYOUT {
         if is_wanted {
-            show_flyout(app);
+            show_flyout(app, true);
         }
         return;
     }
@@ -280,6 +290,28 @@ pub fn open_main(app: AppHandle, desktop: State<'_, Desktop>, opening: Option<Js
 #[tauri::command]
 pub fn close_flyout(app: AppHandle) {
     hide_flyout(&app);
+}
+
+/// 主視窗正在調整小面板時，使用主視窗不收起它；調整完就收起。
+#[tauri::command]
+pub fn keep_flyout(app: AppHandle, desktop: State<'_, Desktop>, keep: bool) {
+    let was_kept = desktop.is_flyout_kept.swap(keep, Ordering::SeqCst);
+    if was_kept && !keep {
+        hide_flyout(&app);
+    }
+}
+
+/// 從主視窗打開或收起小面板，焦點留在主視窗。
+#[tauri::command]
+pub fn preview_flyout(app: AppHandle, desktop: State<'_, Desktop>, on: bool) {
+    if !on {
+        hide_flyout(&app);
+    } else if desktop.flyout.is_ready.load(Ordering::SeqCst) {
+        if let Some(icon) = tray::place(&app) {
+            flyout::aim(icon);
+        }
+        show_flyout(&app, false);
+    }
 }
 
 /// 小面板的內容有多高 (px)；`None` 是要用到整個視窗，例如開著選單。
@@ -469,7 +501,7 @@ fn create_flyout(app: &AppHandle) -> Result<(), Box<dyn Error>> {
     let hwnd = window.hwnd()?.0 as isize;
     app.run_on_main_thread(move || {
         let app = handle.clone();
-        if let Err(error) = flyout::apply(HWND(hwnd as _), move || hide_flyout(&app)) {
+        if let Err(error) = flyout::apply(HWND(hwnd as _), move |next| focus_left(&app, next)) {
             report::error(&format!("無法調整小面板的視窗：{error}"));
         }
     })?;
@@ -488,13 +520,26 @@ fn toggle_flyout(app: &AppHandle, icon: RECT) {
     try_again(app);
     // 還在載入時，畫好後才顯示
     if screen.is_ready.load(Ordering::SeqCst) {
-        show_flyout(app);
+        show_flyout(app, true);
     } else {
         update_needs_answer(app);
     }
 }
 
-fn show_flyout(app: &AppHandle) {
+/// 焦點移到 `next` 時收起小面板。唯一的例外是主視窗說現在要留著。
+fn focus_left(app: &AppHandle, next: HWND) {
+    let desktop = app.state::<Desktop>();
+    let is = |label: &str| {
+        let window = app.get_webview_window(label);
+        window.is_some_and(|window| window.hwnd().is_ok_and(|hwnd| hwnd == next))
+    };
+    let stays = is(FLYOUT) || (desktop.is_flyout_kept.load(Ordering::SeqCst) && is(MAIN));
+    if !stays && desktop.flyout.is_visible.load(Ordering::SeqCst) {
+        hide_flyout(app);
+    }
+}
+
+fn show_flyout(app: &AppHandle, takes_focus: bool) {
     let desktop = app.state::<Desktop>();
     let Some(window) = app.get_webview_window(FLYOUT) else {
         return;
@@ -509,8 +554,12 @@ fn show_flyout(app: &AppHandle) {
     }
     set_visible(app, &desktop.flyout, true);
     let _ = browser::show(window.as_ref());
-    let _ = window.show();
-    let _ = window.set_focus();
+    if takes_focus {
+        let _ = window.show();
+        let _ = window.set_focus();
+    } else {
+        flyout::keep_focus(|| drop(window.show()));
+    }
 }
 
 fn hide_flyout(app: &AppHandle) {
@@ -528,11 +577,7 @@ fn hide_flyout(app: &AppHandle) {
 
 /// 滑鼠離開圖示，或按了右鍵：按著圖示時失去焦點的小面板還沒有收起，現在才收。
 fn leave_icon(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(FLYOUT)
-        && window.hwnd().is_ok_and(|hwnd| !flyout::is_in_front(hwnd))
-    {
-        hide_flyout(app);
-    }
+    focus_left(app, flyout::in_front());
 }
 
 // ---- 關閉與隱藏 ----
@@ -562,17 +607,28 @@ pub fn close_requested(window: &Window) {
     }
 }
 
-fn to_tray<R: Runtime>(window: &Window<R>) {
+fn to_tray(window: &Window) {
     if let Some(main) = window.app_handle().get_webview_window(window.label()) {
-        let _ = browser::hide::<R>(main.as_ref());
+        let _ = browser::hide(main.as_ref());
     }
     let _ = window.hide();
     let app = window.app_handle();
     set_visible(app, &app.state::<Desktop>().main, false);
 }
 
-fn set_visible<R: Runtime>(app: &AppHandle<R>, screen: &Screen, is_visible: bool) {
+fn set_visible(app: &AppHandle, screen: &Screen, is_visible: bool) {
     let was_visible = screen.is_visible.swap(is_visible, Ordering::SeqCst);
+    if screen.label == FLYOUT && is_visible != was_visible {
+        let main = &app.state::<Desktop>().main;
+        main.notify(WindowEvent::Previewing { on: is_visible });
+    }
+    if screen.label == MAIN && was_visible && !is_visible {
+        // 看不到主視窗時不可能還在調整
+        let desktop = app.state::<Desktop>();
+        if desktop.is_flyout_kept.load(Ordering::SeqCst) {
+            hide_flyout(app);
+        }
+    }
     if screen.label == MAIN && is_visible && !was_visible {
         app.state::<Bridge>().hub.window_shown();
     }

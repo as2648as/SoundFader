@@ -393,6 +393,34 @@ test.describe('主畫面', () => {
     expect([groups.dac.flyout.hidden, faders.f1.flyout.hidden, faders.f2.hidden, undoSteps]).toEqual([false, false, true, 0])
   })
 
+  test('預覽小面板_只有在這一頁時要求留著；按鈕標出開關，Esc 先收起小面板再離開設定', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 800 })
+    const kept = () => asked(page, 'keep').then((all) => all.map(([keep]) => keep))
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    expect(await kept()).toEqual([])
+    await page.getByRole('tab', { name: '系統匣小面板', exact: true }).click()
+    const preview = page.getByRole('switch', { name: '預覽小面板' })
+    await expect(preview).not.toBeChecked()
+    expect(await kept()).toEqual([true])
+    await preview.press('Space')
+    await expect(preview).toBeChecked()
+    await expect(preview).toBeFocused()
+    // 從別處收起，例如點系統匣的圖示
+    await page.evaluate(() => (window.controls.previewing = false))
+    await expect(preview).not.toBeChecked()
+    await preview.click()
+    await page.keyboard.press('Escape')
+    await expect(preview).not.toBeChecked()
+    await preview.click()
+    await page.getByRole('tab', { name: '一般', exact: true }).click()
+    expect(await kept()).toEqual([true, false])
+    await page.getByRole('tab', { name: '系統匣小面板', exact: true }).click()
+    await expect(preview).not.toBeChecked()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('tabpanel')).toHaveCount(0)
+    expect(await kept()).toEqual([true, false, true, false])
+  })
+
   test('設定頁選小面板的排法與樣式_只改小面板，620 x 520 也放得下', async ({ panel, page }) => {
     await page.setViewportSize({ width: 1180, height: 800 })
     const main = async () => {

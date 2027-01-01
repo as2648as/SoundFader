@@ -12,6 +12,7 @@ type WindowEvent =
   | { type: 'moved'; x: number; y: number }
   | { type: 'wallpaper' }
   | { type: 'placed'; top: boolean }
+  | { type: 'previewing'; on: boolean }
   | { type: 'check' }
   | { type: 'quitting' }
 
@@ -34,11 +35,20 @@ interface Handlers {
   flush: () => Promise<void>
 }
 
+/** 在主視窗調整小面板時，打開真的小面板來看。 */
+export interface FlyoutPreview {
+  readonly previewing: boolean
+  preview: (on: boolean) => void
+  keepPreview: (keep: boolean) => void
+}
+
 /** 主視窗的按鈕、最大化狀態，以及第一次關閉的說明。 */
 export class WindowState {
   maximized = $state(false)
   closing = $state(false)
   opening = $state.raw<Opening | null>(null)
+  /** 系統匣的小面板開著。 */
+  previewing = $state(false)
   #window: Window
 
   constructor(window: Window, handlers: Handlers) {
@@ -52,6 +62,7 @@ export class WindowState {
     listen(handlers.flush, (event) => {
       if (event.type === 'closing') this.closing = true
       else if (event.type === 'opening') this.opening = event.opening
+      else if (event.type === 'previewing') this.previewing = event.on
       else if (event.type === 'moved') handlers.moved(event)
       else if (event.type === 'wallpaper') handlers.wallpaper()
     })
@@ -61,6 +72,10 @@ export class WindowState {
   toggleMaximize = () => this.#window.toggleMaximize()
   close = () => this.#window.close()
   leave = (how: 'tray' | 'quit') => void invoke('leave', { how })
+  /** 打開或收起小面板，焦點留在主視窗；結果由 `previewing` 得知。 */
+  preview = (on: boolean) => void invoke('preview_flyout', { on })
+  /** 正在調整小面板，使用主視窗時不要收起它；改成 false 時收起。 */
+  keepPreview = (keep: boolean) => void invoke('keep_flyout', { keep })
 }
 
 /** 系統匣小面板的視窗，見 app/src/flyout.rs。 */

@@ -25,10 +25,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, GetForegroundWindow, GetWindowPlacement, IsIconic, PBT_APMSUSPEND,
     PostMessageW, SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMAXIMIZED, SWP_NOACTIVATE, SWP_NOSIZE,
     SWP_NOZORDER, SetWindowPlacement, SetWindowPos, ShowWindow, WINDOWPLACEMENT, WINDOWPOS,
-    WM_DISPLAYCHANGE, WM_NCACTIVATE, WM_NCDESTROY, WM_POWERBROADCAST, WM_WINDOWPOSCHANGING,
-    WM_WTSSESSION_CHANGE,
+    WM_ACTIVATE, WM_DISPLAYCHANGE, WM_NCACTIVATE, WM_NCDESTROY, WM_POWERBROADCAST,
+    WM_WINDOWPOSCHANGING, WM_WTSSESSION_CHANGE,
 };
 use windows::core::Result;
+
+use crate::flyout;
 
 /// 96 DPI 下的最小寬高，要和 `tauri.conf.json` 的 `minWidth`、`minHeight` 一致。
 const MIN_WIDTH: i32 = 400;
@@ -196,6 +198,8 @@ unsafe extern "system" fn handle_message(
                 DefWindowProcW(hwnd, WM_NCACTIVATE, WPARAM(1), LPARAM(-1));
                 return result;
             }
+            // 看著主視窗調整小面板時，焦點換到其他程式也要收起它
+            WM_ACTIVATE => flyout::activation_changed(hwnd, wparam, lparam),
             WM_DISPLAYCHANGE => {
                 if let Some(changed) = DISPLAY_CHANGED.get() {
                     changed();

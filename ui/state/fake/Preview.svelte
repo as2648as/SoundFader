@@ -65,6 +65,12 @@
     maximized: false,
     closing: false,
     opening: null,
+    previewing: false,
+    preview: (on: boolean) => void (controls.previewing = on),
+    keepPreview: (keep: boolean) => {
+      window.flyout.push(['keep', keep])
+      if (!keep) controls.previewing = false
+    },
     minimize: windowOnly,
     toggleMaximize: windowOnly,
     close: () => {

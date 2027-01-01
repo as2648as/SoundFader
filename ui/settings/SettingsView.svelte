@@ -8,6 +8,7 @@
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import type { LampView } from '../state/view.ts'
+  import type { FlyoutPreview } from '../state/window.svelte.ts'
   import { abilitiesOf } from './abilities.ts'
   import About from './About.svelte'
   import AddPlugin from './AddPlugin.svelte'
@@ -29,14 +30,15 @@
     page?: string
     /** 開啟前主畫面上推桿的高度；沒有顯示推桿時沒有。 */
     measured?: Measured
+    preview: FlyoutPreview
     onback: () => void
     /** 重看使用教學。 */
     ontour: () => void
   }
 
-  let { panel, scenery, page: opened, measured, onback, ontour }: Props = $props()
+  let { panel, scenery, page: opened, measured, preview, onback, ontour }: Props = $props()
 
-  type PageProps = { panel: Panel; scenery: Scenery; measured?: Measured; ontour: () => void }
+  type PageProps = { panel: Panel; scenery: Scenery; measured?: Measured; preview: FlyoutPreview; ontour: () => void }
   const PAGES = {
     general: { icon: 'cog', page: General },
     appearance: { icon: 'palette', page: Appearance },
@@ -187,7 +189,7 @@
         {#if plugin}
           <PluginPage {panel} {plugin} />
         {:else if Current}
-          <Current {panel} {scenery} {measured} {ontour} />
+          <Current {panel} {scenery} {measured} {preview} {ontour} />
         {:else}
           <AddPlugin {panel} onadded={(id) => (chosen = pageOf(id))} />
         {/if}

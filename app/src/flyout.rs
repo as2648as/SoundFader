@@ -1,4 +1,4 @@
-//! 系統匣小面板的視窗：貼著圖示那一側的工作區角落，失去焦點就收起。
+//! 系統匣小面板的視窗：貼著圖示那一側的工作區角落。焦點移走時要不要收起由 `desktop.rs` 決定。
 //!
 //! 視窗的大小固定是最大的高度。內容較矮時只用視窗的形狀去掉多餘的部分，不改變大小，
 //! 收合與開啟選單時畫面才不會閃；去掉的地方也點得到後面的程式。
@@ -10,7 +10,9 @@ use windows::Win32::Graphics::Gdi::{
     CreateRectRgn, MONITOR_DEFAULTTONEAREST, MonitorFromRect, PtInRect, SetWindowRgn,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetActiveWindow, GetAsyncKeyState, SetActiveWindow, VK_LBUTTON, VK_RBUTTON,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_EXSTYLE, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, STYLESTRUCT,
@@ -27,7 +29,8 @@ const MAX_HEIGHT: i32 = 620;
 const MARGIN: i32 = 4;
 const SUBCLASS_ID: usize = 1;
 
-static LEFT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+/// 焦點離開兩個視窗之一時執行，內容是接著使用哪一個視窗。
+static LEFT: OnceLock<Box<dyn Fn(HWND) + Send + Sync>> = OnceLock::new();
 /// 圖示在桌面上的範圍。
 static ICON: Mutex<RECT> = Mutex::new(RECT {
     left: 0,
@@ -47,8 +50,8 @@ struct Spot {
     is_top: bool,
 }
 
-/// 必須在建立視窗的執行緒呼叫。`left` 在失去焦點時執行，只有第一次呼叫有效。
-pub fn apply(hwnd: HWND, left: impl Fn() + Send + Sync + 'static) -> Result<()> {
+/// 必須在建立視窗的執行緒呼叫。`left` 在焦點離開時執行，只有第一次呼叫有效。
+pub fn apply(hwnd: HWND, left: impl Fn(HWND) + Send + Sync + 'static) -> Result<()> {
     let _ = LEFT.set(Box::new(left));
     // SAFETY: hwnd 是目前執行緒剛建立的視窗。
     unsafe { SetWindowSubclass(hwnd, Some(handle_message), SUBCLASS_ID, 0).ok()? };
@@ -136,9 +139,33 @@ pub fn cover(hwnd: HWND, height: Option<f64>, is_top: bool) {
     }
 }
 
-pub fn is_in_front(hwnd: HWND) -> bool {
+/// Tauri 顯示視窗時一定會把焦點交給它，所以顯示後還給原本的視窗。必須在視窗的執行緒呼叫。
+pub fn keep_focus(show: impl FnOnce()) {
+    // SAFETY: 只查詢與改變這個執行緒使用中的視窗。
+    let before = unsafe { GetActiveWindow() };
+    show();
+    if !before.is_invalid() {
+        // SAFETY: 同上；視窗已經關閉時會失敗，不影響其他事。
+        let _ = unsafe { SetActiveWindow(before) };
+    }
+}
+
+pub fn in_front() -> HWND {
     // SAFETY: 只查詢。
-    unsafe { GetForegroundWindow() == hwnd }
+    unsafe { GetForegroundWindow() }
+}
+
+/// 小面板或主視窗收到 `WM_ACTIVATE` 時呼叫。
+pub fn activation_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
+    if wparam.0 as u32 & 0xffff != WA_INACTIVE || is_pressing_icon() {
+        return;
+    }
+    if let Some(left) = LEFT.get() {
+        let next = HWND(lparam.0 as _);
+        // 系統沒有說是哪一個時自己查；查到的還是原本的視窗，就是換到其他程式
+        let next = if next.is_invalid() { in_front() } else { next };
+        left(if next == hwnd { HWND::default() } else { next });
+    }
 }
 
 /// 正在按系統匣的圖示。這時也會失去焦點，但要由放開時的點擊決定收起，否則會收起又馬上打開。
@@ -164,11 +191,7 @@ unsafe extern "system" fn handle_message(
     _data: usize,
 ) -> LRESULT {
     match message {
-        WM_ACTIVATE if wparam.0 as u32 & 0xffff == WA_INACTIVE && !is_pressing_icon() => {
-            if let Some(left) = LEFT.get() {
-                left();
-            }
-        }
+        WM_ACTIVATE => activation_changed(hwnd, wparam, lparam),
         // 不出現在 Alt+Tab。Tauri 每次顯示與隱藏都會重新設定樣式，所以在這裡加上
         WM_STYLECHANGING if wparam.0 as i32 == GWL_EXSTYLE.0 => {
             // SAFETY: 這個訊息的 lparam 保證指向可寫入的 STYLESTRUCT。
@@ -215,7 +238,7 @@ mod tests {
             .unwrap();
             let is_tool =
                 || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW.0 as isize != 0;
-            apply(hwnd, || {}).unwrap();
+            apply(hwnd, |_| {}).unwrap();
             assert!(is_tool());
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, 0);
             assert!(is_tool());

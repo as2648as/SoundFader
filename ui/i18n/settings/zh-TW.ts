@@ -151,6 +151,8 @@ export const settingsZhTW = {
   layoutsPage: '排法',
   flyout: '系統匣小面板',
   flyoutNote: '點系統匣圖示時打開的小面板。排法、樣式與隱藏的項目都和主畫面分開。',
+  previewFlyout: '預覽小面板',
+  previewFlyoutNote: '打開真的小面板，調整時會一直開著，改了什麼馬上看得到。離開這一頁或切換到其他程式就收起。',
   'sizes.sidebar': '側欄寬度',
   'sizes.padRow': '按鈕高度',
   stylesPage: '樣式',

@@ -99,6 +99,8 @@ fn main() -> ExitCode {
             desktop::open_main,
             desktop::close_flyout,
             desktop::cover_flyout,
+            desktop::keep_flyout,
+            desktop::preview_flyout,
             scenery::wallpaper_screens,
             scenery::wallpaper_frame,
             scenery::image_frame,
