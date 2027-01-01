@@ -4,11 +4,15 @@
 mod support;
 
 use std::fs;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
 use support::*;
 
 const ROUTES: usize = 2;
+/// 平常有修改時，隔多久才存檔；和 `app/src/hub.rs` 的 `SAVE_DELAY` 相同。
+const SAVE_INTERVAL: Duration = Duration::from_millis(500);
 const RUNNING: [&str; 2] = ["explorer.exe", "VBAUDIOMatrixCoconut_x64.exe"];
 
 fn run_matrix(world: &World) {
@@ -86,6 +90,43 @@ fn 第一次開啟時Matrix沒有在執行_之後顯示視窗時在執行才提�
         json!({ "id": message, "button": "skipPlugin" }),
     );
     app.until(|state| prompts(state).is_empty());
+    app.close();
+    world.assert_no_writes();
+}
+
+/// 提示只出現一次，所以按了加入就要馬上存好，不能等平常存檔的間隔。
+#[test]
+fn 按加入後_不等存檔的間隔就存好_強制結束後仍啟用() {
+    let world = World::new("first-killed");
+    run_matrix(&world);
+    let mut app = world.open_plain();
+    until_windows(&mut app);
+    app.run("page.seen", json!({ "guide": "tour" }));
+    let message = until_prompted(&mut app);
+    // 提示過的紀錄已經存好，沒有其他等著存檔的內容
+    thread::sleep(SAVE_INTERVAL * 2);
+    let mut act = json!({ "id": message, "button": "addPlugin" });
+    let mut method = "message.act";
+    let mut is_soon = false;
+    // 電腦很忙時可能剛好比較慢，只要有一次比間隔快，就不是在等它
+    for _ in 0..5 {
+        let started = Instant::now();
+        app.run(method, act.clone());
+        app.until(|_| world.has_saved_plugin(MATRIX));
+        is_soon = started.elapsed() < SAVE_INTERVAL;
+        if is_soon {
+            break;
+        }
+        app.run("plugin.disable", json!({ "id": MATRIX }));
+        app.until(|_| !world.has_saved_plugin(MATRIX));
+        thread::sleep(SAVE_INTERVAL * 2);
+        (method, act) = ("plugin.enable", json!({ "id": MATRIX }));
+    }
+    assert!(is_soon);
+    app.kill();
+
+    let mut app = world.open_plain();
+    app.until_ready(ROUTES);
     app.close();
     world.assert_no_writes();
 }

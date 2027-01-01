@@ -862,6 +862,8 @@ impl Worker {
         let result = match action {
             AppAction::EnablePlugin(id) => {
                 self.forgive(&id);
+                // 加入的提示只出現一次，還沒存好就中斷的話不會再問，所以不等存檔的間隔
+                self.save_at = Some(Instant::now());
                 let mut outputs = self.approve(&id);
                 outputs.extend(self.start_plugin(&id, true, true));
                 outputs.extend(self.api.finish(ticket, done, time));

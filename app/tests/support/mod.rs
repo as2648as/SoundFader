@@ -352,8 +352,18 @@ impl World {
         let mut app = self.open_plain();
         if is_new {
             app.run("plugin.enable", json!({ "id": MATRIX }));
+            // 存好之前就強制結束的話，下次開啟不會啟用
+            app.until(|_| self.has_saved_plugin(MATRIX));
         }
         app
+    }
+
+    /// 存檔裡的插件是不是已經啟用。
+    pub fn has_saved_plugin(&self, plugin: &str) -> bool {
+        let text = fs::read(self.dir.join("data/settings.json")).unwrap_or_default();
+        let settings: Json = serde_json::from_slice(&text).unwrap_or_default();
+        let enabled = settings["plugins"].as_array();
+        enabled.is_some_and(|ids| ids.iter().any(|id| id == plugin))
     }
 
     /// 照使用者實際開啟的樣子，不加入 Matrix。
