@@ -23,7 +23,7 @@ use sf_matrix_sim::{Matrix, Server};
 use soundfader_app::hotkeys::{Combo, Keyboard, OpenKeyboard, Waker};
 use soundfader_app::hub::{Config, Hub, Port};
 use soundfader_app::pick::Picker;
-use soundfader_app::tray_pads::TrayPads;
+use soundfader_app::tray_link::TrayLink;
 use soundfader_app::update::Updater;
 use soundfader_app::{pipe, plugins};
 use tokio::runtime::Runtime;
@@ -437,8 +437,8 @@ impl World {
 
 impl App {
     /// 像系統匣一樣連到同一個主程式。
-    pub fn tray(&self) -> TrayPads {
-        let connected = TrayPads::connect(&self.hub);
+    pub fn tray(&self) -> TrayLink {
+        let connected = TrayLink::connect(&self.hub);
         self.runtime.block_on(connected).unwrap()
     }
 }

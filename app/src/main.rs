@@ -9,6 +9,7 @@ mod desktop;
 mod dialogs;
 mod environment;
 mod failure;
+mod icon_wheel;
 mod instance;
 mod scenery;
 mod tray;

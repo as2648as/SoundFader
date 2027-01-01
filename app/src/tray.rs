@@ -2,17 +2,26 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use sf_api::Language;
-use soundfader_app::tray_pads::{Block, PadItem, Pads};
+use sf_api::{Language, Say};
+use sf_core::FLOOR_DB;
+use sf_protocol::Db;
+use soundfader_app::report;
+use soundfader_app::tray_link::{Block, MainOutput, PadItem, TrayView};
 use tauri::image::Image;
 use tauri::menu::{
     CheckMenuItemBuilder, IsMenuItem, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder,
 };
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Result, Wry};
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows::core::PWSTR;
 
+use crate::icon_wheel;
+
+const NAME: &str = "SoundFader";
+/// Windows 的提示最多 127 個 UTF-16 字元。
+const TIP: usize = 127;
 const TOGGLE: &str = "toggle";
 const PLAIN: &str = "plain";
 const QUIT: &str = "quit";
@@ -21,13 +30,13 @@ const PAD: &str = "pad/";
 /// 正在靜音的紅點，和介面的 `--hot` 相同。
 const MUTING: [u8; 4] = [0xff, 0x5d, 0x77, 0xff];
 
-/// 選單與圖示依這些決定。
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// 選單、圖示與提示依這些決定。
+#[derive(Clone, Debug, PartialEq)]
 pub struct Shown {
     pub language: Language,
     /// 有載入外部的排法、樣式或小工具，才需要先不使用它們的項目
     pub has_views: bool,
-    pub pads: Pads,
+    pub view: TrayView,
 }
 
 /// 使用者在系統匣選的動作。
@@ -35,6 +44,8 @@ pub struct Actions {
     /// 顯示或隱藏視窗
     pub toggle: fn(&AppHandle),
     pub press: fn(&AppHandle, &str, &[u64]),
+    /// 在圖示上滾動滾輪，往上是正的
+    pub turn: fn(&AppHandle, i32),
     /// 不使用外部的排法、樣式與小工具重新開啟
     pub reopen_plain: fn(&AppHandle),
     pub quit: fn(&AppHandle),
@@ -50,8 +61,12 @@ impl Tray {
     pub fn new(app: &AppHandle, shown: Shown, actions: Actions) -> Result<Self> {
         let toggle = actions.toggle;
         let clicks = Clicks::default();
+        let wheel = app.clone();
+        if let Err(error) = icon_wheel::listen(move |notches| (actions.turn)(&wheel, notches)) {
+            report::error(&format!("無法接收圖示上的滾輪：{error}"));
+        }
         let mut builder = TrayIconBuilder::new()
-            .tooltip("SoundFader")
+            .tooltip(tip(&shown, &system_languages()))
             .menu(&menu(app, &shown)?)
             .show_menu_on_left_click(false)
             .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -65,11 +80,12 @@ impl Tray {
                 }
             })
             .on_tray_icon_event(move |tray, event| {
+                follow_wheel(&event);
                 if clicks.is_new(&event) {
                     toggle(tray.app_handle());
                 }
             });
-        if let Some(icon) = icon(app, shown.pads.is_muting) {
+        if let Some(icon) = icon(app, shown.view.pads.is_muting) {
             builder = builder.icon(icon);
         }
         Ok(Self {
@@ -78,18 +94,113 @@ impl Tray {
         })
     }
 
-    /// 選單或圖示的內容有改變時才換掉。
+    /// 圖示、提示與選單的內容有改變時才換掉。拖動推桿時音量一直改變，不能每次都重建選單。
     pub fn update(&mut self, shown: Shown) -> Result<()> {
         let app = self.icon.app_handle();
-        if shown.pads.is_muting != self.shown.pads.is_muting {
-            self.icon.set_icon(icon(app, shown.pads.is_muting))?;
+        let before = std::mem::replace(&mut self.shown, shown);
+        let shown = &self.shown;
+        let is_muting = shown.view.pads.is_muting;
+        if is_muting != before.view.pads.is_muting {
+            self.icon.set_icon(icon(app, is_muting))?;
         }
-        if shown != self.shown {
-            self.icon.set_menu(Some(menu(app, &shown)?))?;
-            self.shown = shown;
+        let system = system_languages();
+        let tip = tip(shown, &system);
+        if tip != self::tip(&before, &system) {
+            self.icon.set_tooltip(Some(tip))?;
+        }
+        let of_menu = |shown: &Shown| (shown.language, shown.has_views);
+        if of_menu(shown) != of_menu(&before) || shown.view.pads != before.view.pads {
+            self.icon.set_menu(Some(menu(app, shown)?))?;
         }
         Ok(())
     }
+}
+
+/// 滑鼠在圖示上時才接收滾輪。
+fn follow_wheel(event: &TrayIconEvent) {
+    match event {
+        TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
+            // 系統回報的已經是實際像素
+            let (at, size) = (
+                rect.position.to_physical::<i32>(1.0),
+                rect.size.to_physical::<i32>(1.0),
+            );
+            let icon = RECT {
+                left: at.x,
+                top: at.y,
+                right: at.x + size.width,
+                bottom: at.y + size.height,
+            };
+            icon_wheel::enter(icon);
+        }
+        TrayIconEvent::Leave { .. } => icon_wheel::leave(),
+        _ => {}
+    }
+}
+
+/// 指著圖示時的提示：程式名稱，以及主要輸出的名稱與音量。
+fn tip(shown: &Shown, system: &[String]) -> String {
+    let Some(MainOutput { name, db, is_muted }) = &shown.view.main else {
+        return NAME.to_owned();
+    };
+    let language = match shown.language {
+        Language::System => system_language(system),
+        chosen => chosen,
+    };
+    let level = if *is_muted {
+        Some(words(language, system).muted.to_owned())
+    } else {
+        db.map(level)
+    };
+    let tail = level.map_or_else(String::new, |level| format!(" · {level}"));
+    let name = name.as_ref().and_then(|name| say(name, language));
+    let Some(name) = name else {
+        // 沒有名稱時只有音量
+        return [NAME, tail.trim_start_matches(" · ")].join("\n");
+    };
+    let room = TIP - NAME.len() - 1 - tail.encode_utf16().count();
+    format!("{NAME}\n{}{tail}", shorten(name, room))
+}
+
+/// 和介面的 `formatDb` 相同。
+fn level(Db(db): Db) -> String {
+    if db <= FLOOR_DB {
+        "-∞ dB".to_owned()
+    } else if db > 0.0 {
+        format!("+{db:.1} dB")
+    } else {
+        format!("{db:.1} dB")
+    }
+}
+
+/// 要用插件語言檔的名稱是 `None`；語言檔由介面讀取，這裡沒有。
+fn say(text: &Say, language: Language) -> Option<&str> {
+    match text {
+        Say::Raw(text) => Some(text),
+        Say::Languages(texts) => {
+            let own = match language {
+                Language::TraditionalChinese => &texts.zh_tw,
+                Language::SimplifiedChinese => &texts.zh_cn,
+                Language::Japanese => &texts.ja,
+                Language::English | Language::System => &None,
+            };
+            Some(own.as_ref().unwrap_or(&texts.en))
+        }
+        Say::Key { .. } => None,
+    }
+}
+
+/// 最多 `room` 個 UTF-16 字元，太長時最後是 `…`。
+fn shorten(text: &str, room: usize) -> String {
+    if text.encode_utf16().count() <= room {
+        return text.to_owned();
+    }
+    let mut used = 1;
+    let kept = text.chars().take_while(|letter| {
+        used += letter.len_utf16();
+        used <= room
+    });
+    kept.chain(['…']).collect()
 }
 
 /// 把滑鼠訊息整理成「點了一次」。
@@ -222,6 +333,7 @@ struct Words {
     untitled: &'static str,
     hold: &'static str,
     window: &'static str,
+    muted: &'static str,
 }
 
 fn words(language: Language, system: &[String]) -> Words {
@@ -234,6 +346,7 @@ fn words(language: Language, system: &[String]) -> Words {
             untitled: "未命名",
             hold: "要按住",
             window: "要在視窗確認",
+            muted: "靜音",
         },
         Language::SimplifiedChinese => Words {
             toggle: "显示或隐藏 SoundFader",
@@ -242,6 +355,7 @@ fn words(language: Language, system: &[String]) -> Words {
             untitled: "未命名",
             hold: "要按住",
             window: "要在窗口确认",
+            muted: "静音",
         },
         Language::Japanese => Words {
             toggle: "SoundFader を表示または隠す",
@@ -250,6 +364,7 @@ fn words(language: Language, system: &[String]) -> Words {
             untitled: "名称未設定",
             hold: "押し続ける操作",
             window: "ウィンドウで確認",
+            muted: "ミュート",
         },
         Language::English => Words {
             toggle: "Show or hide SoundFader",
@@ -258,6 +373,7 @@ fn words(language: Language, system: &[String]) -> Words {
             untitled: "Untitled",
             hold: "press and hold",
             window: "confirm in the window",
+            muted: "Muted",
         },
     }
 }
@@ -265,7 +381,12 @@ fn words(language: Language, system: &[String]) -> Words {
 /// 用分隔線隔開的每一段。
 fn sections(shown: &Shown, system: &[String]) -> Vec<Vec<Line>> {
     let words = words(shown.language, system);
-    let pads = shown.pads.items.iter().map(|pad| pad_line(pad, &words));
+    let pads = shown
+        .view
+        .pads
+        .items
+        .iter()
+        .map(|pad| pad_line(pad, &words));
     let plain = shown.has_views.then(|| Line::new(PLAIN, words.plain));
     let last = plain.into_iter().chain([Line::new(QUIT, words.quit)]);
     let mut sections = vec![
@@ -346,13 +467,16 @@ pub fn system_languages() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use sf_protocol::Languages;
+    use soundfader_app::tray_link::Pads;
+
     use super::*;
 
     fn shown(language: Language) -> Shown {
         Shown {
             language,
             has_views: false,
-            pads: Pads::default(),
+            view: TrayView::default(),
         }
     }
 
@@ -401,13 +525,16 @@ mod tests {
             ..pad("夜間", Some(Block::Window))
         }];
         let shown = Shown {
-            pads: Pads {
-                items: vec![
-                    pad("說話", Some(Block::Hold)),
-                    pad("離線", Some(Block::Unavailable)),
-                    choose,
-                ],
-                is_muting: false,
+            view: TrayView {
+                pads: Pads {
+                    items: vec![
+                        pad("說話", Some(Block::Hold)),
+                        pad("離線", Some(Block::Unavailable)),
+                        choose,
+                    ],
+                    is_muting: false,
+                },
+                main: None,
             },
             ..shown(Language::TraditionalChinese)
         };
@@ -426,6 +553,63 @@ mod tests {
         assert_eq!(pad_of(&pads[0].id), Some(("p7", vec![])));
         assert_eq!(pad_of(&pads[2].inside[0].id), Some(("p7", vec![1, 0])));
         assert_eq!(pad_of(QUIT), None);
+    }
+
+    /// 主要輸出是這個名稱與音量時的提示。
+    fn tip_of(name: impl Into<Option<Say>>, db: f64, is_muted: bool, language: Language) -> String {
+        let mut shown = shown(language);
+        shown.view.main = Some(MainOutput {
+            name: name.into(),
+            db: Some(Db(db)),
+            is_muted,
+        });
+        tip(&shown, &[])
+    }
+
+    #[test]
+    fn 指著圖示_寫出主要輸出的名稱與音量_靜音時寫靜音() {
+        let language = Language::TraditionalChinese;
+        let speaker = || Say::Raw("喇叭".to_owned());
+        for (db, text) in [
+            (-12.0, "-12.0 dB"),
+            (0.0, "0.0 dB"),
+            (3.25, "+3.2 dB"),
+            (f64::NEG_INFINITY, "-∞ dB"),
+        ] {
+            let expected = format!("SoundFader\n喇叭 · {text}");
+            assert_eq!(tip_of(speaker(), db, false, language), expected);
+        }
+        let muted = tip_of(speaker(), -12.0, true, language);
+        assert_eq!(muted, "SoundFader\n喇叭 · 靜音");
+        assert_eq!(tip(&shown(language), &[]), "SoundFader");
+    }
+
+    #[test]
+    fn 插件寫出各種語言的名稱_依介面的語言_沒有寫的用英文_不知道名稱時只有音量() {
+        let name = || {
+            Say::Languages(Languages {
+                en: "Speakers".to_owned(),
+                ja: Some("スピーカー".to_owned()),
+                ..Languages::default()
+            })
+        };
+        for (language, text) in [
+            (Language::Japanese, "スピーカー"),
+            (Language::TraditionalChinese, "Speakers"),
+        ] {
+            let expected = format!("SoundFader\n{text} · -3.0 dB");
+            assert_eq!(tip_of(name(), -3.0, false, language), expected);
+        }
+        let unnamed = tip_of(None, -3.0, false, Language::English);
+        assert_eq!(unnamed, "SoundFader\n-3.0 dB");
+    }
+
+    #[test]
+    fn 輸出的名稱太長_縮短名稱並保留音量() {
+        let name = Say::Raw("長".repeat(200));
+        let tip = tip_of(name, -12.0, false, Language::English);
+        assert_eq!(tip.encode_utf16().count(), TIP);
+        assert!(tip.ends_with("長… · -12.0 dB"), "{tip}");
     }
 
     #[test]

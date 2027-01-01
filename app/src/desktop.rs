@@ -16,7 +16,7 @@ use soundfader_app::backdrop;
 use soundfader_app::page_watch::{ENDING, Page, TIMING, is_stuck_at_end, until_stuck};
 use soundfader_app::report;
 use soundfader_app::storage::WindowPlace;
-use soundfader_app::tray_pads::TrayPads;
+use soundfader_app::tray_link::TrayLink;
 use soundfader_app::update::restart_arguments;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State, Webview, WebviewWindow, Window, Wry};
@@ -202,17 +202,18 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
     let mut current = settings.borrow_and_update().clone();
     let mut has_views = app.state::<Bridge>().hub.has_views();
     // 這裡只等核心接受連線，不等插件
-    let pads = tauri::async_runtime::block_on(TrayPads::connect(&app.state::<Bridge>().hub))?;
-    let mut shown_pads = pads.pads();
-    app.manage(pads);
+    let link = tauri::async_runtime::block_on(TrayLink::connect(&app.state::<Bridge>().hub))?;
+    let mut view = link.view();
+    app.manage(link);
     let shown = Shown {
         language: current.language,
         has_views: *has_views.borrow_and_update(),
-        pads: shown_pads.borrow_and_update().clone(),
+        view: view.borrow_and_update().clone(),
     };
     let actions = Actions {
         toggle,
-        press: |app, pad, at| app.state::<TrayPads>().press(pad, at),
+        press: |app, pad, at| app.state::<TrayLink>().press(pad, at),
+        turn: |app, notches| app.state::<TrayLink>().turn(notches),
         reopen_plain,
         quit,
     };
@@ -245,7 +246,7 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
             let changed = tokio::select! {
                 changed = settings.changed() => changed,
                 changed = has_views.changed() => changed,
-                changed = shown_pads.changed() => changed,
+                changed = view.changed() => changed,
             };
             if changed.is_err() {
                 return;
@@ -254,10 +255,13 @@ pub fn follow_settings(app: &AppHandle, program: Option<&Path>) -> Result<(), Bo
             let shown = Shown {
                 language: next.language,
                 has_views: *has_views.borrow_and_update(),
-                pads: shown_pads.borrow_and_update().clone(),
+                view: view.borrow_and_update().clone(),
             };
             let _ = tray.update(shown);
             update_needs_answer(&app);
+            if next == current {
+                continue;
+            }
             if let Some(window) = app.get_webview_window(MAIN) {
                 if next.always_on_top != current.always_on_top {
                     let _ = window.set_always_on_top(next.always_on_top);
