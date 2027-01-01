@@ -96,7 +96,16 @@ pnpm build:preview    # 產生單一檔案 target/preview/soundfader-preview.htm
 node tests/e2e/capture-mockup.ts <模擬頁的路徑> [只產生名稱開頭相同的]
 ```
 
-README 的截圖由預覽產生，介面改變後執行 `node tests/e2e/capture-readme.ts` 更新 `docs/images/`。
+README 與使用說明的圖片由預覽的假資料產生，介面改變後重拍：
+
+```sh
+node tests/e2e/capture-readme.ts [只產生名稱開頭相同的]    # 更新 docs/images/，中英文各一套
+```
+
+- 首頁的動畫、亮點圖與分享預覽圖的內容在 `tests/e2e/readme/scenes.ts`，圖裡的文字在 `words.ts`。動畫約 10 秒，每一格都要截圖，所以重拍要幾分鐘；超過 5 MB 會停止。
+- 程式用一般的名稱與自製的圖示，不放真實軟體的商標，也不放自己電腦的裝置名稱。
+- 只能呈現已經有的功能。
+- 分享預覽圖放在 `target/readme/social-preview.png`，改變後由擁有者到 GitHub 的「Settings → General → Social preview」上傳。
 
 ## 插件
 
@@ -173,10 +182,11 @@ cargo build -p sf-mcp    # 產生 target/debug/soundfader-mcp.exe；pnpm build �
 pnpm check
 ```
 
-依序檢查 Rust 格式、clippy、Rust 測試、Svelte 與 TypeScript 型別、Vitest、介面操作與截圖比對、套件授權，以及核心與介面沒有出現 Matrix 專用名稱。
+依序檢查 Rust 格式、clippy、Rust 測試、Svelte 與 TypeScript 型別、Vitest、介面操作與截圖比對、套件授權、核心與介面沒有出現 Matrix 專用名稱，以及文件的連結與圖片都存在。
 
 - 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
 - 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
+- 文件只檢查 repo 內的檔案與章節，不連到外部網址，可以單獨執行 `pnpm check:docs`。
 - 推送到 main、`release/` 開頭的分支與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
 - GitHub 的 Windows 是伺服器版，字型不同，所以在那裡 (環境變數 `GITHUB_ACTIONS` 是 `true`) 略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行；介面測試開始時會印出有沒有略過。
 
@@ -214,7 +224,12 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 
 1. 修改 `Cargo.toml` 的 `[workspace.package] version`。版本只寫在這裡；執行 `cargo check` 更新 `Cargo.lock`。
 2. 在 `CHANGELOG.md` 加上這個版本的一節，用「### 更新後會改變」「### 新功能」「### 修正」分類。它會接在發布頁的下載表格後面，也會以純文字顯示在 SoundFader 裡「有新版」的內容。
-3. 提交並推送 release 分支，再建立有說明的標籤並推送：
+   - 最前面用一到三句話講這一版最值得看的改變。
+3. 核對文件，這一版沒有改到的寫明不用改：
+   - 首頁的亮點、操作步驟或圖片有改變時，更新 `README.md`、`README.zh-TW.md` 與 `docs/usage*.md`，兩種語言一起改，並重拍圖片。
+   - 新增或改變的插件接口與 AI 操作，對應的文件在同一個版本更新。
+   - 執行 `pnpm check:docs`，確認連結與圖片都存在。
+4. 提交並推送 release 分支，再建立有說明的標籤並推送：
 
    ```sh
    git tag -a v<版本> -m "SoundFader <版本>"
@@ -222,7 +237,9 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
    ```
 
    GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
-4. 檢查草稿，再依有沒有把握選一種發布。草稿一律先標成 Pre-release，避免沒有確認就送給所有人；要重做時先刪除草稿再重新執行。
+5. 檢查草稿，再依有沒有把握選一種發布。草稿一律先標成 Pre-release，避免沒有確認就送給所有人；要重做時先刪除草稿再重新執行。
+   - 用 `gh release download v<版本> --dir <資料夾>` 下載草稿的全部檔案來核對，並留到下一步比對。
+   - 大型版本在發布說明最前面的文字下方加一張圖。不寫進 `CHANGELOG.md`，因為 SoundFader 裡會變成一串網址。
    - 已經用建置好的程式試用過、確認沒問題：直接發布成正式版，所有使用者都收得到。
 
      ```sh
@@ -230,12 +247,24 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
      ```
 
    - 想先讓別人試，或還沒有把握：保留「Set as a pre-release」後按發布，這一版就是測試版，只有打開「接收測試版」的使用者收得到。
-5. 發布後發現問題時，不論是正式版或測試版，都不更換已經發布的檔案；修正後用下一個版本號從第 1 步重來。
-6. 先發布成測試版的，確認安裝、更新與這一版的改動都沒問題後，把同一個版本改成正式版。安裝檔與簽章不必重做，已經裝了這個測試版的使用者也不必更新：
+6. 發布後，不登入，從公開網址重新下載全部檔案。不能只看發布的指令有沒有成功：它可能回覆錯誤 500，公開後也可能有幾分鐘下載不到檔案。
+
+   ```sh
+   curl -fL --create-dirs --output-dir <另一個資料夾> -O https://github.com/as2648as/SoundFader/releases/download/v<版本>/<檔名>    # 每個檔案一次
+   curl -sI https://github.com/as2648as/SoundFader/releases/latest    # location 是目前的正式版
+   ```
+
+   - 指令回覆錯誤時，先用 `gh release view v<版本>` 看目前的狀態，還是草稿才再送一次。
+   - 安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS` 都能下載，內容和第 5 步核對過的草稿相同。下載不到時過幾分鐘再試。
+   - 發布成正式版時，`releases/latest` 是這一版；發布成測試版時，仍是原本的正式版。
+7. 發布後發現問題時，不論是正式版或測試版，都不更換已經發布的檔案；修正後用下一個版本號從第 1 步重來。
+8. 先發布成測試版的，確認安裝、更新與這一版的改動都沒問題後，把同一個版本改成正式版。安裝檔與簽章不必重做，已經裝了這個測試版的使用者也不必更新：
 
    ```sh
    gh release edit v<版本> --prerelease=false --latest
    ```
+
+   改完後照第 6 步再確認一次。
 
 程式怎麼找更新：
 
@@ -265,8 +294,8 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
 | `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/tour/` 是使用教學，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/`、`ui/style-plugins/` 與 `ui/widget-plugins/` 是排法、樣式與小工具的接口與合格測試 |
-| `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對 |
+| `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對；`tests/e2e/readme/` 是 README 圖片的內容 |
 | `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |
 | `.github/` | GitHub Actions 的檢查與發布 |
-| `docs/` | 插件、排法、樣式與小工具的開發說明、協定參考，以及提供給 AI 的說明 |
+| `docs/` | 使用說明、插件、排法、樣式與小工具的開發說明、協定參考，以及提供給 AI 的說明 |
