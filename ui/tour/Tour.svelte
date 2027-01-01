@@ -207,7 +207,7 @@
     aria-describedby="tour-text"
     bind:this={card}
   >
-    <h2 id="tour-title">{t(`tour.${step}`)}</h2>
+    <h2 id="tour-title">{t(step === 'view' ? 'switchLayout' : `tour.${step}`)}</h2>
     <div id="tour-text">
       {#if step === 'fader'}
         <dl>
