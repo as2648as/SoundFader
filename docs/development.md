@@ -219,7 +219,12 @@ pnpm check
 - 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
 - 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
 - 文件只檢查 repo 內的檔案與章節，不連到外部網址，可以單獨執行 `pnpm check:docs`。
-- 推送到 main、`release/` 開頭的分支與 pull request 時，GitHub Actions 會執行同一個指令。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
+- 推送到 main、`release/` 開頭的分支與 pull request 時，GitHub Actions 執行和 `pnpm check` 相同的內容，分成幾個同時執行的工作 (`.github/workflows/ci.yml`)。Rust 版本取自 `Cargo.toml` 的 `rust-version`。
+  - 在 `pnpm check` 增加項目時，也要加進 `ci.yml` 對應的工作。
+  - 介面測試用 `--shard` 平均分成幾份，要改份數只改 `matrix.shard`。單獨執行其中一份用 `pnpm check:e2e --shard=1/3`。
+  - 「檢查結果」是總結，全部通過才算通過。
+  - 同一個 commit 推送到兩個分支時只檢查一次：後面的等前面的結束，通過就直接用它的結果，沒有通過就自己再檢查。要真的重跑時，在 GitHub 按「Re-run all jobs」。
+  - Rust 的快取只由 main 寫入，只放別人的套件。
 - GitHub 的 Windows 是伺服器版，字型不同，所以在那裡 (環境變數 `GITHUB_ACTIONS` 是 `true`) 略過和模擬頁的截圖比對，其他測試照跑。截圖比對要在開發的電腦執行；介面測試開始時會印出有沒有略過。
 
 正式版的畫面有內容安全政策，插件的檔案也由主程式提供，這些在預覽裡測不到。修改插件的載入方式後，先執行 `pnpm build` 再實際開啟正式版檢查：

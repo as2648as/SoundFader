@@ -4,9 +4,6 @@ inputs:
   rust:
     description: 要不要安裝 Rust
     default: 'true'
-  cache:
-    description: 要不要沿用上次的建置結果；發布用的檔案一律重新建置
-    default: 'false'
 runs:
   using: composite
   steps:
@@ -26,16 +23,6 @@ runs:
         $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^rust-version = "(.+)"').Groups[1].Value
         rustup toolchain install $version --profile minimal --component clippy,rustfmt
         "RUSTUP_TOOLCHAIN=$version" >> $env:GITHUB_ENV
-
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      if: inputs.cache == 'true'
-      with:
-        path: |
-          ~/.cargo/registry/index
-          ~/.cargo/registry/cache
-          target/debug
-        key: rust-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-        restore-keys: rust-${{ runner.os }}-
 
     - name: 安裝套件
       shell: pwsh

@@ -25,47 +25,21 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
 
-  # 同一個 commit 推送到分支時已經通過完整檢查，就不再檢查一次；查不到或查詢失敗都當成沒有通過
-  passed:
-    name: 查詢檢查紀錄
-    needs: version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      passed: ${{ steps.query.outputs.passed }}
-    steps:
-      - id: query
-        shell: bash
-        run: |
-          passed=false
-          if count=$(timeout 60 gh api --method GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
-              -f head_sha="$SHA" -f event=push -f status=success \
-              --jq '[.workflow_runs[] | select(.head_sha == env.SHA and .event == "push" and .conclusion == "success" and .head_repository.full_name == env.GH_REPO)] | length') \
-              && [ "$count" -gt 0 ]; then
-            passed=true
-          fi
-          echo "$SHA passed=$passed"
-          echo "passed=$passed" >> "$GITHUB_OUTPUT"
-        env:
-          SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-
+  # 同一個 commit 推送到分支時已經通過，就不會再檢查一次，見 ci.yml 的「查詢檢查紀錄」
   check:
     name: 完整檢查
-    needs: [version, passed]
-    # 查詢的工作失敗時也要檢查，所以不用預設的條件
-    if: ${{ !cancelled() && needs.version.result == 'success' && needs.passed.outputs.passed != 'true' }}
+    needs: version
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   # 會執行所有套件的建置程式，所以拿不到私鑰，也不能寫入 repo
   build:
     name: 建置
-    needs: [passed, check]
-    # 完整檢查通過，或因為已有通過紀錄而略過時才建置；失敗與取消都不建置
-    if: ${{ !cancelled() && (needs.check.result == 'success' || (needs.check.result == 'skipped' && needs.passed.outputs.passed == 'true')) }}
+    needs: check
+    # 有通過紀錄時，檢查裡的工作會略過，預設的條件可能連帶略過這裡；失敗與取消都不建置
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 60
     steps:

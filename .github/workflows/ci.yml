@@ -4,20 +4,65 @@ on:
   push:
     branches: [main, 'release/**']
   pull_request:
-  # 發布時，標籤指到的 commit 還沒有通過紀錄才會執行
+  # 發布時也用這一份，標籤指到的 commit 已經有通過紀錄就不會再檢查一次
   workflow_call:
 
 permissions:
   contents: read
 
+# 同一個 commit 同時推送到兩個分支時，後面的等前面的結束，再用它的通過紀錄
 concurrency:
-  group: check-${{ github.workflow }}-${{ github.ref }}
+  group: check-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# 各工作合起來要和 pnpm check 的內容相同
 jobs:
-  check:
+  # 只認這個 repo 由推送觸發、同一個 commit、已經成功的檢查；查不到或查詢失敗都當成沒有通過
+  passed:
+    name: 查詢檢查紀錄
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # 查詢的工作失敗時照常檢查
+    continue-on-error: true
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.query.outputs.passed }}
+    steps:
+      - id: query
+        shell: bash
+        run: |
+          passed=false
+          # 在分支上按「重新執行」時一律真的再檢查一次
+          if [ "$RUN_ATTEMPT" = 1 ] || [ "$REF_TYPE" = tag ]; then
+            # 前面的檢查剛結束時，紀錄可能還沒更新，所以多查兩次
+            for delay in 5 10 0; do
+              results=$(timeout 60 gh api --method GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+                -f head_sha="$SHA" -f event=push -f per_page=100 \
+                --jq '[.workflow_runs[] | select(.head_sha == env.SHA and .event == "push" and .head_repository.full_name == env.GH_REPO and (.id | tostring) != env.RUN_ID) | if .status == "completed" then .conclusion else "running" end] | unique | join(" ")') || break
+              case " $results " in
+                *" success "*) passed=true; break ;;
+                *" running "*) sleep "$delay" ;;
+                *) break ;;
+              esac
+            done
+          fi
+          echo "$SHA passed=$passed"
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+        env:
+          SHA: ${{ github.sha }}
+          REF_TYPE: ${{ github.ref_type }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  rust:
+    name: Rust 與授權
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.outputs.passed != 'true' }}
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 40
     env:
       # 每次都從快取開始，不需要增量編譯；除錯資訊只留行號，快取才不會太大
       CARGO_INCREMENTAL: 0
@@ -27,6 +72,87 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          cache: true
-      - run: pnpm check
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/debug
+          key: rust-deps-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: rust-deps-${{ runner.os }}-
+      - run: pnpm check:rust
+      - run: pnpm check:licenses
+      # 只有 main 寫入，其他分支與標籤都讀得到它的快取
+      - name: 只留下別人的套件
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        # 自己的程式每次都會重新編譯，存起來沒有用
+        run: |
+          $members = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages.name
+          Get-ChildItem target/debug/build -Directory | Where-Object Name -In $members | Remove-Item -Recurse -Force
+          Remove-Item target/debug/examples -Recurse -Force
+          Get-ChildItem target/debug -File | Where-Object Extension -In '.exe', '.pdb', '.dll', '.lib', '.exp', '.d', '.rlib' | Remove-Item -Force
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target/debug
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  basics:
+    name: 型別、Vitest、名稱與文件
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.outputs.passed != 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: false
+      - run: pnpm check:types
+      - run: pnpm check:unit
+      - run: pnpm check:core-names
+      - run: pnpm check:docs
+
+  e2e:
+    name: 介面測試
+    needs: passed
+    if: ${{ !cancelled() && needs.passed.outputs.passed != 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: false
+      - run: pnpm check:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  result:
+    name: 檢查結果
+    needs: [passed, rust, basics, e2e]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: 全部通過，或這個 commit 已經有通過紀錄
+        shell: bash
+        run: |
+          echo "passed=$PASSED rust=$RUST basics=$BASICS e2e=$E2E"
+          [ "$PASSED" = true ] || [ "$RUST $BASICS $E2E" = 'success success success' ]
+        env:
+          PASSED: ${{ needs.passed.outputs.passed }}
+          RUST: ${{ needs.rust.result }}
+          BASICS: ${{ needs.basics.result }}
+          E2E: ${{ needs.e2e.result }}
