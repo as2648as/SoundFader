@@ -3,6 +3,7 @@ import type { Browser } from '@playwright/test'
 import path from 'node:path'
 import { buildStyles } from '../../../scripts/build-plugin.ts'
 import { LOOP, socialText, Stage, type Box, type Size, type Words } from './stage.ts'
+import { FLYOUT_URL } from '../setup.ts'
 import { Encoder, toWebp } from './webp.ts'
 
 type Draw = (browser: Browser, words: Words) => Promise<Buffer>
@@ -227,6 +228,19 @@ const matrix = highlight({ x: 16, y: 16, width: 690, height: 440 }, true, async 
   await stage.pass(1)
 })
 
+// ---- 使用說明 ----
+
+/** 系統匣的小面板，視窗的大小和正式程式相同。 */
+const flyout: Draw = async (browser, words) => {
+  const stage = await Stage.open(browser, words, { width: 440, height: 660 }, { x: 20, y: 20, width: 400, height: 620 }, 2, '', undefined, FLYOUT_URL)
+  await stage.furnish(words, { matrix: false })
+  // 只留兩個輸出，圖才不會太長
+  await stage.panel.evaluate(() => window.fakeCore.setPlaying(['w4', 'w5'], false))
+  await stage.pass(1)
+  await stage.shrinkTo('[data-flyout]')
+  return shootStill(browser, stage)
+}
+
 // ---- 分享預覽圖 ----
 
 /** 貼連結時顯示的圖，由擁有者在 GitHub 的設定上傳，不放在 repo。 */
@@ -249,4 +263,5 @@ export const PICTURES: Record<string, Draw> = {
   'looks.webp': looks,
   'plugins.webp': plugins,
   'matrix.webp': matrix,
+  'flyout.webp': flyout,
 }

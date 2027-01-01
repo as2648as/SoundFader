@@ -28,6 +28,8 @@ declare global {
 
 /** 只有介面的預覽頁。 */
 export const PANEL_URL = `${pathToFileURL(PREVIEW_FILE)}?bare`
+/** 系統匣的小面板。 */
+export const FLYOUT_URL = `${pathToFileURL(PREVIEW_FILE)}?flyout`
 
 /** 在預覽頁載入前加上測試用的入口；頁面裡的 iframe 也有。 */
 export async function preparePanel(page: Page, levels: StillLevels = {}) {

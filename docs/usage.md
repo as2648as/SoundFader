@@ -7,6 +7,7 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 - [Features](#features)
 - [Installing](#installing)
 - [Controls](#controls)
+- [System tray](#system-tray)
 - [Shortcuts](#shortcuts)
 - [Plugins](#plugins)
 - [AI tools](#ai-tools)
@@ -21,9 +22,11 @@ SoundFader shows Matrix routes and Windows app volumes as faders in a single win
 - Volume and output device for individual Windows apps, plus switching the default device and spatial sound
 - Custom buttons that change several things at once, and either keep the change, undo it on the next press, or undo it on release
 - Buttons can also run steps in order, wait for a set time, offer a menu of choices, or capture the current volumes, mutes and plugin options to return to later
+- A small panel in the system tray for the main output and the apps that are playing, without opening the window
 - Keyboard shortcuts for buttons and common actions, which can also work while you use other apps
 - Two-way sync with Matrix and Windows: faders update when a volume is changed elsewhere
-- Four main window layouts: List, Tabs, In order and Free placement
+- Five main window layouts: List, Tabs, In order, Free placement and Now playing
+- Pinned outputs in the list, so the ones you use most always stay on screen
 - Configurable fader styles, order, names, colors and icons, and window background; each fader can use a different style
 - Support for other software through plugins
 - AI tool access over MCP: AI can adjust volumes, press your buttons, and propose layout changes that are applied after user approval
@@ -42,7 +45,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 1. Get one of the following from the [download page](https://github.com/as2648as/SoundFader/releases). Versions marked "Pre-release" are beta versions and may be unstable; the stable version is marked "Latest":
    - `SoundFader_<version>_x64-setup.exe`: installer with automatic updates; no administrator rights required
    - `SoundFader_<version>_x64-portable.zip`: portable version; extract it and run `SoundFader.exe`. Updates are manual
-2. Start SoundFader. On first launch, choose the software to control. For Matrix, you then confirm which faders to show, or leave that for later; other software lists its faders automatically. Matrix routes appear only while Matrix is running.
+2. Start SoundFader. Faders for Windows audio appear right away. If VB-Audio Matrix is running, SoundFader asks once whether to add it; after you click "Add Matrix", routes that are already connected appear and no volume changes. You can also enable it later on the Matrix page in Settings. Matrix routes appear only while Matrix is running.
 3. Click the pencil icon in the bottom-right corner to edit the layout: add buttons, hide faders or change their order.
 
 > [!WARNING]
@@ -59,13 +62,13 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Drag a fader's name to another output | Moves it to that output, if the plugin supports it |
 | Click an output title | Collapses or expands the output in the In order and Free placement layouts |
 | Click + on an output in the list | Shows that output as well |
-| Click the tray icon | Shows or hides the window |
+| Click "Pin outputs" in the status bar | Keeps the current output on screen; clicking another one in the list shows it beside the list |
+| Scroll over a slider or number box | Changes the value; hold Shift for finer steps |
 | Drag the edge of the list, the editing sidebar or the button area | Resizes it; double-click to reset |
-| Right-click the tray icon | Opens a menu where you can press your buttons |
 
-Closing the window quits the app. In Settings > General, you can keep it running in the system tray instead, and choose to open SoundFader hidden in the tray.
+After pinning outputs in the list, use + and − on an output to add or remove it. When you are done with an output shown beside the list, press Esc or click the main area to close it.
 
-The tray menu cannot be used for buttons that must be held or confirmed. A red dot on the icon means that a button is currently muting something.
+Vertical faders in the List, Tabs and In order layouts have an adjustable width. Drag "Fader width" in the layout panel or in Settings > Layouts. By default the width follows the window: faders become slightly narrower when that saves a row. Knobs change size with the width.
 
 Faders go up to +12 dB. To change this for a fader, select it while editing the layout and set "Maximum volume" in the sidebar, up to +24 dB for Matrix. Anything above +12 dB can be very loud.
 
@@ -74,6 +77,25 @@ A fader is marked as overloaded when its sound goes above full scale (0) on the 
 In Settings > Appearance, you can choose the window background. When it shows through (Mica, acrylic or an image), the "Area shading" sliders make the content area, cards and buttons darker or lighter.
 
 To make a similar button, select a button while editing the layout and click "Duplicate button". The copy has no shortcut.
+
+## System tray
+
+<img src="images/flyout.webp" width="440" alt="The tray panel: the main output and the apps playing on it at the top, another output below, and Open SoundFader at the bottom">
+
+| Action | Result |
+|---|---|
+| Click the icon | Opens or closes the tray panel |
+| Scroll over the icon | Adjusts the volume of the main output, up to 0 dB |
+| Point at the icon | Shows the name and volume of the main output |
+| Right-click the icon | Opens a menu where you can show or hide the window, press your buttons or quit |
+
+The main output is the Windows default output. The panel shows it at the top, and lists other outputs only while an app is playing on them. Click the name of the main output to switch to another one, click the arrow to collapse the apps, or drag an app's name to another output.
+
+To open the window, click "Open SoundFader" at the bottom of the panel. Click elsewhere or press Esc to close the panel. You can choose a different layout for it in Settings > Layouts.
+
+For new users, closing the window keeps SoundFader running in the tray; if you update from 0.3.1 or earlier, your setting stays the same. You can change this in Settings > General, and also choose to open SoundFader hidden in the tray.
+
+The icon's menu cannot be used for buttons that must be held or confirmed. A red dot on the icon means that a button is currently muting something.
 
 ## Shortcuts
 
@@ -118,12 +140,12 @@ Settings are kept in `%APPDATA%/SoundFader/` by default. Delete the folder manua
 
 | Scenario | Memory | CPU |
 |---|---|---|
-| Just opened, 44 faders, meters moving | About 185 MB | About 1.7% |
-| Just opened, 44 faders, no sound | About 190 MB | About 0.3% |
-| After heavy use, 26 faders, meters moving | About 285 MB | About 1.6% |
-| Minimized or in the system tray for 1 minute | About 40 to 75 MB | Below 0.1% |
+| Just opened, 44 faders, meters moving | About 240 MB | About 2.2% |
+| Just opened, 44 faders, no sound | About 185 MB | About 0.5% |
+| After heavy use, 26 faders, meters moving | About 325 MB | About 2.2% |
+| Minimized or in the system tray for 1 minute | About 40 to 95 MB | About 0.1% to 0.3% |
 
-- Includes the main app, plugins and the WebView2 runtime that displays the window. The main app and plugins use about 22 MB; the rest is WebView2.
+- Includes the main app, plugins and the WebView2 runtime that displays the window. The main app and plugins use about 23 MB; the rest is WebView2. This includes the tray panel, which is prepared in advance so that it opens at once.
 - Memory is the private working set. CPU is the share of the whole computer.
-- Each scenario was measured three times for 30 seconds, using a build after 0.1.0 (`a688846`), the overview, a 1180 × 800 window and a simulated Matrix.
+- Each scenario was measured four times for 30 seconds, using 0.4.0 with all outputs shown, a 1180 × 800 window, and simulated Matrix and Windows audio.
 - Test computer: Intel Core i5-12600K, 32 GB of memory, Windows 11. Actual usage varies with the number of faders and the computer.

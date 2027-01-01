@@ -37,7 +37,7 @@
 <td width="50%" valign="top">
 <img src="docs/images/looks.webp" alt="Four faders side by side, each in a different style">
 <h3>Make it yours</h3>
-<p>Four layouts, four fader styles and see-through backgrounds. Every fader can have its own style.</p>
+<p>Five layouts, four fader styles and see-through backgrounds. Every fader can have its own style.</p>
 </td>
 </tr>
 <tr>
@@ -59,8 +59,9 @@ The app names and icons in these pictures are examples. SoundFader shows the rea
 ## Getting started
 
 1. Download the installer (`setup.exe`) or the portable version (`portable.zip`) from the [download page](https://github.com/as2648as/SoundFader/releases).
-2. Start SoundFader and choose the software to control.
+2. Start SoundFader. Faders for Windows audio appear right away. If VB-Audio Matrix is running, SoundFader asks whether to add it.
 3. Drag the faders. To add buttons or rearrange things, click the pencil icon in the bottom-right corner.
+4. Click the tray icon any time to adjust volumes in a [small panel](docs/usage.md#system-tray), without opening the window.
 
 > [!WARNING]
 > The app is not code-signed. Windows may show "Windows protected your PC" on first launch; select "More info", then "Run anyway" to continue. SHA-256 checksums are provided on the download page.
@@ -77,7 +78,7 @@ No. SoundFader only sends control commands, and audio does not pass through it.
 No. It connects to the internet only to check for and download updates from GitHub, and it does not collect usage data.
 
 **How much memory and CPU does it use?**<br>
-About 185 MB and 1.7% CPU with 44 faders and moving meters, and about 40 to 75 MB in the system tray. See [how this was measured](docs/usage.md#memory-and-cpu-usage).
+About 240 MB and 2.2% CPU with 44 faders and moving meters, and about 40 to 95 MB in the system tray. See [how this was measured](docs/usage.md#memory-and-cpu-usage).
 
 ## Documentation
 

@@ -76,7 +76,7 @@ const CURSOR = `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" v
 export const socialText = ([title, note]: [string, string]) =>
   `<div class="social"><b class="name">Sound<i>Fader</i></b><p>${title}</p><small>${note}</small></div>`
 
-const html = (window: Box, extra: string) => `<!doctype html>
+const html = (window: Box, extra: string, url: string) => `<!doctype html>
 <html>
   <head>
     <meta charset="UTF-8" />
@@ -105,7 +105,7 @@ const html = (window: Box, extra: string) => `<!doctype html>
   <body>
     <div class="wallpaper">${WALLPAPER}</div>
     ${extra}
-    <div class="window"><iframe name="panel" src="${PANEL_URL}"></iframe></div>
+    <div class="window"><iframe name="panel" src="${url}"></iframe></div>
     <div class="caption"><span></span></div>
     <div class="cursor">${CURSOR}</div>
   </body>
@@ -174,7 +174,7 @@ export async function dress(panel: Page | Frame, words: Words) {
 export class Stage {
   readonly page: Page
   readonly panel: Frame
-  readonly #window: Box
+  #window: Box
   #time = 0
   #at = { x: 0, y: 0 }
 
@@ -185,9 +185,9 @@ export class Stage {
   }
 
   /** 時間停住，只由 {@link pass} 推進，每次產生的畫面才會相同。 */
-  static async open(browser: Browser, { locale }: Words, size: Size, window: Box, scale: number, extra = '', prepare?: (page: Page) => Promise<unknown>) {
+  static async open(browser: Browser, { locale }: Words, size: Size, window: Box, scale: number, extra = '', prepare?: (page: Page) => Promise<unknown>, url = PANEL_URL) {
     const file = path.join(path.dirname(PREVIEW_FILE), 'readme-stage.html')
-    writeFileSync(file, html(window, extra))
+    writeFileSync(file, html(window, extra, url))
     const page = await browser.newPage({ ...PAGE, locale, viewport: size, deviceScaleFactor: scale })
     await page.clock.install({ time: NOW })
     await preparePanel(page)
@@ -277,6 +277,15 @@ export class Stage {
       caption.style.display = to ? 'flex' : 'none'
       caption.firstElementChild!.textContent = to
     }, text)
+
+  /** 視窗縮成內容的高度，下面留和上面一樣寬的桌布。 */
+  async shrinkTo(selector: string) {
+    const { height } = await this.boxOf(selector)
+    const { x, y, width } = this.#window
+    this.#window = { x, y, width, height }
+    await this.page.setViewportSize({ width: this.page.viewportSize()!.width, height: Math.ceil(height + 2 * y) })
+    await this.page.evaluate((to) => (document.querySelector<HTMLElement>('.window')!.style.height = `${to}px`), height)
+  }
 
   /** 視窗在舞台上的範圍。 */
   get window() {
