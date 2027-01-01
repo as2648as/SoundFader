@@ -1,5 +1,6 @@
-/** README 每張圖的內容：主視覺的動畫與靜態版、六個亮點，以及分享預覽圖。 */
+/** README 每張圖的內容：主視覺的動畫與靜態版、小面板的動畫、六個亮點，以及分享預覽圖。 */
 import type { Browser } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { buildStyles } from '../../../scripts/build-plugin.ts'
 import { LOOP, socialText, Stage, type Box, type Size, type Words } from './stage.ts'
@@ -25,39 +26,64 @@ const FPS = 20
 const HERO: Size = { width: 960, height: 620 }
 const HERO_WINDOW: Box = { x: 40, y: 26, width: 880, height: 532 }
 
+/** 逐格拍舞台，時間只在每一格之間前進。 */
+class Film {
+  readonly #stage: Stage
+  readonly #encoder: Encoder
+  #frames = 0
+
+  private constructor(stage: Stage, encoder: Encoder) {
+    this.#stage = stage
+    this.#encoder = encoder
+  }
+
+  static start = async (browser: Browser, stage: Stage, { width, height }: Size, scale: number) =>
+    new Film(stage, await Encoder.open(browser, { width: width * scale, height: height * scale }, 0.88))
+
+  /** 已經拍了幾秒。 */
+  get seconds() {
+    return this.#frames / FPS
+  }
+
+  async #shoot() {
+    const at = (count: number) => Math.round((count * 1000) / FPS)
+    await this.#encoder.add(await this.#stage.page.screenshot({ caret: 'hide' }), at(this.#frames + 1) - at(this.#frames))
+    this.#frames++
+    await this.#stage.pass(1 / FPS)
+  }
+
+  hold = async (seconds: number) => {
+    for (let count = Math.round(seconds * FPS); count > 0; count--) await this.#shoot()
+  }
+
+  /** 移動滑鼠，兩端慢、中間快。 */
+  go = async (to: { x: number; y: number }, seconds: number) => {
+    const from = this.#stage.at
+    const steps = Math.round(seconds * FPS)
+    for (let step = 1; step <= steps; step++) {
+      const eased = (1 - Math.cos((Math.PI * step) / steps)) / 2
+      await this.#stage.point(from.x + (to.x - from.x) * eased, from.y + (to.y - from.y) * eased)
+      await this.#shoot()
+    }
+  }
+
+  click = async (seconds: number) => {
+    await this.#stage.page.mouse.down()
+    await this.#stage.page.mouse.up()
+    await this.hold(seconds)
+  }
+
+  finish = () => this.#encoder.finish()
+}
+
 /** 約 10 秒：調音量、換輸出、切換排法、換樣式與背景、按按鈕，最後回到第一格。 */
 const motion: Draw = async (browser, words) => {
   const scale = 1.75
   const stage = await Stage.open(browser, words, HERO, HERO_WINDOW, scale)
   await stage.furnish(words, { matrix: false })
   const { page, panel } = stage
-  const encoder = await Encoder.open(browser, { width: HERO.width * scale, height: HERO.height * scale }, 0.88)
-  let frames = 0
-
-  const shoot = async () => {
-    const at = (count: number) => Math.round((count * 1000) / FPS)
-    await encoder.add(await page.screenshot({ caret: 'hide' }), at(frames + 1) - at(frames))
-    frames++
-    await stage.pass(1 / FPS)
-  }
-  const hold = async (seconds: number) => {
-    for (let count = Math.round(seconds * FPS); count > 0; count--) await shoot()
-  }
-  /** 移動滑鼠，兩端慢、中間快。 */
-  const go = async (to: { x: number; y: number }, seconds: number) => {
-    const from = stage.at
-    const steps = Math.round(seconds * FPS)
-    for (let step = 1; step <= steps; step++) {
-      const eased = (1 - Math.cos((Math.PI * step) / steps)) / 2
-      await stage.point(from.x + (to.x - from.x) * eased, from.y + (to.y - from.y) * eased)
-      await shoot()
-    }
-  }
-  const click = async (seconds: number) => {
-    await page.mouse.down()
-    await page.mouse.up()
-    await hold(seconds)
-  }
+  const film = await Film.start(browser, stage, HERO, scale)
+  const { hold, go, click } = film
 
   await panel.evaluate(() => window.panel.updateSettings({ layoutOptions: { 'soundfader.layouts/flow': { direction: 'horizontal' } } }))
   const cap = await stage.middleOf('[data-channel=w1] .cap')
@@ -113,9 +139,9 @@ const motion: Draw = async (browser, words) => {
 
   await stage.caption(words.captions.press)
   await go(await stage.middleOf(pad(0)), 0.5)
-  const rest = LOOP - frames / FPS
+  const rest = LOOP - film.seconds
   await click(rest)
-  return encoder.finish()
+  return film.finish()
 }
 
 /** 一張看得到透明背景、程式圖示與不同樣式。 */
@@ -241,6 +267,148 @@ const flyout: Draw = async (browser, words) => {
   return shootStill(browser, stage)
 }
 
+// ---- 小面板的動畫 ----
+
+/** 只取螢幕的右下角，縮到 400 px 寬時仍看得清楚。 */
+const CORNER: Size = { width: 480, height: 420 }
+const CLIP_SCALE = 2
+const TASKBAR = 48
+/** 和正式程式相同，離工作區的邊緣 4 px。 */
+const MARGIN = 4
+/** 圖示的中心。 */
+const ICON = { x: 262, y: CORNER.height - TASKBAR / 2 }
+/** 桌面上的空位，動畫從這裡開始，也在這裡結束。 */
+const REST = { x: 36, y: 290 }
+
+const line = (path: string) =>
+  `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`
+
+/** 示意的工作列與圖示的提示，不是介面的一部分。 */
+const taskbar = ({ tray }: Words) => `
+  <style>
+    .caption { top: 16px; bottom: auto; }
+    .taskbar {
+      position: fixed; inset: auto 0 0; height: ${TASKBAR}px; display: flex; align-items: center; justify-content: flex-end; gap: 12px; padding-right: 14px;
+      background: rgb(28 28 38 / .82); backdrop-filter: blur(30px) saturate(1.4); border-top: 1px solid rgb(255 255 255 / .1);
+      small { text-align: right; font-size: 12px; line-height: 16px; white-space: pre; }
+    }
+    .tray { position: fixed; left: ${ICON.x - 16}px; top: ${ICON.y - 16}px; width: 32px; height: 32px; padding: 7px; border-radius: 5px; svg { display: block; width: 18px; height: 18px; } }
+    .tray.over { background: rgb(255 255 255 / .12); }
+    .tip {
+      position: fixed; left: ${ICON.x}px; bottom: ${TASKBAR + 8}px; z-index: 8; visibility: hidden; transform: translateX(-50%); padding: 6px 10px 7px;
+      border: 1px solid rgb(255 255 255 / .14); border-radius: 5px; background: #2c2c2c; box-shadow: 0 6px 16px rgb(0 0 0 / .35); font-size: 15px; line-height: 21px; white-space: pre;
+    }
+  </style>
+  <div class="taskbar">
+    ${line('M2 6.2a8.6 8.6 0 0 1 12 0M4.2 8.8a5.4 5.4 0 0 1 7.6 0M6.4 11.3a2.3 2.3 0 0 1 3.2 0M8 13v.01')}
+    ${line('M2.5 6.2h2.3L8 3.4v9.2L4.8 9.8H2.5zM10.4 6a2.8 2.8 0 0 1 0 4M12.4 4.2a5.4 5.4 0 0 1 0 7.6')}
+    ${line('M1.5 5.5h11v5.5h-11zM14.5 7.3v2M3.5 7.4v1.7M5.5 7.4v1.7M7.5 7.4v1.7')}
+    <small>${tray.time}\n${tray.date}</small>
+  </div>
+  <div class="tray">${readFileSync(path.join(import.meta.dirname, '../../../app/icons/icon.svg'), 'utf8')}</div>
+  <div class="tip"></div>`
+
+async function openCorner(browser: Browser, words: Words): Promise<Stage> {
+  const place = { x: CORNER.width - MARGIN - 400, y: CORNER.height - TASKBAR - MARGIN - 620, width: 400, height: 620 }
+  const stage = await Stage.open(browser, words, CORNER, place, CLIP_SCALE, taskbar(words), undefined, FLYOUT_URL)
+  await stage.furnish(words, { matrix: false })
+  await stage.panel.evaluate(async () => {
+    // 只留主要輸出，上面才放得下字幕
+    window.fakeCore.setPlaying(['w4', 'w5', 'w8'], false)
+    await window.fakeCore.request('fader.set', { id: 'ws', db: -6 })
+  })
+  await stage.pass(1)
+  await stage.shrinkDown('[data-flyout]')
+  return stage
+}
+
+/** 指著圖示時的提示，內容與格式和 app/src/tray.rs 的 `tip` 相同。 */
+async function setTip(stage: Stage, visible: boolean) {
+  const text = await stage.panel.evaluate(() => {
+    const { groups, faders, flyout } = window.panel.snapshot
+    const group = groups[flyout.main!.group]
+    const db = Object.values(faders).find((one) => one.master && one.group === group.id)!.db as number
+    return `SoundFader\n${window.panel.nameOfGroup(group)} · ${db > 0 ? '+' : ''}${db.toFixed(1)} dB`
+  })
+  await stage.page.evaluate(
+    ([text, visibility]) => {
+      const tip = document.querySelector<HTMLElement>('.tip')!
+      tip.textContent = text
+      tip.style.visibility = visibility
+    },
+    [text, visible ? 'visible' : 'hidden'],
+  )
+}
+
+const overIcon = (stage: Stage, on: boolean) => stage.page.evaluate((on) => document.querySelector('.tray')!.classList.toggle('over', on), on)
+
+/** 約 9 秒：打開小面板、調一個程式、點外面收起、在圖示上滾動，滑鼠回到原位後接回第一格。 */
+const clip: Draw = async (browser, words) => {
+  const { tray } = words
+  const stage = await openCorner(browser, words)
+  const { page, panel } = stage
+  const film = await Film.start(browser, stage, CORNER, CLIP_SCALE)
+  const { hold, go, click } = film
+  const toIcon = async (seconds: number) => {
+    await go(ICON, seconds)
+    await overIcon(stage, true)
+  }
+
+  await stage.show(false)
+  await stage.point(REST.x, REST.y)
+  await stage.caption(tray.open)
+  await hold(0.5)
+  await toIcon(0.7)
+  await hold(0.15)
+  await stage.show(true)
+  await hold(0.9)
+
+  await stage.caption(tray.level)
+  await overIcon(stage, false)
+  const cap = await stage.middleOf('[data-channel=w1] .cap')
+  await go(cap, 0.6)
+  await page.mouse.down()
+  await go({ x: cap.x - 56, y: cap.y }, 0.7)
+  await go({ x: cap.x - 14, y: cap.y }, 0.5)
+  await page.mouse.up()
+  await hold(0.3)
+
+  await stage.caption(tray.close)
+  await go({ x: REST.x, y: cap.y }, 0.6)
+  await click(0.2)
+  await stage.show(false)
+  await hold(0.5)
+
+  await stage.caption(tray.wheel)
+  await toIcon(0.6)
+  await hold(0.3)
+  await setTip(stage, true)
+  await hold(0.5)
+  for (const notch of [-1, -1, -1, -1, 1, 1, 1, 1]) {
+    // 每格是設定的「滾輪與方向鍵每次調整」，和 app/src/tray_link.rs 相同
+    await panel.evaluate((notch) => {
+      const db = window.panel.snapshot.faders.ws.db as number
+      return window.fakeCore.request('fader.set', { id: 'ws', db: db + notch * window.panel.settings.step })
+    }, notch)
+    await setTip(stage, true)
+    await hold(0.2)
+  }
+  await hold(0.4)
+  await setTip(stage, false)
+  await overIcon(stage, false)
+  await stage.caption(tray.open)
+  await go(REST, 0.6)
+  return film.finish()
+}
+
+const clipStill: Draw = async (browser, words) => {
+  const stage = await openCorner(browser, words)
+  await overIcon(stage, true)
+  await stage.point(ICON.x, ICON.y)
+  await stage.caption(words.tray.open)
+  return shootStill(browser, stage)
+}
+
 // ---- 分享預覽圖 ----
 
 /** 貼連結時顯示的圖，由擁有者在 GitHub 的設定上傳，不放在 repo。 */
@@ -264,4 +432,6 @@ export const PICTURES: Record<string, Draw> = {
   'plugins.webp': plugins,
   'matrix.webp': matrix,
   'flyout.webp': flyout,
+  'flyout-clip.webp': clip,
+  'flyout-clip-still.webp': clipStill,
 }

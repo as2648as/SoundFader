@@ -17,6 +17,16 @@
 
 <table>
 <tr>
+<td colspan="2" align="center">
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/images/flyout-clip-still.webp">
+<img src="docs/images/flyout-clip.webp" width="480" alt="Clicking the tray icon opens a small panel, a fader changes one app, clicking elsewhere closes it, and scrolling over the icon changes the volume">
+</picture>
+<h3>Right from the tray</h3>
+<p>Click the tray icon, or just scroll over it, to change the volume. No need to open the window.</p>
+</td>
+</tr>
+<tr>
 <td width="50%" valign="top">
 <img src="docs/images/apps.webp" alt="Dragging the Music app from Speakers to Headphones">
 <h3>A fader for every app</h3>

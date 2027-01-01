@@ -17,6 +17,16 @@
 
 <table>
 <tr>
+<td colspan="2" align="center">
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/images/zh-TW/flyout-clip-still.webp">
+<img src="docs/images/zh-TW/flyout-clip.webp" width="480" alt="點系統匣的圖示打開小面板，調整一個程式的音量，點其他地方收起，再用滾輪在圖示上調音量">
+</picture>
+<h3>點圖示就能調</h3>
+<p>不用打開視窗，點系統匣的圖示或在圖示上滾動，就能調音量。</p>
+</td>
+</tr>
+<tr>
 <td width="50%" valign="top">
 <img src="docs/images/zh-TW/apps.webp" alt="把「音樂」從喇叭拖到耳機">
 <h3>每個程式各自調</h3>

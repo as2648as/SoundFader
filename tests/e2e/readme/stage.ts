@@ -29,6 +29,8 @@ export interface Words {
   pads: Record<'meeting' | 'night' | 'mute' | 'listen' | 'movie', string>
   modes: [everyday: string, meeting: string, night: string]
   captions: Record<'level' | 'move' | 'layout' | 'look' | 'press', string>
+  /** 小面板的動畫，以及工作列右邊的時鐘。 */
+  tray: Record<'open' | 'level' | 'close' | 'wheel' | 'time' | 'date', string>
   tagline: [string, string]
   buttons: { edit: string; settings: string }
 }
@@ -277,6 +279,19 @@ export class Stage {
       caption.style.display = to ? 'flex' : 'none'
       caption.firstElementChild!.textContent = to
     }, text)
+
+  /** 顯示或收起視窗；正式程式沒有動畫，直接出現。 */
+  show = (visible: boolean) =>
+    this.page.evaluate((to) => (document.querySelector<HTMLElement>('.window')!.style.visibility = to ? 'visible' : 'hidden'), visible)
+
+  /** 視窗縮成內容的高度，下緣不動。 */
+  async shrinkDown(selector: string) {
+    const { height } = await this.boxOf(selector)
+    this.#window = { ...this.#window, y: this.#window.y + this.#window.height - height, height }
+    await this.page.evaluate(({ y, height }) => {
+      Object.assign(document.querySelector<HTMLElement>('.window')!.style, { top: `${y}px`, height: `${height}px` })
+    }, this.#window)
+  }
 
   /** 視窗縮成內容的高度，下面留和上面一樣寬的桌布。 */
   async shrinkTo(selector: string) {
