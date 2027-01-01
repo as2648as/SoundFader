@@ -15,7 +15,8 @@
   import MessageToast from './components/MessageToast.svelte'
   import Notice from './components/Notice.svelte'
   import PadMenu from './components/PadMenu.svelte'
-  import { flash, highlightScrollbars, measureFaders } from './components/panel-layout.ts'
+  import { highlightScrollbars, measureFaders } from './components/panel-layout.ts'
+  import { reveal } from './components/reveal.ts'
   import StatusBar from './components/StatusBar.svelte'
   import StatusWidgets from './components/StatusWidgets.svelte'
   import TitleBar from './components/TitleBar.svelte'
@@ -326,11 +327,11 @@
     const isRevealed = target.type === 'fader' && panel?.revealOnLayout?.(target.id)
     await arranged()
     // 等待時推桿可能已經移除，例如馬上復原
-    if (show(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.canReveal(target) || !panel.showFallback()) return
+    if (reveal(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.canReveal(target) || !panel.showFallback()) return
     // 備用的排法會折疊，原本的不一定會
     panel.reveal(target)
     await arranged()
-    show(target, 'nearest')
+    reveal(target, 'nearest')
   }
 
   /** 從右鍵選單進入編輯：切到所在的群組並標示它，側欄不會蓋住。 */
@@ -338,21 +339,7 @@
     close(true)
     panel?.editor.openChannel(id)
     await arranged()
-    show({ type: 'fader', id }, 'center')
-  }
-
-  /** 找不到時回傳 false。 */
-  function show({ type, id }: Jump, position: 'nearest' | 'center'): boolean {
-    const name = CSS.escape(id)
-    const element = root.querySelector<HTMLElement>(type === 'pad' ? `[data-pad=${name}]` : `[data-channel=${name}]`)
-    if (!element?.checkVisibility()) return false
-    // 群組還在移到新位置的途中時，量到的是原本的位置
-    for (const animation of element.closest('.card')?.getAnimations() ?? []) animation.finish()
-    // 底部面板打開時，主畫面可能比推桿矮，這時先露出名稱
-    const isTall = element.offsetHeight > (element.closest('main, [data-region]')?.clientHeight ?? Infinity)
-    element.scrollIntoView({ block: position === 'center' && isTall ? 'start' : position, inline: position })
-    flash(element)
-    return true
+    reveal({ type: panel && id in panel.snapshot.faders ? 'fader' : 'group', id }, 'center')
   }
 
   // ---- 快捷鍵 ----

@@ -4,16 +4,17 @@
 </script>
 
 <script lang="ts">
-  import { tick } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import type { ViewProps } from '../../../ui/layout-plugins/view.ts'
   import Main from '../shared/Main.svelte'
   import { sectionsOf } from '../shared/sections.ts'
   import { say, TEXTS } from '../shared/texts.ts'
   import Edge from '../../../ui/layout-plugins/kit/Edge.svelte'
+  import Beside from './Beside.svelte'
   import { LIST_WIDTH, listWidth, stepListWidth } from './list-width.ts'
   import Row from './Row.svelte'
   import SectionTitle from './SectionTitle.svelte'
-  import { readSaved, shownIn, toggled, writeSaved, type Saved } from './shown.ts'
+  import { besideFor, pinnedIn, pinToggled, readSaved, shownIn, toggled, writeSaved, type Saved } from './shown.ts'
 
   let { host, options }: ViewProps = $props()
 
@@ -23,9 +24,15 @@
   /** 按 Tab 會走到哪一列；沒有時是選到的那一列。 */
   let current = $state<string | null>(null)
   let list = $state<HTMLElement>()
+  let layout: HTMLElement
+  /** 釘選時，在清單旁邊浮出的輸出。 */
+  let beside = $state<string | null>(null)
 
   const saved = $derived(readSaved(host.data))
-  const shown = $derived(shownIn(host.groups, host.selected, saved))
+  /** 釘在主畫面上的；名單裡的都不存在時是空的，照沒有釘選處理。 */
+  const pinned = $derived(options.pinned === true ? pinnedIn(host.groups, saved) : [])
+  const shown = $derived(pinned.length > 0 ? pinned : shownIn(host.groups, host.selected, saved))
+  const floating = $derived(pinned.length > 0 && !shown.includes(beside!) ? host.groups.find(({ id }) => id === beside) : undefined)
   const side = $derived(options.side === 'right' ? 'right' : 'left')
   const fit = (wanted: number) => listWidth(wanted, panelWidth!)
   const width = $derived(panelWidth === undefined ? null : (preview ?? fit(options.listWidth as number)))
@@ -34,8 +41,8 @@
     const all = sectionsOf(host.groups)
     return all.map((section) => {
       const isFolded = all.length > 1 && saved.folded.includes(section.id)
-      // 收合只是少列幾個，主畫面正在顯示的一定留著
-      const rows = section.outputs.filter(({ id }) => !isFolded || shown.includes(id))
+      // 收合只是少列幾個，正在顯示的一定留著
+      const rows = section.outputs.filter(({ id }) => !isFolded || shown.includes(id) || id === floating?.id)
       return { ...section, isFolded, rows, concealed: section.outputs.filter((group) => !rows.includes(group)) }
     })
   })
@@ -54,32 +61,100 @@
     })
   })
 
+  // 從訊息跳過來、右鍵選單的「編輯…」與復原也會改變選到的輸出，所以在這裡決定要不要浮出
+  let selected = untrack(() => host.selected)
+  $effect(() => {
+    const before = selected
+    selected = host.selected
+    if (before === selected) return
+    untrack(() => (beside = pinned.length > 0 ? besideFor(host.groups, shown, before, selected) : null))
+  })
+
+  // 打開時釘住目前看到的。在設定頁打開時清單還沒出現，所以也看名單是不是空的
+  let wasPinned = untrack(() => options.pinned === true)
+  $effect(() => {
+    const isPinned = options.pinned === true
+    const isTurned = isPinned !== wasPinned
+    wasPinned = isPinned
+    untrack(() => {
+      if (isPinned && (isTurned || saved.open.length === 0)) save({ open: shownIn(host.groups, host.selected, saved) })
+      if (isPinned || !isTurned) return
+      beside = null
+      // 關閉後主畫面維持原樣，只看一個時才不會突然換掉
+      const [first] = pinnedIn(host.groups, saved)
+      if (first !== undefined && !saved.open.includes(host.selected!)) host.select(first)
+    })
+  })
+
   function save(change: Partial<Saved>) {
     const next = writeSaved({ ...saved, ...change })
     if (JSON.stringify(next) !== JSON.stringify(writeSaved(saved))) host.save(next)
   }
 
-  /** 只看這一個。 */
-  function only(id: string) {
-    save({ open: [] })
+  /** 點清單的一列，或用方向鍵移到那一列。沒有釘選時只看這一個。 */
+  function pick(id: string) {
+    if (options.pinned !== true) save({ open: [] })
     host.select(id)
+    if (pinned.length === 0) return
+    // 選到的沒有改變時也要能再打開
+    beside = shown.includes(id) ? null : id
+    if (beside === null) host.reveal(id)
   }
 
   function toggle(id: string) {
     if (host.selected === null) return
+    if (options.pinned === true) return void pin(id)
     const next = toggled(shown, host.selected, id)
     save({ open: next.open })
     if (next.selected !== host.selected) host.select(next.selected)
   }
 
+  /** 加進釘選或拿掉；只剩一個時不能拿掉。 */
+  async function pin(id: string) {
+    const open = pinToggled(saved, shown, id)
+    const [first] = pinnedIn(host.groups, { open })
+    if (first === undefined) return
+    save({ open })
+    if (!open.includes(id)) {
+      if (host.selected === id) host.select(first)
+      return
+    }
+    // 卡片移到主畫面後才找得到
+    await tick()
+    host.reveal(id)
+  }
+
+  /** 收起浮出的卡片。選到的不變，清單才不會捲回別的地方。 */
+  function dismiss(back = false) {
+    const id = beside
+    const hadFocus = layout.querySelector('[data-beside]')?.contains(document.activeElement)
+    beside = null
+    if (back && hadFocus) nameOf(id!)?.focus({ preventScroll: true })
+  }
+
+  /** 點主畫面就收起，同一下仍然有作用，例如直接拖動推桿。編輯版面的側欄不算。 */
+  function onpointerdown({ target }: PointerEvent) {
+    if (floating && (target as Element).closest('main')) dismiss()
+  }
+
+  /** 有選單開著時由主程式先關閉選單。 */
+  function onkeydown(event: KeyboardEvent) {
+    if (!floating || event.key !== 'Escape' || event.defaultPrevented) return
+    if (event.target !== document.body && !layout.contains(event.target as Node)) return
+    event.preventDefault()
+    dismiss(true)
+  }
+
+  const nameOf = (id: string) => list?.querySelector<HTMLElement>(`[data-name="${CSS.escape(id)}"]`)
+
   const fold = (id: string) =>
     save({ folded: saved.folded.includes(id) ? saved.folded.filter((other) => other !== id) : [...saved.folded, id] })
 
-  /** 換成只看上一個或下一個。 */
+  /** 移到上一列或下一列，和點那一列相同。 */
   function step(id: string, by: -1 | 1) {
     const next = rows[(rows.indexOf(id) + by + rows.length) % rows.length]
-    list?.querySelector<HTMLElement>(`[data-name="${CSS.escape(next)}"]`)?.focus()
-    only(next)
+    nameOf(next)?.focus()
+    pick(next)
   }
 
   /** 選到的換了，或大小改變時，把它捲進看得見的位置。 */
@@ -93,6 +168,9 @@
     return () => observer.disconnect()
   }
 
+  /** 推桿所在的輸出還沒畫好時也由這裡顯示，主程式不必換成備用的排法。 */
+  export const reveal = (id: string): boolean => id in host.faders
+
   export function act(key: string, id?: string) {
     if (id !== undefined && can(key, id)) toggle(id)
   }
@@ -103,7 +181,11 @@
   }
 </script>
 
-<div class={['layout', { reversed: side === 'right' }]} bind:clientWidth={panelWidth}>
+<svelte:document {onkeydown} />
+
+<!-- 只是收起浮出的卡片，鍵盤按 Esc -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class={['layout', { reversed: side === 'right' }]} bind:this={layout} bind:clientWidth={panelWidth} onpointerdowncapture={onpointerdown}>
   {#if width !== null && host.groups.length > 0}
     <div
       class="list"
@@ -128,14 +210,18 @@
               {isShown}
               isReachable={group.id === reachable}
               onfocus={() => (current = group.id)}
-              onselect={() => only(group.id)}
+              isFloating={pinned.length > 0 && !isShown ? group.id === floating?.id : undefined}
+              onselect={() => pick(group.id)}
               onstep={(by) => step(group.id, by)}
-              ontoggle={host.editing.active || (isShown && shown.length < 2) ? undefined : () => toggle(group.id)}
+              ontoggle={isShown && shown.length < 2 ? undefined : () => toggle(group.id)}
             />
           {/each}
         </div>
       {/each}
     </div>
+    {#if floating && list}
+      {#key `${floating.id} ${side}`}<Beside {host} group={floating} {list} {side} onclose={() => dismiss(true)} />{/key}
+    {/if}
     <Edge
       label={say(TEXTS.resizeList, host.language)}
       min={LIST_WIDTH.icons}

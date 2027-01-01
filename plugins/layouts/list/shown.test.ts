@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { Json } from '../../../ui/layout-plugins/api.ts'
-import { readSaved, shownIn, toggled, writeSaved } from './shown.ts'
+import { besideFor, pinnedIn, pinToggled, readSaved, shownIn, toggled, writeSaved } from './shown.ts'
 
 const GROUPS = ['a', 'b', 'c'].map((id) => ({ id }))
 const saved = (...open: string[]) => ({ open, folded: [] })
@@ -35,6 +35,32 @@ describe('同時顯示與收起', () => {
 
   test('只剩一個時收起_不變', () => {
     expect(toggled(['a'], 'a', 'a')).toEqual({ open: [], selected: 'a' })
+  })
+})
+
+describe('釘選', () => {
+  test('依清單的順序顯示，現在不存在的略過；一個都不在時是空的', () => {
+    expect(pinnedIn(GROUPS, { open: ['c', 'gone', 'a'] })).toEqual(['a', 'c'])
+    expect(pinnedIn(GROUPS, { open: ['gone'] })).toEqual([])
+  })
+
+  test('拔掉裝置期間加上或拿掉別的_還記得拔掉的那一個', () => {
+    const open = ['gone', 'a']
+    expect(pinToggled({ open }, ['a'], 'b')).toEqual(['gone', 'a', 'b'])
+    expect(pinToggled({ open: ['gone', 'a', 'b'] }, ['a', 'b'], 'a')).toEqual(['gone', 'b'])
+  })
+
+  test('釘選的全部拔掉時加上別的_主畫面正在看的也留下', () => {
+    expect(pinToggled({ open: ['gone'] }, ['b'], 'c')).toEqual(['gone', 'b', 'c'])
+  })
+
+  test.each<[string, string | null, string | null, string | null]>([
+    ['選到沒有釘選的_浮出它', 'a', 'c', 'c'],
+    ['選到主畫面上的_不浮出', 'c', 'b', null],
+    ['原本選到的已經不在，由主程式改選_不浮出', 'gone', 'c', null],
+    ['全部的輸出都消失_不浮出', 'a', null, null],
+  ])('%s', (_name, before, selected, expected) => {
+    expect(besideFor(GROUPS, ['a', 'b'], before, selected)).toBe(expected)
   })
 })
 

@@ -15,6 +15,7 @@
   const { panel, popups } = $derived(ui)
   const settings = $derived(panel.settings)
   const group = $derived(panel.groups.find(({ id }) => id === part.id))
+  const groupId = $derived(group?.id)
   const direction = $derived(part.direction ?? 'vertical')
   const place = $derived(part.place ?? 'group')
   const height = $derived(part.faderHeight ?? null)
@@ -49,6 +50,13 @@
     observer.observe(element)
     void tick().then(update)
     return () => observer.disconnect()
+  })
+
+  // 有外框時標在外框上
+  $effect(() => {
+    if (part.framed || !groupId) return
+    element.dataset.group = groupId
+    return () => delete element.dataset.group
   })
 
   $effect(() => {

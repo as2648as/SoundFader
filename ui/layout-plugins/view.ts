@@ -282,6 +282,8 @@ export interface Host extends HostState {
 
   /** 開啟推桿或輸出的選單，位置是視窗座標。 */
   openMenu(id: string, x: number, y: number): void
+  /** 把主畫面上的推桿或輸出捲到看得見的位置並閃動；不在畫面上時沒有作用。 */
+  reveal(id: string): void
   /** 進入編輯版面；有寫 `id` 時選取那支推桿或輸出。 */
   edit(id?: string): void
 

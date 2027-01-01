@@ -70,7 +70,7 @@
   - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
   - 每個輸出的 `data` 最多 2 KB，`shared` 最多 16 KB，都不能超過 16 層；`order` 沒列出的輸出留在原位。
   - 「清單」(`soundfader.layouts/list`) 只用 `shared`：`{"version": 1, "open": [輸出], "folded": [插件]}`。
-    - `open` 是同時顯示的輸出，兩個以上才寫；只看一個時是空的。
+    - `open` 是同時顯示的輸出，兩個以上才寫；只看一個時是空的。選項 `pinned` 是 `true` 時是釘選的輸出，一個也要寫，裝置不在時仍保留在裡面。
     - `folded` 是清單裡收合的段落，以插件的識別碼表示，例如 `matrix`。
   - 「自由擺放」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，直向與橫向各一份，沒寫的方向會清掉。
     - 排列是 `{"x", "y", "w"?, "h"?, "turn"?, "form"?: "strips|rows", "sizes"?}`。寬度分成 12 欄，一列 48px，`x`、`y` 從 0 開始。
@@ -143,8 +143,8 @@
       - `direction` 是推桿方向：`vertical` 或 `horizontal`。
       - `faderAlign` 是直向的推桿對齊：`left`、`center`、`right`。
       - `verticalWidth` 是直向推桿的寬度 (54 到 160 px)，`verticalHeight` 與 `horizontalHeight` 是推桿高度，`auto` 是配合視窗；自由擺放都沒有。
-      - 清單另有 `side` (`left` 或 `right`) 與 `listWidth` (64 到 320 px)；依序排列另有 `columns`，是每列最多幾個 (`auto` 或 `"1"` 到 `"4"`)，視窗不夠寬時會減少。
-    - 換成清單並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。之前同時顯示好幾個輸出時會照舊；要只看一個，另外用 `group.arrange` 把 `shared` 的 `open` 寫成 `[]`，並保留原本的 `folded`。看哪一個由使用者在清單點選。
+      - 清單另有 `side` (`left` 或 `right`)、`listWidth` (64 到 320 px) 與 `pinned` (`true` 是主畫面固定顯示 `open` 裡的輸出，點清單裡其他的在旁邊浮出)；依序排列另有 `columns`，是每列最多幾個 (`auto` 或 `"1"` 到 `"4"`)，視窗不夠寬時會減少。
+    - 換成清單並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。之前同時顯示好幾個輸出時會照舊；要只看一個，另外用 `group.arrange` 把 `shared` 的 `open` 寫成 `[]`，並保留原本的 `folded`；`pinned` 是 `true` 時先改成 `false`。看哪一個由使用者在清單點選。
     - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/flow": {"direction": "vertical", "verticalHeight": 300}}}`。
   - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式、沿用與還原都和排法相同。推桿標題是樣式的選項 `title`。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。

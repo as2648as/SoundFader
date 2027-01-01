@@ -20,7 +20,7 @@ const labels = (page: Page) =>
 
 test('第一次使用_方向、全部排法、排法面板、編輯、設定與訊息依序排列', async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 700 })
-  expect(await labels(page)).toEqual(['直向', '橫向', ...NAMES, '排法與推桿樣式', '編輯版面', '設定', '訊息'])
+  expect(await labels(page)).toEqual(['直向', '橫向', '釘選輸出', ...NAMES, '排法與推桿樣式', '編輯版面', '設定', '訊息'])
   await expect(switcher(page, '清單')).toHaveAttribute('aria-pressed', 'true')
   await expect(switcher(page, '依序排列')).toHaveAttribute('aria-pressed', 'false')
   await expect(direction(page, '直向')).toHaveAttribute('aria-pressed', 'true')

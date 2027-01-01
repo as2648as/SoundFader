@@ -7,6 +7,7 @@ import type { Path } from '../../state/api.ts'
 import type { Meter } from '../../style-plugins/api.ts'
 import { canSetLevel } from '../fader/channel.ts'
 import { createMeter } from '../fader/meter.ts'
+import { reveal } from '../reveal.ts'
 import { createParts, type PartsHost } from './parts.svelte.ts'
 import { channelIn } from './state.ts'
 
@@ -183,6 +184,10 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     save: act((data) => panel.saveShared(own, data ?? null)),
 
     openMenu: act((id, x, y) => (hasGroup(id) || channelOf(id)) && popups.openChannelMenu(id, x, y)),
+    reveal: act((id) => {
+      if (hasGroup(id)) reveal({ type: 'group', id }, 'nearest')
+      else if (channelOf(id)) reveal({ type: 'fader', id }, 'nearest')
+    }),
     edit: act((id) => {
       if (id === undefined) panel.editor.enter()
       else if (hasGroup(id) || channelOf(id)) panel.editor.openChannel(id)

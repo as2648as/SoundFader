@@ -12,17 +12,19 @@
     group: GroupState
     /** 主畫面正在顯示。 */
     isShown: boolean
+    /** 釘選時，它的卡片有沒有浮在旁邊；沒有卡片可以開時不寫。 */
+    isFloating?: boolean
     /** 按 Tab 會走到這一列。 */
     isReachable: boolean
     onfocus: () => void
-    /** 只看這一個。 */
+    /** 只看這一個；釘選時浮出它，或閃動主畫面上的。 */
     onselect: () => void
     onstep: (by: -1 | 1) => void
     /** 同時顯示或收起；不能時沒有。 */
     ontoggle?: () => void
   }
 
-  let { host, group, isShown, isReachable, onfocus, onselect, onstep, ontoggle }: Props = $props()
+  let { host, group, isShown, isFloating, isReachable, onfocus, onselect, onstep, ontoggle }: Props = $props()
 
   /** Material Design Icons (Apache-2.0) 的 volume-off。 */
   const MUTED =
@@ -56,7 +58,7 @@
 <!-- 右鍵與拖曳只是捷徑；鍵盤用裡面的按鈕 -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class={['row', { shown: isShown, offline: group.offline, hidden: group.hidden, editing }]}
+  class={['row', { shown: isShown, floating: isFloating, offline: group.offline, hidden: group.hidden, editing }]}
   onfocusin={onfocus}
   {@attach fromAction(host.parts.controls, () => ({ id: group.id, kind: 'output' as const }))}
 >
@@ -67,7 +69,7 @@
   {:else}
     <span class="mute"><OutputIcon icon={group.icon} /></span>
   {/if}
-  <button type="button" class="name" data-name={group.id} {tabindex} aria-pressed={isShown} aria-label={group.name} onclick={onselect} {onkeydown}>
+  <button type="button" class="name" data-name={group.id} {tabindex} aria-pressed={isShown} aria-expanded={isFloating} aria-label={group.name} onclick={onselect} {onkeydown}>
     <!-- 只留圖示時名稱排成兩行，讓「OUT1.MAIN」在句點前換行 -->
     <span class="text">{#each group.shortName.split(/(?=\.)/) as part, index}{#if index > 0}<wbr />{/if}{part}{/each}</span>
     <Level {host} id={group.master} />
@@ -108,6 +110,14 @@
       color: var(--text);
     }
 
+    /* 它的卡片浮在旁邊 */
+    &.floating {
+      outline: 1px solid var(--live);
+      outline-offset: -1px;
+      background: rgb(255 255 255 / 0.05);
+      color: var(--text);
+    }
+
     &:global([data-overload]) {
       background-color: rgb(255 93 119 / 0.15);
       color: #ff8a9d;
@@ -135,6 +145,15 @@
       > .volume {
         opacity: 0.5;
       }
+    }
+
+    &:not(:has(> .volume)) {
+      --beside-volume: 8px;
+    }
+
+    /* 「＋」讓開拖曳用的圓點 */
+    &.editing:not(.hidden) {
+      --beside-grip: 14px;
     }
 
     &.hidden {
@@ -244,7 +263,7 @@
   .toggle {
     position: absolute;
     top: 50%;
-    right: 40px;
+    right: calc(var(--beside-volume, 40px) + var(--beside-grip, 0px));
     z-index: 2;
     display: grid;
     place-items: center;
@@ -261,11 +280,7 @@
       border-color: var(--live);
     }
 
-    .row:not(:has(> .volume)) > & {
-      right: 8px;
-    }
-
-    .row:is(:hover, :has(:focus-visible)) > & {
+    .row:is(:hover, .floating, :has(:focus-visible)) > & {
       opacity: 1;
     }
 
@@ -290,9 +305,8 @@
       display: none;
     }
 
-    .toggle,
-    .row:not(:has(> .volume)) > .toggle {
-      right: 4px;
+    .toggle {
+      right: calc(4px + var(--beside-grip, 0px));
     }
   }
 
@@ -338,8 +352,7 @@
       display: none;
     }
 
-    .toggle,
-    .row:not(:has(> .volume)) > .toggle {
+    .toggle {
       top: 0;
       right: 0;
       width: 18px;

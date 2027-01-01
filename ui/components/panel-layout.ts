@@ -92,16 +92,6 @@ export function measureFaders(root: HTMLElement): Measured {
   return { faderHeight: sizeOf(row ?? strip?.querySelector('[role=slider]'), 'height'), faderWidth: sizeOf(strip, 'width') }
 }
 
-/** 閃動三下，讓使用者找到跳轉的位置。 */
-export function flash(element: HTMLElement) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const colors = ['transparent', 'color-mix(in srgb, var(--live) 45%, transparent)', 'transparent']
-  element.animate(
-    colors.map((color) => ({ boxShadow: `inset 0 0 0 100vmax ${color}` })),
-    { duration: 420, iterations: 3, easing: 'ease-in-out' },
-  )
-}
-
 /** 還有內容的那一側淡出。 */
 export function fadeEdges(view: HTMLElement) {
   view.toggleAttribute('data-more-above', view.scrollTop > 1)
