@@ -8,7 +8,7 @@ import type { ChannelEvents } from '../../state/view.ts'
 import AiMark from '../AiMark.svelte'
 import { StyleControls } from '../fader/controls.ts'
 import { arrowStep } from '../edit/drag.ts'
-import { channelIds, outputTitle } from '../output.ts'
+import { masterIds, outputTitle } from '../output.ts'
 import { fadeEdges } from '../panel-layout.ts'
 import { menuFromEvent, type Popups, type ViewEvents } from './events.svelte.ts'
 import CardsPart from './parts/CardsPart.svelte'
@@ -152,7 +152,7 @@ function attachOutput(element: HTMLElement, id: () => string, ui: PartUi, board:
   )
   const stops = [
     ui.outputs.move.target(element, id),
-    board.overload(() => (group ? channelIds(group) : []), element),
+    board.overload(() => (group ? masterIds(group) : []), element),
     $effect.root(() => {
       $effect(() => {
         element.dataset.output = id()

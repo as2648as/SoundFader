@@ -188,12 +188,12 @@ test('單一輸出_仍顯示全部推桿，選單沒有折疊；切回總覽維�
   await expect.poll(() => channels(page, 'dac')).toEqual(['dac'])
 })
 
-test('折疊的推桿過載_箭頭變紅', async ({ page }) => {
+test('折疊的總輸出過載_箭頭變紅；只有裡面的推桿過載時不變', async ({ page }) => {
   await page.evaluate(() => window.fakeCore.holdLevels({}))
   await fold(page, 'dac', 'win')
   const color = (id: string) => arrow(page, id).evaluate((element) => getComputedStyle(element).color)
   const usual = await color('win')
-  await page.evaluate(() => window.fakeCore.holdLevels({ f5: [3, 3] }))
+  await page.evaluate(() => window.fakeCore.holdLevels({ win: [3, 3], f1: [3, 3] }))
   await expect.poll(() => color('win')).not.toBe(usual)
   expect(await color('dac')).toBe(usual)
 })

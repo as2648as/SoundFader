@@ -286,11 +286,11 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    // 裡面有推桿過載與獨奏
+    // 總輸出過載，裡面有推桿獨奏
     name: 'fold-vertical-solo-overload',
     width: 1180,
     height: 800,
-    levels: { ...LEVELS, f2: [2, 1], f6: [3, 3] },
+    levels: { ...LEVELS, dac: [2, 1], win: [3, 3] },
     mockup: () => {
       const { state } = window.mockup
       window.mockup.layout('flow', { dir: 'v' })

@@ -191,14 +191,6 @@ test.describe('推桿', () => {
 })
 
 test.describe('畫面切換', () => {
-  test('隱藏過載中的推桿_清單不再標示過載', async ({ page }) => {
-    const row = page.locator('.list [data-output=dac]')
-    await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3] }))
-    await expect(row).toHaveAttribute('data-overload')
-    await page.evaluate(() => window.panel.chooseMenuItem('f2', 'hide'))
-    await expect(row).not.toHaveAttribute('data-overload')
-  })
-
   test('調整音量_不重新量測版面', async ({ panel, page }) => {
     await page.getByRole('button', { name: '橫向', exact: true }).click()
     await expect(panel.channel('f1')).toHaveAttribute('data-row')

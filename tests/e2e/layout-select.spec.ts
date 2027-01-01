@@ -54,8 +54,8 @@ test('挑選的不正確_那個群組顯示全部，其他群組照用，只提�
   await expect(notice).toHaveCount(0)
 })
 
-test('被藏起來的推桿獨奏或過載_標題亮出提示，恢復後消失', async ({ page }) => {
-  await open(page, 'vertical', () => ({ dac: ['dac', 'f1'] }))
+test('被藏起來的推桿獨奏，或藏起來的總輸出過載_標題亮出提示，恢復後消失', async ({ page }) => {
+  await open(page, 'vertical', () => ({ dac: ['f1'] }))
   await page.evaluate(() => window.fakeCore.holdLevels({}))
   const mark = card(page, 'dac').locator('.group-title').getByText('S', { exact: true })
   await run(page, 'fader.solo', 'f1', true)
@@ -65,11 +65,11 @@ test('被藏起來的推桿獨奏或過載_標題亮出提示，恢復後消失'
 
   const color = () => arrow(page, 'dac').evaluate((element) => getComputedStyle(element).color)
   const usual = await color()
-  // 看得到的推桿過載時，由它自己標示
-  await page.evaluate(() => window.fakeCore.holdLevels({ f1: [3, 3] }))
+  // 標題代表整個輸出，來源過載時由推桿自己標示
+  await page.evaluate(() => window.fakeCore.holdLevels({ f1: [3, 3], f2: [3, 3] }))
   await page.waitForTimeout(200)
   expect(await color()).toBe(usual)
-  await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3] }))
+  await page.evaluate(() => window.fakeCore.holdLevels({ dac: [3, 3] }))
   await expect.poll(color).not.toBe(usual)
   await page.evaluate(() => (window.layoutHooks = {}))
   await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))

@@ -32,14 +32,14 @@ test.describe('折疊的多聲道群組', () => {
     }),
   )
 
-  test('第三聲道以後過載_總輸出與裡面的推桿都會讓箭頭變紅', async ({ page }) => {
+  test('第三聲道以後過載_總輸出會讓箭頭變紅，裡面的推桿不會', async ({ page }) => {
     await expect(arrow(page, 'theater')).not.toHaveCSS('color', HOT)
     const quiet = Array(8).fill(-30)
     await page.evaluate((levels) => window.fakeCore.holdLevels({ theater: levels }), quiet.with(6, 1))
     await expect(arrow(page, 'theater')).toHaveCSS('color', HOT)
     await expect(arrow(page, 'recorder')).not.toHaveCSS('color', HOT)
     await page.evaluate((levels) => window.fakeCore.holdLevels({ s5: [-30, -30], s6: [-30, -30], s4: levels }), quiet.with(7, 1))
-    await expect(arrow(page, 'theater')).toHaveCSS('color', HOT)
+    await expect(arrow(page, 'theater')).not.toHaveCSS('color', HOT)
   })
 
   test('總輸出合併成一條時_高度是全部聲道中最大的', async ({ panel, page }) => {

@@ -242,13 +242,27 @@ test.describe('直接調整音量', () => {
     expect(await marked(page)).toEqual(['dac'])
   })
 
-  test('輸出過載_清單標示那一列；收合的段落裡過載時標示段落', async ({ page }) => {
+  for (const layout of ['list', 'tabs'])
+    test(`${layout} 來源過載但總輸出沒有_不標示輸出；總輸出到 0 dB 才標示`, async ({ panel, page }) => {
+      await page.evaluate((to) => window.useLayout(to), layout)
+      const output = page.locator('[data-output=dac]')
+      await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3], dac: [-3.4, -3.4] }))
+      await expect(panel.channel('f2')).toHaveAttribute('data-overload')
+      await painted(page)
+      await expect(output).not.toHaveAttribute('data-overload')
+      await page.evaluate(() => window.fakeCore.holdLevels({ dac: [0, -20] }))
+      await expect(output).toHaveAttribute('data-overload')
+      await expect(panel.channel('f2')).not.toHaveAttribute('data-overload')
+    })
+
+  test('收合的段落_裡面的總輸出過載才標示段落', async ({ page }) => {
     await addManyOutputs(page)
-    await page.evaluate(() => window.fakeCore.holdLevels({ win: [3, 3], ws2: [3, 3] }))
-    await expect(row(page, 'win')).toHaveAttribute('data-overload')
-    await expect(row(page, 'vmic')).not.toHaveAttribute('data-overload')
+    await page.evaluate(() => window.fakeCore.holdLevels({ w5: [3, 3], ws2: [-3, -3] }))
     await heading(page, 'Windows').click()
     await expect(row(page, 'ws2')).toHaveCount(0)
+    await painted(page)
+    await expect(heading(page, 'Windows')).not.toHaveAccessibleName(/過載/)
+    await page.evaluate(() => window.fakeCore.holdLevels({ ws2: [3, 3] }))
     await expect(heading(page, 'Windows')).toHaveAccessibleName(/過載/)
   })
 })

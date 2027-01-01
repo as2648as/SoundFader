@@ -3,7 +3,6 @@ import { createContext } from 'svelte'
 import { locale } from '../../i18n/index.svelte.ts'
 import type { HostState } from '../../layout-plugins/view.ts'
 import type { Panel } from '../../state/panel.svelte.ts'
-import { channelIds } from '../output.ts'
 import { reuse, runnableOf, stateOf } from './state.ts'
 
 /** `data` 是每個插件各自存的。 */
@@ -45,7 +44,7 @@ export class HostStates {
   use(): () => void {
     if (this.#users++ === 0) {
       this.#stop = this.#panel.meters.watchOverloaded(
-        () => channelIds(...this.#panel.groups),
+        () => this.#panel.groups.flatMap(({ channels }) => channels.map(({ id }) => id)),
         (now) => (this.#overloaded = now),
       )
     }

@@ -1,4 +1,4 @@
-<!-- 一段的標題：按下收合或展開；收起來的有過載時也看得到 -->
+<!-- 一段的標題：按下收合或展開；收起來的輸出過載時也看得到 -->
 <script lang="ts">
   import type { GroupState, Host } from '../../../ui/layout-plugins/view.ts'
   import { say, TEXTS } from '../shared/texts.ts'
@@ -14,7 +14,7 @@
 
   let { host, name, concealed, isFolded, ontoggle }: Props = $props()
 
-  const overload = $derived(concealed.some(({ faders }) => faders.some((id) => host.faders[id]?.overload)))
+  const overload = $derived(concealed.some(({ master }) => master !== null && host.faders[master]?.overload))
   const action = $derived(say(isFolded ? TEXTS.unfold : TEXTS.fold, host.language))
   const notes = $derived([
     ...(concealed.length > 0 ? [say(TEXTS.foldedCount, host.language, { count: concealed.length })] : []),

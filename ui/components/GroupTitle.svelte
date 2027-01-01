@@ -6,6 +6,7 @@
   import Dots from './edit/Dots.svelte'
   import { watchTitle } from './fit.ts'
   import GroupOptions from './GroupOptions.svelte'
+  import { masterIds } from './output.ts'
 
   interface Props {
     group: GroupView
@@ -35,9 +36,8 @@
   const count = $derived(concealed.length > 0 ? concealed.length : null)
   const note = $derived(count === null ? '' : t(folded ? 'foldedFaders' : 'concealedCount', { count }))
 
-  /** 看不到裡面的推桿時，改由箭頭表示過載。 */
-  const overload = (element: HTMLElement) =>
-    board.overload(() => (folded ? group.channels : concealed).map(({ id }) => id), element)
+  /** 排法可以不顯示總輸出，所以有推桿收起來時，箭頭也表示總輸出過載。 */
+  const overload = (element: HTMLElement) => board.overload(() => masterIds(group), element)
 
   function onclick(event: MouseEvent) {
     if (foldable && !(event.target as Element).closest('.options, [data-group-tool]')) ontoggle()

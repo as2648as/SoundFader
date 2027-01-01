@@ -271,7 +271,7 @@ test.describe('零件', () => {
     await expect(holder(page)).toHaveText('')
   })
 
-  test('controls 的 output_可以開選單、換順序，過載時標示', async ({ panel, page }) => {
+  test('controls 的 output_可以開選單、換順序，總輸出過載時標示', async ({ panel, page }) => {
     await openWithViews(page, plainView({
       before: `
         const shelf = document.createElement('div')
@@ -291,7 +291,7 @@ test.describe('零件', () => {
     await output('win').click({ button: 'right' })
     await expect(page.getByRole('menu', { name: '螢幕' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await page.evaluate(() => window.fakeCore.holdLevels({ f1: [3, -20] }))
+    await page.evaluate(() => window.fakeCore.holdLevels({ dac: [3, -20], f5: [3, 3] }))
     await expect(output('dac')).toHaveAttribute('data-overload', '')
     await expect(output('win')).not.toHaveAttribute('data-overload')
 
