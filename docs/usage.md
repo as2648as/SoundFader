@@ -66,7 +66,7 @@ SoundFader only sends control commands. Audio does not pass through it, so it ad
 | Scroll over a slider or number box | Changes the value; hold Shift for finer steps |
 | Drag the edge of the list, the editing sidebar or the button area | Resizes it; double-click to reset |
 
-After pinning outputs in the list, use + and − on an output to add or remove it. When you are done with an output shown beside the list, press Esc or click the main area to close it.
+After pinning outputs in the list, use + and − on an output to add or remove it. When you are done with an output shown beside the list, click it in the list again, press Esc or click the main area to close it.
 
 Vertical faders in the List, Tabs and In order layouts have an adjustable width. Drag "Fader width" in the layout panel or in Settings > Layouts. By default the width follows the window: faders become slightly narrower when that saves a row. Knobs change size with the width.
 

@@ -1,6 +1,7 @@
 /** 清單的「釘選輸出」：主畫面固定顯示釘選的，點其他的在那一列旁邊浮出；以及找到輸出與推桿時的閃動。 */
 import type { Page } from '@playwright/test'
 import { arranged, expect, painted, test } from './fixtures.ts'
+import { FLYOUT_URL } from './setup.ts'
 
 const LIST = 'soundfader.layouts/list'
 
@@ -60,6 +61,63 @@ test.describe('釘選', () => {
     await expect(card(page)).toHaveAttribute('aria-label', '手機')
     await expect(card(page)).toHaveCount(1)
     expect(await savedOpen(page)).toEqual(['dac', 'win'])
+  })
+
+  /** 在同一列打開、收起再打開；主畫面與小面板相同。 */
+  async function opensAndCloses(page: Page, id: string) {
+    const press = [() => name(page, id).click(), () => page.keyboard.press('Enter'), () => page.keyboard.press('Space')]
+    for (const act of press) {
+      await act()
+      await expect(card(page)).toHaveCount(1)
+      await expect(name(page, id)).toHaveAttribute('aria-expanded', 'true')
+      const at = await page.locator('.list').evaluate((list) => list.scrollTop)
+      await act()
+      await expect(card(page)).toHaveCount(0)
+      await expect(name(page, id)).toHaveAttribute('aria-expanded', 'false')
+      // 選到的不變，清單不捲動，焦點留在那一列
+      expect(await page.evaluate(() => window.panel.selectedGroup?.id)).toBe(id)
+      expect(await page.locator('.list').evaluate((list) => list.scrollTop)).toBe(at)
+      await expect(name(page, id)).toBeFocused()
+    }
+  }
+
+  test('再點同一列_收起浮出的卡片，再點又打開；按 Enter 或空白鍵相同', async ({ page }) => {
+    await pin(page, ['dac', 'win'])
+    const before = await places(page)
+    await opensAndCloses(page, 'vmic')
+    expect(await places(page)).toEqual(before)
+    expect(await savedOpen(page)).toEqual(['dac', 'win'])
+  })
+
+  test('小面板寬 400 也用清單_再點同一列收起', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 620 })
+    await page.goto(FLYOUT_URL)
+    await page.locator('[data-flyout]').waitFor()
+    await page.evaluate(async (layout) => {
+      await window.fakeCore.request('settings.update', { flyout: layout, flyoutOptions: { [layout]: { pinned: true } } })
+      window.panel.saveShared(layout, { version: 1, open: ['dac'], folded: [] })
+    }, LIST)
+    await name(page, 'vmic').waitFor()
+    await opensAndCloses(page, 'vmic')
+  })
+
+  test('方向鍵_移到哪個就打開哪個，不切換；只剩釘選的那一列時按了也仍然顯示', async ({ page }) => {
+    await pin(page, ['dac', 'win'])
+    await name(page, 'vmic').click()
+    await page.keyboard.press('ArrowDown')
+    await expect(card(page)).toHaveAttribute('aria-label', '手機')
+    await page.keyboard.press('ArrowUp')
+    await expect(card(page)).toHaveAttribute('aria-label', '虛擬麥克風')
+    // 只剩一列時，下一列就是自己；釘選的一定列出，所以剩下的不會是浮出的那一個
+    await page.evaluate(async () => {
+      for (const id of ['win', 'vmic', 'phone']) await window.fakeCore.request('group.update', { id, hidden: true })
+    })
+    await expect(page.locator('.list .name')).toHaveCount(1)
+    await name(page, 'dac').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(name(page, 'dac')).toBeFocused()
+    await expect(name(page, 'dac')).toHaveAttribute('aria-pressed', 'true')
+    await expect(card(page)).toHaveCount(0)
   })
 
   test('點已經釘選的_捲到看得見的位置並閃動，浮出的收起', async ({ page }) => {

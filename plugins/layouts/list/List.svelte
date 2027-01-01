@@ -91,7 +91,13 @@
     if (JSON.stringify(next) !== JSON.stringify(writeSaved(saved))) host.save(next)
   }
 
-  /** 點清單的一列，或用方向鍵移到那一列。沒有釘選時只看這一個。 */
+  /** 點清單的一列。已經在旁邊浮出時收起，空間小時不必去找別的地方點。 */
+  function press(id: string) {
+    if (floating?.id === id) dismiss()
+    else pick(id)
+  }
+
+  /** 顯示一個輸出。沒有釘選時只看這一個。 */
   function pick(id: string) {
     if (options.pinned !== true) save({ open: [] })
     host.select(id)
@@ -150,7 +156,7 @@
   const fold = (id: string) =>
     save({ folded: saved.folded.includes(id) ? saved.folded.filter((other) => other !== id) : [...saved.folded, id] })
 
-  /** 移到上一列或下一列，和點那一列相同。 */
+  /** 移到上一列或下一列，並顯示那一個；不會收起。 */
   function step(id: string, by: -1 | 1) {
     const next = rows[(rows.indexOf(id) + by + rows.length) % rows.length]
     nameOf(next)?.focus()
@@ -211,7 +217,7 @@
               isReachable={group.id === reachable}
               onfocus={() => (current = group.id)}
               isFloating={pinned.length > 0 && !isShown ? group.id === floating?.id : undefined}
-              onselect={() => pick(group.id)}
+              onselect={() => press(group.id)}
               onstep={(by) => step(group.id, by)}
               ontoggle={isShown && shown.length < 2 ? undefined : () => toggle(group.id)}
             />
