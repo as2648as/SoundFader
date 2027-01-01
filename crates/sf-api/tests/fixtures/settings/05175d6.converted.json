@@ -12,6 +12,7 @@
     "betaUpdates": true,
     "logUsage": false,
     "layout": "soundfader.layouts/flow",
+    "flyout": "soundfader.layouts/flyout",
     "layoutOptions": {
       "soundfader.layouts/flow": {
         "verticalHeight": 300

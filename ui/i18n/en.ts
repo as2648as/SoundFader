@@ -29,6 +29,7 @@ export const en: Messages = {
   optionUnavailable: 'Cannot be changed right now',
   customOption: 'Custom',
   switchLayout: 'Switch layout',
+  openMain: 'Open SoundFader',
   layoutsAndStyles: 'Layouts and fader styles',
   layoutFrom: 'From: {plugin}',
   hideFader: 'Hide',

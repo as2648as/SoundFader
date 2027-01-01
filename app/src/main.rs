@@ -9,6 +9,7 @@ mod desktop;
 mod dialogs;
 mod environment;
 mod failure;
+mod flyout;
 mod icon_wheel;
 mod instance;
 mod scenery;
@@ -17,7 +18,7 @@ mod updater;
 mod window_frame;
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{self, ExitCode};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -95,6 +96,9 @@ fn main() -> ExitCode {
             desktop::page_alive,
             desktop::page_error,
             desktop::page_flushed,
+            desktop::open_main,
+            desktop::close_flyout,
+            desktop::cover_flyout,
             scenery::wallpaper_screens,
             scenery::wallpaper_frame,
             scenery::image_frame,
@@ -251,19 +255,19 @@ fn open(
     let place = hub.window();
     app.manage(Bridge::new(hub));
     cover.set_place(place);
-    app.manage(Desktop::new(cover.clone(), !is_hidden, place));
+    app.manage(Desktop::new(
+        cover.clone(),
+        !is_hidden,
+        place,
+        options.webview,
+    ));
     // 建立視窗可能很久，這段時間重複開啟或關閉底色視窗也要有反應
     let handle = app.handle().clone();
     instance.on_open(move || desktop::open(&handle));
     app.manage(instance);
     let _ = running.set(app.handle().clone());
 
-    let window = build_window(app, options.webview.as_deref())?;
-    browser::limit_context_menu(&window)?;
-    let handle = app.handle().clone();
-    browser::on_trouble(&window, move |trouble| {
-        desktop::page_troubled(&handle, trouble);
-    })?;
+    let window = build_window(app.handle(), desktop::MAIN)?;
     window_frame::apply(window.hwnd()?)?;
     if let Some(place) = place {
         window_frame::restore(window.hwnd()?, place)?;
@@ -276,17 +280,26 @@ fn open(
 }
 
 /// 上一次開啟的 WebView2 會比程式晚結束，這段時間不能使用同一個資料夾，所以要重試。
-fn build_window(app: &App, webview: Option<&Path>) -> Result<WebviewWindow, Box<dyn Error>> {
-    let windows = &app.config().app.windows;
-    let config = windows.first().ok_or("tauri.conf.json 沒有定義視窗")?;
+pub fn build_window(app: &AppHandle, label: &'static str) -> Result<WebviewWindow, Box<dyn Error>> {
+    let mut windows = app.config().app.windows.iter();
+    let config = windows.find(|window| window.label == label);
+    let config = config.ok_or_else(|| format!("tauri.conf.json 沒有定義視窗 {label}"))?;
+    let data = app.state::<Desktop>().webview_data();
     let start = Instant::now();
     loop {
-        let mut builder = WebviewWindowBuilder::from_config(app.handle(), config)?;
-        if let Some(dir) = webview {
-            builder = builder.data_directory(dir.to_owned());
+        let mut builder = WebviewWindowBuilder::from_config(app, config)?;
+        if let Some(dir) = &data {
+            builder = builder.data_directory(dir.clone());
         }
         let error = match browser::restrict(builder).build() {
-            Ok(window) => return Ok(window),
+            Ok(window) => {
+                browser::limit_context_menu(&window)?;
+                let handle = app.clone();
+                browser::on_trouble(&window, move |trouble| {
+                    desktop::page_troubled(&handle, label, trouble);
+                })?;
+                return Ok(window);
+            }
             Err(error) => error,
         };
         if !is_in_use(&error) {

@@ -41,5 +41,7 @@ test('第一次開啟_直接進主畫面與教學，看完才提示 Matrix，加
   const last = await world.open()
   await expect(rows(last.page).nth(1)).toBeVisible()
   await expect(tour(last.page)).toHaveCount(0)
-  await expect(last.page.locator('.toast')).toHaveCount(0)
+  // 插件區沒有 Windows 音效，所以會說明它沒有啟動；不會再提示 Matrix
+  await expect(last.page.locator('.toast')).toContainText('Windows')
+  await expect(last.page.getByRole('button', { name: '加入 Matrix' })).toHaveCount(0)
 })

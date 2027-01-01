@@ -13,7 +13,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+    ClientToScreen, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow,
 };
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
@@ -148,13 +149,17 @@ pub fn show_maximized(hwnd: HWND, place: WindowPlace) -> Result<()> {
 
 /// 視窗所在的螢幕扣掉工作列的範圍。
 pub fn work_area(hwnd: HWND) -> RECT {
+    // SAFETY: 只查詢；視窗已經關閉時是最近的螢幕。
+    work_area_of(unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) })
+}
+
+pub fn work_area_of(monitor: HMONITOR) -> RECT {
     let mut info = MONITORINFO {
         cbSize: size_of::<MONITORINFO>() as u32,
         ..MONITORINFO::default()
     };
     // SAFETY: info 在呼叫期間有效，長度已填好。
-    let _ =
-        unsafe { GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info) };
+    let _ = unsafe { GetMonitorInfoW(monitor, &mut info) };
     info.rcWork
 }
 

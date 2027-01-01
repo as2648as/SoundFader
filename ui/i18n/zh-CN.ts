@@ -29,6 +29,7 @@ export const zhCN: Messages = {
   optionUnavailable: '目前不能切换',
   customOption: '自定义',
   switchLayout: '切换排法',
+  openMain: '打开 SoundFader',
   layoutsAndStyles: '排法与推子样式',
   layoutFrom: '来自：{plugin}',
   hideFader: '隐藏',

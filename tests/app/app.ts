@@ -188,6 +188,14 @@ export class App {
     this.#watch()
   }
 
+  /** 等小面板載入完成；它平常藏著。 */
+  async openFlyout(): Promise<Page> {
+    const page = await until(async () => findPage(this.#browser, (path) => path === FLYOUT), '小面板')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.locator('[data-flyout]').waitFor()
+    return page
+  }
+
   /** 重新載入，才能從頭記錄錯誤。 */
   async reload() {
     await this.page.reload()
@@ -234,13 +242,18 @@ export class App {
   }
 }
 
+const FLYOUT = '/flyout.html'
+
+const findPage = (browser: Browser, is: (path: string) => boolean) =>
+  browser.contexts().flatMap((context) => context.pages()).find((page) => is(new URL(page.url()).pathname))
+
 /** 連上畫面，並等它載入完成。 */
 async function openPage(debug: number): Promise<[Browser, Page]> {
   const browser = await until(
     () => chromium.connectOverCDP(`http://127.0.0.1:${debug}`).catch(() => null),
     'WebView2',
   )
-  const page = await until(async () => browser.contexts().flatMap((context) => context.pages())[0], '畫面')
+  const page = await until(async () => findPage(browser, (path) => path !== FLYOUT), '畫面')
   // 視窗藏在系統匣時畫面會停好幾秒不更新，播到一半的動畫量不到最後的位置
   await page.emulateMedia({ reducedMotion: 'reduce' })
   // 一開始是空白頁，等換到自己的畫面

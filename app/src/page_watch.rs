@@ -3,6 +3,7 @@
 //! 停住是指「問了之後，畫面程序執行了好幾秒的運算卻還沒有回覆」。只看經過的時間會誤判：電腦睡眠、
 //! 系統忙碌、螢幕關閉與偵錯中斷時同樣沒有回覆，但畫面程序沒有在執行。
 
+use std::collections::BTreeSet;
 use std::future::pending;
 use std::pin::pin;
 use std::time::Duration;
@@ -11,6 +12,58 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use crate::report;
+
+/// 好幾個畫面一起重新載入時，這一次進行到哪裡。
+///
+/// 結束停住的畫面時，同一個瀏覽器的畫面會全部結束，所以它們的通知只算一次失敗，也一起恢復。
+#[derive(Default)]
+pub struct Round {
+    failed: BTreeSet<String>,
+    answered: BTreeSet<String>,
+    is_reloaded: bool,
+}
+
+/// 收到畫面結束的通知後要做的事。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// 算一次失敗，並恢復全部的畫面
+    Recover,
+    /// 和剛才是同一次，但已經重新載入過別的，這一個要補上
+    Reload,
+    /// 和剛才是同一次，會一起重新載入
+    Wait,
+}
+
+impl Round {
+    pub fn failed(&mut self, page: &str) -> Next {
+        let is_same =
+            !self.failed.is_empty() && !self.failed.contains(page) && !self.answered.contains(page);
+        if !is_same {
+            *self = Self::default();
+        }
+        self.failed.insert(page.to_owned());
+        match (is_same, self.is_reloaded) {
+            (false, _) => Next::Recover,
+            (true, true) => Next::Reload,
+            (true, false) => Next::Wait,
+        }
+    }
+
+    /// 已經全部重新載入。
+    pub fn reloaded(&mut self) {
+        self.is_reloaded = true;
+    }
+
+    /// 畫面正常顯示了；`count` 個都正常時回傳 `true`。
+    pub fn answered(&mut self, page: &str, count: usize) -> bool {
+        self.answered.insert(page.to_owned());
+        let is_done = self.answered.len() >= count;
+        if is_done {
+            *self = Self::default();
+        }
+        is_done
+    }
+}
 
 pub struct Timing {
     /// 每隔多久問一次
@@ -209,6 +262,44 @@ mod tests {
         async fn hurry(&self) {
             self.hurried.store(true, Ordering::Relaxed);
         }
+    }
+
+    #[test]
+    fn 兩個畫面一起結束_只算一次失敗_晚到的通知只補重新載入() {
+        let mut round = Round::default();
+        assert_eq!(round.failed("main"), Next::Recover);
+        assert_eq!(round.failed("flyout"), Next::Wait);
+
+        let mut round = Round::default();
+        assert_eq!(round.failed("main"), Next::Recover);
+        round.reloaded();
+        assert_eq!(round.failed("flyout"), Next::Reload);
+    }
+
+    #[test]
+    fn 重新載入後又結束_再算一次失敗() {
+        let mut round = Round::default();
+        round.failed("main");
+        round.reloaded();
+        // 同一個畫面還沒畫好又結束
+        assert_eq!(round.failed("main"), Next::Recover);
+        round.reloaded();
+        // 已經畫好的又結束，不論第一次是哪一個
+        assert!(!round.answered("main", 2));
+        assert_eq!(round.failed("main"), Next::Recover);
+        round.reloaded();
+        assert!(!round.answered("flyout", 2));
+        assert_eq!(round.failed("flyout"), Next::Recover);
+    }
+
+    #[test]
+    fn 全部的畫面都正常_才算恢復() {
+        let mut round = Round::default();
+        round.failed("flyout");
+        round.reloaded();
+        assert!(!round.answered("flyout", 2));
+        assert!(round.answered("main", 2));
+        assert_eq!(round.failed("main"), Next::Recover);
     }
 
     async fn is_stuck_within(page: &Fake, needed: bool) -> bool {

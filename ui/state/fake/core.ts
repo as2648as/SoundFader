@@ -1011,6 +1011,13 @@ export class FakeCore implements Connection {
     })
   }
 
+  /** 程式開始或停止播放。 */
+  setPlaying(ids: readonly string[], on: boolean) {
+    this.#scene(() => {
+      for (const id of ids) this.#state.faders[id].availability = on ? 'active' : 'idle'
+    })
+  }
+
   setHot(on: boolean) {
     this.scenario.hot = on
   }
@@ -1558,6 +1565,7 @@ export class FakeCore implements Connection {
       const last = this.#used[kind].findLast((id) => plugins[id.split('/')[0]]?.enabled)
       this.#methods['settings.update']({ [kind]: last ?? DEFAULT_SETTINGS[kind] })
     }
+    if (settings.flyout.split('/')[0] === plugin) this.#methods['settings.update']({ flyout: DEFAULT_SETTINGS.flyout })
   }
 
   #checkPlace(place: Pick<Pad, 'id' | 'x' | 'y' | 'w' | 'h'>) {

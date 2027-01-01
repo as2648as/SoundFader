@@ -12,6 +12,7 @@
     "betaUpdates": false,
     "logUsage": false,
     "layout": "soundfader.layouts/flow",
+    "flyout": "soundfader.layouts/flyout",
     "layoutOptions": {
       "soundfader.layouts/flow": {
         "columns": "3",

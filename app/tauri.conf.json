@@ -25,6 +25,24 @@
         "shadow": false,
         "transparent": true,
         "theme": "Dark"
+      },
+      {
+        "label": "flyout",
+        "create": false,
+        "url": "flyout.html",
+        "title": "SoundFader",
+        "width": 400,
+        "height": 620,
+        "visible": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "decorations": false,
+        "shadow": false,
+        "transparent": true,
+        "theme": "Dark"
       }
     ],
     "security": {

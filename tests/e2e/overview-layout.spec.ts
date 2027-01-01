@@ -611,7 +611,7 @@ test.describe('外部插件的排法', () => {
     await overview(page, 'horizontal')
     await openPopup(page)
     const popup = layoutsPopup(page)
-    await expect(popup.locator('.layouts > button')).toHaveText(['清單', '分頁', '依序排列', '自由擺放', 'Stack', 'Flow too'])
+    await expect(popup.locator('.layouts > button')).toHaveText(['清單', '分頁', '依序排列', '自由擺放', '正在播放', 'Stack', 'Flow too'])
     await popup.getByRole('button', { name: 'Flow too', exact: true }).click()
     await expect.poll(() => lefts(page)).toEqual([20, 20, 20, 20])
     await popup.getByRole('button', { name: 'Stack', exact: true }).click()
@@ -625,7 +625,7 @@ test.describe('外部插件的排法', () => {
 
     await page.evaluate(() => window.fakeCore.request('plugin.disable', { id: 'external' }))
     await arranged(page)
-    await expect(popup.locator('.layouts > button')).toHaveCount(4)
+    await expect(popup.locator('.layouts > button')).toHaveCount(5)
     // 上一個 `Fill too` 也不在了，所以換回更早用過的
     await expect(popup.locator('.layouts > button[aria-pressed=true]')).toHaveText('依序排列')
     await expect(page.locator('.card').first()).toBeVisible()

@@ -29,6 +29,7 @@ export const ja: Messages = {
   optionUnavailable: '現在は切り替えられません',
   customOption: 'カスタム',
   switchLayout: '配置を切り替え',
+  openMain: 'SoundFader を開く',
   layoutsAndStyles: '配置とフェーダーのスタイル',
   layoutFrom: '提供元：{plugin}',
   hideFader: '隠す',

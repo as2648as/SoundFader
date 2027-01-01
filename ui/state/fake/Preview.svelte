@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte'
   import App from '../../App.svelte'
+  import Flyout from '../../Flyout.svelte'
   import Main from '../../Main.svelte'
   import ColorPicker from '../../components/base/ColorPicker.svelte'
   import Field from '../../components/base/Field.svelte'
@@ -11,12 +12,16 @@
   import type { Settings } from '../api.ts'
   import { Panel } from '../panel.svelte.ts'
   import { Scenery } from '../scenery.svelte.ts'
+  import type { Opening } from '../window.svelte.ts'
   import { FakeCore, type Scenario } from './core.ts'
   import { STYLES } from './data.ts'
   import { fakeModules } from './modules.ts'
   import { FakeScenery } from './scenery.ts'
 
-  const bare = new URLSearchParams(location.search).has('bare')
+  const search = new URLSearchParams(location.search)
+  const bare = search.has('bare')
+  /** 系統匣的小面板。 */
+  const flyout = search.has('flyout')
   const core = new FakeCore(navigator.languages)
   const panel = new Panel({
     connection: core,
@@ -36,6 +41,7 @@
         },
       },
     }),
+    layoutSetting: flyout ? 'flyout' : 'layout',
   })
   // 截圖比對需要固定的音量，要在開始接收前設定
   if (window.stillLevels) core.holdLevels(window.stillLevels)
@@ -58,6 +64,7 @@
   const controls = $state({
     maximized: false,
     closing: false,
+    opening: null,
     minimize: windowOnly,
     toggleMaximize: windowOnly,
     close: () => {
@@ -70,6 +77,16 @@
       window.left = how
     },
   })
+
+  const flyoutControls = {
+    top: search.get('flyout') === 'top',
+    open: (opening?: Opening) => window.flyout.push(['open', opening]),
+    close: () => window.flyout.push(['close']),
+    cover: (height: number | null) => window.flyout.push(['cover', height]),
+  }
+  window.flyout = []
+
+  window.controls = controls
 
   let active = $state<Scenario>({ ...core.scenario })
   const scenarios: [keyof Scenario, string, (on: boolean) => void][] = [
@@ -100,7 +117,9 @@
   const first = $derived(panel.selectedGroup?.channels[0])
 </script>
 
-{#if bare}
+{#if flyout}
+  <Flyout {panel} controls={flyoutControls} />
+{:else if bare}
   <Main {panel} {scenery} {controls} />
 {:else}
   <div class="page">

@@ -284,7 +284,7 @@ export interface Host extends HostState {
   openMenu(id: string, x: number, y: number): void
   /** 把主畫面上的推桿或輸出捲到看得見的位置並閃動；不在畫面上時沒有作用。 */
   reveal(id: string): void
-  /** 進入編輯版面；有寫 `id` 時選取那支推桿或輸出。 */
+  /** 進入編輯版面；有寫 `id` 時選取那支推桿或輸出。在系統匣的小面板裡會叫出主視窗，在那裡編輯。 */
   edit(id?: string): void
 
   /** 推桿的位置 (0 到 1) 換成 dB，和內建的推桿用同一條曲線。 */

@@ -809,6 +809,7 @@ export const DEFAULT_SETTINGS: Settings = {
   betaUpdates: false,
   logUsage: false,
   layout: `${LAYOUTS}/list`,
+  flyout: `${LAYOUTS}/flyout`,
   layoutOptions: {},
   widgets: {},
   widgetOptions: {},

@@ -378,7 +378,7 @@ test.describe('插件', () => {
   test('排法頁_列出全部並標示使用中，和排法面板改的是同一份設定', async ({ page }) => {
     await openSettings(page, '排法')
     const layouts = page.getByRole('tabpanel').getByRole('group', { name: '排法' })
-    await expect(layouts.getByRole('button')).toHaveText(['清單', '分頁', '依序排列', '自由擺放'])
+    await expect(layouts.getByRole('button')).toHaveText(['清單', '分頁', '依序排列', '自由擺放', '正在播放'])
     await expect(layouts.getByRole('button', { name: '清單' })).toHaveAttribute('aria-pressed', 'true')
     await layouts.getByRole('button', { name: '依序排列' }).click()
     await expect(layouts.getByRole('button', { name: '依序排列' })).toHaveAttribute('aria-pressed', 'true')
@@ -814,7 +814,7 @@ test.describe('關閉視窗', () => {
 
   test('第一次縮到系統匣_先說明會留在系統匣，之後不再說明', async ({ page }) => {
     await close(page)
-    await expect(page.getByRole('dialog')).toContainText('點系統匣的圖示就能再打開')
+    await expect(page.getByRole('dialog')).toContainText('點系統匣的圖示就能調音量，也可以再打開視窗')
     expect(await page.evaluate(() => window.left)).toBeUndefined()
     await page.keyboard.press('Enter')
     expect(await page.evaluate(() => window.left)).toBe('tray')

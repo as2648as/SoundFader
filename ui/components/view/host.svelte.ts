@@ -189,8 +189,7 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
       else if (channelOf(id)) reveal({ type: 'fader', id }, 'nearest')
     }),
     edit: act((id) => {
-      if (id === undefined) panel.editor.enter()
-      else if (hasGroup(id) || channelOf(id)) panel.editor.openChannel(id)
+      if (id === undefined || hasGroup(id) || channelOf(id)) popups.edit(id)
     }),
 
     dbAt: (position) => panel.scale.dbAt(position),

@@ -5,8 +5,9 @@ import { enableExternal } from './fake-layouts.ts'
 import { arranged, expect, openLayouts, recordRequests, statusBarProblems, test } from './fixtures.ts'
 import { openPanel } from './setup.ts'
 
+/** 有方向、高度與對齊的內建排法。 */
 const BUILTIN = ['list', 'tabs', 'flow', 'grid'] as const
-const NAMES = ['清單', '分頁', '依序排列', '自由擺放']
+const NAMES = ['清單', '分頁', '依序排列', '自由擺放', '正在播放']
 const settings = (page: Page) => page.evaluate(async () => (await window.fakeCore.request('state.get', {})).settings)
 const switchers = (page: Page) => page.getByRole('group', { name: '切換排法' })
 const switcher = (page: Page, name: string) => switchers(page).getByRole('button', { name, exact: true })
@@ -183,7 +184,7 @@ test('20 種外部排法並宣告各種按鈕_放不下的收起來，目前的�
   })
   await openPanel(page)
   await enableExternal(page, 'layouts')
-  await expect.poll(() => page.evaluate(() => window.panel.layouts.length)).toBe(24)
+  await expect.poll(() => page.evaluate(() => window.panel.layouts.length)).toBe(25)
   await page.evaluate(() => window.panel.updateSettings({ layout: 'external/many-19' }))
   for (const width of [400, 620, 900, 1400]) {
     await page.setViewportSize({ width, height: 520 })
@@ -205,6 +206,6 @@ test('20 種外部排法並宣告各種按鈕_放不下的收起來，目前的�
   await expect.poll(() => page.evaluate(() => window.panel.layoutShared)).toEqual({ tidied: true })
   const popup = await openLayouts(page)
   await expect(popup).toBeInViewport({ ratio: 1 })
-  await expect(popup.locator('.layouts > button')).toHaveCount(24)
+  await expect(popup.locator('.layouts > button')).toHaveCount(25)
   await expect(popup.getByRole('button', { name: 'Tidy up' })).toBeVisible()
 })

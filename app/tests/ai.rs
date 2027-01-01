@@ -1111,7 +1111,7 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
         "language": "en", "startWithWindows": true, "startHidden": true, "closeToTray": false,
         "alwaysOnTop": true, "popup": "all", "aiMark": "tag", "updateMode": "onQuit",
         "betaUpdates": true, "logUsage": true,
-        "layout": "soundfader.layouts/tabs",
+        "layout": "soundfader.layouts/tabs", "flyout": "soundfader.layouts/tabs",
         "layoutOptions": { "soundfader.layouts/tabs": { "direction": "horizontal", "height": "auto" } },
         "widgets": { "soundfader.matrix/summary": false }, "widgetOptions": {},
         "background": {
@@ -1171,6 +1171,7 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
             "接收測試版：開",
             "關閉時縮到系統匣：關",
             "按住 Shift 時每次調整：0.2",
+            "系統匣小面板：分頁",
             "語言：English",
             "排法：分頁",
             "分頁 › 方向：橫向",

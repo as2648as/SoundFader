@@ -1,0 +1,256 @@
+/** 系統匣的小面板：預覽頁加上 ?flyout，主程式的部分 (視窗位置、叫出主視窗) 由 window.flyout 記下要求。 */
+import type { Page } from '@playwright/test'
+import { pathToFileURL } from 'node:url'
+import { PREVIEW_FILE } from '../../scripts/build-preview.ts'
+import { expect, painted, test } from './fixtures.ts'
+
+const LAYOUT = 'soundfader.layouts/flyout'
+const HEIGHT = 620
+
+test.use({ viewport: { width: 400, height: HEIGHT } })
+
+/** 只有 Windows：喇叭是預設輸出，有 Chrome 與 Spotify；耳機有 Discord；第三個輸出沒有程式在播放。 */
+async function open(page: Page, { top = false } = {}) {
+  await page.goto(`${pathToFileURL(PREVIEW_FILE)}?flyout${top ? '=top' : ''}`)
+  await box(page).waitFor()
+  await page.evaluate(async () => {
+    window.fakeCore.setWindows(true)
+    await window.fakeCore.request('plugin.disable', { id: 'matrix' })
+  })
+  await expect(outputs(page)).toHaveCount(2)
+  await painted(page)
+}
+
+const box = (page: Page) => page.locator('[data-flyout]')
+const outputs = (page: Page) => page.locator('[data-flyout] section[data-group]')
+const output = (page: Page, id: string) => page.locator(`section[data-group=${id}]`)
+const faders = (page: Page, id: string) => output(page, id).locator('[data-channel]')
+const arrow = (page: Page, id: string) => output(page, id).locator('.fold')
+const menu = (page: Page) => page.locator('[data-popup] [role=menu]')
+const state = (page: Page) => page.evaluate(() => window.fakeCore.request('state.get', {}))
+/** 對主程式的要求；`what` 是其中一種。 */
+const asked = (page: Page, what: string) =>
+  page.evaluate((kind) => window.flyout.filter(([one]) => one === kind).map(([, ...rest]) => rest), what)
+const covered = async (page: Page) => (await asked(page, 'cover')).at(-1)?.[0]
+/** 每一支推桿的操作區、數值與靜音鈕的左右位置。 */
+const columns = (page: Page): Promise<Record<string, number[][]>> =>
+  page.locator('[data-channel]').evaluateAll((all) =>
+    Object.fromEntries(
+      all.map((one) => [
+        (one as HTMLElement).dataset.channel,
+        [one.querySelector('[role=slider]')!, one.querySelector('[data-level-input]')!, [...one.querySelectorAll('[aria-pressed]')].at(-1)!].map((part) => {
+          const { left, right } = part.getBoundingClientRect()
+          return [Math.round(left), Math.round(right)]
+        }),
+      ]),
+    ),
+  )
+
+test('打開_主要輸出在最上面，其他輸出有程式在播放才列出；外框照內容的高度並貼在下緣', async ({ page }) => {
+  await open(page)
+  await expect(outputs(page).nth(0)).toHaveAttribute('data-group', 'ws')
+  expect(await faders(page, 'ws').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.channel))).toEqual(['ws', 'w1', 'w2'])
+  expect(await faders(page, 'ws2').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.channel))).toEqual(['ws2', 'w5'])
+  const { y, height } = (await box(page).boundingBox())!
+  expect(height).toBeLessThan(HEIGHT - 100)
+  expect(y + height).toBe(HEIGHT)
+  expect(await covered(page)).toBe(height)
+  await expect(page.getByRole('button', { name: '開啟 SoundFader' })).toBeInViewport({ ratio: 1 })
+
+  // 總輸出的推桿內縮一點，數值與按鈕仍對齊
+  const lines = Object.values(await columns(page))
+  for (const at of [1, 2]) expect(new Set(lines.map((line) => line[at][1])).size, `第 ${at} 欄的右緣`).toBe(1)
+
+  await open(page, { top: true })
+  expect((await box(page).boundingBox())!.y).toBe(0)
+})
+
+test('收合_只收起程式並記住，推桿的長度與位置不變，主畫面的折疊不變', async ({ page }) => {
+  await open(page)
+  const before = await columns(page)
+  const folded = (await state(page)).groups.ws.folded
+  await arrow(page, 'ws').click()
+  await expect(faders(page, 'ws')).toHaveCount(1)
+  await expect(arrow(page, 'ws')).toHaveText('2')
+  await expect(arrow(page, 'ws')).toHaveAttribute('aria-expanded', 'false')
+  const after = await columns(page)
+  for (const [id, line] of Object.entries(after)) expect(line, id).toEqual(before[id])
+  const saved = await state(page)
+  expect(saved.layoutShared[LAYOUT]).toEqual({ version: 1, folded: ['ws'] })
+  expect(saved.groups.ws.folded).toBe(folded)
+  await expect.poll(() => covered(page)).toBe((await box(page).boundingBox())!.height)
+  await arrow(page, 'ws').click()
+  await expect(faders(page, 'ws')).toHaveCount(3)
+})
+
+test('收合的程式有獨奏_標題標示 S', async ({ page }) => {
+  await open(page)
+  await arrow(page, 'ws').click()
+  await expect(output(page, 'ws').locator('b')).toHaveCount(0)
+  await page.evaluate(() => window.fakeCore.request('fader.solo', { id: 'w1', solo: true }))
+  await expect(output(page, 'ws').locator('b')).toHaveText('S')
+})
+
+test('內容很多_外框停在最大高度並可以捲動，開啟主視窗的按鈕仍看得到；捲軸出現時推桿不移動', async ({ page }) => {
+  await open(page)
+  const before = await columns(page)
+  const scroll = page.locator('[data-flyout] .outputs')
+  // 測試的瀏覽器不畫捲軸，所以直接看有沒有先留位置
+  expect(await scroll.evaluate((one: HTMLElement) => one.offsetWidth - one.clientWidth)).toBe(10)
+  await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'matrix' }))
+  await expect.poll(async () => (await box(page).boundingBox())!.height).toBe(HEIGHT)
+  expect(await scroll.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(true)
+  await expect(page.getByRole('button', { name: '開啟 SoundFader' })).toBeInViewport({ ratio: 1 })
+  expect((await columns(page)).w1).toEqual(before.w1)
+})
+
+test('沒有程式在播放_只列出主要輸出並說明', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => {
+    window.fakeCore.setPlaying(['w1', 'w2', 'w5'], false)
+  })
+  await expect(outputs(page)).toHaveCount(1)
+  await expect(page.getByText('沒有程式在播放')).toBeVisible()
+  await expect(arrow(page, 'ws')).toHaveCount(0)
+})
+
+test('換主要輸出_從標題的清單選，新的移到最上面；Esc 先關清單', async ({ page }) => {
+  await open(page)
+  const title = output(page, 'ws').locator('button.name')
+  const choices = page.getByRole('menuitemradio')
+  await title.click()
+  await expect(choices).toHaveText(['喇叭', '耳機', 'VBMatrix In 1'])
+  await expect(choices.nth(0)).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(choices).toHaveCount(0)
+  await expect(title).toBeFocused()
+  expect(await asked(page, 'close')).toEqual([])
+  await title.click()
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(outputs(page).nth(0)).toHaveAttribute('data-group', 'ws2')
+  expect((await state(page)).main).toMatchObject({ group: 'ws2' })
+  await expect(output(page, 'ws').locator('button.name')).toHaveCount(0)
+})
+
+test('開啟選單_整個視窗都看得到，Esc 先關選單再收起小面板；點外面只關選單', async ({ page }) => {
+  await open(page)
+  const { height } = (await box(page).boundingBox())!
+  await page.locator('[data-channel=w1] [data-title]').click()
+  await expect(menu(page)).toBeVisible()
+  await expect.poll(() => covered(page)).toBeNull()
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+  await expect.poll(() => covered(page)).toBe(height)
+  expect(await asked(page, 'close')).toEqual([])
+  await output(page, 'ws2').locator('.name').click({ button: 'right' })
+  await expect(menu(page)).toHaveAttribute('aria-label', '耳機')
+  await page.mouse.click(200, 20)
+  await expect(menu(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  expect(await asked(page, 'close')).toHaveLength(1)
+})
+
+test('選單的「編輯」與底部的按鈕_都由主視窗處理，小面板不進入編輯', async ({ page }) => {
+  await open(page)
+  await page.locator('[data-channel=w1] [data-title]').click()
+  await menu(page).getByRole('menuitem', { name: '編輯…' }).click()
+  expect(await asked(page, 'open')).toEqual([[{ type: 'edit', id: 'w1' }]])
+  expect(await page.evaluate(() => window.panel.editor.active)).toBe(false)
+  await page.getByRole('button', { name: '開啟 SoundFader' }).click()
+  expect((await asked(page, 'open')).at(-1)?.[0] ?? null).toBeNull()
+})
+
+test('把程式的名稱拖到別的輸出_收合的也能放，換過去後在那裡播放', async ({ page }) => {
+  await open(page)
+  await arrow(page, 'ws2').click()
+  const from = (await page.locator('[data-channel=w1] [data-title]').boundingBox())!
+  const to = (await output(page, 'ws2').boundingBox())!
+  await page.mouse.move(from.x + 20, from.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 30, from.y + 14, { steps: 3 })
+  await expect(page.locator('[data-moved]')).toHaveText('Chrome')
+  await expect.poll(() => covered(page)).toBeNull()
+  await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 5 })
+  await expect(output(page, 'ws2')).toHaveAttribute('data-over')
+  await page.mouse.up()
+  await expect(arrow(page, 'ws2')).toHaveText('2')
+  await expect(faders(page, 'ws')).toHaveCount(2)
+})
+
+test('調整音量與靜音_和主畫面是同一支推桿；打開後可以直接用鍵盤', async ({ page }) => {
+  await open(page)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  const slider = faders(page, 'ws').first().getByRole('slider')
+  await expect(slider).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect.poll(async () => (await state(page)).faders.ws.db).toBe(-5)
+  await page.locator('[data-channel=w2]').getByRole('button', { name: '靜音' }).click()
+  await expect.poll(async () => (await state(page)).faders.w2.mute).toBe(true)
+})
+
+test('換成沒有說明高度的排法_填滿最大高度，主畫面的排法不變；排不出來時用備用的並說明', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.extraLayouts = [
+      { api: 1, id: 'broken', name: { en: 'Broken' }, icon: 'M1 1h32v20H1z', mount: () => { throw new Error('壞掉') } },
+    ]
+  })
+  await open(page)
+  const main = (await state(page)).settings.layout
+  await page.evaluate(() => window.panel.updateSettings({ flyout: 'soundfader.layouts/list' }))
+  await expect(page.locator('.list')).toBeVisible()
+  expect((await box(page).boundingBox())!.height).toBe(HEIGHT)
+  expect((await state(page)).settings.layout).toBe(main)
+  await page.evaluate(() => window.panel.updateSettings({ flyout: 'soundfader.layouts/broken' }))
+  await expect(page.locator('.card').first()).toBeVisible()
+  await expect(page.getByRole('status')).toContainText('排不出目前的畫面')
+})
+
+test.describe('主畫面', () => {
+  for (const [width, height] of [[1180, 800], [620, 520], [400, 428]] as const) {
+    test(`視窗 ${width} x ${height} 也選這種排法_可以操作與編輯版面，沒有程式在播放時不是空白`, async ({ panel, page }) => {
+      await page.setViewportSize({ width, height })
+      await page.evaluate(() => {
+        window.fakeCore.setWindows(true)
+        window.useLayout('flyout')
+      })
+      const sections = page.locator('[data-stage] section[data-group]')
+      await expect(sections.first()).toHaveAttribute('data-group', 'ws')
+      await sections.first().locator('.fold').click()
+      await expect(sections.first().locator('[data-channel]')).toHaveCount(1)
+      await expect(page.locator('.pad').first()).toBeVisible()
+      const overflow = await page.evaluate(() => document.querySelector('[data-stage] .outputs')!.scrollWidth - document.querySelector('[data-stage] .outputs')!.clientWidth)
+      expect(overflow).toBe(0)
+      await page.getByRole('button', { name: '編輯版面', exact: true }).click()
+      await sections.first().locator('[data-title]').first().click()
+      await expect(page.locator('[data-inspector] aside')).toBeVisible()
+      await page.getByRole('button', { name: '完成' }).click()
+      await page.evaluate(async () => {
+        await window.fakeCore.request('plugin.disable', { id: 'matrix' })
+        window.fakeCore.setPlaying(['w1', 'w2', 'w5'], false)
+      })
+      await expect(page.getByText('沒有程式在播放')).toBeVisible()
+      expect((await panel.core()).settings.layout).toBe(LAYOUT)
+    })
+  }
+
+  test('從小面板叫出後_進入編輯並選取那支推桿，在設定頁時也會回到主畫面', async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 800 })
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await expect(page.getByRole('tabpanel')).toBeVisible()
+    await page.evaluate(() => (window.controls.opening = { type: 'edit', id: 'f2' }))
+    await expect(page.locator('[data-inspector] aside')).toBeVisible()
+    expect(await page.evaluate(() => window.panel.editor.selection)).toEqual({ kind: 'channel', id: 'f2' })
+    expect(await page.evaluate(() => window.controls.opening)).toBeNull()
+  })
+
+  test('設定頁選小面板的排法_只改小面板', async ({ panel, page }) => {
+    await page.setViewportSize({ width: 1180, height: 800 })
+    const { layout } = (await panel.core()).settings
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('tab', { name: '排法', exact: true }).click()
+    await page.getByLabel('系統匣小面板').selectOption({ label: '分頁' })
+    await expect.poll(async () => (await panel.core()).settings.flyout).toBe('soundfader.layouts/tabs')
+    expect((await panel.core()).settings.layout).toBe(layout)
+  })
+})

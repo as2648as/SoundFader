@@ -308,6 +308,31 @@ fn 停用正在使用的外部插件_換回上一個還在的_重新啟用後恢
 }
 
 #[test]
+fn 小面板的排法_和主畫面分開選_提供它的插件停用後換回預設的() {
+    let mut rig = rig();
+    let usual = rig.state()["settings"]["flyout"].clone();
+    assert_eq!(usual, "soundfader.layouts/flyout");
+    let window = rig.window;
+    let error = rig.call(window, "settings.update", json!({ "flyout": "list" }));
+    assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams);
+
+    install(&mut rig, info(EXTRA, false));
+    enable(&mut rig, EXTRA);
+    let layout = rig.state()["settings"]["layout"].clone();
+    rig.run(
+        "settings.update",
+        json!({ "flyout": format!("{EXTRA}/stage") }),
+    );
+    let mut rig = rig.reopen();
+    assert_eq!(rig.state()["settings"]["flyout"], format!("{EXTRA}/stage"));
+    assert_eq!(rig.state()["settings"]["layout"], layout);
+    install(&mut rig, info(EXTRA, false));
+    rig.send(rig.window, "plugin.disable", json!({ "id": EXTRA }));
+    assert_eq!(rig.state()["settings"]["flyout"], usual);
+    assert_eq!(rig.state()["settings"]["layout"], layout);
+}
+
+#[test]
 fn 內建的排法與樣式不能停用_有裝置的內建插件可以() {
     let mut rig = rig();
     let window = rig.window;

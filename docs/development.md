@@ -23,6 +23,18 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 正式版直接執行 `target/release/SoundFader.exe`，會連到真的 Matrix。設定、版面與紀錄檔在 `%APPDATA%/SoundFader/`。按 Ctrl+R 可以重新載入畫面，核心與插件不受影響。
 
+程式有兩個視窗，各自載入畫面並連到核心，所以內容一定相同：
+
+| 視窗 | 畫面 | 排法 |
+|---|---|---|
+| 主視窗 | `ui/main.ts`、`ui/App.svelte` | 設定的 `layout` |
+| 系統匣的小面板 | `ui/flyout.ts`、`ui/Flyout.svelte` | 設定的 `flyout` |
+
+- 共用的部分在 `ui/components/Screen.svelte` (選單、提示與拖曳) 與 `MainView.svelte` (排法)。小面板不能編輯版面，要編輯或跳到別頁時叫出主視窗。
+- 小面板在主畫面畫好後才建立，之後一直藏著，打開時才不用等。視窗的大小固定，內容較矮時用視窗的形狀去掉多餘的部分，見 `app/src/flyout.rs`。
+- 畫面停住或當掉時，兩個視窗一起重新載入，只算一次失敗。
+- 快捷鍵由主視窗處理；正在使用小面板時，只有「在其他程式中也有效」的才有作用。
+
 快捷鍵的功能清單在 `crates/sf-core/src/shortcut.rs`，設定頁、按鍵處理與 AI 工具都讀它。增加功能時：
 
 - 加一列，並用 `Elsewhere` 決定在其他程式中按下時怎麼執行：`Run` 直接執行，視窗縮在系統匣時也一樣；`Open` 先叫出視窗；`Host` 由主程式執行，不經過畫面；`Never` 不能設成在其他程式中也有效，並附原因。
@@ -114,7 +126,7 @@ node tests/e2e/capture-readme.ts [只產生名稱開頭相同的]    # 更新 do
 插件是一個資料夾，可以提供裝置、主畫面的排法、推桿的樣式與狀態列的小工具，一種以上，格式見[插件開發](plugin-development.md)：
 
 - 裝置是獨立的程式，用標準輸入輸出和 SoundFader 交換 JSON。
-- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「清單」(`plugins/layouts/list/`) 與「分頁」(`plugins/layouts/tabs/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
+- 排法是在畫面裡執行的 JavaScript 模組，寫法見[寫一種排法](layout-plugins.md)，自由擺放的見[寫一種自由移動與縮放的排法](layout-plugins-free.md)。排法也可以自己畫整個主畫面，內建的「清單」(`plugins/layouts/list/`)、「分頁」(`plugins/layouts/tabs/`) 與「正在播放」(`plugins/layouts/flyout/`) 就是這樣寫的；接口在 `ui/layout-plugins/view.ts`，還沒有完整的說明。內建的在 `plugins/layouts/`，和外部插件用相同方式載入；主程式自己只有一種備用排法。
 - 樣式是打包後的 Svelte 元件，寫法見[寫一種推桿樣式](style-plugins.md)。內建的在 `plugins/styles/`，載入方式和排法相同，主程式自己也只有一種備用樣式。
 - 小工具是在畫面裡執行的 JavaScript 模組，寫法見[寫一個狀態列小工具](widget-plugins.md)，接口在 `ui/widget-plugins/api.ts`。
   - 插件回報的 `summary` 也是一個小工具。
@@ -295,7 +307,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `crates/sf-pipe/` | 本機具名管道：誰能連線，以及連線的格式 |
 | `connectors/mcp/` | 把控制接口轉成 AI 工具使用的 MCP |
 | `plugins/demo/` | 範例插件，同時提供裝置、排法與樣式，也是測試用的假軟體 |
-| `plugins/layouts/` | 內建的排法：清單、分頁、依序排列與自由擺放 |
+| `plugins/layouts/` | 內建的排法：清單、分頁、依序排列、自由擺放與正在播放 |
 | `plugins/styles/` | 內建的推桿樣式 |
 | `plugins/matrix/` | 內建的 Matrix 插件 |
 | `plugins/windows/` | 內建的 Windows 音效插件 |

@@ -122,7 +122,7 @@ pub enum Output {
     Hotkeys(Vec<Hotkey>),
     /// 叫出視窗並帶到最上層
     ShowWindow,
-    /// 顯示或隱藏視窗，和點系統匣圖示相同
+    /// 顯示或隱藏視窗，和系統匣選單的第一項相同
     ToggleWindow,
     /// 找找看這些插件控制的軟體有沒有在執行；內容是程式名稱的開頭。找到的用 [`Api::software_found`] 交回來
     FindSoftware(BTreeMap<String, Vec<String>>),
@@ -1315,6 +1315,7 @@ impl Api {
     }
 
     /// 正在用這個插件的排法或樣式時，換回上一個還在的；這次開啟後沒有用過別的就用預設的。
+    /// 小面板的排法很少換，所以一律換回預設的。
     fn leave(&mut self, plugin: &str) {
         let owner = |id: &str| id.split_once('/').map(|(owner, _)| owner.to_owned());
         let default = Settings::default();
@@ -1329,6 +1330,9 @@ impl Api {
         if owner(&settings.layout).as_deref() == Some(plugin) {
             let layout = last(&self.recent.layouts, &default.layout);
             change.insert("layout".to_owned(), layout.into());
+        }
+        if owner(&settings.flyout).as_deref() == Some(plugin) {
+            change.insert("flyout".to_owned(), default.flyout.into());
         }
         if owner(&settings.style).as_deref() == Some(plugin) {
             let style = last(&self.recent.styles, &default.style);

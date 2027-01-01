@@ -106,7 +106,11 @@ pub fn check_choices(state: &Json, ops: &[Json]) -> Result<(), Problem> {
         if op["method"] != "settings.update" {
             continue;
         }
-        for (field, ability) in [("layout", "layouts"), ("style", "styles")] {
+        for (field, ability) in [
+            ("layout", "layouts"),
+            ("flyout", "layouts"),
+            ("style", "styles"),
+        ] {
             let Some(chosen) = op["params"][field].as_str() else {
                 continue;
             };

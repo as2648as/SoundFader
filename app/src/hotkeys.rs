@@ -23,9 +23,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowThreadProcessId, MSG, MWMO_INPUTAVAILABLE,
-    MsgWaitForMultipleObjectsEx, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW,
-    QS_ALLINPUT, WM_APP, WM_HOTKEY,
+    GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, MSG,
+    MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_NOREMOVE, PM_REMOVE, PeekMessageW,
+    PostThreadMessageW, QS_ALLINPUT, WM_APP, WM_HOTKEY, WS_EX_TOOLWINDOW,
 };
 
 /// 按住期間多久查一次。
@@ -43,7 +43,7 @@ pub trait Keyboard {
     fn unregister(&mut self, slot: i32);
     /// 這一組的每個鍵都還按著。
     fn is_down(&self, combo: Combo) -> bool;
-    /// 正在使用 SoundFader 的視窗。
+    /// 正在使用 SoundFader 的主視窗。系統匣的小面板不處理快捷鍵，所以不算。
     fn is_in_front(&self) -> bool;
     /// 等到按下登記的快捷鍵、被 [`Keyboard::waker`] 叫醒，或時間到。
     fn wait(&mut self, limit: Duration) -> Option<i32>;
@@ -393,8 +393,10 @@ impl Keyboard for System {
         let mut process = 0;
         // SAFETY: 只查詢；process 在呼叫期間有效。沒有最上層視窗時不會寫入。
         unsafe {
-            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
-            process == GetCurrentProcessId()
+            let window = GetForegroundWindow();
+            GetWindowThreadProcessId(window, Some(&mut process));
+            let style = GetWindowLongPtrW(window, GWL_EXSTYLE);
+            process == GetCurrentProcessId() && style & WS_EX_TOOLWINDOW.0 as isize == 0
         }
     }
 

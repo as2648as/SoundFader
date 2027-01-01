@@ -40,6 +40,7 @@ beforeEach(async () => {
     openChannelMenu: (...args) => menus.push(args),
     togglePanel() {},
     closePanel() {},
+    edit: (id) => (id === undefined ? panel.editor.enter() : panel.editor.openChannel(id)),
   }
   ;({ host, close } = createHost({
     panel,

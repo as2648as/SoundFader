@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Logo from './Logo.svelte'
   import { t } from '../i18n/index.svelte.ts'
 
   interface Props {
@@ -25,7 +26,7 @@
 </script>
 
 <header class="window-drag">
-  <span class="logo">Sound<span class="accent">Fader</span></span>
+  <span class="logo"><Logo /></span>
   <div class="buttons window-no-drag">
     {#if pinned !== null}
       <button
@@ -63,11 +64,6 @@
 
   .logo {
     font-size: 16px;
-    font-weight: 700;
-  }
-
-  .accent {
-    color: var(--live);
   }
 
   .buttons {

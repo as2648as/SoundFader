@@ -45,6 +45,7 @@ choices! {
 }
 
 const LIST_LAYOUT: &str = "soundfader.layouts/list";
+const FLYOUT_LAYOUT: &str = "soundfader.layouts/flyout";
 
 const INSIDE_STYLE: &str = "soundfader.styles/inside";
 
@@ -81,6 +82,8 @@ pub struct Settings {
     /// 主畫面的排法，以及使用者改過的選項。
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
     pub layout: String,
+    /// 系統匣小面板的排法；選項和主畫面共用一份
+    pub flyout: String,
     pub layout_options: Options,
     /// 使用者選過要不要顯示的小工具；沒有選過的由插件決定
     pub widgets: BTreeMap<String, bool>,
@@ -167,6 +170,7 @@ impl Default for Settings {
             beta_updates: false,
             log_usage: false,
             layout: LIST_LAYOUT.to_owned(),
+            flyout: FLYOUT_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
@@ -305,6 +309,7 @@ impl Settings {
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;
         check_id("排法", &self.layout, &settings.layout)?;
+        check_id("排法", &self.flyout, &settings.flyout)?;
         check_id("樣式", &self.style, &settings.style)?;
         for (name, ability, before, after) in [
             (

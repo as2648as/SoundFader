@@ -2,7 +2,8 @@
 import type { LayoutPlugin } from '../../ui/layout-plugins/api.ts'
 import type { ViewLayout } from '../../ui/layout-plugins/view.ts'
 import arranged from './arranged.ts'
+import { flyout } from './flyout/index.ts'
 import { list } from './list/index.ts'
 import { tabs } from './tabs/index.ts'
 
-export default [list, tabs, ...arranged] satisfies (LayoutPlugin | ViewLayout)[]
+export default [list, tabs, ...arranged, flyout] satisfies (LayoutPlugin | ViewLayout)[]

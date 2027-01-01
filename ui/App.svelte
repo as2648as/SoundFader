@@ -1,35 +1,27 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte'
   import Backdrop from './components/Backdrop.svelte'
-  import { CONFIRM_MS } from './components/confirming.svelte.ts'
-  import ContextMenu from './components/ContextMenu.svelte'
-  import { provideFaderMove, provideMeters } from './components/context.ts'
   import { dialogs } from './components/base/dialogs.svelte.ts'
   import EditTools from './components/edit/EditTools.svelte'
-  import { FaderMove } from './components/fader-move.svelte.ts'
-  import FloatingPanel from './components/FloatingPanel.svelte'
+  import { ignoreHeldKey } from './components/held-key.ts'
   import LayoutBar from './components/LayoutBar.svelte'
   import LayoutPopover from './components/LayoutPopover.svelte'
   import MainView from './components/MainView.svelte'
   import MessageCenter from './components/MessageCenter.svelte'
   import MessageToast from './components/MessageToast.svelte'
-  import Notice from './components/Notice.svelte'
-  import PadMenu from './components/PadMenu.svelte'
-  import { highlightScrollbars, measureFaders } from './components/panel-layout.ts'
+  import { measureFaders } from './components/panel-layout.ts'
+  import { PopupState } from './components/popups.svelte.ts'
   import { reveal } from './components/reveal.ts'
+  import Screen from './components/Screen.svelte'
   import StatusBar from './components/StatusBar.svelte'
   import StatusWidgets from './components/StatusWidgets.svelte'
   import TitleBar from './components/TitleBar.svelte'
-  import { locale, t } from './i18n/index.svelte.ts'
+  import { languageTag } from './i18n/index.svelte.ts'
   import Tour from './tour/Tour.svelte'
-  import type { Popups } from './components/view/events.svelte.ts'
-  import { HostStates, provideHostStates } from './components/view/host-states.svelte.ts'
   import { channelIn } from './components/view/state.ts'
   import WidgetMenu from './components/WidgetMenu.svelte'
-  import type { Layout } from './layout-plugins/api.ts'
-  import { textOf, type Measured } from './layout/arranging.ts'
+  import type { Measured } from './layout/arranging.ts'
   import { LAYER_NAMES, layerColor, LAYERS } from './layout/layers.ts'
-  import { placeMenu } from './layout/popup.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import type { Stage } from './shortcuts/features.ts'
   import { readKeyboard } from './shortcuts/keyboard.svelte.ts'
@@ -39,69 +31,41 @@
   import type { Jump } from './state/api.ts'
   import type { Panel } from './state/panel.svelte.ts'
   import type { Scenery } from './state/scenery.svelte.ts'
+  import type { Opening } from './state/window.svelte.ts'
 
   interface Props {
-    /** 還沒連到核心時沒有，只顯示標題列。 */
-    panel?: Panel
+    panel: Panel
     scenery: Scenery
     controls: {
       maximized: boolean
+      /** 從系統匣的小面板叫出視窗後要做的事；做了就清掉。 */
+      opening: Opening | null
       minimize: () => void
       toggleMaximize: () => void
       close: () => void
     }
   }
 
-  let { panel, scenery, controls }: Props = $props()
-
-  type Popup =
-    /** `option` 是只開啟這個選項的清單。 */
-    | { kind: 'channel'; id: string; option?: string; x: number; y: number }
-    | {
-        kind: 'pad'
-        id: string
-        anchor: { left: number; top: number; width: number; height: number }
-        panel: { width: number; height: number }
-      }
-    | { kind: 'layout' }
-    | { kind: 'messages' }
-    /** 放不下、收起來的小工具。 */
-    | { kind: 'widgets' }
-    | { kind: 'widgetMenu'; x: number }
-    /** 插件畫的內容；`owner` 是開啟它的，`button` 是要開在哪個按鈕旁邊。 */
-    | { kind: 'panel'; owner: HTMLElement; button: HTMLElement; label: string; draw: (element: HTMLElement) => () => void }
+  let { panel, scenery, controls = $bindable() }: Props = $props()
 
   // 面板在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
-  const move = panel && new FaderMove(panel, () => close())
-  // svelte-ignore state_referenced_locally
-  if (panel) {
-    provideMeters(panel.meters)
-    provideHostStates(new HostStates(panel))
-    provideFaderMove(move!)
-  }
+  const popups = new PopupState({
+    panel,
+    root: () => root,
+    edit: (id) => (id === undefined ? panel.editor.enter() : panel.editor.openChannel(id)),
+  })
 
   let root = $state<HTMLElement>()!
-  /** 同時只開一個浮動視窗。 */
-  let popup = $state.raw<Popup | null>(null)
+  const popup = $derived(popups.current)
   let inSettings = $state(false)
   /** 設定要停在哪一頁；從齒輪開啟時沒有。 */
   let settingsPage = $state<string>()
   /** 開啟設定前推桿的大小；設定頁看不到主畫面，要先量好。 */
   let measured = $state.raw<Measured>({})
-  /** 排不出來、已經改用備援的排法。 */
-  let failedLayout = $state.raw<Layout | null>(null)
-  /** 關閉後把焦點還給開啟它的元素。 */
-  let opener: HTMLElement | null = null
 
-  const settings = $derived(panel?.ready ? panel.settings : null)
-  const language = $derived({ 'zh-TW': 'zh-Hant', 'zh-CN': 'zh-Hans', ja: 'ja', en: 'en' }[locale.current])
-
-  const toast = $derived(popup?.kind === 'messages' ? null : panel?.toast)
-  const channelPopup = $derived(popup?.kind === 'channel' ? popup : null)
-  const channelMenu = $derived(channelPopup && panel?.menuFor(channelPopup.id, channelPopup.option))
-  const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
-  const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
+  const settings = $derived(panel.ready ? panel.settings : null)
+  const toast = $derived(popup?.kind === 'messages' ? null : panel.toast)
 
   // 各層的底色在根元素計算，所以寫在那裡；純色用樣式表裡的
   $effect(() => {
@@ -115,143 +79,40 @@
     }
   })
 
-  /** 放在輔助色上的文字，依亮度選深色或白色。 */
-  const onAccent = $derived.by(() => {
-    if (!settings) return undefined
-    const [r, g, b] = [1, 3, 5].map((start) => parseInt(settings.accent.slice(start, start + 2), 16))
-    return r * 0.299 + g * 0.587 + b * 0.114 > 130 ? '#0a1016' : '#fff'
-  })
-
   // 還沒看過時自動出現一次。剛開啟時插件還沒列出推桿，知道有什麼可以教才開始
   $effect(() => {
-    if (panel && settings && !panel.hasSeen('tour') && panel.isListed) untrack(() => !panel?.touring && startTour())
+    if (settings && !panel.hasSeen('tour') && panel.isListed) untrack(() => !panel.touring && startTour())
   })
 
   function startTour() {
-    close()
+    popups.close()
     inSettings = false
-    panel?.startTour()
+    panel.startTour()
   }
 
   async function endTour() {
-    close()
-    panel?.endTour()
+    popups.close()
+    panel.endTour()
     await tick()
     root.querySelector<HTMLElement>('[data-tour=settings]')?.focus({ preventScroll: true })
   }
 
-  function open(next: Popup) {
-    // 教學只能操作圈住的目標
-    if (panel?.touring) return
-    const focused = document.activeElement as HTMLElement | null
-    // 從浮動視窗裡開啟另一個時，原本的項目會消失，焦點要還給最初的元素
-    if (!focused?.closest('[data-popup]')) opener = focused
-    close()
-    popup = next
-    if (next.kind === 'messages') panel?.openMessages()
-  }
-
-  function close(restoreFocus = false) {
-    if (!popup) return
-    if (popup.kind === 'messages') panel?.closeMessages()
-    if (popup.kind === 'pad') panel?.closePad(popup.id)
-    popup = null
-    if (restoreFocus) opener?.focus({ preventScroll: true })
-  }
-
-  function openChannelMenu(id: string, clientX: number, clientY: number, option?: string) {
-    if (popup?.kind === 'channel' && popup.id === id && popup.option === option) return close()
-    const box = root.getBoundingClientRect()
-    open({ kind: 'channel', id, option, x: clientX - box.left, y: clientY - box.top })
-  }
-
-  const popups: Popups = {
-    get menuPad() {
-      return padPopup?.id ?? null
-    },
-    openChannelMenu,
-    pressPad: (id, pad) => void pressPad(id, pad),
-    get panelOwner() {
-      return popup?.kind === 'panel' ? popup.owner : null
-    },
-    togglePanel(owner, label, draw) {
-      if (popups.panelOwner === owner) return close()
-      // 從「⋯」裡開啟時，清單會關閉，改開在「⋯」旁邊
-      const button = owner.closest('[data-popup]') && opener ? opener : owner
-      open({ kind: 'panel', owner, button, label, draw })
-    },
-    closePanel: (owner) => untrack(() => popups.panelOwner === owner && close()),
-  }
-
-  const moved = $derived(move?.id ? channelIn(panel!, move.id) : undefined)
-
-  /** 跟在滑鼠旁邊，不超出視窗。 */
-  function follow(label: HTMLElement) {
-    const { left, top } = root.getBoundingClientRect()
-    const place = placeMenu(
-      move!.at.x - left + 14,
-      move!.at.y - top + 16,
-      { width: label.offsetWidth, height: label.offsetHeight },
-      { width: root.clientWidth, height: root.clientHeight },
-    )
-    Object.assign(label.style, { left: `${place.left}px`, top: `${place.top}px` })
-  }
-
-  const toggleWidgets = () => (popup?.kind === 'widgets' ? close() : open({ kind: 'widgets' }))
-
   /** 狀態列的空白處也能按，所以由整列接收。 */
   function openWidgetMenu(event: MouseEvent) {
-    if (panel!.widgets.length === 0) return
+    if (panel.widgets.length === 0) return
     event.preventDefault()
-    open({ kind: 'widgetMenu', x: event.clientX - root.getBoundingClientRect().left })
-  }
-
-  /** 用快捷鍵按下時沒有 `pad`，要開啟選單才把按鈕露出來。 */
-  async function pressPad(id: string, pad: HTMLElement | null) {
-    const status = await panel!.pressPad(id)
-    if (status !== 'menu') return status
-    if (!pad) {
-      panel!.reveal({ type: 'pad', id })
-      await tick()
-      pad = padElement(id)
-      pad?.scrollIntoView({ block: 'nearest' })
-    }
-    // 等結果的時候按鈕可能已經移除，或已經進入編輯版面
-    if (!pad?.isConnected || panel!.editor.active) {
-      panel!.closePad(id)
-      return status
-    }
-    const [box, { left, top, width, height }] = [root.getBoundingClientRect(), pad.getBoundingClientRect()]
-    open({
-      kind: 'pad',
-      id,
-      anchor: { left: left - box.left, top: top - box.top, width, height },
-      panel: { width: root.clientWidth, height: root.clientHeight },
-    })
-    return status
+    popups.open({ kind: 'widgetMenu', x: event.clientX - root.getBoundingClientRect().left })
   }
 
   // 看不到選單時，核心也不再等人選；自己畫的排法開啟的也算
   $effect(() => {
-    if (inSettings || panel?.editor.active) untrack(closePadMenus)
-  })
-  $effect(() => {
-    if (padPopup && !menuPad) untrack(close)
+    if (inSettings || panel.editor.active) untrack(() => popups.closePadMenus())
   })
 
-  function closePadMenus() {
-    if (popup?.kind === 'pad') close()
-    panel?.closePads()
-  }
-
-  /** 點到浮動視窗以外的地方就關閉；能開啟浮動視窗的按鈕由它自己切換。 */
   function onpointerdown(event: PointerEvent) {
-    if (!popup) return
-    const target = event.target as Element
-    if (target.closest('[data-popup], [aria-haspopup], [data-opens]')) return
     // 選排法時可以同時操作推桿，看到實際的大小
-    if (popup.kind === 'layout' && target.closest('[data-region] [data-channel], [data-cards]')) return
-    close()
+    if (popup?.kind === 'layout' && (event.target as Element).closest('[data-region] [data-channel], [data-cards]')) return
+    popups.closeOutside(event)
   }
 
   /** 按著滑鼠，可能正在拖曳。 */
@@ -261,23 +122,11 @@
   function startStep(event: Event) {
     if (event.type === 'pointerdown') pressing = true
     if (event instanceof KeyboardEvent && (event.repeat || isTyping(event.target))) return
-    panel?.editor.startStep()
-  }
-
-  /** 按下就會執行的元素。 */
-  const PRESSABLE = 'button, [role=button], [role=tab], [role^=menuitem]'
-
-  /** 按住 Enter 或空白鍵不算連按，否則會跳過「再按一次確認」。 */
-  function ignoreHeldKey(event: KeyboardEvent) {
-    if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
-    if (!(event.target instanceof Element && event.target.matches(PRESSABLE))) return
-    event.preventDefault()
-    event.stopPropagation()
+    panel.editor.startStep()
   }
 
   /** 退回上一步；原本的焦點消失時，移到還能操作的按鈕。 */
   async function undoStep() {
-    if (!panel) return
     const focused = document.activeElement
     await panel.editor.undoStep()
     await arranged()
@@ -291,22 +140,22 @@
   /** Esc 一次只關最上面的一層。 */
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== 'Escape' || event.defaultPrevented) return
-    if (popup) close(true)
-    else if (panel?.ready && panel.touring) void endTour()
+    if (popup) popups.close(true)
+    else if (panel.ready && panel.touring) void endTour()
     else if (inSettings) toggleSettings()
-    else if (panel?.editor.selection) panel.editor.select(null)
-    else panel?.editor.leave()
+    else if (panel.editor.selection) panel.editor.select(null)
+    else panel.editor.leave()
   }
 
   /** 編輯到一半也可以開設定，回來時照原本的樣子繼續。 */
   function toggleSettings() {
     if (!inSettings) return openSettings()
-    close()
+    popups.close()
     inSettings = false
   }
 
   function openSettings(page?: string) {
-    close()
+    popups.close()
     settingsPage = page
     measured = measureFaders(root)
     inSettings = true
@@ -319,15 +168,15 @@
   }
 
   async function jump(target: Jump) {
-    close()
+    popups.close()
     inSettings = false
-    panel?.hideToast()
-    panel?.reveal(target)
+    panel.hideToast()
+    panel.reveal(target)
     // 自己畫的排法可能要先換頁
-    const isRevealed = target.type === 'fader' && panel?.revealOnLayout?.(target.id)
+    const isRevealed = target.type === 'fader' && panel.revealOnLayout?.(target.id)
     await arranged()
     // 等待時推桿可能已經移除，例如馬上復原
-    if (reveal(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel?.canReveal(target) || !panel.showFallback()) return
+    if (reveal(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel.canReveal(target) || !panel.showFallback()) return
     // 備用的排法會折疊，原本的不一定會
     panel.reveal(target)
     await arranged()
@@ -336,33 +185,45 @@
 
   /** 從右鍵選單進入編輯：切到所在的群組並標示它，側欄不會蓋住。 */
   async function edit(id: string) {
-    close(true)
-    panel?.editor.openChannel(id)
+    popups.close(true)
+    panel.editor.openChannel(id)
     await arranged()
-    reveal({ type: panel && id in panel.snapshot.faders ? 'fader' : 'group', id }, 'center')
+    reveal({ type: id in panel.snapshot.faders ? 'fader' : 'group', id }, 'center')
   }
+
+  // 要等資料，否則找不到推桿
+  $effect(() => {
+    const { opening } = controls
+    if (!opening || !settings) return
+    controls.opening = null
+    untrack(() => {
+      if (opening.type === 'jump') return void jump(opening.target)
+      popups.close()
+      inSettings = false
+      if (opening.id === undefined) panel.editor.enter()
+      else void edit(opening.id)
+    })
+  })
 
   // ---- 快捷鍵 ----
 
   /** 看得到哪個畫面；null 是被對話框、選單或教學蓋住，這時不能在看不到的地方改音量或版面。 */
   const stage: Stage = $derived.by(() => {
-    if (!settings || !panel || panel.touring || dialogs.count > 0) return null
+    if (!settings || panel.touring || dialogs.count > 0) return null
     // 選排法時可以同時操作推桿
     if (popup && popup.kind !== 'layout') return null
     return inSettings ? 'settings' : 'main'
   })
 
   function toggleEditing() {
-    if (panel?.editor.active && !inSettings) return panel.editor.leave()
-    close()
+    if (panel.editor.active && !inSettings) return panel.editor.leave()
+    popups.close()
     inSettings = false
-    panel?.editor.enter()
+    panel.editor.enter()
   }
 
-  const padElement = (id: string) => root.querySelector<HTMLElement>(`[data-pad=${CSS.escape(id)}]`)
-
   // svelte-ignore state_referenced_locally
-  const shortcuts = panel && new Shortcuts({
+  const shortcuts = new Shortcuts({
     panel,
     stage: () => stage,
     pointed: () => {
@@ -376,21 +237,21 @@
     undoStep: () => void undoStep(),
     // 核心與插件不受影響
     reload: () => void panel.flush().finally(() => location.reload()),
-    menuPad: () => padPopup?.id ?? null,
-    pressPad: (id) => pressPad(id, null),
-    showsPad: (id) => padElement(id)?.checkVisibility() === true,
+    menuPad: () => popups.menuPad,
+    pressPad: (id) => popups.pressPad(id, null),
+    showsPad: (id) => popups.padElement(id)?.checkVisibility() === true,
   })
-  $effect(() => shortcuts?.check())
+  $effect(() => shortcuts.check())
   // svelte-ignore state_referenced_locally
-  if (panel && shortcuts) panel.onshortcut = shortcuts.run
+  panel.onshortcut = shortcuts.run
   onDestroy(() => {
-    shortcuts?.releaseAll()
-    if (panel) panel.onshortcut = null
+    shortcuts.releaseAll()
+    panel.onshortcut = null
   })
   void readKeyboard()
 </script>
 
-<svelte:document onvisibilitychange={() => document.hidden && shortcuts?.releaseAll()} />
+<svelte:document onvisibilitychange={() => document.hidden && shortcuts.releaseAll()} />
 
 <!-- 按下的按鈕消失後焦點會離開面板，所以 Esc 由整個視窗接收 -->
 <svelte:window
@@ -400,44 +261,37 @@
   onkeydowncapture={(event) => {
     ignoreHeldKey(event)
     startStep(event)
-    if (!event.defaultPrevented && !recording.active) shortcuts?.onkeydown(event)
+    if (!event.defaultPrevented && !recording.active) shortcuts.onkeydown(event)
   }}
   onfocusout={startStep}
   onpointerup={() => (pressing = false)}
   onpointercancel={() => (pressing = false)}
   onpointermove={(event) => event.buttons === 0 && (pressing = false)}
-  onkeyup={(event) => shortcuts?.onkeyup(event)}
+  onkeyup={(event) => shortcuts.onkeyup(event)}
   onfocus={() => void readKeyboard()}
   onblur={() => {
-    shortcuts?.releaseAll()
-    if (popup?.kind !== 'messages') close()
-    panel?.closePads()
+    shortcuts.releaseAll()
+    if (popup?.kind !== 'messages') popups.close()
+    panel.closePads()
   }}
-  onresize={() => popup?.kind === 'widgets' && close()}
+  onresize={() => popup?.kind === 'widgets' && popups.close()}
 />
 
-<div
-  class={['app', { moving: moved }]}
-  lang={language}
-  style:--live={settings?.accent}
-  style:--on-live={onAccent}
-  bind:this={root}
-  {@attach highlightScrollbars}
->
-  {#if panel && settings}<Backdrop {scenery} background={settings.background} hasImage={panel.remembered.image !== null} />{/if}
+<Screen {panel} {popups} bind:root onedit={edit} onjump={jump}>
+  {#if settings}<Backdrop {scenery} background={settings.background} hasImage={panel.remembered.image !== null} />{/if}
   <TitleBar
     maximized={controls.maximized}
     pinned={settings ? settings.alwaysOnTop : null}
-    onpin={(alwaysOnTop) => panel?.updateSettings({ alwaysOnTop })}
+    onpin={(alwaysOnTop) => panel.updateSettings({ alwaysOnTop })}
     onminimize={controls.minimize}
     ontogglemaximize={controls.toggleMaximize}
     onclose={controls.close}
   />
-  {#if panel && settings}
+  {#if settings}
     {#if inSettings}
       <SettingsView {panel} {scenery} page={settingsPage} {measured} onback={toggleSettings} ontour={startTour} />
     {:else}
-      <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
+      <MainView {panel} {popups} />
     {/if}
     {#snippet editTools()}
       <EditTools
@@ -461,11 +315,11 @@
         onoption={panel.setLayoutOption}
         onlayout={panel.chooseLayout}
         onaction={(action) => panel.actOnLayout?.(action)}
-        onopen={() => (popup?.kind === 'layout' ? close() : open({ kind: 'layout' }))}
+        onopen={() => popups.toggle({ kind: 'layout' })}
       />
     {/snippet}
     {#snippet widgets(tucked: readonly string[])}
-      <StatusWidgets {panel} {popups} {tucked} listOpen={popup?.kind === 'widgets'} onlist={toggleWidgets} />
+      <StatusWidgets {panel} {popups} {tucked} listOpen={popup?.kind === 'widgets'} onlist={() => popups.toggle({ kind: 'widgets' })} />
     {/snippet}
     <StatusBar
       lamps={panel.lamps}
@@ -480,31 +334,10 @@
       onedit={toggleEditing}
       editTools={panel.editor.active && !inSettings ? editTools : undefined}
       onsettings={toggleSettings}
-      onmessages={() => (popup?.kind === 'messages' ? close() : open({ kind: 'messages' }))}
+      onmessages={() => popups.toggle({ kind: 'messages' })}
     />
 
-    {#if channelPopup && channelMenu}
-      {#key channelPopup}
-        <ContextMenu
-          menu={channelMenu}
-          x={channelPopup.x}
-          y={channelPopup.y}
-          onchoose={(item) => panel.chooseMenuItem(channelPopup.id, item)}
-          onedit={() => edit(channelPopup.id)}
-          onjump={jump}
-          onclose={() => close(true)}
-        />
-      {/key}
-    {:else if padPopup && menuPad}
-      <PadMenu
-        pad={menuPad}
-        anchor={padPopup.anchor}
-        panel={padPopup.panel}
-        onpress={(id, at) => void panel.pressPad(id, at)}
-        onrelease={(id) => panel.releasePad(id)}
-        onclose={() => close(true)}
-      />
-    {:else if popup?.kind === 'layout'}
+    {#if popup?.kind === 'layout'}
       <LayoutPopover
         layouts={panel.layouts}
         layout={panel.layout}
@@ -526,7 +359,7 @@
     {:else if popup?.kind === 'messages'}
       <MessageCenter
         messages={panel.messages}
-        {language}
+        language={languageTag()}
         onbutton={(message, button) => panel.pressMessageButton(message, button)}
         ondismiss={(message) => panel.dismissMessage(message)}
         onjump={jump}
@@ -534,51 +367,15 @@
       />
     {:else if popup?.kind === 'widgetMenu'}
       <WidgetMenu widgets={panel.widgets} x={popup.x} onshow={panel.setWidgetShown} />
-    {:else if popup?.kind === 'panel'}
-      {#key popup}
-        <FloatingPanel label={popup.label} button={popup.button}><div {@attach popup.draw}></div></FloatingPanel>
-      {/key}
     {/if}
 
-    {#if moved}<div class="moved" data-moved {@attach follow}>{moved.title}</div>{/if}
     {#if panel.touring}<Tour {panel} {root} onend={() => void endTour()} />{/if}
-
-    {#if panel.touring}
-      <!-- 等結束後再說明 -->
-    {:else if panel.waitingAgain !== null}
-      <Notice
-        text={t('pressAgainFor', { name: panel.waitingAgain })}
-        lasts={CONFIRM_MS}
-        onclose={() => (panel.waitingAgain = null)}
-      />
-    {:else if panel.editor.undoProblem}
-      <Notice
-        text={t(`undoStep.${panel.editor.undoProblem}`)}
-        onclose={() => (panel.editor.undoProblem = null)}
-      />
-    {:else if panel.failedStyle}
-      <Notice
-        text={t('styleFailed', { name: textOf(panel.failedStyle.name, locale.current) })}
-        onclose={() => (panel.failedStyle = null)}
-      />
-    {:else if panel.failedWidget}
-      <Notice
-        text={t('widgetFailed', { name: textOf(panel.failedWidget.name, locale.current) })}
-        onclose={() => (panel.failedWidget = null)}
-      />
-    {:else if failedLayout}
-      {const name = $derived(textOf(failedLayout.name, locale.current))}
-      <Notice
-        text={t('layoutFailed', { name })}
-        onclose={() => (failedLayout = null)}
-      />
-    {/if}
 
     {#if toast}
       {#key toast.id}
         <MessageToast
           message={toast}
-          {language}
+          language={languageTag()}
           onbutton={(button) => panel.pressMessageButton(toast.id, button)}
           onjump={jump}
           onclose={() => panel.hideToast()}
@@ -586,39 +383,4 @@
       {/key}
     {/if}
   {/if}
-</div>
-
-<style>
-  /* 矮視窗的間距較小，所以各元件也要看得到高度 */
-  .app {
-    container: panel / size;
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-    isolation: isolate;
-    font-variant-numeric: tabular-nums;
-    overflow: clip;
-  }
-
-  .moving,
-  .moving :global(*) {
-    cursor: grabbing !important;
-  }
-
-  .moved {
-    position: absolute;
-    z-index: 24;
-    max-width: 220px;
-    padding: 4px 10px;
-    border: 1px solid var(--live);
-    border-radius: 7px;
-    background: var(--popup);
-    box-shadow: var(--popup-shadow);
-    font-weight: 600;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    pointer-events: none;
-  }
-</style>
+</Screen>

@@ -12,6 +12,7 @@
     "betaUpdates": false,
     "logUsage": false,
     "layout": "soundfader.layouts/list",
+    "flyout": "soundfader.layouts/flyout",
     "layoutOptions": {
       "com.example.gone/stage": {
         "size": 4

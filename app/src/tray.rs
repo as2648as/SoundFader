@@ -12,7 +12,7 @@ use tauri::menu::{
     CheckMenuItemBuilder, IsMenuItem, Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder,
 };
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Result, Wry};
+use tauri::{AppHandle, Rect, Result, Wry};
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows::core::PWSTR;
@@ -43,6 +43,10 @@ pub struct Shown {
 pub struct Actions {
     /// 顯示或隱藏視窗
     pub toggle: fn(&AppHandle),
+    /// 點圖示，打開或收起小面板；另外傳入圖示在桌面上的範圍
+    pub flyout: fn(&AppHandle, RECT),
+    /// 滑鼠離開圖示，或按了右鍵
+    pub away: fn(&AppHandle),
     pub press: fn(&AppHandle, &str, &[u64]),
     /// 在圖示上滾動滾輪，往上是正的
     pub turn: fn(&AppHandle, i32),
@@ -59,7 +63,6 @@ pub struct Tray {
 
 impl Tray {
     pub fn new(app: &AppHandle, shown: Shown, actions: Actions) -> Result<Self> {
-        let toggle = actions.toggle;
         let clicks = Clicks::default();
         let wheel = app.clone();
         if let Err(error) = icon_wheel::listen(move |notches| (actions.turn)(&wheel, notches)) {
@@ -80,9 +83,24 @@ impl Tray {
                 }
             })
             .on_tray_icon_event(move |tray, event| {
-                follow_wheel(&event);
-                if clicks.is_new(&event) {
-                    toggle(tray.app_handle());
+                let app = tray.app_handle();
+                match &event {
+                    TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
+                        icon_wheel::enter(area(rect));
+                    }
+                    TrayIconEvent::Leave { .. } => {
+                        icon_wheel::leave();
+                        (actions.away)(app);
+                    }
+                    TrayIconEvent::Click {
+                        button: MouseButton::Right,
+                        ..
+                    } => (actions.away)(app),
+                    TrayIconEvent::Click { rect, .. } if clicks.is_new(&event) => {
+                        (actions.flyout)(app, area(rect));
+                    }
+                    TrayIconEvent::DoubleClick { .. } => drop(clicks.is_new(&event)),
+                    _ => {}
                 }
             });
         if let Some(icon) = icon(app, shown.view.pads.is_muting) {
@@ -116,25 +134,17 @@ impl Tray {
     }
 }
 
-/// 滑鼠在圖示上時才接收滾輪。
-fn follow_wheel(event: &TrayIconEvent) {
-    match event {
-        TrayIconEvent::Enter { rect, .. } | TrayIconEvent::Move { rect, .. } => {
-            // 系統回報的已經是實際像素
-            let (at, size) = (
-                rect.position.to_physical::<i32>(1.0),
-                rect.size.to_physical::<i32>(1.0),
-            );
-            let icon = RECT {
-                left: at.x,
-                top: at.y,
-                right: at.x + size.width,
-                bottom: at.y + size.height,
-            };
-            icon_wheel::enter(icon);
-        }
-        TrayIconEvent::Leave { .. } => icon_wheel::leave(),
-        _ => {}
+/// 系統回報的範圍已經是實際像素。
+fn area(rect: &Rect) -> RECT {
+    let (at, size) = (
+        rect.position.to_physical::<i32>(1.0),
+        rect.size.to_physical::<i32>(1.0),
+    );
+    RECT {
+        left: at.x,
+        top: at.y,
+        right: at.x + size.width,
+        bottom: at.y + size.height,
     }
 }
 

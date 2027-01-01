@@ -101,6 +101,8 @@ export interface PanelOptions {
   now: () => number
   /** 取得插件在畫面裡執行的檔案。 */
   importModule: ImportModule
+  /** 排法是哪一項設定；沒寫時是主畫面的。 */
+  layoutSetting?: 'layout' | 'flyout'
 }
 
 /** 插件回報的摘要也是小工具，代號固定是這個；插件有自己的同代號時以它為準。 */
@@ -133,9 +135,12 @@ export class Panel {
   onshortcut: ((id: string, opens: boolean) => void) | null = null
   /** 選的排法出錯，或顯示不了要跳到的推桿，先用備用的代替；再選一次排法時重試。 */
   #unusable = $state.raw<Layout | null>(null)
+  /** 剛才排不出來、已經改用備用的排法；使用者關掉提示後是 null。 */
+  failedLayout = $state.raw<Layout | null>(null)
   /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
   failedStyle = $state.raw<ReadyStyle | null>(null)
   #options: PanelOptions
+  #layoutSetting: 'layout' | 'flyout'
   #texts: Texts
   #icons: Icons
   #modules: Modules
@@ -161,6 +166,7 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.#options = options
+    this.#layoutSetting = options.layoutSetting ?? 'layout'
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
     this.#modules = new Modules(options.importModule, this.#request)
@@ -233,9 +239,10 @@ export class Panel {
   }
 
   #replace(snapshot: Snapshot) {
-    const { language, layout, style } = snapshot.settings
+    const { language, style } = snapshot.settings
+    const layout = snapshot.settings[this.#layoutSetting]
     // AI 或別的視窗也可能換排法
-    if (this.#snapshot && this.#snapshot.settings.layout !== layout) this.#unusable = null
+    if (this.#snapshot && this.#snapshot.settings[this.#layoutSetting] !== layout) this.#unusable = null
     this.#ahead = snapshot.ticks - this.#options.now()
     this.#snapshot = snapshot
     this.#fitScale()
@@ -348,8 +355,12 @@ export class Panel {
   /** 一個插件提供的排法；沒有啟用或還沒載入時是空的。 */
   layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts')
 
+  get #wantedLayout() {
+    return this.settings[this.#layoutSetting]
+  }
+
   /** 選的排法；插件停用、移除或載入失敗時沒有。 */
-  #chosen: Layout | undefined = $derived(this.layouts.find(({ id }) => id === this.settings.layout))
+  #chosen: Layout | undefined = $derived(this.layouts.find(({ id }) => id === this.#wantedLayout))
 
   /** 主畫面使用的排法；選的不能用時一律用備用的，設定維持原樣。 */
   layout: Layout = $derived(this.#chosen && this.#chosen !== this.#unusable ? this.#chosen : FALLBACK_LAYOUT)
@@ -401,7 +412,7 @@ export class Panel {
 
   /** 主畫面的排法還在載入，這時先不要顯示。 */
   get layoutPending(): boolean {
-    return this.#chosen === undefined && this.#modules.isWaiting(ownerOf(this.settings.layout), 'layouts')
+    return this.#chosen === undefined && this.#modules.isWaiting(ownerOf(this.#wantedLayout), 'layouts')
   }
 
   /** 可以選的推桿樣式，依插件的順序。 */
@@ -785,7 +796,7 @@ export class Panel {
     this.#previewing = null
     if (!change) return
     const { settings } = this.#data
-    if (change.layout !== undefined) this.#unusable = null
+    if (change[this.#layoutSetting] !== undefined) this.#unusable = null
     const isSame = (kind: 'layout' | 'style') => change[kind] === undefined || change[kind] === settings[kind]
     // 換排法或樣式時由核心決定沿用哪些選項，等它回覆才不會先閃過預設的樣子
     if (!isSame('layout') || !isSame('style')) return this.#send(this.#request('settings.update', change))
@@ -852,7 +863,7 @@ export class Panel {
 
   // ---- 排法 ----
 
-  chooseLayout = (layout: string) => this.updateSettings({ layout })
+  chooseLayout = (layout: string) => this.updateSettings({ [this.#layoutSetting]: layout })
 
   /** 目前的排法顯示不了某支推桿時，先改用備用的，每一支都看得到；不改變使用者選的。已經是備用的時回傳 false。 */
   showFallback(): boolean {

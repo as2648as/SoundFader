@@ -51,7 +51,7 @@ fn list<'a>(
 
 fn ability(field: &str) -> Option<Ability> {
     match field {
-        "layout" | "layoutOptions" => Some(Ability::Layouts),
+        "layout" | "flyout" | "layoutOptions" => Some(Ability::Layouts),
         "style" | "styleOptions" => Some(Ability::Styles),
         "widgets" | "widgetOptions" => Some(Ability::Widgets),
         _ => None,
@@ -95,7 +95,7 @@ fn value(state: &State, path: &[&str], value: &Json) -> Say {
         }
     };
     match path {
-        [field @ ("layout" | "style")] => item(state, field, text),
+        [field @ ("layout" | "flyout" | "style")] => item(state, field, text),
         ["language"] => match text.as_str() {
             "zh-TW" => "繁體中文".into(),
             "zh-CN" => "简体中文".into(),

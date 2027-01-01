@@ -10,6 +10,7 @@ export const TEXTS = {
   fold: { en: 'Collapse', 'zh-TW': '收合', 'zh-CN': '收合', ja: '折りたたむ' },
   unfold: { en: 'Expand', 'zh-TW': '展開', 'zh-CN': '展开', ja: '展開' },
   foldedCount: { en: '{count} hidden', 'zh-TW': '收起 {count} 個', 'zh-CN': '收起 {count} 个', ja: '{count} 個を非表示' },
+  nothingPlaying: { en: 'Nothing is playing', 'zh-TW': '沒有程式在播放', 'zh-CN': '没有程序在播放', ja: '再生中のアプリはありません' },
   overload: { en: 'Overload', 'zh-TW': '過載', 'zh-CN': '过载', ja: 'レベルオーバー' },
   resizeList: {
     en: 'Drag to resize, double-click to reset',

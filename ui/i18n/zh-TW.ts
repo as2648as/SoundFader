@@ -29,6 +29,7 @@ export const zhTW = {
   optionUnavailable: '目前不能切換',
   customOption: '自訂',
   switchLayout: '切換排法',
+  openMain: '開啟 SoundFader',
   layoutsAndStyles: '排法與推桿樣式',
   layoutFrom: '來自：{plugin}',
   hideFader: '隱藏',

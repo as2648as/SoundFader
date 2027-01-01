@@ -51,7 +51,7 @@
 <!-- 快捷鍵會攔下按鍵，所以要先接收 -->
 <svelte:window onkeydowncapture={onactivity} onpointerdown={onactivity} onwheel={onactivity} />
 
-<App {panel} {scenery} {controls} />
+<App {panel} {scenery} bind:controls />
 {#if controls.closing}
   <TrayNotice ontray={() => answer('tray')} onquit={() => answer('quit')} oncancel={() => (controls.closing = false)} />
 {/if}

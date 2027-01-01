@@ -23,6 +23,9 @@ export const locale = {
   },
 }
 
+/** 寫在 `lang` 的代號，字型才會選對。 */
+export const languageTag = () => ({ 'zh-TW': 'zh-Hant', 'zh-CN': 'zh-Hans', ja: 'ja', en: 'en' })[current]
+
 type Args = Record<string, string | number>
 
 /** 代入 {名稱}；沒有提供的參數保留原樣，才看得出漏了什麼。 */

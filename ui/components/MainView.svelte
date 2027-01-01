@@ -15,16 +15,19 @@
   interface Props {
     panel: Panel
     popups: Popups
-    onlayoutproblem: (layout: Layout) => void
+    /** 排法沒有自己放時，在下方放自訂按鈕區。 */
+    hasPads?: boolean
   }
 
-  let { panel, popups, onlayoutproblem }: Props = $props()
+  let { panel, popups, hasPads = true }: Props = $props()
 
   const { editor } = $derived(panel)
   const layout = $derived(panel.layout)
   // 面板與浮動視窗在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
   const events = new ViewEvents(panel, popups, useFaderMove())
+
+  const onproblem = (layout: Layout) => (panel.failedLayout = layout)
 
   let region: HTMLElement
   let inspector = $state<HTMLElement>()
@@ -48,9 +51,9 @@
     <!-- 還在載入時先不要閃過別種排法。側欄先出現，排法才拿得到它 -->
     {#if !panel.layoutPending && inspector}
       {#key layout}
-        <ViewStage {panel} view={layout} {events} {popups} {placeInspector} onproblem={onlayoutproblem} />
+        <ViewStage {panel} view={layout} {events} {popups} {placeInspector} {onproblem} />
       {/key}
-      {#if layout.pads !== 'own'}<div class="pads">{@render pads()}</div>{/if}
+      {#if hasPads && layout.pads !== 'own'}<div class="pads">{@render pads()}</div>{/if}
     {/if}
   {:else}
     <main class="scroll">
@@ -66,15 +69,15 @@
           {#if panel.groups.length === 0}
             <div class="empty">
               <span>{t('allHidden')}</span>
-              <button type="button" onclick={() => editor.enter()}>{t('editLayout')}</button>
+              <button type="button" onclick={() => popups.edit()}>{t('editLayout')}</button>
             </div>
           {:else if !panel.stylePending && !panel.layoutPending}
-            <Overview {panel} {layout} options={panel.layoutOptions} groups={panel.groups} events={events.channels} onmenu={popups.openChannelMenu} onproblem={onlayoutproblem} {pads} />
+            <Overview {panel} {layout} options={panel.layoutOptions} groups={panel.groups} events={events.channels} onmenu={popups.openChannelMenu} {onproblem} {pads} />
           {/if}
         </div>
       </div>
       <!-- 沒有群組時不執行排法，按鈕區也由主程式放 -->
-      {#if layout.pads !== 'own' || panel.groups.length === 0}{@render pads()}{/if}
+      {#if hasPads && (layout.pads !== 'own' || panel.groups.length === 0)}{@render pads()}{/if}
     </main>
   {/if}
   <div class="inspector" data-inspector bind:this={inspector}>
@@ -142,6 +145,15 @@
 
     &:not(:has(> *)) {
       display: none;
+    }
+  }
+
+  /* 窄視窗的側欄在下面，剩下的空間和排法平分，各自捲動 */
+  @container content (max-width: 640px) {
+    .region:has(> .inspector > :global(aside)) > .pads {
+      flex: 1 1 0;
+      min-height: 0;
+      overflow: hidden auto;
     }
   }
 
