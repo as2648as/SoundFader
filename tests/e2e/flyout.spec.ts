@@ -97,6 +97,13 @@ test('內容很多_外框停在最大高度並可以捲動，開啟主視窗的�
   const scroll = page.locator('[data-flyout] .outputs')
   // 測試的瀏覽器不畫捲軸，所以直接看有沒有先留位置
   expect(await scroll.evaluate((one: HTMLElement) => one.offsetWidth - one.clientWidth)).toBe(10)
+  // 捲軸在右邊的 10px 裡，左右的空白一樣寬，和內容之間另有空隙
+  const [left, right] = await scroll.evaluate((one: HTMLElement) => {
+    const [outer, inner] = [one, one.querySelector('[data-channel]')!].map((each) => each.getBoundingClientRect())
+    return [inner.left - outer.left, outer.right - inner.right]
+  })
+  expect(left).toBe(right)
+  expect(right - 10).toBeGreaterThanOrEqual(4)
   await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'matrix' }))
   await expect.poll(async () => (await box(page).boundingBox())!.height).toBe(HEIGHT)
   expect(await scroll.evaluate((one) => one.scrollHeight > one.clientHeight)).toBe(true)

@@ -39,13 +39,14 @@
 </div>
 
 <style>
-  /* 捲軸的位置固定保留，推桿與按鈕才不會在展開與收合時左右移動；右邊的空白就是捲軸 */
+  /* 捲軸的位置固定保留，推桿與按鈕才不會在展開與收合時左右移動。
+     捲軸佔 10px，加上右邊的 4px 和左邊的空白一樣寬，捲軸也不會貼著內容 */
   .outputs {
     /* 每一列的名稱一樣寬，推桿才會上下對齊 */
     --title-column: 88px;
 
     flex: 0 1 auto;
-    padding: 10px 0 10px 10px;
+    padding: 10px 4px 10px 14px;
     overflow: hidden auto;
     scrollbar-gutter: stable;
   }
