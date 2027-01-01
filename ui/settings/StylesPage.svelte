@@ -2,7 +2,6 @@
 <script lang="ts">
   import { styleWith } from '../components/fader/fallback.ts'
   import { locale, t } from '../i18n/index.svelte.ts'
-  import type { OptionValue } from '../layout-plugins/api.ts'
   import { textOf } from '../layout/arranging.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import FaderPreview from './FaderPreview.svelte'
@@ -25,10 +24,8 @@
     return t('compactNote', { name: textOf(styleWith(style, 'full').name, locale.current) })
   })
 
-  function setOption(id: string, value: OptionValue) {
-    preview = style.options?.find((option) => option.id === id)?.preview ?? preview
-    panel.setStyleOption(id, value)
-  }
+  /** 換成看得出這個選項的預覽。 */
+  const show = (id: string) => (preview = style.options?.find((option) => option.id === id)?.preview ?? preview)
 </script>
 
 <ModulePage
@@ -46,7 +43,14 @@
     preview = ''
     panel.chooseStyle(id)
   }}
-  onoption={setOption}
+  onpreview={(id, value) => {
+    show(id)
+    panel.previewStyleOption(id, value)
+  }}
+  onoption={(id, value) => {
+    show(id)
+    panel.setStyleOption(id, value)
+  }}
   onreset={panel.resetStyle}
 >
   <Card icon="eye-outline" title={t('preview')} summary="" open={!panel.isFolded('preview')} onopen={(open) => panel.fold('preview', !open)}>

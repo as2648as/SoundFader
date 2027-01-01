@@ -124,7 +124,7 @@
                 fields={module.options}
                 values={panel.widgetOptionsOf(module)}
                 {say}
-                live
+                onpreview={(id, value) => panel.previewWidgetOption(module, id, value)}
                 onchange={(id, value) => panel.setWidgetOption(module, id, value)}
               />
             {/if}

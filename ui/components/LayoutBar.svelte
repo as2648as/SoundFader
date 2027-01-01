@@ -2,8 +2,9 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte.ts'
   import type { Action, Layout, Option, OptionValue } from '../layout-plugins/api.ts'
-  import { shownActions, shownOptions } from '../layout/arranging.ts'
+  import { measuredOf, shownActions, shownOptions, type Measured } from '../layout/arranging.ts'
   import type { Say } from '../state/api.ts'
+  import NumberInput from './base/NumberInput.svelte'
   import Segmented from './base/Segmented.svelte'
 
   interface Props {
@@ -17,13 +18,16 @@
     editing: boolean
     /** 排法面板開著。 */
     open: boolean
+    /** 目前畫面上推桿的大小。 */
+    measure: () => Measured
+    onpreview: (key: string, value: OptionValue) => void
     onoption: (key: string, value: OptionValue) => void
     onlayout: (id: string) => void
     onaction: (action: Action) => void
     onopen: () => void
   }
 
-  let { layout, options, say, layouts, editing, open, onoption, onlayout, onaction, onopen }: Props = $props()
+  let { layout, options, say, layouts, editing, open, measure, onpreview, onoption, onlayout, onaction, onopen }: Props = $props()
 
   const shown = $derived(shownOptions(layout.options, options))
   const usual = $derived(shown.filter(({ bar }) => bar === true))
@@ -53,15 +57,16 @@
     {:else if option.type === 'switch'}
       <button type="button" class="text" aria-pressed={value === true} title={label} onclick={() => onoption(option.id, value !== true)}>{label}</button>
     {:else if option.type === 'number'}
-      <input
-        type="number"
+      <NumberInput
+        {label}
+        value={value === 'auto' ? undefined : Number(value)}
+        start={() => measuredOf(option, measure())}
         min={option.min}
         max={option.max}
         step={option.step}
-        value={value === 'auto' ? '' : Number(value)}
-        aria-label={label}
-        title={label}
-        onchange={({ currentTarget }) => (currentTarget.validity.valid && currentTarget.value !== '' ? onoption(option.id, currentTarget.valueAsNumber) : (currentTarget.value = value === 'auto' ? '' : String(value)))}
+        width={64}
+        onpreview={(to) => onpreview(option.id, to)}
+        onchange={(to) => onoption(option.id, to)}
       />
     {/if}
   </span>
@@ -161,7 +166,7 @@
 
   .text,
   select,
-  input {
+  .option :global(input) {
     max-width: 130px;
     min-height: var(--segment-height);
     padding: 0 8px;
@@ -178,10 +183,6 @@
       background: var(--raise);
       color: var(--text);
     }
-  }
-
-  input {
-    width: 64px;
   }
 
   .bar .more {

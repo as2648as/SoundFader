@@ -17,16 +17,16 @@
     /** 已經補上預設值。 */
     values: Readonly<Record<string, SettingValue>>
     say: (say: Say) => string
-    /** 拖動滑桿時馬上送出。 */
-    live?: boolean
     /** 每個設定各自一張卡片；沒寫時是卡片裡的子項目。 */
     cards?: boolean
     /** 主畫面上量到的推桿大小；看不到主畫面時沒有。 */
     measured?: Measured
+    /** 調整數字的途中，先讓使用者看到效果；停下後才由 `onchange` 存。 */
+    onpreview?: (id: string, value: number) => void
     onchange: (id: string, value: SettingValue) => void
   }
 
-  let { fields, values, say, live = false, cards = false, measured, onchange }: Props = $props()
+  let { fields, values, say, cards = false, measured, onpreview, onchange }: Props = $props()
 
   type Numeric = Extract<FieldShape, { type: 'number' }>
 
@@ -79,7 +79,7 @@
         <Row title={say(auto)}>{@render automatic()}</Row>
       {/if}
     {/if}
-    {#snippet control()}<NumberBox {label} value={number} {min} {max} {step} unit={unit ? say(unit) : undefined} {live} onchange={change} />{/snippet}
+    {#snippet control()}<NumberBox {label} value={number} {min} {max} {step} unit={unit ? say(unit) : undefined} onpreview={onpreview && ((next) => onpreview(field.id, next))} onchange={change} />{/snippet}
     {@render line(field, control, value === 'auto')}
   {:else if field.type === 'split'}
     <SplitRows {label} note={field.note ? say(field.note) : ''} size={field.size} auto={field.auto} value={String(value)} onchange={change} />

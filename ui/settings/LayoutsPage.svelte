@@ -7,7 +7,7 @@
 
   interface Props {
     panel: Panel
-    /** 開啟設定前，主畫面上推桿的高度；沒有顯示推桿時沒有。 */
+    /** 開啟設定前，主畫面上推桿的大小；沒有顯示推桿時沒有。 */
     measured?: Measured
   }
 
@@ -26,6 +26,7 @@
   values={panel.layoutOptions}
   {measured}
   onchoose={panel.chooseLayout}
+  onpreview={panel.previewLayoutOption}
   onoption={panel.setLayoutOption}
   onreset={panel.resetLayout}
 />

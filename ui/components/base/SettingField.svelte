@@ -1,8 +1,9 @@
 <!-- 一個設定；寫法見 docs/plugin-page.md 的「設定」 -->
 <script lang="ts">
-  import { measuredOf, nearest, type Measured } from '../../layout/arranging.ts'
+  import { measuredOf, type Measured } from '../../layout/arranging.ts'
   import type { OptionShape, Say, SettingValue } from '../../state/api.ts'
   import FieldRow from './Field.svelte'
+  import { NumberControl } from './number.svelte.ts'
   import Segmented from './Segmented.svelte'
   import SwitchRow from './SwitchRow.svelte'
 
@@ -10,17 +11,16 @@
     field: OptionShape
     value: SettingValue
     say: (say: Say) => string
-    live?: boolean
     measured?: Measured
+    /** 調整數字的途中；沒寫時只有這個欄位的數字改變。 */
+    onpreview?: (value: number) => void
     onchange: (value: SettingValue) => void
   }
 
-  let { field, value, say, live = false, measured, onchange }: Props = $props()
+  let { field, value, say, measured, onpreview, onchange }: Props = $props()
 
   /** 超過這個數量時，並排的按鈕放不下。 */
   const MOST_BUTTONS = 5
-  /** 超過這麼多格時，拉桿移動一點就差太多，只能輸入。 */
-  const MOST_STEPS = 1000
 
   const label = $derived(say(field.name))
   const note = $derived(field.note ? say(field.note) : undefined)
@@ -31,14 +31,6 @@
     if (value !== 'auto') return Number(value)
     return measuredOf(field, measured)
   })
-
-  /** 超出範圍時套用上下限並對齊間隔，看不懂的內容還原成目前的值。 */
-  function commit(input: HTMLInputElement, range: Parameters<typeof nearest>[0]) {
-    const typed = input.valueAsNumber
-    const next = Number.isNaN(typed) ? number : nearest(range, typed)
-    input.value = next === undefined ? '' : String(next)
-    if (next !== undefined && next !== number) onchange(next)
-  }
 </script>
 
 {#if field.type === 'switch'}
@@ -68,24 +60,16 @@
   </div>
 {:else if field.type === 'number'}
   {const { min, max, step = 1, unit, auto } = $derived(field)}
+  {const control = new NumberControl(() => ({ value: number, min, max, step, onpreview, onchange }))}
   <div class="row" role={auto ? 'group' : undefined} aria-label={auto ? label : undefined}>
     <span>{label}{#if note}<small>{note}</small>{/if}</span>
     <span class="typed">
-      <input type="number" aria-label={label} {min} {max} {step} value={number ?? ''} onchange={(event) => commit(event.currentTarget, { min, max, step })} />
+      <input type="number" aria-label={label} {min} {max} {step} value={control.value ?? ''} onchange={(event) => control.type(event)} {@attach control.wheel} />
       {unit ? say(unit) : ''}
     </span>
-    {#if (max - min) / step <= MOST_STEPS}
+    {#if control.hasSlider}
       <!-- 範圍要寫在值前面，否則會先被預設的上限 100 截斷 -->
-      <input
-        type="range"
-        aria-label={label}
-        {min}
-        {max}
-        {step}
-        value={number ?? min}
-        oninput={live ? (event) => onchange(event.currentTarget.valueAsNumber) : undefined}
-        onchange={live ? undefined : (event) => onchange(event.currentTarget.valueAsNumber)}
-      />
+      <input type="range" aria-label={label} {min} {max} {step} value={control.value ?? min} oninput={control.slide} onchange={control.drop} {@attach control.wheel} />
     {/if}
     {#if auto}
       <label class="auto">

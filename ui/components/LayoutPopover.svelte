@@ -24,6 +24,7 @@
     /** 量出畫面上推桿的高度。 */
     measure: () => Measured
     onlayout: (id: string) => void
+    onpreview: (key: string, value: OptionValue) => void
     onoption: (key: string, value: OptionValue) => void
     /** 執行排法的動作。 */
     onaction: (action: Action) => void
@@ -47,6 +48,7 @@
     source,
     measure,
     onlayout,
+    onpreview,
     onoption,
     onaction,
     editing,
@@ -74,9 +76,9 @@
   </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
-    <div class="options"><SettingFields {fields} values={options} {say} live {measured} onchange={onoption} /></div>
+    <div class="options"><SettingFields {fields} values={options} {say} {measured} {onpreview} onchange={onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {fields} {options} {say} {measured} {onlayout} {onoption} />
+    <LayoutChoices {layouts} {layout} {fields} {options} {say} {measured} {onlayout} {onpreview} {onoption} />
   {/if}
   {#if actions.length > 0}
     <div class="actions">

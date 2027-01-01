@@ -12,22 +12,23 @@
     /** 顯示在壓暗的說明。 */
     note?: string
     disabled?: boolean
+    onpreview: (change: Partial<Look>) => void
     onchange: (change: Partial<Look>) => void
   }
 
-  let { look, dimOnly = false, note, disabled, onchange }: Props = $props()
+  let { look, dimOnly = false, note, disabled, onpreview, onchange }: Props = $props()
 </script>
 
 {#if !dimOnly}
   <Row title={t('blur')} {disabled}>
-    <NumberBox label={t('blur')} min={0} max={100} live value={Math.round(look.blur)} onchange={(blur) => onchange({ blur })} />
+    <NumberBox label={t('blur')} min={0} max={100} value={Math.round(look.blur)} onpreview={(blur) => onpreview({ blur })} onchange={(blur) => onchange({ blur })} />
   </Row>
 {/if}
 <Row title={t('dim')} {note} {disabled}>
-  <NumberBox label={t('dim')} min={20} max={100} unit="%" live value={look.dim} onchange={(dim) => onchange({ dim })} />
+  <NumberBox label={t('dim')} min={20} max={100} unit="%" value={look.dim} onpreview={(dim) => onpreview({ dim })} onchange={(dim) => onchange({ dim })} />
 </Row>
 {#if !dimOnly}
   <Row title={t('saturation')} {disabled}>
-    <NumberBox label={t('saturation')} min={0} max={200} unit="%" live value={look.saturation} onchange={(saturation) => onchange({ saturation })} />
+    <NumberBox label={t('saturation')} min={0} max={200} unit="%" value={look.saturation} onpreview={(saturation) => onpreview({ saturation })} onchange={(saturation) => onchange({ saturation })} />
   </Row>
 {/if}

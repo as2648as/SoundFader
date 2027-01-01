@@ -4,6 +4,7 @@ import type { Attachment } from 'svelte/attachments'
 import { t } from '../../i18n/index.svelte.ts'
 import { FaderWheel } from '../../layout/fader-wheel.ts'
 import { clampDb, formatDb, MIN_DB, parseDb, type Scale } from '../../layout/fader.ts'
+import { notchesOf } from '../../layout/wheel.ts'
 import type { ChannelEvents, ChannelView } from '../../state/view.ts'
 import type { Controls } from '../../style-plugins/api.ts'
 import { arrowStep } from '../edit/drag.ts'
@@ -29,8 +30,6 @@ const PAGE_STEP = 3
 /** 按住 Shift 拖曳時的速度。 */
 const FINE_DRAG = 0.2
 const MENU_GAP = 4
-/** 滾輪一格的像素；觸控板會送出很多更小的量。 */
-const NOTCH = 100
 
 /** 加上監聽；`signal` 中止時全部移除。 */
 type Listen = <K extends keyof HTMLElementEventMap>(type: K, run: (event: HTMLElementEventMap[K]) => void) => void
@@ -255,16 +254,14 @@ export class StyleControls {
       // 瀏覽器已經開始捲動，這次的事件取消不了；畫面正在捲動時不能同時調整音量
       if (!event.cancelable) return
       event.preventDefault()
-      const delta = event.deltaY || event.deltaX
-      if (delta === 0 || isDisabled()) return
+      const notches = notchesOf(event)
+      if (notches === 0 || isDisabled()) return
       const { channel, events } = this.#state()
-      const isPixels = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL
-      const notches = isPixels ? Math.min(1, Math.max(-1, delta / NOTCH)) : Math.sign(delta)
       const from = Math.max(MIN_DB, this.#db)
       const next = fromWheel.next(from, -notches * stepOf(event), event.timeStamp)
       const to = clampDb(next, channel.maxDb)
       // 還沒累積到 0.1 dB、停在 0 dB、已經到頂或到底時不變，不要重送
-      if (next !== from && (delta < 0 ? to > this.#db : to < this.#db)) events.level(channel.id, to)
+      if (next !== from && (notches < 0 ? to > this.#db : to < this.#db)) events.level(channel.id, to)
     })
     return () => {
       const { channel, horizontal } = this.#state()

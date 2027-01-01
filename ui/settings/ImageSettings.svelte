@@ -23,6 +23,7 @@
   const { image: look, place } = $derived(panel.settings.background)
   const chosen = $derived(panel.remembered.image)
   const update = (background: BackgroundChange) => panel.updateSettings({ background })
+  const preview = (background: BackgroundChange) => panel.previewSettings({ background })
   const move = (to: BackgroundChange['place']) => update({ place: to })
 
   let failed = $state(false)
@@ -130,9 +131,9 @@
   />
 </Row>
 <Row title={t('zoom')} disabled={!chosen}>
-  <NumberBox label={t('zoom')} min={100} max={300} unit="%" live value={place.zoom} onchange={(zoom) => move({ zoom })} />
+  <NumberBox label={t('zoom')} min={100} max={300} unit="%" value={place.zoom} onpreview={(zoom) => preview({ place: { zoom } })} onchange={(zoom) => move({ zoom })} />
 </Row>
-<LookFields {look} disabled={!chosen} onchange={(image) => update({ image })} />
+<LookFields {look} disabled={!chosen} onpreview={(image) => preview({ image })} onchange={(image) => update({ image })} />
 <Row title={t('resetImage')} disabled={!chosen}>
   <button type="button" onclick={() => update(DEFAULT)}>{t('reset')}</button>
 </Row>

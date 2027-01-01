@@ -9,16 +9,16 @@
     /** 已經補上預設值。 */
     values: Readonly<Record<string, SettingValue>>
     say: (say: Say) => string
-    /** 拖動拉桿時馬上送出；沒寫時放開才送出。 */
-    live?: boolean
     /** 畫面上量到的推桿大小；看不到主畫面時沒有。 */
     measured?: Measured
+    /** 調整數字的途中，先讓使用者看到效果；停下後才由 `onchange` 存。 */
+    onpreview?: (id: string, value: number) => void
     onchange: (id: string, value: SettingValue) => void
   }
 
-  let { fields, values, say, live, measured, onchange }: Props = $props()
+  let { fields, values, say, measured, onpreview, onchange }: Props = $props()
 </script>
 
 {#each shownOptions(fields, values) as field (field.id)}
-  <SettingField {field} value={values[field.id]} {say} {live} {measured} onchange={(value) => onchange(field.id, value)} />
+  <SettingField {field} value={values[field.id]} {say} {measured} onpreview={onpreview && ((value) => onpreview(field.id, value))} onchange={(value) => onchange(field.id, value)} />
 {/each}

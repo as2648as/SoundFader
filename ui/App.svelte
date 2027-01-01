@@ -105,7 +105,7 @@
   // 各層的底色在根元素計算，所以寫在那裡；純色用樣式表裡的
   $effect(() => {
     const { dataset, style } = document.documentElement
-    const layers = settings && settings.background.source !== 'solid' ? panel?.layers : undefined
+    const layers = settings && settings.background.source !== 'solid' ? settings.background.layers : undefined
     if (layers) dataset.layered = ''
     else delete dataset.layered
     for (const layer of LAYER_NAMES) {
@@ -469,6 +469,8 @@
         layouts={panel.layouts}
         editing={panel.editor.active}
         open={popup?.kind === 'layout'}
+        measure={() => measureFaders(root)}
+        onpreview={panel.previewLayoutOption}
         onoption={panel.setLayoutOption}
         onlayout={panel.chooseLayout}
         onaction={(action) => panel.actOnLayout?.(action)}
@@ -525,6 +527,7 @@
         source={panel.layoutSource}
         measure={() => measureFaders(root)}
         onlayout={panel.chooseLayout}
+        onpreview={panel.previewLayoutOption}
         onoption={panel.setLayoutOption}
         onaction={(action) => panel.actOnLayout?.(action)}
         editing={panel.editor.active}

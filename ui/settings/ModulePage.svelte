@@ -37,6 +37,7 @@
     tagOf?: (module: Module) => string | undefined
     measured?: Measured
     onchoose: (id: string) => void
+    onpreview: (id: string, value: OptionValue) => void
     onoption: (id: string, value: OptionValue) => void
     onreset: () => void
     /** 選項與還原之間的卡片。 */
@@ -56,6 +57,7 @@
     tagOf,
     measured,
     onchoose,
+    onpreview,
     onoption,
     onreset,
     children,
@@ -100,7 +102,7 @@
       </Wide>
     {/if}
     {#if isListed}
-      {#key current.id}<Fields {fields} {values} say={panel.say} live {measured} onchange={onoption} />{/key}
+      {#key current.id}<Fields {fields} {values} say={panel.say} {measured} {onpreview} onchange={onoption} />{/key}
     {/if}
   </Card>
   {@render children?.()}

@@ -161,7 +161,7 @@
   <aside class="scroll">
     {@render choice('語言', LANGUAGES, settings.language, (language) => panel.updateSettings({ language }))}
     {@render choice('推桿樣式', styles, panel.style.id, panel.chooseStyle)}
-    <SettingFields fields={panel.style.options} values={panel.styleOptionsOf(panel.style)} say={panel.say} live onchange={panel.setStyleOption} />
+    <SettingFields fields={panel.style.options} values={panel.styleOptionsOf(panel.style)} say={panel.say} onpreview={panel.previewStyleOption} onchange={panel.setStyleOption} />
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     <SwitchRow
       label="顯示獨奏按鈕 (S)"

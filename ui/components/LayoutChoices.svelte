@@ -17,10 +17,11 @@
     say: (say: Say) => string
     measured?: Measured
     onlayout: (id: string) => void
+    onpreview: (key: string, value: OptionValue) => void
     onoption: (key: string, value: OptionValue) => void
   }
 
-  let { layouts, layout, fields, options, say, measured, onlayout, onoption }: Props = $props()
+  let { layouts, layout, fields, options, say, measured, onlayout, onpreview, onoption }: Props = $props()
 </script>
 
 <div class="choices">
@@ -34,7 +35,7 @@
   </div>
   {#if layouts.some(({ id }) => id === layout.id)}
     <div class="options">
-      {#key layout.id}<SettingFields {fields} values={options} {say} live {measured} onchange={onoption} />{/key}
+      {#key layout.id}<SettingFields {fields} values={options} {say} {measured} {onpreview} onchange={onoption} />{/key}
     </div>
   {/if}
 </div>

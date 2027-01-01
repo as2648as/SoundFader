@@ -29,7 +29,6 @@ import {
   type Group,
   type Guide,
   type Jump,
-  type Layers,
   type Message,
   type Method,
   type Option,
@@ -153,8 +152,8 @@ export class Panel {
   /** 全部推桿共用的刻度。 */
   scale = $state.raw(new Scale(DEFAULT_MAX_DB))
   /** 正在拖曳調整、還沒存檔的大小。 */
-  #previewing = $state.raw<Partial<Record<SizeName, number | null>>>({})
-  #previewingLayers = $state.raw<Partial<Layers>>({})
+  /** 調整中、還沒存的設定；畫面先照它顯示。 */
+  #previewing = $state.raw<SettingsChange | null>(null)
   /** 教學暫時切換的輸出，使用者自己切換後就以選的為準。 */
   #group = $state<string | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
@@ -317,8 +316,11 @@ export class Panel {
     )
   }
 
+  #settings: Settings = $derived(this.#previewing ? changed(this.#data.settings, this.#previewing) : this.#data.settings)
+
+  /** 調整中的設定也算在內。 */
   get settings(): Settings {
-    return this.#data.settings
+    return this.#settings
   }
 
   get remembered(): Remembered {
@@ -442,7 +444,7 @@ export class Panel {
 
   /** 每種樣式的選項各記一份，使用同一種樣式的推桿都相同。 */
   #styleOptions = $derived.by(() => {
-    const saved = this.#snapshot?.settings.styleOptions ?? {}
+    const saved = this.#snapshot ? this.settings.styleOptions : {}
     const known = new Map([...this.styles, FALLBACK_STYLE].map((style) => [style, optionsOf(style, saved[style.id])]))
     return (style: ReadyStyle) => known.get(style) ?? optionsOf(style)
   })
@@ -779,27 +781,22 @@ export class Panel {
 
   // ---- 操作 ----
 
-  updateSettings(change: SettingsChange) {
+  updateSettings(change: SettingsChange | null) {
+    this.#previewing = null
+    if (!change) return
     const { settings } = this.#data
     if (change.layout !== undefined) this.#unusable = null
     const isSame = (kind: 'layout' | 'style') => change[kind] === undefined || change[kind] === settings[kind]
     // 換排法或樣式時由核心決定沿用哪些選項，等它回覆才不會先閃過預設的樣子
     if (!isSame('layout') || !isSame('style')) return this.#send(this.#request('settings.update', change))
-    // 先套用再送出，拖動高度拉桿時畫面才跟得上
-    this.#snapshot = {
-      ...this.#data,
-      settings: {
-        ...settings,
-        ...change,
-        sizes: { ...settings.sizes, ...change.sizes },
-        background: changeBackground(settings.background, change.background),
-        layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
-        styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
-        widgets: { ...settings.widgets, ...change.widgets } as Settings['widgets'],
-        widgetOptions: mergeOptions(settings.widgetOptions, change.widgetOptions),
-      },
-    }
+    // 先套用再送出，畫面才不會閃回原本的樣子
+    this.#snapshot = { ...this.#data, settings: changed(settings, change) }
     this.#send(this.#request('settings.update', change))
+  }
+
+  /** 調整的途中先照這樣顯示，不送出；停下後用 `updateSettings` 存，null 是取消。 */
+  previewSettings(change: SettingsChange | null) {
+    this.#previewing = change
   }
 
   /** 看過這一項說明，之後不再自動出現。 */
@@ -843,32 +840,15 @@ export class Panel {
   // ---- 大小 ----
 
   /** 想要的大小；放不下時由畫面縮小。 */
-  sizeOf = (name: SizeName): number => this.#previewing[name] ?? this.settings.sizes[name] ?? SIZES[name].min
+  sizeOf = (name: SizeName): number => this.settings.sizes[name] ?? SIZES[name].min
 
   /** 拖曳中先照這個大小顯示，不存檔；null 是結束。 */
   previewSize(name: SizeName, wanted: number | null) {
-    this.#previewing = { ...this.#previewing, [name]: wanted }
+    this.previewSettings(wanted === null ? null : { sizes: { [name]: wanted } })
   }
 
   /** null 是還原預設。 */
   resize = (name: SizeName, value: number | null) => this.updateSettings({ sizes: { [name]: value } })
-
-  // ---- 背景 ----
-
-  /** 各層疊上多少顏色；拖動中是滑桿目前的位置。 */
-  get layers(): Layers {
-    return { ...this.settings.background.layers, ...this.#previewingLayers }
-  }
-
-  /** 拖動中先照這個數值顯示，不存檔。 */
-  previewLayers(wanted: Partial<Layers>) {
-    this.#previewingLayers = wanted
-  }
-
-  setLayers(layers: Partial<Layers>) {
-    this.#previewingLayers = {}
-    this.updateSettings({ background: { layers } })
-  }
 
   // ---- 排法 ----
 
@@ -882,16 +862,11 @@ export class Panel {
   }
 
   /** 改目前這種排法的選項，每種排法各記一份；沒有宣告或值不對時不改。 */
-  setLayoutOption = (key: string, value: OptionValue) => this.#setOption('layoutOptions', this.layout, key, value)
+  setLayoutOption = (key: string, value: OptionValue) => this.updateSettings(optionChange('layoutOptions', this.layout, key, value))
+  previewLayoutOption = (key: string, value: OptionValue) => this.previewSettings(optionChange('layoutOptions', this.layout, key, value))
 
-  setWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.#setOption('widgetOptions', widget, key, value)
-
-  #setOption(saved: 'layoutOptions' | 'styleOptions' | 'widgetOptions', { id, options }: Pick<Widget, 'id' | 'options'>, key: string, value: OptionValue) {
-    const option = options?.find((one) => one.id === key)
-    if (option?.type === 'number' && typeof value === 'number' && accepts(option, value)) value = nearest(option, value)
-    if (option && accepts(option, value)) this.updateSettings({ [saved]: { [id]: { [key]: value } } })
-    else console.warn(`${id} 的選項 ${key} 不能設成`, value)
-  }
+  setWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.updateSettings(optionChange('widgetOptions', widget, key, value))
+  previewWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.previewSettings(optionChange('widgetOptions', widget, key, value))
 
   /** 排法或小工具存自己的共用內容；不能存檔時不改。 */
   saveShared(owner: string, data: Json) {
@@ -920,7 +895,8 @@ export class Panel {
   resetStyle = () => this.updateSettings({ styleOptions: { [this.style.id]: null } })
 
   /** 改全部推桿目前這種樣式的選項；每種樣式各記一份。 */
-  setStyleOption = (key: string, value: OptionValue) => this.#setOption('styleOptions', this.style, key, value)
+  setStyleOption = (key: string, value: OptionValue) => this.updateSettings(optionChange('styleOptions', this.style, key, value))
+  previewStyleOption = (key: string, value: OptionValue) => this.previewSettings(optionChange('styleOptions', this.style, key, value))
 
   /** 不能折疊的群組略過。 */
   setFolded(ids: readonly string[], folded: boolean) {
@@ -1499,6 +1475,34 @@ export class Panel {
 
 /** 把插件的選項換成其中一項。 */
 const chooseItem = (option: string, item: string): Fn => ({ type: 'set', until: 'stay', items: [{ option, item }] })
+
+/** 套用一部分修改之後的設定。 */
+const changed = (settings: Settings, change: SettingsChange): Settings => ({
+  ...settings,
+  ...change,
+  sizes: { ...settings.sizes, ...change.sizes },
+  background: changeBackground(settings.background, change.background),
+  layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
+  styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
+  widgets: { ...settings.widgets, ...change.widgets } as Settings['widgets'],
+  widgetOptions: mergeOptions(settings.widgetOptions, change.widgetOptions),
+})
+
+/** 只改一個選項；沒有宣告或值不對時什麼都不改。 */
+function optionChange(
+  saved: 'layoutOptions' | 'styleOptions' | 'widgetOptions',
+  { id, options }: Pick<Widget, 'id' | 'options'>,
+  key: string,
+  value: OptionValue,
+): SettingsChange | null {
+  const option = options?.find((one) => one.id === key)
+  if (!option || !accepts(option, value)) {
+    console.warn(`${id} 的選項 ${key} 不能設成`, value)
+    return null
+  }
+  const fitted = option.type === 'number' && typeof value === 'number' ? nearest(option, value) : value
+  return { [saved]: { [id]: { [key]: fitted } } }
+}
 
 /** 排法、樣式與小工具的選項，格式相同。 */
 type SavedOptions = Record<string, Record<string, OptionValue>>

@@ -16,6 +16,7 @@
 
   const background = $derived(panel.settings.background)
   const update = (change: BackgroundChange) => panel.updateSettings({ background: change })
+  const preview = (change: BackgroundChange) => panel.previewSettings({ background: change })
   const KINDS = ['solid', 'mica', 'acrylic', 'image'] as const
 
   const usual = Object.fromEntries(LAYER_NAMES.map((layer) => [layer, LAYERS[layer].usual])) as Layers
@@ -35,15 +36,15 @@
     />
   </Wide>
   {#if background.source === 'mica'}
-    <LookFields look={background.mica} note={scenery.hasWallpaper ? undefined : t('noWallpaper')} onchange={(mica) => update({ mica })} />
+    <LookFields look={background.mica} note={scenery.hasWallpaper ? undefined : t('noWallpaper')} onpreview={(mica) => preview({ mica })} onchange={(mica) => update({ mica })} />
   {:else if background.source === 'acrylic'}
-    <LookFields look={background.acrylic} dimOnly note={t('acrylicNote')} onchange={(acrylic) => update({ acrylic })} />
+    <LookFields look={background.acrylic} dimOnly note={t('acrylicNote')} onpreview={(acrylic) => preview({ acrylic })} onchange={(acrylic) => update({ acrylic })} />
   {:else if background.source === 'image'}
     <ImageSettings {panel} {scenery} />
   {/if}
   {#if background.source !== 'solid'}
     <Row title={t('layers')} note={t('layersNote')}>
-      <button type="button" disabled={isUsual} onclick={() => panel.setLayers(usual)}>{t('resetLayers')}</button>
+      <button type="button" disabled={isUsual} onclick={() => update({ layers: usual })}>{t('resetLayers')}</button>
     </Row>
     {#each LAYER_NAMES as layer (layer)}
       {const title = $derived(t(`layers.${layer}`))}
@@ -52,9 +53,9 @@
           label={title}
           {...LAYER_RANGE}
           unit="%"
-          value={panel.layers[layer]}
-          onpreview={(value) => panel.previewLayers({ [layer]: value })}
-          onchange={(value) => panel.setLayers({ [layer]: value })}
+          value={background.layers[layer]}
+          onpreview={(value) => preview({ layers: { [layer]: value } })}
+          onchange={(value) => update({ layers: { [layer]: value } })}
         />
       </Row>
     {/each}
