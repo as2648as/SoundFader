@@ -26,8 +26,11 @@ declare global {
   }
 }
 
-/** 開啟只有介面的預覽頁，並等到畫面出現。 */
-export async function openPanel(page: Page, levels: StillLevels = {}) {
+/** 只有介面的預覽頁。 */
+export const PANEL_URL = `${pathToFileURL(PREVIEW_FILE)}?bare`
+
+/** 在預覽頁載入前加上測試用的入口；頁面裡的 iframe 也有。 */
+export async function preparePanel(page: Page, levels: StillLevels = {}) {
   await page.addInitScript(() => {
     const LIST = 'soundfader.layouts/list'
     /** 還沒用過的從預設的方向開始，不沿用原本那一種的，截圖才不受順序影響。 */
@@ -67,6 +70,11 @@ export async function openPanel(page: Page, levels: StillLevels = {}) {
     }
   })
   await page.addInitScript((still) => (window.stillLevels = still), levels)
-  await page.goto(`${pathToFileURL(PREVIEW_FILE)}?bare`)
+}
+
+/** 開啟只有介面的預覽頁，並等到畫面出現。 */
+export async function openPanel(page: Page, levels: StillLevels = {}) {
+  await preparePanel(page, levels)
+  await page.goto(PANEL_URL)
   await page.locator('[data-channel]').first().waitFor()
 }

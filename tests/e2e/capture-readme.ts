@@ -1,31 +1,18 @@
 /**
- * 產生 README 的截圖：node tests/e2e/capture-readme.ts [只產生名稱開頭相同的]
- * 英文介面放 docs/images/，繁體中文介面放 docs/images/zh-TW/。內容是預覽的假資料，裝置名稱改成一般的說法。
+ * 產生 README 與使用說明的圖片：node tests/e2e/capture-readme.ts [只產生名稱開頭相同的]
+ * 英文介面放 docs/images/，繁體中文介面放 docs/images/zh-TW/。內容是預覽的假資料，程式與裝置名稱改成一般的說法。
+ * 分享預覽圖放 target/readme/，由擁有者在 GitHub 的設定上傳。
  */
 import { chromium, type Page } from '@playwright/test'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { buildPreview } from '../../scripts/build-preview.ts'
 import type { StillLevels } from '../../ui/state/fake/core.ts'
 import { edge } from './browser.ts'
+import { PICTURES, social } from './readme/scenes.ts'
+import { dress } from './readme/stage.ts'
+import { LANGUAGES } from './readme/words.ts'
 import { openPanel, PAGE } from './setup.ts'
-
-const LANGUAGES = [
-  {
-    locale: 'en-US',
-    folder: '',
-    names: { dac: 'Speakers', win: 'Monitor', vmic: 'Virtual mic', phone: 'Phone', ws3: 'Virtual input' },
-    mic: 'Mic',
-    buttons: { edit: 'Edit layout', settings: 'Settings' },
-  },
-  {
-    locale: 'zh-TW',
-    folder: 'zh-TW',
-    names: { dac: '喇叭', win: '螢幕', vmic: '虛擬麥克風', phone: '手機', ws3: '虛擬輸入' },
-    mic: '麥克風',
-    buttons: { edit: '編輯版面', settings: '設定' },
-  },
-]
 
 /** 左右不同，每個輸出都有聲音，沒有過載。 */
 const LEVELS: StillLevels = {
@@ -52,7 +39,7 @@ const LEVELS: StillLevels = {
   ws2: [-28, -31],
 }
 
-/** 四張並排的圖要一樣大。 */
+/** 使用說明的四張圖要一樣大。 */
 const TILE = { width: 980, height: 760 }
 
 interface Shot {
@@ -62,7 +49,6 @@ interface Shot {
 }
 
 const SHOTS: Shot[] = [
-  { name: 'main', size: { width: 1100, height: 680 }, prepare: async () => {} },
   {
     name: 'overview',
     size: TILE,
@@ -83,6 +69,8 @@ const SHOTS: Shot[] = [
     prepare: async (page, { settings }) => {
       await page.getByRole('button', { name: settings, exact: true }).click()
       await page.locator('[data-page=appearance]').click()
+      // 背景會透出來時才有「區塊深淺」
+      await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic' } }))
     },
   },
 ]
@@ -92,27 +80,36 @@ const [prefix = ''] = process.argv.slice(2)
 
 await buildPreview()
 const browser = await chromium.launch({ ...edge(), headless: true })
-for (const { locale, folder, names, mic, buttons } of LANGUAGES) {
+for (const words of LANGUAGES) {
+  const { locale, folder, buttons } = words
   mkdirSync(path.join(images, folder), { recursive: true })
   for (const { name, size, prepare } of SHOTS.filter((shot) => shot.name.startsWith(prefix))) {
     const page = await browser.newPage({ ...PAGE, locale, viewport: size, deviceScaleFactor: 2 })
     await openPanel(page, LEVELS)
-    await page.evaluate(
-      async ({ names, mic }) => {
-        window.fakeCore.setWindows(true)
-        for (const [id, name] of Object.entries(names)) window.fakeCore.setDeviceName(id, name)
-        for (const id of ['f1', 'f5', 'f9']) await window.fakeCore.request('fader.update', { id, name: mic })
-        for (const [id, icon] of [['win', 'monitor'], ['vmic', 'microphone'], ['phone', 'cellphone']]) window.fakeCore.setIcon(id, icon)
-        window.panel.selectGroup('dac')
-      },
-      { names, mic },
-    )
+    await dress(page, words)
+    await page.evaluate(() => window.panel.selectGroup('dac'))
     await prepare(page, buttons)
     await page.mouse.move(0, 0)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await page.screenshot({ path: path.join(images, folder, `${name}.png`), animations: 'disabled', caret: 'hide' })
     await page.close()
   }
+}
+
+/** 動畫在首頁最先載入，太大會讓頁面變慢。 */
+const MAX_BYTES = 5_000_000
+for (const words of LANGUAGES) {
+  for (const [name, draw] of Object.entries(PICTURES).filter(([name]) => name.startsWith(prefix))) {
+    const file = await draw(browser, words)
+    if (file.length > MAX_BYTES) throw new Error(`${name} 有 ${file.length} bytes，超過 ${MAX_BYTES}`)
+    writeFileSync(path.join(images, words.folder, name), file)
+    console.log(`${words.locale} ${name} ${Math.round(file.length / 1000)} KB`)
+  }
+}
+if ('social-preview'.startsWith(prefix)) {
+  const target = path.join(import.meta.dirname, '../../target/readme')
+  mkdirSync(target, { recursive: true })
+  writeFileSync(path.join(target, 'social-preview.png'), await social(browser, LANGUAGES[0]))
 }
 await browser.close()
 copyFileSync(path.join(import.meta.dirname, '../../app/icons/icon.svg'), path.join(images, 'icon.svg'))
