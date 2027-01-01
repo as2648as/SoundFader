@@ -1391,6 +1391,30 @@ fn 音量表_推桿用輸入加路由音量估算_輸出與來源直接讀取() 
 }
 
 #[test]
+fn 電平超過0dBFS_照實回報不截斷() {
+    let mut matrix = Matrix::default();
+    matrix.levels.insert("VAIO2.IN[1]".into(), 8.5);
+    matrix.levels.insert("ASIO32.OUT[1]".into(), 3.2);
+    let mut world = World::connected(matrix);
+    let meters = [
+        "e:VAIO2.IN/1>ASIO32.OUT/1",
+        "o:ASIO32.OUT/1",
+        "i:VAIO2.IN/1",
+    ];
+    world.watch(&[], &meters);
+    world.run(100);
+    let sent = world.notifications("meter");
+    assert_eq!(
+        sent.last().unwrap()["items"],
+        json!([
+            {"id":meters[0],"value":2.5},
+            {"id":meters[1],"value":3.2},
+            {"id":meters[2],"value":8.5},
+        ])
+    );
+}
+
+#[test]
 fn 音量表_每秒更新約30次_取消後不再查詢() {
     let mut world = World::connected(Matrix::default());
     world.watch(&[GAIN], &["o:ASIO32.OUT/1"]);

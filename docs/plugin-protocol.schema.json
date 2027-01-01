@@ -1186,7 +1186,7 @@
       "type": "object"
     },
     "Meter": {
-      "description": "即時電平，單位是 dBFS；0 以上視為過載。",
+      "description": "即時電平：取樣峰值，單位是 dBFS，大於 0 是過載。要照實回報，超過 0 時不可截成 0。",
       "properties": {
         "items": {
           "items": {

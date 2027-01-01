@@ -243,14 +243,14 @@ test.describe('直接調整音量', () => {
   })
 
   for (const layout of ['list', 'tabs'])
-    test(`${layout} 來源過載但總輸出沒有_不標示輸出；總輸出到 0 dB 才標示`, async ({ panel, page }) => {
+    test(`${layout} 來源過載但總輸出沒有_不標示輸出；總輸出超過 0 dBFS 才標示`, async ({ panel, page }) => {
       await page.evaluate((to) => window.useLayout(to), layout)
       const output = page.locator('[data-output=dac]')
-      await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3], dac: [-3.4, -3.4] }))
+      await page.evaluate(() => window.fakeCore.holdLevels({ f2: [3, 3], dac: [0, 0] }))
       await expect(panel.channel('f2')).toHaveAttribute('data-overload')
       await painted(page)
       await expect(output).not.toHaveAttribute('data-overload')
-      await page.evaluate(() => window.fakeCore.holdLevels({ dac: [0, -20] }))
+      await page.evaluate(() => window.fakeCore.holdLevels({ dac: [0.1, -20] }))
       await expect(output).toHaveAttribute('data-overload')
       await expect(panel.channel('f2')).not.toHaveAttribute('data-overload')
     })

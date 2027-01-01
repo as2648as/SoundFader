@@ -36,7 +36,7 @@ test('第三聲道以後過載_整支推桿變紅', async ({ panel, page }) => {
   await openTheater(page)
   await page.evaluate(() => {
     window.useStyle('inside', { effects: 'subtle', channels: 'merged' })
-    window.fakeCore.holdLevels({ s3: [-30, -30, -30, -30, 1, -30], s4: Array(8).fill(-30) })
+    window.fakeCore.holdLevels({ s3: [-30, -30, -30, -30, 0.1, -30], s4: Array(8).fill(0) })
   })
   await expect(panel.frame('s3')).toHaveCSS('border-color', 'rgb(255, 93, 119)')
   await expect(panel.frame('s4')).not.toHaveCSS('border-color', 'rgb(255, 93, 119)')

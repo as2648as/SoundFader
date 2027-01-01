@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { arranged, chooseLayout, expect, openLayouts, test } from './fixtures.ts'
+import { arranged, chooseLayout, expect, openLayouts, painted, test } from './fixtures.ts'
 
 const LANGUAGES = ['zh-TW', 'zh-CN', 'ja', 'en'] as const
 
@@ -193,7 +193,10 @@ test('折疊的總輸出過載_箭頭變紅；只有裡面的推桿過載時不�
   await fold(page, 'dac', 'win')
   const color = (id: string) => arrow(page, id).evaluate((element) => getComputedStyle(element).color)
   const usual = await color('win')
-  await page.evaluate(() => window.fakeCore.holdLevels({ win: [3, 3], f1: [3, 3] }))
+  await page.evaluate(() => window.fakeCore.holdLevels({ win: [0, 0], f1: [3, 3] }))
+  await painted(page)
+  await expect(arrow(page, 'win')).not.toHaveAttribute('data-overload')
+  await page.evaluate(() => window.fakeCore.holdLevels({ win: [0.1, 0.1], f1: [3, 3] }))
   await expect.poll(() => color('win')).not.toBe(usual)
   expect(await color('dac')).toBe(usual)
 })

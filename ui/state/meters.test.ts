@@ -50,7 +50,7 @@ test('第三聲道以後過載_合併的音量表與過載標示都看得出來'
   board.overload(() => ['a'], html(strip))
   board.cover({ id: 'a', scale: 'linear' }, () => false, html(combined))
   board.cover({ id: 'a', channel: 2, scale: 'linear' }, () => false, html(third))
-  board.receive(frame(1, [-30, -30, 0, -30]), 0)
+  board.receive(frame(1, [-30, -30, 0.1, -30]), 0)
   expect(strip.hasAttribute('data-overload')).toBe(true)
   expect(combined.style.transform).toBe('scaleY(0)')
   expect(third.style.transform).toBe('scaleY(0)')
@@ -80,10 +80,20 @@ test('任一支推桿過載_標示過載並在峰值落下後取消', () => {
   const board = boardWith([['a', 0], ['b', 0]])
   const tab = element()
   board.overload(() => ['a', 'b'], html(tab))
-  board.receive(frame(1, [-20, 0]), 0)
+  board.receive(frame(1, [-20, 0.1]), 0)
   expect(tab.hasAttribute('data-overload')).toBe(true)
   board.receive(frame(1, [-20, -60]), 1500)
   expect(tab.hasAttribute('data-overload')).toBe(false)
+})
+
+test('剛好 0 dBFS_不標示過載，超過才標示', () => {
+  const board = boardWith([['a', 0]])
+  const strip = element()
+  board.overload(() => ['a'], html(strip))
+  board.receive(frame(1, [0]), 0)
+  expect(strip.hasAttribute('data-overload')).toBe(false)
+  board.receive(frame(1, [0.1]), 33)
+  expect(strip.hasAttribute('data-overload')).toBe(true)
 })
 
 test('元件移除後_不再更新該元素', () => {

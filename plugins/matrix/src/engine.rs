@@ -1559,7 +1559,7 @@ impl<S: System> Engine<S> {
             .meters
             .iter()
             .map(|(id, meter)| {
-                // Matrix 以 −100 dB 表示沒有聲音
+                // Matrix 以 −100 dBFS 表示沒有聲音；超過 0 的照實送出，才看得出過載
                 let level = self
                     .levels
                     .get(meter.channel())

@@ -9,8 +9,8 @@ const PEAK_HOLD_MS = 1400
 /** 變化小於這個比例看不出來，不更新畫面。 */
 const VISIBLE_CHANGE = 0.002
 
-/** 0 dB 以上視為過載，見 docs/plugin-protocol.md。 */
-const OVERLOAD_DB = 0
+/** 取樣峰值大於 0 dBFS (數位滿刻度) 才是過載；剛好 0 只代表用滿了，見 docs/plugin-protocol.md「值」。 */
+const FULL_SCALE_DB = 0
 
 interface Level {
   shown: number
@@ -124,7 +124,7 @@ export class MeterBoard {
   }
 
   isOverloaded(id: string): boolean {
-    return (this.#levels.get(id)?.peak ?? SILENCE) >= OVERLOAD_DB
+    return (this.#levels.get(id)?.peak ?? SILENCE) > FULL_SCALE_DB
   }
 
   #register(paint: Painter): () => void {
