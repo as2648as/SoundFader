@@ -21,9 +21,9 @@ const option = (change: object) => ({ options: [{ id: 'a', name: { en: 'A' }, ty
 const view = { api: 1, id: 'mine', name: { en: 'Mine' }, icon: '', mount: () => ({ update() {}, unmount() {} }) }
 
 test('同一個插件有兩種排法_各自保留自己的宣告，自己畫的不必有 arrange', () => {
-  const layouts = readLayouts('com.example.a', { default: [cells, { ...view, pads: 'own' }] })
+  const layouts = readLayouts('com.example.a', { default: [cells, { ...view, pads: 'own', height: 'content' }] })
   expect(layouts.map((one) => ['arrange' in one, 'mount' in one, 'pads' in one])).toEqual([[true, false, false], [false, true, true]])
-  expect(layouts[1]).toMatchObject({ id: 'com.example.a/mine', options: [], actions: [] })
+  expect(layouts[1]).toMatchObject({ id: 'com.example.a/mine', height: 'content', options: [], actions: [] })
 })
 
 test('選項的文字_可以直接寫、寫各種語言，或寫語言檔的代號，代號補上是哪個插件的', () => {
@@ -57,6 +57,7 @@ test.each<[string, unknown, string]>([
   ['mount 不是函式', { default: [{ ...view, mount: 'x' }] }, 'mount'],
   ['pads 不認得', { default: [{ ...view, pads: 'top' }] }, 'pads'],
   ['faders 不認得', { default: [{ ...view, faders: true }] }, 'faders'],
+  ['height 不認得', { default: [{ ...view, height: 300 }] }, 'height'],
   ['自己畫的排法動作的代號重複', { default: [{ ...view, actions: [{ key: 'a', label: { en: 'A' }, scope: 'group' }, { key: 'a', label: { en: 'A' }, scope: 'group' }] }] }, '重複'],
   ['沒有預設匯出', { layouts: [cells] }, 'export default'],
   ['代號有大寫', { default: [{ ...cells, id: 'Grid' }] }, '小寫'],

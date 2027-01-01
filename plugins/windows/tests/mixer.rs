@@ -1003,6 +1003,8 @@ fn 指定的裝置被移除_提醒並能改回預設() {
     world.messages();
     let default = world.option("defaultDevice").unwrap();
     assert!(default.moves);
+    assert!(default.main);
+    assert!(!world.option(COMMUNICATIONS).unwrap().main);
     assert_eq!(default.items[0].group, Some(format!("device:{SPEAKERS}")));
 
     world.choose(BROWSER_OUTPUT, "default");

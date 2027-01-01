@@ -292,6 +292,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
     });
     set(
         &mut summary,
+        "main_output",
+        &state["main"]["group"],
+        &Json::Null,
+    );
+    set(
+        &mut summary,
         "layout_shared",
         &state["layoutShared"],
         &json!({}),

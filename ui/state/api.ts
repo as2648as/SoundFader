@@ -521,6 +521,8 @@ export interface ShortcutRun {
 /** 有變時整份送出的項目。 */
 export interface Wholes {
   groupOrder: string[]
+  /** 主要輸出，例如 Windows 的預設輸出；`option` 是用來換成別的輸出的選項，沒有插件標示時是 null。 */
+  main: { group: string; option: string | null } | null
   /** 各種排法存的共用內容，以排法的識別碼為鍵。 */
   layoutShared: Record<string, Json>
   sources: Source[]

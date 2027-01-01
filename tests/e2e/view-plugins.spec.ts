@@ -76,6 +76,17 @@ test.describe('不用 Svelte 寫的排法', () => {
     await expect.poll(async () => (await panel.core()).faders.f1.mute).toBe(true)
   })
 
+  test('換成別的預設輸出_排法讀到主要輸出與選項每一項代表的輸出', async ({ page }) => {
+    expect(await read(page, 'main')).toEqual({ group: 'dac', option: null })
+    await page.evaluate(() => window.fakeCore.setWindows(true))
+    await expect.poll(() => read(page, 'main')).toEqual({ group: 'ws', option: 'windows/default' })
+    await page.evaluate(() => window.viewHost.run({ type: 'set', until: 'stay', items: [{ option: 'windows/default', item: 'ws2' }] }))
+    await expect.poll(() => read(page, 'main')).toEqual({ group: 'ws2', option: 'windows/default' })
+    const groupsOf = (id: string) => read(page, 'options').then((options) => options.find((one) => one.id === id)!.items.map(({ group }) => group))
+    expect(await groupsOf('windows/default')).toEqual(['ws', 'ws2', 'ws3'])
+    expect(new Set(await groupsOf('windows/spatial-ws'))).toEqual(new Set([null]))
+  })
+
   test('音量表更新_不通知排法重畫，直接改元素', async ({ page }) => {
     await page.evaluate(() => window.fakeCore.holdLevels(null))
     await painted(page)

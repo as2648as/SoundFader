@@ -31,6 +31,7 @@ export class HostStates {
       language: locale.current,
       groups: panel.groups,
       selected: panel.selectedGroup?.id ?? null,
+      main: panel.snapshot.main,
       pads: panel.pads,
       runnable: runnableOf(panel.snapshot, panel.say, panel.optionImage),
       editing: { active: panel.editor.active, selected: this.#selected },

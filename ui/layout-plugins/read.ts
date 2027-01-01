@@ -35,15 +35,17 @@ function readLayout(plugin: string, value: unknown): Layout {
   return { ...layout, ...readView(where, value) }
 }
 
-function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'folds' | 'faders' | 'look'> {
-  const { mount, folds, faders, look } = value
+function readView(where: string, value: Record<string, unknown>): Pick<ReadyView, 'mount' | 'folds' | 'height' | 'faders' | 'look'> {
+  const { mount, folds, height, faders, look } = value
   if (typeof mount !== 'function') fail(`${where}的 mount 要是函式`)
   if (folds !== undefined && folds !== true) fail(`${where}的 folds 只能是 true`)
+  if (height !== undefined && height !== 'content') fail(`${where}的 height 只能是 content`)
   if (faders !== undefined && faders !== 'own') fail(`${where}的 faders 只能是 own`)
   if (look !== undefined && typeof look !== 'function') fail(`${where}的 look 要是函式`)
   const view = value as unknown as ReadyView
   return {
     ...(folds === true && { folds }),
+    ...(height === 'content' && { height }),
     ...(faders === 'own' && { faders }),
     ...(look !== undefined && { look: (options) => view.look!(options) }),
     mount: (target, props, onerror) => view.mount(target, props, onerror),

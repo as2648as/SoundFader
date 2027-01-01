@@ -9,6 +9,7 @@ export interface Shown {
   language: keyof Text
   groups: readonly GroupView[]
   selected: string | null
+  main: HostState['main']
   pads: readonly PadView[]
   runnable: Runnable
   editing: HostState['editing']
@@ -40,7 +41,7 @@ export function runnableOf(
       targets: option.targets,
       items: option.items
         .filter(({ hidden }) => !hidden)
-        .map(({ id, name, shortName, off }) => ({ id, name: say(name), shortName: say(shortName ?? name), off })),
+        .map(({ id, name, shortName, off, group }) => ({ id, name: say(name), shortName: say(shortName ?? name), off, group })),
       value: option.value,
       off: option.items.find(({ id }) => id === option.value)?.off ?? true,
       icon: imageState(imageOf(option)),
@@ -113,10 +114,11 @@ const padOf = (pad: PadView): PadState => ({
   waiting: pad.wait !== null,
 })
 
-export const stateOf = ({ language, groups, selected, pads, runnable, editing, soloButton, overloaded }: Shown): Omit<HostState, 'data'> => ({
+export const stateOf = ({ language, groups, selected, main, pads, runnable, editing, soloButton, overloaded }: Shown): Omit<HostState, 'data'> => ({
   language,
   groups: groups.map(groupOf),
   selected,
+  main,
   faders: Object.fromEntries(
     groups.flatMap((group) =>
       group.channels.map((view) => [view.id, faderOf(group.id, view, soloButton, overloaded.has(view.id))]),

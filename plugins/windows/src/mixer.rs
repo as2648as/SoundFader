@@ -1570,6 +1570,7 @@ impl<A: Audio> Mixer<A> {
                     moves: true,
                     icon: Some(DEFAULT_ICON.into()),
                     accent: true,
+                    main: true,
                     items: self.device_items().collect(),
                     ..Choice::default()
                 });

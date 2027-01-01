@@ -6,7 +6,7 @@ import type { Layout, LayoutPlugin } from './api.ts'
 import type { Host, HostState, ReadyView, ViewLayout } from './view.ts'
 
 const STATES = [
-  'language', 'groups', 'selected', 'faders', 'pads', 'options', 'switches', 'commands', 'editing', 'data',
+  'language', 'groups', 'selected', 'main', 'faders', 'pads', 'options', 'switches', 'commands', 'editing', 'data',
 ] as const satisfies (keyof HostState)[]
 
 /** 會改變的一個值；每一項分開，改變時只更新用到它的地方。 */

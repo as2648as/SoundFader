@@ -281,6 +281,7 @@ impl Plugin for Faulty {
                     scope: Scope::Group {
                         id: "nowhere".into(),
                     },
+                    main: true,
                     ..Choice::default()
                 },
                 Choice {

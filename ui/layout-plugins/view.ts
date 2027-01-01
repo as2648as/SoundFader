@@ -30,6 +30,8 @@ export interface ViewLayout {
   faders?: 'own'
   /** 會依 `folded` 顯示輸出；寫了右鍵選單才有折疊與展開，跳到折疊的輸出時也會先展開。 */
   folds?: true
+  /** `content`：放在高度可以改變的地方 (例如系統匣的小面板) 時，照內容的高度。沒寫時填滿整個高度；主畫面一律填滿。 */
+  height?: 'content'
   /** 排法出錯，或顯示不了要跳到的推桿時，主程式改用備用的排法；用這個決定那時推桿怎麼畫。沒寫時用橫向。 */
   look?(options: Record<string, OptionValue>): Look
   /** 也可以匯出 `reveal` 與 `act`，見 {@link MountedView}。 */
@@ -69,6 +71,11 @@ export interface HostState {
   readonly groups: readonly GroupState[]
   /** 目前選到的輸出；沒有任何輸出時是 null。 */
   readonly selected: string | null
+  /**
+   * 主要輸出，例如 Windows 的預設輸出；`option` 是用來換成別的輸出的選項，沒有插件標示時是 null。
+   * 系統匣的圖示調整的也是它。沒有任何輸出可以當主要輸出時是 null。
+   */
+  readonly main: { readonly group: string; readonly option: string | null } | null
   readonly faders: Readonly<Record<string, FaderState>>
   readonly pads: readonly PadState[]
   /** 可以用 `run` 操作的項目，和自訂按鈕能用的相同。 */
@@ -149,6 +156,8 @@ export interface OptionItemState {
   readonly shortName: string
   /** 代表關閉。 */
   readonly off: boolean
+  /** 這一項代表的輸出，例如「預設輸出」的每一項是一個裝置；不代表特定輸出時是 null。 */
+  readonly group: string | null
 }
 
 /** 開關：`run({ type: 'set', until: 'press', items: [{ switch: id, on: true }] })`，亮著時再執行一次就關閉。 */

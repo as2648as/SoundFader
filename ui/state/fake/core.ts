@@ -90,7 +90,9 @@ const COLLECTIONS = ['plugins', 'groups', 'faders', 'pads', 'options', 'switches
 /** 裝置用自己的曲線回報百分比，和程式的振幅不同；-10 dB 大約是 50%。 */
 const DEVICE_CURVE = 34
 
-const WHOLES = ['groupOrder', 'layoutShared', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps', 'features'] as const
+/** 插件標示用來決定主要輸出的選項。 */
+const MAIN_OPTION = 'windows/default'
+const WHOLES = ['groupOrder', 'main', 'layoutShared', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps', 'features'] as const
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 /** 功能或按鈕 → 快捷鍵；`keys` 是 null 時是清除了。 */
@@ -207,6 +209,7 @@ export class FakeCore implements Connection {
       },
       messages: {},
       groupOrder: groups.map((group) => group.id),
+      main: null,
       layoutShared: {},
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
@@ -389,6 +392,10 @@ export class FakeCore implements Connection {
     // 停用的插件不列在畫面上
     const enabled = this.#groupOrder.filter((id) => plugins[groups[id].plugin].enabled)
     this.#state.groupOrder = hiddenLast(enabled, groups)
+    const usable = enabled.filter((id) => !groups[id].hidden && faders[id]?.master)
+    const device = this.#state.options[MAIN_OPTION]?.value ?? ''
+    const main = usable.includes(device) ? { group: device, option: MAIN_OPTION } : usable.length > 0 ? { group: usable[0], option: null } : null
+    this.#state.main = main
     for (const group of Object.values(groups)) {
       const order = hiddenLast(this.#order.get(group.id)!, faders)
       const shown = order.filter((id) => !faders[id].hidden).map((id) => ({ id, lockedSlot: faders[id].slot }))

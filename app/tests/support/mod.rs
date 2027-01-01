@@ -794,6 +794,7 @@ fn merge(state: &mut Json, change: &Json) {
     for (name, value) in change["state"].as_object().unwrap() {
         let wholes = [
             "groupOrder",
+            "main",
             "layoutShared",
             "sources",
             "settings",

@@ -165,6 +165,10 @@
           },
           "type": "array"
         },
+        "main": {
+          "description": "決定主要輸出，例如系統的預設輸出：目前的項目代表的群組就是主要輸出。只能用在屬於整個插件、項目有 `group` 的選項",
+          "type": "boolean"
+        },
         "moves": {
           "description": "改變後推桿會換到另一組；屬於來源的選項，使用者可以把它的推桿拖到項目的 `group`",
           "type": "boolean"

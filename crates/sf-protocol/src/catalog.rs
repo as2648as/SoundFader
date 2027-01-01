@@ -188,6 +188,9 @@ pub struct Choice {
     /// 標題的標籤用強調的顏色
     #[serde(default, skip_serializing_if = "is_default")]
     pub accent: bool,
+    /// 決定主要輸出，例如系統的預設輸出：目前的項目代表的群組就是主要輸出。只能用在屬於整個插件、項目有 `group` 的選項
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub main: bool,
     /// 使用者可以勾選哪些項目要列在選單；同一個插件裡 `id` 相同的選項共用一份勾選
     #[serde(default, skip_serializing_if = "is_default")]
     pub display_set: Option<DisplaySet>,

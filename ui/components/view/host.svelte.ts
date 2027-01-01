@@ -121,6 +121,9 @@ export function createHost(setup: HostSetup): { host: Host; close: () => void } 
     get selected() {
       return state().selected
     },
+    get main() {
+      return state().main
+    },
     get faders() {
       return state().faders
     },

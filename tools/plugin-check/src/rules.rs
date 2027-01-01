@@ -183,6 +183,14 @@ pub fn catalog_problems(catalog: &Catalog) -> Vec<String> {
         if !scope_exists(catalog, &option.scope) {
             problems.push(format!("選項「{id}」屬於不存在的群組、來源或推桿"));
         }
+        if option.main {
+            if option.scope != Scope::Plugin {
+                problems.push(format!("選項「{id}」有 main，只能屬於整個插件"));
+            }
+            if option.items.iter().all(|item| item.group.is_none()) {
+                problems.push(format!("選項「{id}」有 main，但沒有項目寫明代表哪個群組"));
+            }
+        }
     }
     problems
 }

@@ -36,6 +36,8 @@ pub struct Snapshot {
     pub commands: BTreeMap<String, CommandView>,
     pub messages: BTreeMap<String, Message>,
     pub group_order: Vec<Id>,
+    /// 主要輸出；沒有可以當主要輸出的是 `None`
+    pub main: Option<MainView>,
     /// 總覽的各種排法存的共用內容
     pub layout_shared: BTreeMap<String, Json>,
     pub sources: Vec<SourceView>,
@@ -47,6 +49,14 @@ pub struct Snapshot {
     pub undo_steps: usize,
     /// 可以用快捷鍵執行的功能，依設定頁的順序
     pub features: Vec<FeatureView>,
+}
+
+/// 系統匣的圖示、小面板與排法使用的主要輸出；一定有總輸出，而且沒有隱藏。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MainView {
+    pub group: Id,
+    /// 用來換成別的輸出的選項；沒有插件標示時是 `None`
+    pub option: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -565,6 +575,8 @@ impl Snapshot {
             snapshot.pads.insert(id.clone(), view);
         }
 
+        // 插件標示的主要輸出，以及標示它的選項
+        let mut mains = BTreeMap::new();
         for (plugin, catalog) in core.catalogs().filter(|(plugin, _)| shown(plugin)) {
             for option in &catalog.options {
                 let key = Key::new(plugin, &option.id);
@@ -624,6 +636,15 @@ impl Snapshot {
                     risky: option.risky,
                     enabled: tuning.ready,
                 };
+                if option.main && option.scope == Scope::Plugin {
+                    let current = view
+                        .items
+                        .iter()
+                        .find(|item| Some(&item.id) == view.value.as_ref());
+                    if let Some(group) = current.and_then(|item| item.group.clone()) {
+                        mains.entry(group).or_insert_with(|| id.clone());
+                    }
+                }
                 snapshot.options.insert(id, view);
             }
             for switch in &catalog.switches {
@@ -669,6 +690,15 @@ impl Snapshot {
                 });
             }
         }
+        let usable = || {
+            let order = snapshot.group_order.iter();
+            order.filter(|id| !snapshot.groups[*id].hidden && layout.master_of(id).is_some())
+        };
+        let marked = usable().find(|id| mains.contains_key(*id));
+        snapshot.main = marked.or_else(|| usable().next()).map(|id| MainView {
+            group: id.clone(),
+            option: mains.get(id).cloned(),
+        });
         snapshot
     }
 
@@ -728,6 +758,7 @@ impl Snapshot {
             &old.group_order,
             &self.group_order,
         )?;
+        whole(&mut state, "main", &old.main, &self.main)?;
         whole(
             &mut state,
             "layoutShared",
