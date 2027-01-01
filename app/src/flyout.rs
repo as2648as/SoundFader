@@ -24,7 +24,7 @@ use crate::window_frame;
 /// 96 DPI 下的大小，以及離工作區邊緣多遠。
 const WIDTH: i32 = 400;
 const MAX_HEIGHT: i32 = 620;
-const MARGIN: i32 = 12;
+const MARGIN: i32 = 4;
 const SUBCLASS_ID: usize = 1;
 
 static LEFT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
@@ -255,25 +255,25 @@ mod tests {
                 "下方",
                 rect(1700, 1040, 1732, 1080),
                 rect(0, 0, 1920, 1032),
-                (1508, 400, false),
+                (1516, 408, false),
             ),
             (
                 "上方",
                 rect(1700, 0, 1732, 40),
                 rect(0, 48, 1920, 1080),
-                (1508, 60, true),
+                (1516, 52, true),
             ),
             (
                 "左邊",
                 rect(0, 1000, 60, 1030),
                 rect(62, 0, 1920, 1080),
-                (74, 448, false),
+                (66, 456, false),
             ),
             (
                 "左邊的第二個螢幕",
                 rect(-200, 1040, -170, 1080),
                 rect(-1920, 0, 0, 1032),
-                (-412, 400, false),
+                (-404, 408, false),
             ),
         ] {
             let Spot {
@@ -292,7 +292,7 @@ mod tests {
     fn 縮放比例與矮螢幕_大小跟著放大但不超過工作區() {
         let icon = rect(2500, 1400, 2540, 1440);
         let spot = spot(icon, rect(0, 0, 2560, 800), 192);
-        assert_eq!((spot.width, spot.height), (800, 752));
-        assert_eq!((spot.left, spot.top), (2560 - 24 - 800, 24));
+        assert_eq!((spot.width, spot.height), (800, 784));
+        assert_eq!((spot.left, spot.top), (2560 - 8 - 800, 8));
     }
 }
