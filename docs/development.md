@@ -184,6 +184,9 @@ pnpm check
 
 依序檢查 Rust 格式、clippy、Rust 測試、Svelte 與 TypeScript 型別、Vitest、介面操作與截圖比對、套件授權、核心與介面沒有出現 Matrix 專用名稱，以及文件的連結與圖片都存在。
 
+- 開發途中只跑受影響的測試，`pnpm check` 在交件前跑一次。
+- 失敗時先修到失敗的項目通過，再完整跑一次。
+- 在背景執行的檢查與重拍基準圖都要設時限，超過就停止並查原因。
 - 直接使用的套件只能是 MIT 或 Apache-2.0。間接依賴的允許清單與個別例外寫在 `scripts/check-licenses.ts`。
 - 檢查的 Matrix 名稱寫在 `scripts/check-core-names.ts`。
 - 文件只檢查 repo 內的檔案與章節，不連到外部網址，可以單獨執行 `pnpm check:docs`。
@@ -219,6 +222,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 - `main` 放下一版的開發。功能分支先 rebase 到 `main`，再快轉合併 (`git merge --ff-only`)，不留合併 commit。
 - 功能做齊後，從 `main` 開 `release/<版本號>`，例如 `release/0.3.0`，之後只收修正。`v0.3.0` 與它的修正版 `v0.3.1` 都掛在 `release/0.3.0`；下一個功能版本再開 `release/0.4.0`。
 - 修正先提交到 release 分支，再 cherry-pick 回 `main`。
+- 版本開始寫程式後，新想法排到下一版。
 
 步驟都在 release 分支進行：
 
@@ -236,7 +240,10 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
    git push origin v<版本>
    ```
 
-   GitHub Actions 會核對版本、執行完整檢查、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。
+   GitHub Actions 會核對版本、建置並簽章，然後建立標成 Pre-release 的草稿，附上安裝檔、免安裝版、`latest.json` 與 `SHA256SUMS`。建置前先查同一個 commit 推送到分支時的檢查紀錄：
+
+   - 已經通過時直接建置，所以先等 release 分支的檢查通過，再推送標籤。
+   - 還在執行、沒有通過或查不到時，執行一次完整檢查，通過才建置。
 5. 檢查草稿，再依有沒有把握選一種發布。草稿一律先標成 Pre-release，避免沒有確認就送給所有人；要重做時先刪除草稿再重新執行。
    - 用 `gh release download v<版本> --dir <資料夾>` 下載草稿的全部檔案來核對，並留到下一步比對。
    - 大型版本在發布說明最前面的文字下方加一張圖。不寫進 `CHANGELOG.md`，因為 SoundFader 裡會變成一串網址。
