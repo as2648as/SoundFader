@@ -385,18 +385,13 @@ pub struct Api {
 }
 
 /// 這次開啟後用過的排法與樣式，最近的在最後面。
+/// 主畫面與小面板的各記一份，順序和 [`Settings::choices`] 相同。
 #[derive(Default)]
-struct Recent {
-    layouts: Vec<String>,
-    styles: Vec<String>,
-}
+struct Recent([Vec<String>; 4]);
 
 impl Recent {
     fn note(&mut self, settings: &Settings) {
-        for (list, now) in [
-            (&mut self.layouts, &settings.layout),
-            (&mut self.styles, &settings.style),
-        ] {
+        for (list, (_, now)) in self.0.iter_mut().zip(settings.choices()) {
             if list.last() != Some(now) {
                 list.retain(|id| id != now);
                 list.push(now.clone());
@@ -1315,28 +1310,20 @@ impl Api {
     }
 
     /// 正在用這個插件的排法或樣式時，換回上一個還在的；這次開啟後沒有用過別的就用預設的。
-    /// 小面板的排法很少換，所以一律換回預設的。
     fn leave(&mut self, plugin: &str) {
         let owner = |id: &str| id.split_once('/').map(|(owner, _)| owner.to_owned());
         let default = Settings::default();
         self.recent.note(&self.state.settings);
-        let last = |list: &[String], default: &str| {
-            let mut used = list.iter().rev();
-            let left = used.find(|id| owner(id).is_some_and(|owner| self.enabled.contains(&owner)));
-            left.map_or_else(|| default.to_owned(), Clone::clone)
-        };
         let settings = &self.state.settings;
         let mut change = Map::new();
-        if owner(&settings.layout).as_deref() == Some(plugin) {
-            let layout = last(&self.recent.layouts, &default.layout);
-            change.insert("layout".to_owned(), layout.into());
-        }
-        if owner(&settings.flyout).as_deref() == Some(plugin) {
-            change.insert("flyout".to_owned(), default.flyout.into());
-        }
-        if owner(&settings.style).as_deref() == Some(plugin) {
-            let style = last(&self.recent.styles, &default.style);
-            change.insert("style".to_owned(), style.into());
+        let choices = settings.choices().into_iter().zip(default.choices());
+        for (((field, now), (_, usual)), used) in choices.zip(&self.recent.0) {
+            if owner(now).as_deref() != Some(plugin) {
+                continue;
+            }
+            let mut used = used.iter().rev();
+            let left = used.find(|id| owner(id).is_some_and(|owner| self.enabled.contains(&owner)));
+            change.insert(field.to_owned(), left.unwrap_or(usual).clone().into());
         }
         if let Ok(next) = settings.patched(&change.into(), &self.state.declared) {
             self.state.settings = next;

@@ -513,7 +513,7 @@ test.describe('訊息', () => {
     await page.evaluate(() => window.fakeCore.propose())
     await page.getByRole('button', { name: '同意並套用' }).click()
     const item = page.getByRole('button', { name: '新增推桿「Chat → 虛擬麥克風」' })
-    const layout = await page.evaluate(() => window.panel.layout.id)
+    const layout = await page.evaluate(() => window.panel.look.layout.id)
     await item.evaluate(async (button: HTMLElement) => {
       // 停住畫面更新，固定成「復原比更新畫面早」的順序
       const { requestAnimationFrame } = window
@@ -528,7 +528,7 @@ test.describe('訊息', () => {
     })
     await expect(panel.channel('ai')).toHaveCount(0)
     await painted(page)
-    expect(await page.evaluate(() => window.panel.layout.id)).toBe(layout)
+    expect(await page.evaluate(() => window.panel.look.layout.id)).toBe(layout)
   })
 
   test('訊息的按鈕有風險_再按一次才執行，逾時取消', async ({ page }) => {

@@ -103,7 +103,7 @@
   function arrange() {
     if (!card) return
     // 排法還在載入時先不判斷，步驟數才不會變來變去
-    if (!panel.layoutPending) hasOutputs = root.querySelector('[data-tour=outputs]') !== null
+    if (!panel.look.layoutPending) hasOutputs = root.querySelector('[data-tour=outputs]') !== null
     const targets = targetsOf(step)
     const isNew = entered !== step
     if (isNew) targets[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -125,7 +125,7 @@
       }))
     if (boxes.length === 0) {
       // 樣式還在載入時不算
-      if (!panel.stylePending && ++missing > MISSING_FRAMES) gone = new Set([...gone, step])
+      if (!panel.look.stylePending && ++missing > MISSING_FRAMES) gone = new Set([...gone, step])
       return
     }
     missing = 0

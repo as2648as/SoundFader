@@ -58,7 +58,7 @@ test('只有精簡形式的樣式_主畫面用基本樣式，小空間用它自�
   await openPanel(page)
   await enableExternal(page, 'layouts', 'styles')
   await page.evaluate(() => window.panel.updateSettings({ layout: 'external/plain', style: 'external/digits' }))
-  await page.waitForFunction(() => !window.panel.layoutPending && !window.panel.stylePending)
+  await page.waitForFunction(() => !window.panel.look.layoutPending && !window.panel.look.stylePending)
   const row = await placeCompact(page, 'dac')
   await expect(row.locator('b')).toHaveText(/\d/)
   await page.evaluate(() => window.panel.updateSettings({ layout: 'soundfader.layouts/flow' }))

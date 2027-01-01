@@ -50,7 +50,7 @@ beforeEach(async () => {
     context: new Map(),
     placeInspector: () => () => {},
     id: 'studio/mine',
-    setOption: panel.setLayoutOption,
+    setOption: panel.look.setLayoutOption,
     state: () => ({}) as HostState,
     onerror: (error) => errors.push(error),
   }))

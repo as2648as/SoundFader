@@ -28,7 +28,7 @@ async function measured(page: Page) {
 }
 
 const setWidth = (page: Page, width: number | 'auto') =>
-  page.evaluate((value) => void window.panel.setLayoutOption('verticalWidth', value), width)
+  page.evaluate((value) => void window.panel.look.setLayoutOption('verticalWidth', value), width)
 
 test('兩個輸出差一點放得進一列_推桿縮窄並排，固定成通常的寬度就和原本一樣上下放', async ({ page }) => {
   await showTogether(page, ['dac', 'win'])

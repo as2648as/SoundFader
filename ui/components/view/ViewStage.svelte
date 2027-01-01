@@ -47,9 +47,9 @@
   const stage = stagePlugin({
     item: view,
     target: () => target,
-    options: () => panel.layoutOptions,
-    setOption: panel.setLayoutOption,
-    onfail: (reason) => panel.viewFailed(view, reason) && onproblem(view),
+    options: () => panel.look.layoutOptions,
+    setOption: panel.look.setLayoutOption,
+    onfail: (reason) => panel.look.viewFailed(view, reason) && onproblem(view),
     panel,
     events,
     popups,

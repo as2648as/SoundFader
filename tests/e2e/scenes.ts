@@ -468,7 +468,7 @@ export const SCENES: Scene[] = [
     height: 700,
     levels: LEVELS,
     mockup: () => window.mockup.style('in', { title: 'both' }),
-    ours: () => window.panel.setStyleOption('title', 'both'),
+    ours: () => window.panel.look.setStyleOption('title', 'both'),
   },
   {
     name: 'title-icon-overview',
@@ -480,7 +480,7 @@ export const SCENES: Scene[] = [
       window.mockup.layout('flow', { dir: 'h' })
     },
     ours: () => {
-      window.panel.setStyleOption('title', 'icon')
+      window.panel.look.setStyleOption('title', 'icon')
       window.useView('overview')
     },
   },
@@ -855,7 +855,7 @@ export const SCENES: Scene[] = [
       for (const output of window.mockup.state.outs) output.tm = 'both'
     },
     ours: () => {
-      window.panel.setStyleOption('title', 'both')
+      window.panel.look.setStyleOption('title', 'both')
       window.useLayout('tabs')
     },
   },

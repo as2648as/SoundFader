@@ -377,8 +377,6 @@ export interface Settings {
 
   /** 主畫面的排法，寫成「插件識別碼/排法代號」；插件可能停用或移除了，不一定找得到。 */
   layout: string
-  /** 系統匣小面板的排法，寫法相同；選項和主畫面共用一份。 */
-  flyout: string
   /** 使用者改過的選項：排法的識別碼 → 選項 → 值。 */
   layoutOptions: Record<string, Record<string, OptionValue>>
   /** 使用者選過要不要顯示的小工具；沒有寫的由插件決定。 */
@@ -393,6 +391,11 @@ export interface Settings {
   style: string
   /** 使用者改過的選項：樣式的識別碼 → 選項 → 值。 */
   styleOptions: Record<string, Record<string, OptionValue>>
+  /** 系統匣小面板的排法與樣式，寫法和主畫面的相同，各自記一份。 */
+  flyout: string
+  flyoutOptions: Record<string, Record<string, OptionValue>>
+  flyoutStyle: string
+  flyoutStyleOptions: Record<string, Record<string, OptionValue>>
   soloButton: boolean
 
   step: number
@@ -441,11 +444,15 @@ export interface Remembered {
   image: { name: string } | null
 }
 
+/** 存選項的設定：識別碼 → 選項 → 值。 */
+export const OPTION_FIELDS = ['layoutOptions', 'styleOptions', 'flyoutOptions', 'flyoutStyleOptions', 'widgetOptions'] as const
+export type OptionField = (typeof OPTION_FIELDS)[number]
+
 /** 更新設定時，巢狀物件也只要寫要改的欄位；一種排法、樣式或小工具的選項寫 null 時還原預設值。 */
 export type SettingsChange = {
   [K in keyof Settings]?: K extends 'background'
     ? BackgroundChange
-    : K extends 'layoutOptions' | 'styleOptions' | 'widgetOptions'
+    : K extends OptionField
       ? Record<string, Record<string, OptionValue> | null>
       : K extends 'widgets' | 'sizes'
         ? Partial<Settings[K]>

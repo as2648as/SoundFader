@@ -48,7 +48,7 @@ const switchLayout = (id: string): FeatureEntry => ({
   section: 'layoutsPage',
   run: ({ panel }) => {
     const layout = layoutAt(panel, id)
-    if (layout) panel.chooseLayout(layout.id)
+    if (layout) panel.look.chooseLayout(layout.id)
   },
 })
 

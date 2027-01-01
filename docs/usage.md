@@ -91,7 +91,7 @@ To make a similar button, select a button while editing the layout and click "Du
 
 The main output is the Windows default output. The panel shows it at the top, and lists other outputs only while an app is playing on them. Click the name of the main output to switch to another one, click the arrow to collapse the apps, or drag an app's name to another output.
 
-To open the window, click "Open SoundFader" at the bottom of the panel. Click elsewhere or press Esc to close the panel. You can choose a different layout for it in Settings > Layouts.
+To open the window, click "Open SoundFader" at the bottom of the panel. Click elsewhere or press Esc to close the panel. Choose its layout and fader style in Settings > Tray panel. They are separate from the main window.
 
 For new users, closing the window keeps SoundFader running in the tray; if you update from 0.3.1 or earlier, your setting stays the same. You can change this in Settings > General, and also choose to open SoundFader hidden in the tray.
 

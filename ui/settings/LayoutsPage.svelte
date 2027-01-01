@@ -1,22 +1,20 @@
-<!-- 選主畫面的排法並改它的選項，和狀態列的排法面板改的是同一份設定；以及系統匣小面板的排法 -->
+<!-- 選排法並改它的選項，主畫面與系統匣小面板共用這一頁的內容；主畫面的和狀態列的排法面板改的是同一份設定 -->
 <script lang="ts">
-  import { locale, t } from '../i18n/index.svelte.ts'
-  import { textOf, type Measured } from '../layout/arranging.ts'
+  import { t } from '../i18n/index.svelte.ts'
+  import type { Measured } from '../layout/arranging.ts'
+  import type { Look } from '../state/look.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import ModulePage from './ModulePage.svelte'
-  import Card from './parts/Card.svelte'
-  import Pick from './parts/Pick.svelte'
 
   interface Props {
     panel: Panel
+    /** 改哪一個畫面的；沒寫時是主畫面。 */
+    look?: Look
     /** 開啟設定前，主畫面上推桿的大小；沒有顯示推桿時沒有。 */
     measured?: Measured
   }
 
-  let { panel, measured }: Props = $props()
-
-  const layouts = $derived(panel.layouts.map(({ id, name }) => ({ value: id, label: textOf(name, locale.current) })))
-  const { flyout } = $derived(panel.settings)
+  let { panel, look = panel.look, measured }: Props = $props()
 </script>
 
 <ModulePage
@@ -25,21 +23,13 @@
   title={t('layoutsPage')}
   icon="view-dashboard-outline"
   modules={panel.layouts}
-  current={panel.layout}
+  current={look.layout}
   note={panel.layouts.length === 0 ? t('noLayouts') : undefined}
-  fields={panel.layoutFields}
-  values={panel.layoutOptions}
+  fields={look.layoutFields}
+  values={look.layoutOptions}
   {measured}
-  onchoose={panel.chooseLayout}
-  onpreview={panel.previewLayoutOption}
-  onoption={panel.setLayoutOption}
-  onreset={panel.resetLayout}
->
-  {#if layouts.length > 0}
-    <Card icon="tray-arrow-down" title={t('flyout')} note={t('flyoutNote')}>
-      {#snippet control()}
-        <Pick label={t('flyout')} options={layouts} value={flyout} list onchange={(flyout) => panel.updateSettings({ flyout })} />
-      {/snippet}
-    </Card>
-  {/if}
-</ModulePage>
+  onchoose={look.chooseLayout}
+  onpreview={look.previewLayoutOption}
+  onoption={look.setLayoutOption}
+  onreset={look.resetLayout}
+/>

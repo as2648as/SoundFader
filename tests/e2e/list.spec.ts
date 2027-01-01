@@ -319,7 +319,7 @@ test.describe('名稱與圖示', () => {
     await expect.poll(() => path(row(page, 'dac').locator('.mute'))).not.toBe(before)
     const star = await path(row(page, 'dac').locator('.mute'))
     await page.evaluate(() => {
-      window.panel.setStyleOption('title', 'both')
+      window.panel.look.setStyleOption('title', 'both')
       window.useLayout('tabs')
     })
     expect(await path(page.locator('[role=tab][data-output=dac]'))).toBe(star)

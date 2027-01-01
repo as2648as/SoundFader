@@ -357,7 +357,7 @@ test.describe('插件', () => {
     await openSettings(page, '一般')
     const list = page.getByRole('tablist')
     const names = () => list.locator('.heading, .name').allTextContents()
-    const above = ['一般', '外觀', '排法', '樣式', '快捷鍵', '插件 · 內建', 'Windows', 'Matrix']
+    const above = ['一般', '外觀', '排法', '樣式', '系統匣小面板', '快捷鍵', '插件 · 內建', 'Windows', 'Matrix']
     const below = ['加入插件', 'AI 工具', '關於']
     await expect.poll(names).toEqual([...above, ...below])
     await page.keyboard.press('Escape')

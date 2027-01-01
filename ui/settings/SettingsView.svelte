@@ -13,6 +13,7 @@
   import AddPlugin from './AddPlugin.svelte'
   import AiAccess from './AiAccess.svelte'
   import Appearance from './Appearance.svelte'
+  import FlyoutPage from './FlyoutPage.svelte'
   import General from './General.svelte'
   import LayoutsPage from './LayoutsPage.svelte'
   import Icon from './parts/Icon.svelte'
@@ -41,12 +42,13 @@
     appearance: { icon: 'palette', page: Appearance },
     layoutsPage: { icon: 'view-dashboard-outline', page: LayoutsPage },
     stylesPage: { icon: 'tune-vertical', page: StylesPage },
+    flyout: { icon: 'tray-arrow-down', page: FlyoutPage, note: 'flyoutNote' },
     shortcuts: { icon: 'keyboard-outline', page: Shortcuts },
     aiPage: { icon: 'creation', page: AiAccess },
     about: { icon: 'information-outline', page: About },
-  } as const satisfies Partial<Record<MessageKey, { icon: SettingIcon; page: Component<any> }>>
+  } as const satisfies Partial<Record<MessageKey, { icon: SettingIcon; page: Component<any>; note?: MessageKey }>>
   type Fixed = keyof typeof PAGES
-  const ABOVE: Fixed[] = ['general', 'appearance', 'layoutsPage', 'stylesPage', 'shortcuts']
+  const ABOVE: Fixed[] = ['general', 'appearance', 'layoutsPage', 'stylesPage', 'flyout', 'shortcuts']
   const BELOW: Fixed[] = ['aiPage', 'about']
   const ADD = 'addPlugin'
   /** 插件的頁面名稱；識別碼由插件決定，加上前綴才不會和固定的頁面相同。 */
@@ -70,6 +72,7 @@
   // 正在看的插件被移除時，停在「加入插件」
   const page = $derived(names.includes(chosen) ? chosen : ADD)
   const plugin = $derived(plugins.find(({ id }) => pageOf(id) === page))
+  const note = $derived(page in PAGES && 'note' in PAGES[page as Fixed] ? t((PAGES[page as Fixed] as { note: MessageKey }).note) : undefined)
   const Current = $derived(page in PAGES ? (PAGES[page as Fixed].page as Component<PageProps>) : null)
   const title = $derived(plugin ? panel.say(plugin.name) : page === ADD ? t('addPluginPage') : t(page as Fixed))
   const about = $derived(
@@ -180,7 +183,7 @@
     <div class="pane scroll" role="tabpanel" aria-label={title}>
       <div class="content">
         <h2>{title}</h2>
-        {#if about}<p>{about}</p>{/if}
+        {#if about ?? note}<p>{about ?? note}</p>{/if}
         {#if plugin}
           <PluginPage {panel} {plugin} />
         {:else if Current}

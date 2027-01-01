@@ -13,7 +13,7 @@
   const horizontal = $derived(part.direction === 'horizontal')
 </script>
 
-{#if channel && !panel.stylePending}
+{#if channel && !panel.look.stylePending}
   {#if part.place === 'compact'}
     <Slot {channel} look={panel.settings} events={ui.channels} horizontal place="compact" />
   {:else}

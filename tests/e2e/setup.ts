@@ -47,7 +47,7 @@ export async function preparePanel(page: Page, levels: StillLevels = {}) {
     window.useView = (view, direction) => {
       if (view === 'single') return window.useLayout('list', direction && { direction })
       const { panel } = window
-      const turning = [...new Set([...panel.layouts, panel.layout])].filter(({ id, options }) => id !== LIST && options?.some(({ id }) => id === 'direction'))
+      const turning = [...new Set([...panel.layouts, panel.look.layout])].filter(({ id, options }) => id !== LIST && options?.some(({ id }) => id === 'direction'))
       panel.updateSettings({
         layout: panel.settings.layout === LIST ? 'soundfader.layouts/flow' : panel.settings.layout,
         layoutOptions: Object.fromEntries(

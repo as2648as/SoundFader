@@ -176,7 +176,7 @@
     const isRevealed = target.type === 'fader' && panel.revealOnLayout?.(target.id)
     await arranged()
     // 等待時推桿可能已經移除，例如馬上復原
-    if (reveal(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel.canReveal(target) || !panel.showFallback()) return
+    if (reveal(target, 'nearest') || isRevealed || target.type !== 'fader' || !panel.canReveal(target) || !panel.look.showFallback()) return
     // 備用的排法會折疊，原本的不一定會
     panel.reveal(target)
     await arranged()
@@ -304,16 +304,16 @@
     {/snippet}
     {#snippet layoutTools()}
       <LayoutBar
-        layout={panel.layout}
-        options={panel.layoutOptions}
+        layout={panel.look.layout}
+        options={panel.look.layoutOptions}
         say={panel.say}
         layouts={panel.layouts}
         editing={panel.editor.active}
         open={popup?.kind === 'layout'}
         measure={() => measureFaders(root)}
-        onpreview={panel.previewLayoutOption}
-        onoption={panel.setLayoutOption}
-        onlayout={panel.chooseLayout}
+        onpreview={panel.look.previewLayoutOption}
+        onoption={panel.look.setLayoutOption}
+        onlayout={panel.look.chooseLayout}
         onaction={(action) => panel.actOnLayout?.(action)}
         onopen={() => popups.toggle({ kind: 'layout' })}
       />
@@ -340,20 +340,20 @@
     {#if popup?.kind === 'layout'}
       <LayoutPopover
         layouts={panel.layouts}
-        layout={panel.layout}
-        fields={panel.layoutFields}
-        options={panel.layoutOptions}
+        layout={panel.look.layout}
+        fields={panel.look.layoutFields}
+        options={panel.look.layoutOptions}
         say={panel.say}
         source={panel.layoutSource}
         measure={() => measureFaders(root)}
-        onlayout={panel.chooseLayout}
-        onpreview={panel.previewLayoutOption}
-        onoption={panel.setLayoutOption}
+        onlayout={panel.look.chooseLayout}
+        onpreview={panel.look.previewLayoutOption}
+        onoption={panel.look.setLayoutOption}
         onaction={(action) => panel.actOnLayout?.(action)}
         editing={panel.editor.active}
-        styles={panel.usesStyles ? panel.styles : undefined}
-        style={panel.style.id}
-        onstyle={panel.chooseStyle}
+        styles={panel.look.usesStyles ? panel.styles : undefined}
+        style={panel.look.style.id}
+        onstyle={panel.look.chooseStyle}
         onstyleoptions={() => openSettings('stylesPage')}
       />
     {:else if popup?.kind === 'messages'}

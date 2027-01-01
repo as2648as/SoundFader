@@ -282,7 +282,7 @@ pad.add {\"text\":\"開會\",\"function\":{\"type\":\"set\",\"until\":\"press\",
 until 是 press 再按一次恢復、release 放開恢復、stay 維持
 settings.update {\"layout\":排法}，內建的排法是 soundfader.layouts/list 清單、soundfader.layouts/tabs 分頁、\
 soundfader.layouts/flow 依序排列、soundfader.layouts/grid 自由擺放、\
-soundfader.layouts/flyout 正在播放";
+soundfader.layouts/flyout 正在播放；系統匣小面板的排法與樣式另外用 flyout 與 flyoutStyle";
 
 impl Server {
     pub fn new(data: PathBuf, wait: Duration) -> Self {

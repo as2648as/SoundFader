@@ -1122,6 +1122,9 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
         "accent": "#112233",
         "style": "soundfader.styles/knob",
         "styleOptions": { "soundfader.styles/knob": { "direction": "horizontal" } },
+        "flyoutOptions": { "soundfader.layouts/tabs": { "height": "auto" } },
+        "flyoutStyle": "soundfader.styles/knob",
+        "flyoutStyleOptions": { "soundfader.styles/knob": { "direction": "horizontal" } },
         "soloButton": false, "step": 2, "fineStep": 0.2,
     });
     // 以後新增的設定也要有名稱
@@ -1171,7 +1174,10 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
             "接收測試版：開",
             "關閉時縮到系統匣：關",
             "按住 Shift 時每次調整：0.2",
-            "系統匣小面板：分頁",
+            "系統匣小面板 › 排法：分頁",
+            "系統匣小面板 › 分頁 › 高度：填滿視窗高度",
+            "系統匣小面板 › 推桿樣式：旋鈕",
+            "系統匣小面板 › 旋鈕 › 方向：橫向",
             "語言：English",
             "排法：分頁",
             "分頁 › 方向：橫向",

@@ -148,9 +148,12 @@
       - 清單另有 `side` (`left` 或 `right`)、`listWidth` (64 到 320 px) 與 `pinned` (`true` 是主畫面固定顯示 `open` 裡的輸出，點清單裡其他的在旁邊浮出)；依序排列另有 `columns`，是每列最多幾個 (`auto` 或 `"1"` 到 `"4"`)，視窗不夠寬時會減少。
     - 換成清單並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。之前同時顯示好幾個輸出時會照舊；要只看一個，另外用 `group.arrange` 把 `shared` 的 `open` 寫成 `[]`，並保留原本的 `folded`；`pinned` 是 `true` 時先改成 `false`。看哪一個由使用者在清單點選。
     - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/flow": {"direction": "vertical", "verticalHeight": 300}}}`。
-  - `flyout` 是點系統匣圖示時打開的小面板用哪一種排法，預設是 `soundfader.layouts/flyout`。能選的和 `layout` 相同，選項也共用 `layoutOptions`；換它時不沿用別種的選項。
   - `style` 是全部推桿的樣式，`styleOptions` 是各種樣式的選項，格式、沿用與還原都和排法相同。推桿標題是樣式的選項 `title`。
     - 識別碼像 `soundfader.styles/inside`，`get_state` 帶 `settings: true` 時列在 `styles`。
+  - 點系統匣圖示時打開的小面板，排法是 `flyout` 與 `flyoutOptions`，樣式是 `flyoutStyle` 與 `flyoutStyleOptions`。格式、能選的項目、沿用與還原都和主畫面相同，但各自記一份：改主畫面不會影響小面板，反過來也一樣。
+    - 預設是 `soundfader.layouts/flyout` 與 `soundfader.styles/inside`。
+    - 單支推桿指定的樣式只用在主畫面。輔助色、語言與 `soloButton` 兩邊共用。
+    - 小面板換成旋鈕，主畫面不變：`{"flyoutStyle": "soundfader.styles/knob"}`。
   - `widgets` 是狀態列的小工具要不要顯示：`{"<小工具>": true}`。沒有寫的由插件決定，要確定顯示或不顯示就寫出來。
     - 識別碼像 `soundfader.matrix/summary`；結尾是 `summary` 的是插件回報的摘要，例如取樣率。
     - `widgetOptions` 是各個小工具的選項，格式和排法相同。

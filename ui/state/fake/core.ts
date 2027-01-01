@@ -7,6 +7,7 @@ import { fadersOf } from '../pad-rules.ts'
 import {
   ApiError,
   changeBackground,
+  OPTION_FIELDS,
   EDITS,
   MODULES,
   type Ability,
@@ -78,6 +79,14 @@ import { Runner, type Goal, type Plan } from './functions.ts'
 import { FakeLevels } from './levels.ts'
 import { Steps } from './steps.ts'
 import { switchOptions } from './switching.ts'
+
+/** 選排法或樣式的設定，以及各自的選項存在哪裡。 */
+const CHOICES = [
+  ['layout', 'layoutOptions', 'layouts'],
+  ['style', 'styleOptions', 'styles'],
+  ['flyout', 'flyoutOptions', 'layouts'],
+  ['flyoutStyle', 'flyoutStyleOptions', 'styles'],
+] as const
 
 const FRAME_MS = 33
 const CONFIRM_MS = 3000
@@ -1519,19 +1528,15 @@ export class FakeCore implements Connection {
     'access.setup': () => ({ command: 'C:\\SoundFader\\soundfader-mcp.exe', args: [] }),
     'settings.update': (change) => {
       const { settings } = this.#state
-      const { background, layoutOptions, sizes, styleOptions, widgets, widgetOptions, ...rest } = change
-      switchOptions(settings.layoutOptions, settings.layout, change.layout, this.#declared('layouts'))
-      switchOptions(settings.styleOptions, settings.style, change.style, this.#declared('styles'))
-      Object.assign(settings, rest)
+      for (const [field, options, ability] of CHOICES) switchOptions(settings[options], settings[field], change[field], this.#declared(ability))
+      const { background, sizes, widgets, ...rest } = change
+      Object.assign(settings, Object.fromEntries(Object.entries(rest).filter(([field]) => !(OPTION_FIELDS as readonly string[]).includes(field))))
       settings.background = changeBackground(settings.background, background)
       Object.assign(settings.sizes, sizes)
       Object.assign(settings.widgets, widgets)
-      for (const [saved, changed] of [
-        [settings.layoutOptions, layoutOptions],
-        [settings.styleOptions, styleOptions],
-        [settings.widgetOptions, widgetOptions],
-      ] as const) {
-        for (const [id, options] of Object.entries(changed ?? {})) saved[id] = options ? { ...saved[id], ...options } : {}
+      for (const field of OPTION_FIELDS) {
+        const saved = settings[field]
+        for (const [id, options] of Object.entries(change[field] ?? {})) saved[id] = options ? { ...saved[id], ...options } : {}
       }
       this.#noteUsed()
       if (change.soloButton === false) for (const fader of Object.values(this.#state.faders)) fader.solo = false
@@ -1549,23 +1554,22 @@ export class FakeCore implements Connection {
     this.#state.plugins[id.split('/')[0]]?.[ability]?.items.filter((item) => item.id === id).map(({ options = [] }) => options)[0]
 
   /** 用過的排法與樣式，最近的在最後面。 */
-  #used: Record<'layout' | 'style', string[]> = { layout: [], style: [] }
+  #used: Record<(typeof CHOICES)[number][0], string[]> = { layout: [], style: [], flyout: [], flyoutStyle: [] }
 
   #noteUsed() {
     const { settings } = this.#state
-    for (const kind of ['layout', 'style'] as const) this.#used[kind] = [...this.#used[kind].filter((id) => id !== settings[kind]), settings[kind]]
+    for (const [kind] of CHOICES) this.#used[kind] = [...this.#used[kind].filter((id) => id !== settings[kind]), settings[kind]]
   }
 
   /** 正在用這個插件的排法或樣式時，換回上一個還在的。 */
   #leave(plugin: string) {
     this.#noteUsed()
     const { settings, plugins } = this.#state
-    for (const kind of ['layout', 'style'] as const) {
+    for (const [kind] of CHOICES) {
       if (settings[kind].split('/')[0] !== plugin) continue
       const last = this.#used[kind].findLast((id) => plugins[id.split('/')[0]]?.enabled)
       this.#methods['settings.update']({ [kind]: last ?? DEFAULT_SETTINGS[kind] })
     }
-    if (settings.flyout.split('/')[0] === plugin) this.#methods['settings.update']({ flyout: DEFAULT_SETTINGS.flyout })
   }
 
   #checkPlace(place: Pick<Pad, 'id' | 'x' | 'y' | 'w' | 'h'>) {

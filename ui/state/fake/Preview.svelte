@@ -41,7 +41,7 @@
         },
       },
     }),
-    layoutSetting: flyout ? 'flyout' : 'layout',
+    screen: flyout ? 'flyout' : 'main',
   })
   // 截圖比對需要固定的音量，要在開始接收前設定
   if (window.stillLevels) core.holdLevels(window.stillLevels)
@@ -179,8 +179,8 @@
 {#snippet options(settings: Settings)}
   <aside class="scroll">
     {@render choice('語言', LANGUAGES, settings.language, (language) => panel.updateSettings({ language }))}
-    {@render choice('推桿樣式', styles, panel.style.id, panel.chooseStyle)}
-    <SettingFields fields={panel.style.options} values={panel.styleOptionsOf(panel.style)} say={panel.say} onpreview={panel.previewStyleOption} onchange={panel.setStyleOption} />
+    {@render choice('推桿樣式', styles, panel.look.style.id, panel.look.chooseStyle)}
+    <SettingFields fields={panel.look.style.options} values={panel.look.styleOptionsOf(panel.look.style)} say={panel.say} onpreview={panel.look.previewStyleOption} onchange={panel.look.setStyleOption} />
     {@render choice('AI 改動標示', AI_MARKS, settings.aiMark, (aiMark) => panel.updateSettings({ aiMark }))}
     <SwitchRow
       label="顯示獨奏按鈕 (S)"

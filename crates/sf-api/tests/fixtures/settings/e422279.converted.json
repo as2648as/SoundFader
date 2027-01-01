@@ -13,6 +13,9 @@
     "logUsage": false,
     "layout": "soundfader.layouts/list",
     "flyout": "soundfader.layouts/flyout",
+    "flyoutOptions": {},
+    "flyoutStyle": "soundfader.styles/inside",
+    "flyoutStyleOptions": {},
     "layoutOptions": {
       "com.example.gone/stage": {
         "size": 4

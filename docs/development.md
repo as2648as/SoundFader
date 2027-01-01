@@ -25,12 +25,13 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 
 程式有兩個視窗，各自載入畫面並連到核心，所以內容一定相同：
 
-| 視窗 | 畫面 | 排法 |
+| 視窗 | 畫面 | 排法與樣式 |
 |---|---|---|
-| 主視窗 | `ui/main.ts`、`ui/App.svelte` | 設定的 `layout` |
-| 系統匣的小面板 | `ui/flyout.ts`、`ui/Flyout.svelte` | 設定的 `flyout` |
+| 主視窗 | `ui/main.ts`、`ui/App.svelte` | 設定的 `layout`、`layoutOptions`、`style`、`styleOptions` |
+| 系統匣的小面板 | `ui/flyout.ts`、`ui/Flyout.svelte` | 設定的 `flyout`、`flyoutOptions`、`flyoutStyle`、`flyoutStyleOptions` |
 
 - 共用的部分在 `ui/components/Screen.svelte` (選單、提示與拖曳) 與 `MainView.svelte` (排法)。小面板不能編輯版面，要編輯或跳到別頁時叫出主視窗。
+- 兩個畫面的排法與樣式互不影響，規則相同，由 `ui/state/look.svelte.ts` 的 `Look` 決定讀寫哪一份。主視窗的 `panel.looks` 兩份都有，設定頁才能改小面板的。
 - 小面板在主畫面畫好後才建立，之後一直藏著，打開時才不用等。視窗的大小固定，內容較矮時用視窗的形狀去掉多餘的部分，見 `app/src/flyout.rs`。
 - 畫面停住或當掉時，兩個視窗一起重新載入，只算一次失敗。
 - 快捷鍵由主視窗處理；正在使用小面板時，只有「在其他程式中也有效」的才有作用。

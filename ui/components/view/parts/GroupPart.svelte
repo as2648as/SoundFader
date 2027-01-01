@@ -44,7 +44,7 @@
   /** 內容或大小改變時重新量測；Svelte 更新完畫面後才量得到新的大小。 */
   $effect(() => {
     void [shape, locale.current]
-    if (!group || panel.stylePending) return
+    if (!group || panel.look.stylePending) return
     const update = () => element.firstElementChild && layOutGroup(element, place === 'single', height === null)
     const observer = new ResizeObserver(update)
     observer.observe(element)
@@ -80,7 +80,7 @@
   })
 </script>
 
-{#if group && content && !panel.stylePending}
+{#if group && content && !panel.look.stylePending}
   {#snippet faders()}
     <OutputGroup
       {group}

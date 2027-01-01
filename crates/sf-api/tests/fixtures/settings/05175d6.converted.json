@@ -13,6 +13,9 @@
     "logUsage": false,
     "layout": "soundfader.layouts/flow",
     "flyout": "soundfader.layouts/flyout",
+    "flyoutOptions": {},
+    "flyoutStyle": "soundfader.styles/inside",
+    "flyoutStyleOptions": {},
     "layoutOptions": {
       "soundfader.layouts/flow": {
         "verticalHeight": 300

@@ -77,7 +77,7 @@ test('獨奏按鈕_直向剛好放得下內容時完整顯示，橫向太窄或�
 
 test('推桿對齊改成靠右後換成橫向_群組標題置中，換回直向仍靠右', async ({ page }) => {
   await overview(page, 'vertical')
-  await page.evaluate(() => window.panel.setLayoutOption('faderAlign', 'right'))
+  await page.evaluate(() => window.panel.look.setLayoutOption('faderAlign', 'right'))
   /** 名稱左右的空位相差多少；置中時幾乎相同。 */
   const offset = () =>
     card(page, 'vmic').locator('.group-title').evaluate((title) => {
@@ -492,7 +492,7 @@ test.describe('排法不能用', () => {
   for (const [id, name] of [['soundfader.layouts/test-throws', 'Throws'], ['soundfader.layouts/test-overlaps', 'Overlaps']]) {
     test(`${name}_改用備用的排法並提示一次，設定維持原樣`, async ({ panel, page }) => {
       await page.clock.install()
-      await page.evaluate(() => window.panel.showFallback())
+      await page.evaluate(() => window.panel.look.showFallback())
       await arranged(page)
       const expected = await lefts(page)
       await choose(page, id)
@@ -550,7 +550,7 @@ test.describe('排法不能用', () => {
 
   test('存檔的代號不認得_用備用的排法顯示，不提示也不改設定', async ({ panel, page }) => {
     await overview(page, 'horizontal')
-    await page.evaluate(() => window.panel.showFallback())
+    await page.evaluate(() => window.panel.look.showFallback())
     await arranged(page)
     const expected = await lefts(page)
     await choose(page, 'com.example.removed/grid')

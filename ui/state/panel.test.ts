@@ -48,7 +48,7 @@ let frames: (() => void)[]
 
 const settle = () => vi.advanceTimersByTimeAsync(0)
 async function useFlow() {
-  panel.chooseLayout('soundfader.layouts/flow')
+  panel.look.chooseLayout('soundfader.layouts/flow')
   await settle()
 }
 const fader = (id: string) => panel.groups.flatMap((group) => group.channels).find((channel) => channel.id === id)!
@@ -228,7 +228,7 @@ test('總推桿和群組的識別碼不同_選單與側欄仍是群組的', asyn
 test('樣式的標題選項與總推桿自己的設定不同_群組以總推桿自己的為準', async () => {
   const styles = () => panel.groups.slice(0, 2).map((group) => group.titleStyle)
   expect(styles()).toEqual(['text', 'text'])
-  panel.setStyleOption('title', 'both')
+  panel.look.setStyleOption('title', 'both')
   await settle()
   const { rev, faders, groupOrder } = await connection.core.request('state.get', {})
   const master = { ...faders[groupOrder[0]], title: 'icon' as const }
@@ -687,13 +687,13 @@ test('排法還沒載入_先標示等待，太久改用備用的，載入後換�
   })
   const stop = next.start()
   await settle()
-  expect(next.layoutPending).toBe(true)
+  expect(next.look.layoutPending).toBe(true)
   await vi.advanceTimersByTimeAsync(3000)
-  expect(next.layoutPending).toBe(false)
-  expect(next.layout.id).toBe('soundfader.app/fallback')
+  expect(next.look.layoutPending).toBe(false)
+  expect(next.look.layout.id).toBe('soundfader.app/fallback')
   loaded(await fakeModules()('soundfader.layouts', 'layouts', 1))
   await settle()
-  expect(next.layout.id).toBe('soundfader.layouts/list')
+  expect(next.look.layout.id).toBe('soundfader.layouts/list')
   expect(next.snapshot.plugins['soundfader.layouts'].layouts?.items.map(({ id }) => id)).toContain('soundfader.layouts/grid')
   stop()
 })
@@ -711,8 +711,8 @@ test('核心正在忙、還沒回覆載入的結果_其他插件照樣載入', a
   busy.request = (method, params) => (method === 'page.module' ? new Promise(() => {}) : request(method, params))
   const stop = next.start()
   await settle()
-  expect(next.layout.id).toBe('soundfader.layouts/list')
-  expect(next.stylePending).toBe(false)
+  expect(next.look.layout.id).toBe('soundfader.layouts/list')
+  expect(next.look.stylePending).toBe(false)
   expect(next.stylesOf('soundfader.styles')).not.toEqual([])
   stop()
 })
@@ -731,11 +731,11 @@ test('排法的檔案不能用_回報失敗，重新啟動後再載入一次', a
   await settle()
   const layouts = () => next.snapshot.plugins['soundfader.layouts'].layouts
   expect(layouts()?.state).toBe('failed')
-  expect(next.layout.id).toBe('soundfader.app/fallback')
+  expect(next.look.layout.id).toBe('soundfader.app/fallback')
   await next.request('plugin.restart', { id: 'soundfader.layouts' })
   await settle()
   expect(layouts()?.state).toBe('ready')
-  expect(next.layout.id).toBe('soundfader.layouts/list')
+  expect(next.look.layout.id).toBe('soundfader.layouts/list')
   stop()
 })
 
@@ -765,43 +765,43 @@ test('插件的順序_內建照核心給的，自行加入的依名稱，總覽�
 test('暫時改用備用的排法_不存檔，方向與高度照原本的排法；使用者自己選排法後以選的為準', async () => {
   await useFlow()
   panel.updateSettings({ layoutOptions: { 'soundfader.layouts/flow': { direction: 'vertical', verticalHeight: 200 } } })
-  expect(panel.showFallback()).toBe(true)
-  expect(panel.showFallback()).toBe(false)
-  expect([panel.layout.id, panel.settings.layout]).toEqual(['soundfader.app/fallback', 'soundfader.layouts/flow'])
-  expect(panel.layoutOptions).toMatchObject({ direction: 'vertical', verticalHeight: 200 })
+  expect(panel.look.showFallback()).toBe(true)
+  expect(panel.look.showFallback()).toBe(false)
+  expect([panel.look.layout.id, panel.settings.layout]).toEqual(['soundfader.app/fallback', 'soundfader.layouts/flow'])
+  expect(panel.look.layoutOptions).toMatchObject({ direction: 'vertical', verticalHeight: 200 })
   await settle()
   expect((await connection.core.request('state.get', {})).settings.layout).toBe('soundfader.layouts/flow')
-  panel.chooseLayout('soundfader.layouts/flow')
-  expect(panel.layout.id).toBe('soundfader.layouts/flow')
+  panel.look.chooseLayout('soundfader.layouts/flow')
+  expect(panel.look.layout.id).toBe('soundfader.layouts/flow')
 })
 
 test('暫時改用備用的排法時由AI換排法_馬上換成新的，再換回原本的也能用', async () => {
   await useFlow()
-  panel.showFallback()
+  panel.look.showFallback()
   for (const id of ['soundfader.layouts/grid', 'soundfader.layouts/flow']) {
     await connection.core.request('settings.update', { layout: id })
     await settle()
-    expect(panel.layout.id).toBe(id)
+    expect(panel.look.layout.id).toBe(id)
   }
 })
 
 test('選的排法找不到_用備用的排法，不改用其他排法，也不看名稱相同的選項', async () => {
   const outside = { 'external/gone': { direction: 'vertical', verticalHeight: 200 } }
   panel.updateSettings({ layout: 'external/gone', layoutOptions: outside })
-  expect(panel.layout.id).toBe('soundfader.app/fallback')
-  expect(panel.layoutOptions).toMatchObject({ direction: 'horizontal', verticalHeight: 'auto' })
+  expect(panel.look.layout.id).toBe('soundfader.app/fallback')
+  expect(panel.look.layoutOptions).toMatchObject({ direction: 'horizontal', verticalHeight: 'auto' })
   panel.updateSettings({ layout: 'soundfader.layouts/list' })
-  expect(panel.layout.id).toBe('soundfader.layouts/list')
+  expect(panel.look.layout.id).toBe('soundfader.layouts/list')
 })
 
 test('改選項_各種排法分開記住，沒有宣告或值不對的不送出', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  panel.setLayoutOption('direction', 'horizontal')
-  panel.setLayoutOption('direction', 'diagonal')
-  panel.setLayoutOption('columns', '2')
+  panel.look.setLayoutOption('direction', 'horizontal')
+  panel.look.setLayoutOption('direction', 'diagonal')
+  panel.look.setLayoutOption('columns', '2')
   await useFlow()
-  panel.setLayoutOption('verticalHeight', 'auto')
-  panel.setLayoutOption('verticalHeight', 9999)
+  panel.look.setLayoutOption('verticalHeight', 'auto')
+  panel.look.setLayoutOption('verticalHeight', 9999)
   await settle()
   expect(panel.settings.layoutOptions).toEqual({
     'soundfader.layouts/list': { direction: 'horizontal' },

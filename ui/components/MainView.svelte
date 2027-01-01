@@ -22,7 +22,7 @@
   let { panel, popups, hasPads = true }: Props = $props()
 
   const { editor } = $derived(panel)
-  const layout = $derived(panel.layout)
+  const layout = $derived(panel.look.layout)
   // 面板與浮動視窗在開啟時就決定，之後不會更換
   // svelte-ignore state_referenced_locally
   const events = new ViewEvents(panel, popups, useFaderMove())
@@ -49,7 +49,7 @@
 <div class="region" data-region data-workspace style:--sidebar-width={sidebarWidth(panel.sizeOf('sidebar'))} bind:this={region}>
   {#if 'mount' in layout}
     <!-- 還在載入時先不要閃過別種排法。側欄先出現，排法才拿得到它 -->
-    {#if !panel.layoutPending && inspector}
+    {#if !panel.look.layoutPending && inspector}
       {#key layout}
         <ViewStage {panel} view={layout} {events} {popups} {placeInspector} {onproblem} />
       {/key}
@@ -71,8 +71,8 @@
               <span>{t('allHidden')}</span>
               <button type="button" onclick={() => popups.edit()}>{t('editLayout')}</button>
             </div>
-          {:else if !panel.stylePending && !panel.layoutPending}
-            <Overview {panel} {layout} options={panel.layoutOptions} groups={panel.groups} events={events.channels} onmenu={popups.openChannelMenu} {onproblem} {pads} />
+          {:else if !panel.look.stylePending && !panel.look.layoutPending}
+            <Overview {panel} {layout} options={panel.look.layoutOptions} groups={panel.groups} events={events.channels} onmenu={popups.openChannelMenu} {onproblem} {pads} />
           {/if}
         </div>
       </div>

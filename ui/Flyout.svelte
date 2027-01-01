@@ -36,7 +36,7 @@
   // svelte-ignore state_referenced_locally
   const popups = new PopupState({ panel, root: () => root, edit: (id) => controls.open({ type: 'edit', id }) })
 
-  const { layout } = $derived(panel)
+  const { layout } = $derived(panel.look)
   /** 沒有說明高度的排法填滿整個視窗。 */
   const fills = $derived(!('height' in layout && layout.height === 'content'))
 

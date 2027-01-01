@@ -11,6 +11,7 @@
   import { t } from '../i18n/index.svelte.ts'
   import { MIN_DB } from '../layout/fader.ts'
   import type { AiMark } from '../state/ai-marks.ts'
+  import type { Look } from '../state/look.svelte.ts'
   import { MeterBoard } from '../state/meters.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { ChannelView } from '../state/view.ts'
@@ -22,6 +23,8 @@
 
   interface Props {
     panel: Panel
+    /** 照哪一個畫面的樣式；沒寫時是主畫面。 */
+    look?: Look
     /** 要預覽的樣式；沒寫時照推桿自己的。 */
     style?: ReadyStyle
     /** 樣式宣告的狀態；沒有時是「正常」。 */
@@ -29,7 +32,7 @@
     aiMark?: AiMark | null
   }
 
-  let { panel, style, shown, aiMark = null }: Props = $props()
+  let { panel, look = panel.look, style, shown, aiMark = null }: Props = $props()
 
   const SAMPLE: Omit<ChannelView, 'title' | 'scale' | 'style' | 'styleOptions'> = {
     id: 'preview',
@@ -57,7 +60,7 @@
 
   const FRAME_MS = 33
 
-  const sample = $derived({ ...SAMPLE, scale: panel.scale, title: t('sampleFader'), style: panel.style, styleOptions: panel.styleOptionsOf(panel.style) })
+  const sample = $derived({ ...SAMPLE, scale: panel.scale, title: t('sampleFader'), style: look.style, styleOptions: look.styleOptionsOf(look.style) })
   const faders = $derived(
     panel.groups.flatMap((group) => group.channels.filter(({ isMaster }) => !isMaster).map((channel) => ({ channel, group }))),
   )
@@ -70,7 +73,7 @@
 
   const changed = (channel: ChannelView, { muted = false, soloed = false, disabled, idle, absent, db }: PreviewState = {}): ChannelView => ({
     ...channel,
-    ...(style && { style, styleOptions: panel.styleOptionsOf(style) }),
+    ...(style && { style, styleOptions: look.styleOptionsOf(style) }),
     muted: channel.muted === null ? null : muted,
     soloed,
     silent: muted,
@@ -82,8 +85,9 @@
   })
 
   const channels = $derived.by((): [fader: ChannelView, master: ChannelView] => {
-    const fader = choice?.channel ?? sample
-    const master = choice?.group.channels.find(({ isMaster }) => isMaster) ?? {
+    const fader = choice ? panel.channelIn(look, choice.channel.id) : sample
+    const own = choice?.group.channels.find(({ isMaster }) => isMaster)
+    const master = own ? panel.channelIn(look, own.id) : {
       ...sample,
       id: 'preview-master',
       isMaster: true,

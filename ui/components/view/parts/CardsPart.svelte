@@ -16,7 +16,7 @@
   const given = $derived(part.layout)
   const layout: LayoutPlugin = $derived({
     api: 1,
-    id: panel.layout.id,
+    id: panel.look.layout.id,
     name: { en: '' },
     icon: '',
     arrange: (input) => given.arrange(input),
@@ -30,7 +30,7 @@
   })
 </script>
 
-{#if !panel.stylePending}
+{#if !panel.look.stylePending}
   <Overview
     {panel}
     {layout}

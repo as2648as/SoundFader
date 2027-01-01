@@ -1,11 +1,10 @@
 import { groupOf, masterOf } from './master.ts'
 import { SvelteMap } from 'svelte/reactivity'
 import { locale, systemLocale, t } from '../i18n/index.svelte.ts'
-import type { Action, Json, Layout, Option as LayoutOption, OptionValue } from '../layout-plugins/api.ts'
-import type { ChipPart, ReadyView } from '../layout-plugins/view.ts'
-import { FALLBACK_STYLE, styleWith } from '../components/fader/fallback.ts'
-import { accepts, checkShared, nearest, optionsOf, runLook, shownActions, textOf, type Picked } from '../layout/arranging.ts'
-import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
+import type { Action, Json, Layout, OptionValue } from '../layout-plugins/api.ts'
+import type { ChipPart } from '../layout-plugins/view.ts'
+import { FALLBACK_STYLE } from '../components/fader/fallback.ts'
+import { checkShared, optionsOf, shownActions, textOf, type Picked } from '../layout/arranging.ts'
 import { DEFAULT_MAX_DB, MIN_DB, Scale } from '../layout/fader.ts'
 import { splitFaders } from '../layout/group-faders.ts'
 import { lanes } from '../layout/lanes.ts'
@@ -19,6 +18,7 @@ import {
   changeBackground,
   EDITS,
   hasDevice,
+  OPTION_FIELDS,
   type ApiIcon,
   type Changed,
   type Collections,
@@ -32,6 +32,7 @@ import {
   type Message,
   type Method,
   type Option,
+  type OptionField,
   type OptionItem,
   type Pad,
   type PadPressed,
@@ -47,6 +48,7 @@ import {
   type Snapshot,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
+import { Look, optionChange, ownerOf, type LookSource, type ScreenName } from './look.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
@@ -65,7 +67,6 @@ import type {
   MessageView,
   PadView,
   StyleEvents,
-  StyleField,
   TitleStyle,
   WidgetView,
 } from './view.ts'
@@ -101,15 +102,12 @@ export interface PanelOptions {
   now: () => number
   /** 取得插件在畫面裡執行的檔案。 */
   importModule: ImportModule
-  /** 排法是哪一項設定；沒寫時是主畫面的。 */
-  layoutSetting?: 'layout' | 'flyout'
+  /** 顯示哪一個畫面，決定用哪一份排法與樣式；沒寫時是主視窗。 */
+  screen?: ScreenName
 }
 
 /** 插件回報的摘要也是小工具，代號固定是這個；插件有自己的同代號時以它為準。 */
 const SUMMARY_WIDGET = 'summary'
-
-/** 排法、樣式或小工具屬於哪個插件。 */
-const ownerOf = (item: string) => item.split('/')[0]
 
 interface Sending {
   /** 還沒送出的最新數值。 */
@@ -133,14 +131,15 @@ export class Panel {
   revealOnLayout: ((id: string) => boolean) | null = null
   /** 在其他程式中按了快捷鍵，要由畫面執行這個功能；`opens` 是同時叫出了視窗。 */
   onshortcut: ((id: string, opens: boolean) => void) | null = null
-  /** 選的排法出錯，或顯示不了要跳到的推桿，先用備用的代替；再選一次排法時重試。 */
-  #unusable = $state.raw<Layout | null>(null)
+  /** 兩個畫面選的排法與樣式；設定頁兩份都能改。 */
+  readonly looks: Readonly<Record<ScreenName, Look>>
+  /** 這個畫面用的那一份。 */
+  readonly look: Look
   /** 剛才排不出來、已經改用備用的排法；使用者關掉提示後是 null。 */
   failedLayout = $state.raw<Layout | null>(null)
   /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
   failedStyle = $state.raw<ReadyStyle | null>(null)
   #options: PanelOptions
-  #layoutSetting: 'layout' | 'flyout'
   #texts: Texts
   #icons: Icons
   #modules: Modules
@@ -166,11 +165,22 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.#options = options
-    this.#layoutSetting = options.layoutSetting ?? 'layout'
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
     this.#modules = new Modules(options.importModule, this.#request)
     this.#styles = new Styles(() => this.styles, FALLBACK_STYLE)
+    const source: LookSource = {
+      settings: () => (this.#snapshot ? this.settings : null),
+      layouts: () => this.layouts,
+      styles: () => this.styles,
+      pickStyle: (wanted) => this.#styles.pick(wanted),
+      ownStyles: () => this.#ownStyles,
+      isWaiting: (plugin, ability) => this.#modules.isWaiting(plugin, ability),
+      update: (change) => this.updateSettings(change),
+      preview: (change) => this.previewSettings(change),
+    }
+    this.looks = { main: new Look(source, 'main'), flyout: new Look(source, 'flyout') }
+    this.look = this.looks[options.screen ?? 'main']
     this.padTexts = new PadTexts({
       data: () => this.#data,
       say: this.#texts.say,
@@ -184,7 +194,7 @@ export class Panel {
       icons: this.#icons,
       padTexts: this.padTexts,
       channelName: this.#channelName,
-      styleField: (own) => this.styleField(own),
+      styleField: (own) => this.look.styleField(own),
       titleStyle: (fader) => this.#titleStyle(fader),
       groupName: this.#groupName,
       shownGroup: () => this.selectedGroup?.id ?? null,
@@ -239,14 +249,14 @@ export class Panel {
   }
 
   #replace(snapshot: Snapshot) {
-    const { language, style } = snapshot.settings
-    const layout = snapshot.settings[this.#layoutSetting]
+    const { language } = snapshot.settings
+    const { layout, style } = this.look.fields
     // AI 或別的視窗也可能換排法
-    if (this.#snapshot && this.#snapshot.settings[this.#layoutSetting] !== layout) this.#unusable = null
+    if (this.#snapshot && this.#snapshot.settings[layout] !== snapshot.settings[layout]) this.look.retry()
     this.#ahead = snapshot.ticks - this.#options.now()
     this.#snapshot = snapshot
     this.#fitScale()
-    this.#modules.sync(Object.values(snapshot.plugins), [ownerOf(layout), ownerOf(style)])
+    this.#modules.sync(Object.values(snapshot.plugins), [layout, style].map((field) => ownerOf(snapshot.settings[field])))
     locale.current = language === 'system' ? systemLocale(this.#options.languages) : language
     for (const { id, name, enabled } of Object.values(snapshot.plugins)) {
       // 停用的插件只有名稱會顯示
@@ -355,64 +365,10 @@ export class Panel {
   /** 一個插件提供的排法；沒有啟用或還沒載入時是空的。 */
   layoutsOf = (plugin: string) => this.#modules.items(plugin, 'layouts')
 
-  get #wantedLayout() {
-    return this.settings[this.#layoutSetting]
-  }
-
-  /** 選的排法；插件停用、移除或載入失敗時沒有。 */
-  #chosen: Layout | undefined = $derived(this.layouts.find(({ id }) => id === this.#wantedLayout))
-
-  /** 主畫面使用的排法；選的不能用時一律用備用的，設定維持原樣。 */
-  layout: Layout = $derived(this.#chosen && this.#chosen !== this.#unusable ? this.#chosen : FALLBACK_LAYOUT)
-
-  /** 目前的排法的選項，已經補上預設值。備用的排法沿用被代替的排法決定的樣子。 */
-  layoutOptions: Record<string, OptionValue> = $derived.by(() => {
-    const { layoutOptions: saved } = this.settings
-    if (this.layout !== FALLBACK_LAYOUT) return optionsOf(this.layout, saved[this.layout.id])
-    const replaced = this.#chosen && fallbackOptions(runLook(this.#chosen, optionsOf(this.#chosen, saved[this.#chosen.id])).look)
-    return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
-  })
-
-  /** 可以改的排法選項；樣式的高度固定時，推桿高度改了也沒有作用，所以不列。 */
-  get layoutFields(): LayoutOption[] {
-    const { options = [] } = this.layout
-    return options.filter((option) => !('measure' in option && option.measure === 'faderHeight') || this.#isStretchy)
-  }
-
-  /** 推桿的高度會跟著「推桿高度」改變。 */
-  #isStretchy: boolean = $derived.by(() => {
-    if (!this.#snapshot) return true
-    const horizontal = runLook(this.layout, this.layoutOptions).look.form === 'rows'
-    const { size } = styleWith(this.style, 'full').full
-    const [auto, fixed] = [null, 100].map(
-      (fixed) => size({ master: false, horizontal, place: 'group', iconOnly: false, fixed, titleWidth: 0, soloSpace: true }).natural[1],
-    )
-    return auto !== fixed
-  })
-
   /** 提供目前的排法的插件名稱；備用的排法沒有。 */
   get layoutSource(): string | null {
-    const plugin = this.#data.plugins[ownerOf(this.layout.id)]
+    const plugin = this.#data.plugins[ownerOf(this.look.layout.id)]
     return plugin ? this.say(plugin.name) : null
-  }
-
-  /** 排法會依輸出的折疊狀態顯示。 */
-  get #folds() {
-    const { layout } = this
-    return 'arrange' in layout || layout.folds === true
-  }
-
-  /** 自己畫的排法不能用了，改用備用的；第一次回傳 true，要告訴使用者。 */
-  viewFailed(view: ReadyView, reason: unknown): boolean {
-    console.warn(`排法 ${view.id} 發生錯誤`, reason)
-    if (this.#unusable === view) return false
-    this.#unusable = view
-    return true
-  }
-
-  /** 主畫面的排法還在載入，這時先不要顯示。 */
-  get layoutPending(): boolean {
-    return this.#chosen === undefined && this.#modules.isWaiting(ownerOf(this.#wantedLayout), 'layouts')
   }
 
   /** 可以選的推桿樣式，依插件的順序。 */
@@ -421,55 +377,8 @@ export class Panel {
   /** 一個插件提供的樣式；沒有啟用或還沒載入時是空的。 */
   stylesOf = (plugin: string) => this.#modules.items(plugin, 'styles')
 
-  /** 全部推桿目前的樣式；選的不能用時用備用的，設定維持原樣。 */
-  get style(): ReadyStyle {
-    return this.#styleFor(null)
-  }
-
-  /** 目前的排法使用推桿樣式；自己畫推桿外觀的不用。 */
-  get usesStyles(): boolean {
-    const { layout } = this
-    return 'arrange' in layout || layout.faders !== 'own'
-  }
-
-  /** 依序要用哪一種；`own` 是單獨指定的。 */
-  #wantedStyles = (own: string | null) => [...(own === null ? [] : [own]), this.settings.style]
-
-  #styleFor = (own: string | null) => this.#styles.pick(this.#wantedStyles(own))
-
   /** 目前用到的指定；null 是跟著全部推桿。 */
   #ownStyles = $derived(new Set([null, ...Object.values(this.#snapshot?.faders ?? {}).map(({ style }) => style)]))
-
-  /** 編輯一支推桿的樣式需要的內容；`own` 是單獨指定的，null 是用全部推桿的那一種。 */
-  styleField = (own: string | null): StyleField => {
-    const say = ({ name }: ReadyStyle) => textOf(name, locale.current)
-    const used = this.#styleFor(own)
-    const chosen = this.styles.find(({ id }) => id === own)
-    return {
-      styles: this.styles,
-      used: used.id,
-      unusable: own === null || own === used.id ? null : { name: chosen ? say(chosen) : own, used: say(used) },
-      shared: say(this.style),
-    }
-  }
-
-  /** 每種樣式的選項各記一份，使用同一種樣式的推桿都相同。 */
-  #styleOptions = $derived.by(() => {
-    const saved = this.#snapshot ? this.settings.styleOptions : {}
-    const known = new Map([...this.styles, FALLBACK_STYLE].map((style) => [style, optionsOf(style, saved[style.id])]))
-    return (style: ReadyStyle) => known.get(style) ?? optionsOf(style)
-  })
-
-  styleOptionsOf = (style: ReadyStyle) => this.#styleOptions(style)
-
-  /** 選的樣式還在載入，這時先不要顯示推桿。 */
-  get stylePending(): boolean {
-    return [...this.#ownStyles].some((own) => {
-      const wanted = this.#wantedStyles(own)
-      const found = wanted.indexOf(this.#styleFor(own).id)
-      return (found < 0 ? wanted : wanted.slice(0, found)).some((id) => this.#modules.isWaiting(ownerOf(id), 'styles'))
-    })
-  }
 
   readonly styleEvents: StyleEvents = {
     // 全部推桿都不再用它，並提示一次
@@ -483,7 +392,7 @@ export class Panel {
 
   /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
   get layoutShared(): Json {
-    return this.sharedOf(this.layout.id)
+    return this.sharedOf(this.look.layout.id)
   }
 
   /** 一種排法存的共用內容。 */
@@ -605,19 +514,19 @@ export class Panel {
   #isFolded(group: Group): boolean {
     if (!this.#canFold(group)) return true
     const { arrangement } = this.editor
-    return (arrangement?.layout === this.layout.id ? arrangement.folded?.[group.id] : undefined) ?? group.folded
+    return (arrangement?.layout === this.look.layout.id ? arrangement.folded?.[group.id] : undefined) ?? group.folded
   }
 
   #layoutData({ id, layoutData }: Group): Json {
     const { arrangement } = this.editor
-    const layout = this.layout.id
+    const layout = this.look.layout.id
     const changed = arrangement?.layout === layout ? arrangement.data : {}
     return (id in changed ? changed[id] : layoutData[layout]) ?? null
   }
 
   /** 自己的設定優先，其次是樣式的選項；都沒有決定時，有插件圖示的顯示圖示加文字。 */
-  #titleStyle = ({ title, icon, style }: Pick<Fader, 'title' | 'icon' | 'style'>): TitleStyle => {
-    const { title: shared } = this.#styleOptions(this.#styleFor(style))
+  #titleStyle = ({ title, icon, style }: Pick<Fader, 'title' | 'icon' | 'style'>, look = this.look): TitleStyle => {
+    const { title: shared } = look.styleOptionsOf(look.styleFor(style))
     const isChosen = shared === 'text' || shared === 'icon' || shared === 'both'
     return title ?? (isChosen ? shared : icon !== null && 'plugin' in icon ? 'both' : 'text')
   }
@@ -625,9 +534,12 @@ export class Panel {
   /** 編輯版面時只能選取與移動，所有會改變聲音的操作都沒有作用。 */
   #isOperable = (enabled: boolean) => enabled && !this.editor.active
 
-  #channelView(fader: Fader): ChannelView {
+  /** 推桿在某一個畫面上的樣子，給設定頁預覽。 */
+  channelIn = (look: Look, id: string): ChannelView => this.#channelView(this.#data.faders[id], look)
+
+  #channelView(fader: Fader, look = this.look): ChannelView {
     const adjusting = this.#levels.get(fader.id)
-    const style = this.#styleFor(fader.style)
+    const style = look.styleFor(fader.style)
     const db = adjusting ?? (fader.db === null ? null : fromDb(fader.db))
     return {
       id: fader.id,
@@ -635,10 +547,10 @@ export class Panel {
       title: this.#channelName(fader),
       icon: this.#icons.view(fader.icon),
       iconIsDefault: this.#icons.isDefault(fader.icon),
-      titleStyle: this.#titleStyle(fader),
+      titleStyle: this.#titleStyle(fader, look),
       color: fader.color,
       style,
-      styleOptions: this.#styleOptions(style),
+      styleOptions: look.styleOptionsOf(style),
       db,
       // 還沒送達的音量，軟體的文字仍是上一個
       levelNote: adjusting === undefined && fader.display !== null ? this.#texts.say(fader.display) : '',
@@ -796,10 +708,10 @@ export class Panel {
     this.#previewing = null
     if (!change) return
     const { settings } = this.#data
-    if (change[this.#layoutSetting] !== undefined) this.#unusable = null
-    const isSame = (kind: 'layout' | 'style') => change[kind] === undefined || change[kind] === settings[kind]
+    const choices = Object.values(this.looks).flatMap(({ fields }) => [fields.layout, fields.style])
+    if (change[this.look.fields.layout] !== undefined) this.look.retry()
     // 換排法或樣式時由核心決定沿用哪些選項，等它回覆才不會先閃過預設的樣子
-    if (!isSame('layout') || !isSame('style')) return this.#send(this.#request('settings.update', change))
+    if (choices.some((field) => change[field] !== undefined && change[field] !== settings[field])) return this.#send(this.#request('settings.update', change))
     // 先套用再送出，畫面才不會閃回原本的樣子
     this.#snapshot = { ...this.#data, settings: changed(settings, change) }
     this.#send(this.#request('settings.update', change))
@@ -863,19 +775,6 @@ export class Panel {
 
   // ---- 排法 ----
 
-  chooseLayout = (layout: string) => this.updateSettings({ [this.#layoutSetting]: layout })
-
-  /** 目前的排法顯示不了某支推桿時，先改用備用的，每一支都看得到；不改變使用者選的。已經是備用的時回傳 false。 */
-  showFallback(): boolean {
-    if (this.layout === FALLBACK_LAYOUT) return false
-    this.#unusable = this.layout
-    return true
-  }
-
-  /** 改目前這種排法的選項，每種排法各記一份；沒有宣告或值不對時不改。 */
-  setLayoutOption = (key: string, value: OptionValue) => this.updateSettings(optionChange('layoutOptions', this.layout, key, value))
-  previewLayoutOption = (key: string, value: OptionValue) => this.previewSettings(optionChange('layoutOptions', this.layout, key, value))
-
   setWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.updateSettings(optionChange('widgetOptions', widget, key, value))
   previewWidgetOption = (widget: Widget, key: string, value: OptionValue) => this.previewSettings(optionChange('widgetOptions', widget, key, value))
 
@@ -889,7 +788,7 @@ export class Panel {
     }
     // 沒寫的欄位存檔後會不見，先去掉才和重新開啟後相同
     const shared = JSON.parse(JSON.stringify(data)) as Json
-    if (owner === this.layout.id) {
+    if (owner === this.look.layout.id) {
       this.editor.arrange(owner, { shared }, this.editor.arrangement)
       void this.editor.commitArrangement()
       return
@@ -898,16 +797,6 @@ export class Panel {
     this.#snapshot = { ...this.#data, layoutShared: { ...this.#data.layoutShared, [owner]: shared } }
     this.run('group.arrange', { layout: owner, shared })
   }
-
-  chooseStyle = (style: string) => this.updateSettings({ style })
-
-  /** 目前這一種的選項全部還原，其他種不變。 */
-  resetLayout = () => this.updateSettings({ layoutOptions: { [this.layout.id]: null } })
-  resetStyle = () => this.updateSettings({ styleOptions: { [this.style.id]: null } })
-
-  /** 改全部推桿目前這種樣式的選項；每種樣式各記一份。 */
-  setStyleOption = (key: string, value: OptionValue) => this.updateSettings(optionChange('styleOptions', this.style, key, value))
-  previewStyleOption = (key: string, value: OptionValue) => this.previewSettings(optionChange('styleOptions', this.style, key, value))
 
   /** 不能折疊的群組略過。 */
   setFolded(ids: readonly string[], folded: boolean) {
@@ -929,7 +818,7 @@ export class Panel {
   #unfoldFor = (id: string) => {
     const { faders, groups } = this.#data
     const fader = faders[id]
-    if (!fader || fader.master || !this.#folds || !this.#isFolded(groups[fader.group])) return
+    if (!fader || fader.master || !this.look.folds || !this.#isFolded(groups[fader.group])) return
     this.toggleFolded(fader.group)
     // 排法可能決定不展開
     this.setFolded([fader.group], false)
@@ -1137,7 +1026,7 @@ export class Panel {
       })
       if (items.length > 0) sections.push({ heading: null, items })
     }
-    if (isGroup && this.#folds) {
+    if (isGroup && this.look.folds) {
       const others = this.#visibleGroups.filter((other) => other.id !== group.id && this.#canFold(other))
       const items: MenuItem[] = []
       if (this.#canFold(group)) items.push(item('action', MENU.fold, t(this.#isFolded(group) ? 'unfoldGroup' : 'foldGroup'), false, true))
@@ -1148,12 +1037,12 @@ export class Panel {
       if (items.length > 0) sections.push({ heading: null, items })
     }
     if (isGroup) {
-      const actions = group.hidden ? [] : shownActions(this.layout, 'group', this.editor.active).filter(({ key }) => this.canActOnLayout?.(key, group.id) ?? true)
+      const actions = group.hidden ? [] : shownActions(this.look.layout, 'group', this.editor.active).filter(({ key }) => this.canActOnLayout?.(key, group.id) ?? true)
       if (actions.length > 0) {
         const own = actions.map(({ key, label }) => item('action', `${MENU.act}\n${key}`, textOf(label, locale.current), false, true))
         sections.push({ heading: null, items: own })
       }
-      const concealed = 'arrange' in this.layout ? this.#concealedItems(group.id) : []
+      const concealed = 'arrange' in this.look.layout ? this.#concealedItems(group.id) : []
       if (concealed.length > 0) sections.push({ heading: { text: t('concealedFaders'), source: '' }, items: concealed })
     }
     const { hidden } = isGroup ? group : fader
@@ -1396,7 +1285,7 @@ export class Panel {
       settings.layout,
       settings.layoutOptions,
     ])
-    if (isLayoutChanged) this.#unusable = null
+    if (isLayoutChanged) this.look.retry()
     const changed = now.groupOrder.filter(isChanged)
     if (changed.length > 0 && !changed.includes(this.selectedGroup?.id ?? '')) this.selectGroup(changed[0])
   }
@@ -1493,27 +1382,9 @@ const changed = (settings: Settings, change: SettingsChange): Settings => ({
   ...change,
   sizes: { ...settings.sizes, ...change.sizes },
   background: changeBackground(settings.background, change.background),
-  layoutOptions: mergeOptions(settings.layoutOptions, change.layoutOptions),
-  styleOptions: mergeOptions(settings.styleOptions, change.styleOptions),
+  ...(Object.fromEntries(OPTION_FIELDS.map((field) => [field, mergeOptions(settings[field], change[field])])) as Pick<Settings, OptionField>),
   widgets: { ...settings.widgets, ...change.widgets } as Settings['widgets'],
-  widgetOptions: mergeOptions(settings.widgetOptions, change.widgetOptions),
 })
-
-/** 只改一個選項；沒有宣告或值不對時什麼都不改。 */
-function optionChange(
-  saved: 'layoutOptions' | 'styleOptions' | 'widgetOptions',
-  { id, options }: Pick<Widget, 'id' | 'options'>,
-  key: string,
-  value: OptionValue,
-): SettingsChange | null {
-  const option = options?.find((one) => one.id === key)
-  if (!option || !accepts(option, value)) {
-    console.warn(`${id} 的選項 ${key} 不能設成`, value)
-    return null
-  }
-  const fitted = option.type === 'number' && typeof value === 'number' ? nearest(option, value) : value
-  return { [saved]: { [id]: { [key]: fitted } } }
-}
 
 /** 排法、樣式與小工具的選項，格式相同。 */
 type SavedOptions = Record<string, Record<string, OptionValue>>

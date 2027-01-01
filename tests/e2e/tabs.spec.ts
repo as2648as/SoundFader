@@ -66,7 +66,7 @@ test('輸出靜音_分頁標示 M 並寫進無障礙名稱', async ({ page }) =>
 test('標題只顯示圖示_分頁沒有文字，但保留提示與無障礙名稱', async ({ page }) => {
   await expect(tab(page, 'dac')).toHaveText('Topping DAC')
   await expect(tab(page, 'dac').locator('svg')).toHaveCount(0)
-  await page.evaluate(() => window.panel.setStyleOption('title', 'icon'))
+  await page.evaluate(() => window.panel.look.setStyleOption('title', 'icon'))
   await expect(tab(page, 'dac').locator('svg')).toBeVisible()
   await expect(tab(page, 'dac')).toHaveText('')
   await expect(tab(page, 'dac')).toHaveAttribute('title', /Topping DAC/)

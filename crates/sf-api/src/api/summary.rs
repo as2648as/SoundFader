@@ -1,10 +1,11 @@
 //! 診斷資料用的設定摘要。使用者自己填的文字不列出，也不列出背景圖片的檔名、推桿與按鈕的內容。
 
 use serde_json::{Map, Value as Json, json};
-use sf_protocol::{Ability, FieldKind, SettingValue};
+use sf_protocol::{FieldKind, SettingValue};
 
 use super::Api;
 use super::configure::fields;
+use crate::settings::OPTION_FIELDS;
 
 /// 取代使用者填的文字。
 const TEXT: &str = "(文字)";
@@ -12,11 +13,7 @@ const TEXT: &str = "(文字)";
 impl Api {
     pub fn summary(&self) -> Json {
         let mut settings = json!(self.state.settings);
-        for (name, ability) in [
-            ("layoutOptions", Ability::Layouts),
-            ("styleOptions", Ability::Styles),
-            ("widgetOptions", Ability::Widgets),
-        ] {
+        for (name, ability) in OPTION_FIELDS {
             let items = settings[name].as_object_mut().into_iter().flatten();
             for (item, options) in items {
                 for (option, value) in options.as_object_mut().into_iter().flatten() {

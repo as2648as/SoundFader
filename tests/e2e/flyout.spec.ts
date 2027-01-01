@@ -206,6 +206,39 @@ test('換成沒有說明高度的排法_填滿最大高度，主畫面的排法�
   await expect(page.getByRole('status')).toContainText('排不出目前的畫面')
 })
 
+test('主畫面換樣式、樣式選項、排法選項與單支的樣式_小面板都不變；小面板改自己的也不影響主畫面', async ({ page }) => {
+  await open(page)
+  const knobs = page.locator('[data-flyout] .dial')
+  const look = () => page.evaluate(() => document.querySelector('[data-flyout] .outputs')!.innerHTML.replace(/style="[^"]*"/g, ''))
+  const before = await look()
+  // 兩邊選同一種排法與樣式
+  await page.evaluate(async () => {
+    const { request } = window.fakeCore
+    const update = (change: object) => request.call(window.fakeCore, 'settings.update', change)
+    await update({ layout: 'soundfader.layouts/flyout', style: 'soundfader.styles/inside', styleOptions: { 'soundfader.styles/inside': { title: 'icon' } } })
+    await update({ layout: 'soundfader.layouts/list', layoutOptions: { 'soundfader.layouts/list': { side: 'right' } } })
+    await update({ style: 'soundfader.styles/knob' })
+    await request.call(window.fakeCore, 'fader.update', { id: 'w1', style: 'soundfader.styles/knob' })
+  })
+  await painted(page)
+  expect(await look()).toBe(before)
+  await expect(knobs).toHaveCount(0)
+
+  const main = ({ settings }: Awaited<ReturnType<typeof state>>) => [settings.layout, settings.layoutOptions, settings.style, settings.styleOptions]
+  const kept = main(await state(page))
+  await page.evaluate(() => {
+    window.panel.look.setStyleOption('title', 'text')
+    window.panel.look.chooseStyle('soundfader.styles/knob')
+  })
+  await expect(knobs.first()).toBeVisible()
+  await page.evaluate(() => {
+    window.panel.look.chooseLayout('soundfader.layouts/list')
+    window.panel.look.setLayoutOption('side', 'left')
+  })
+  await expect(page.locator('.list')).toBeVisible()
+  expect(main(await state(page))).toEqual(kept)
+})
+
 test.describe('主畫面', () => {
   for (const [width, height] of [[1180, 800], [620, 520], [400, 428]] as const) {
     test(`視窗 ${width} x ${height} 也選這種排法_可以操作與編輯版面，沒有程式在播放時不是空白`, async ({ panel, page }) => {
@@ -244,13 +277,25 @@ test.describe('主畫面', () => {
     expect(await page.evaluate(() => window.controls.opening)).toBeNull()
   })
 
-  test('設定頁選小面板的排法_只改小面板', async ({ panel, page }) => {
+  test('設定頁選小面板的排法與樣式_只改小面板，620 x 520 也放得下', async ({ panel, page }) => {
     await page.setViewportSize({ width: 1180, height: 800 })
-    const { layout } = (await panel.core()).settings
+    const main = async () => {
+      const { layout, layoutOptions, style, styleOptions } = (await panel.core()).settings
+      return { layout, layoutOptions, style, styleOptions }
+    }
+    const before = await main()
     await page.getByRole('button', { name: '設定', exact: true }).click()
-    await page.getByRole('tab', { name: '排法', exact: true }).click()
-    await page.getByLabel('系統匣小面板').selectOption({ label: '分頁' })
+    await page.getByRole('tab', { name: '系統匣小面板', exact: true }).click()
+    const pane = page.getByRole('tabpanel')
+    await pane.getByRole('group', { name: '排法' }).getByRole('button', { name: '分頁', exact: true }).click()
     await expect.poll(async () => (await panel.core()).settings.flyout).toBe('soundfader.layouts/tabs')
-    expect((await panel.core()).settings.layout).toBe(layout)
+    await pane.getByRole('group', { name: '樣式' }).getByRole('button', { name: '旋鈕', exact: true }).click()
+    await expect.poll(async () => (await panel.core()).settings.flyoutStyle).toBe('soundfader.styles/knob')
+    // 預覽照小面板的樣式
+    await expect(pane.locator('[data-channel] .dial').first()).toBeVisible()
+    await page.setViewportSize({ width: 620, height: 520 })
+    await painted(page)
+    expect(await pane.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
+    expect(await main()).toEqual(before)
   })
 })

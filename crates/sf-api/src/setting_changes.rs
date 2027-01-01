@@ -6,7 +6,7 @@ use sf_protocol::{Ability, Field, FieldKind, Label};
 
 use crate::Say;
 use crate::execute::State;
-use crate::settings::SUMMARY_WIDGET;
+use crate::settings::{OPTION_FIELDS, SUMMARY_WIDGET};
 
 pub(crate) fn describe(before: &State, after: &State) -> Vec<Say> {
     let json = |state: &State| serde_json::to_value(&state.settings).unwrap_or_default();
@@ -51,10 +51,12 @@ fn list<'a>(
 
 fn ability(field: &str) -> Option<Ability> {
     match field {
-        "layout" | "flyout" | "layoutOptions" => Some(Ability::Layouts),
-        "style" | "styleOptions" => Some(Ability::Styles),
-        "widgets" | "widgetOptions" => Some(Ability::Widgets),
-        _ => None,
+        "layout" | "flyout" => Some(Ability::Layouts),
+        "style" | "flyoutStyle" => Some(Ability::Styles),
+        "widgets" => Some(Ability::Widgets),
+        _ => OPTION_FIELDS
+            .iter()
+            .find_map(|(name, ability)| (*name == field).then_some(*ability)),
     }
 }
 
@@ -63,6 +65,16 @@ fn name(state: &State, path: &[&str]) -> Say {
     match path {
         ["layout"] => Say::key("layoutsPage"),
         ["style"] => Say::key("faderStyle"),
+        ["flyout"] => part(Say::key("flyout"), Say::key("layoutsPage")),
+        ["flyoutStyle"] => part(Say::key("flyout"), Say::key("faderStyle")),
+        ["flyoutOptions", rest @ ..] => part(
+            Say::key("flyout"),
+            name(state, &[&["layoutOptions"], rest].concat()),
+        ),
+        ["flyoutStyleOptions", rest @ ..] => part(
+            Say::key("flyout"),
+            name(state, &[&["styleOptions"], rest].concat()),
+        ),
         ["soloButton"] => Say::key("showSolo"),
         ["background", "source"] => Say::key("background"),
         ["background", "layers", layer] => {
@@ -95,7 +107,7 @@ fn value(state: &State, path: &[&str], value: &Json) -> Say {
         }
     };
     match path {
-        [field @ ("layout" | "flyout" | "style")] => item(state, field, text),
+        [field @ ("layout" | "flyout" | "style" | "flyoutStyle")] => item(state, field, text),
         ["language"] => match text.as_str() {
             "zh-TW" => "繁體中文".into(),
             "zh-CN" => "简体中文".into(),

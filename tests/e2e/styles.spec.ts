@@ -12,7 +12,7 @@ const INSIDE = 'soundfader.styles/inside'
 const FALLBACK = 'soundfader.app/fallback'
 const NEON = 'rgb(1, 2, 3)'
 
-const current = (page: Page) => page.evaluate(() => window.panel.style.id)
+const current = (page: Page) => page.evaluate(() => window.panel.look.style.id)
 const buildNeon = () => buildStyles(path.join(import.meta.dirname, '../fixtures/neon'), 'styles.js')
 
 /** 推桿仍然可以操作，而且設定沒有被改掉。 */
@@ -71,7 +71,7 @@ test('換樣式時視窗正在縮窄_暫時放不下但排好後沒有問題，�
 test('Svelte 元件更新時拋出錯誤_全部推桿改用備用的樣式，剛才的操作有效', async ({ page, panel }) => {
   await use(page, await buildNeon(), 'neon')
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
-  await page.evaluate(() => window.panel.setStyleOption('breaks', true))
+  await page.evaluate(() => window.panel.look.setStyleOption('breaks', true))
   await panel.channel('f2').getByRole('button', { name: '靜音' }).click()
   await expect(page.getByRole('status').filter({ hasText: '「Neon」不能正常顯示' })).toBeVisible()
   expect(await current(page)).toBe(FALLBACK)
@@ -92,7 +92,7 @@ test('停用外部樣式_換回上一個還在的樣式並移除樣式表，重�
   expect(await current(page)).toBe(INSIDE)
 
   await page.evaluate(() => window.fakeCore.request('plugin.enable', { id: 'external' }))
-  await page.evaluate(() => window.panel.chooseStyle('external/neon'))
+  await page.evaluate(() => window.panel.look.chooseStyle('external/neon'))
   await expect(panel.frame('f1')).toHaveCSS('border-color', NEON)
   expect(await sheets()).toBe(1)
 })

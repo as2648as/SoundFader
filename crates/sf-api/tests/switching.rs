@@ -71,13 +71,21 @@ fn rig() -> Rig {
     load(&mut rig, BASE, 1, &items);
     rig.run(
         "settings.update",
-        json!({ "layout": "test.base/tall", "style": "test.base/tall" }),
+        json!({
+            "layout": "test.base/tall", "style": "test.base/tall",
+            "flyout": "test.base/tall", "flyoutStyle": "test.base/tall",
+        }),
     );
     rig
 }
 
-/// 兩種能力用同樣的步驟：選擇的欄位、選項的欄位。
-const KINDS: [(&str, &str); 2] = [("layout", "layoutOptions"), ("style", "styleOptions")];
+/// 主畫面與小面板的排法與樣式用同樣的步驟：選擇的欄位、選項的欄位。
+const KINDS: [(&str, &str); 4] = [
+    ("layout", "layoutOptions"),
+    ("style", "styleOptions"),
+    ("flyout", "flyoutOptions"),
+    ("flyoutStyle", "flyoutStyleOptions"),
+];
 
 fn choose(rig: &mut Rig, kind: &str, id: &str) {
     rig.run("settings.update", json!({ (kind): id }));
@@ -308,28 +316,78 @@ fn 停用正在使用的外部插件_換回上一個還在的_重新啟用後恢
 }
 
 #[test]
-fn 小面板的排法_和主畫面分開選_提供它的插件停用後換回預設的() {
+fn 主畫面與小面板選同一種_選擇與選項各自一份_重新開啟後相同() {
     let mut rig = rig();
-    let usual = rig.state()["settings"]["flyout"].clone();
-    assert_eq!(usual, "soundfader.layouts/flyout");
-    let window = rig.window;
-    let error = rig.call(window, "settings.update", json!({ "flyout": "list" }));
-    assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams);
+    for (kind, options) in KINDS {
+        let before = rig.state()["settings"].clone();
+        set(
+            &mut rig,
+            options,
+            "test.base/tall",
+            json!({ "height": 150 }),
+        );
+        choose(&mut rig, kind, "test.base/wide");
+        let after = rig.state()["settings"].clone();
+        for (field, old) in before.as_object().unwrap() {
+            let is_own = field == kind || field == options;
+            assert_eq!(after[field] != *old, is_own, "{kind} {field}");
+        }
+    }
+    let settings = rig.state()["settings"].clone();
+    assert_eq!(rig.reopen().state()["settings"], settings);
+}
 
-    install(&mut rig, info(EXTRA, false));
-    enable(&mut rig, EXTRA);
-    let layout = rig.state()["settings"]["layout"].clone();
+#[test]
+fn 推桿單獨指定樣式_小面板的選項不變() {
+    let mut rig = rig();
+    rig.start(MIXER);
+    let music = rig.add("music", "main");
+    let before = rig.state()["settings"]["flyoutStyleOptions"].clone();
     rig.run(
-        "settings.update",
-        json!({ "flyout": format!("{EXTRA}/stage") }),
+        "fader.update",
+        json!({ "id": music, "style": "test.base/wide" }),
     );
-    let mut rig = rig.reopen();
-    assert_eq!(rig.state()["settings"]["flyout"], format!("{EXTRA}/stage"));
-    assert_eq!(rig.state()["settings"]["layout"], layout);
-    install(&mut rig, info(EXTRA, false));
-    rig.send(rig.window, "plugin.disable", json!({ "id": EXTRA }));
-    assert_eq!(rig.state()["settings"]["flyout"], usual);
-    assert_eq!(rig.state()["settings"]["layout"], layout);
+    assert_eq!(
+        saved(&mut rig, "styleOptions", "test.base/wide")["direction"],
+        "vertical"
+    );
+    assert_eq!(rig.state()["settings"]["flyoutStyleOptions"], before);
+}
+
+#[test]
+fn 存檔沒有小面板的樣式_用預設的_其他設定不變() {
+    let usual = [
+        ("flyout", json!("soundfader.layouts/flyout")),
+        ("flyoutOptions", json!({})),
+        ("flyoutStyle", json!("soundfader.styles/inside")),
+        ("flyoutStyleOptions", json!({})),
+    ];
+    let mut rig = rig();
+    let settings = rig.state()["settings"].clone();
+    // 0.3.1 沒有 `flyout`；0.4.0 的試用版只有它
+    for kept in [0, 1] {
+        let mut old = settings.clone();
+        old["flyout"] = json!("soundfader.layouts/flyout");
+        for (field, _) in &usual[kept..] {
+            old.as_object_mut().unwrap().remove(*field);
+        }
+        let read: sf_api::Settings = serde_json::from_value(old).unwrap();
+        let mut expected = settings.clone();
+        for (field, value) in &usual {
+            expected[*field] = value.clone();
+        }
+        assert_eq!(json!(read), expected);
+    }
+}
+
+#[test]
+fn 小面板的識別碼寫錯_不接受() {
+    let mut rig = rig();
+    let window = rig.window;
+    for (kind, _) in KINDS {
+        let error = rig.call(window, "settings.update", json!({ (kind): "list" }));
+        assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams, "{kind}");
+    }
 }
 
 #[test]

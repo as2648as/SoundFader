@@ -59,6 +59,15 @@ const LAYER_RANGE: (i8, i8) = (-60, 12);
 /// 排法、樣式或小工具的選項寫成 JSON 的長度，各自全部加起來
 const MAX_OPTIONS: usize = 8192;
 
+/// 存選項的欄位，以及裡面是哪一種的選項
+pub(crate) const OPTION_FIELDS: [(&str, Ability); 5] = [
+    ("layoutOptions", Ability::Layouts),
+    ("styleOptions", Ability::Styles),
+    ("flyoutOptions", Ability::Layouts),
+    ("flyoutStyleOptions", Ability::Styles),
+    ("widgetOptions", Ability::Widgets),
+];
+
 /// 排法、樣式或小工具的識別碼 → 選項 → 值
 type Options = BTreeMap<String, BTreeMap<String, Json>>;
 
@@ -82,8 +91,6 @@ pub struct Settings {
     /// 主畫面的排法，以及使用者改過的選項。
     /// 有哪些排法與選項由畫面決定；不認得的可能來自別的版本，原樣保留
     pub layout: String,
-    /// 系統匣小面板的排法；選項和主畫面共用一份
-    pub flyout: String,
     pub layout_options: Options,
     /// 使用者選過要不要顯示的小工具；沒有選過的由插件決定
     pub widgets: BTreeMap<String, bool>,
@@ -96,6 +103,14 @@ pub struct Settings {
     /// 推桿的樣式，以及使用者改過的選項；和排法一樣，不認得的原樣保留
     pub style: String,
     pub style_options: Options,
+
+    /// 系統匣小面板的排法與樣式。規則和主畫面相同，各自記一份，互不影響
+    pub flyout: String,
+    pub flyout_options: Options,
+    pub flyout_style: String,
+    pub flyout_style_options: Options,
+
+    /// 主畫面與小面板都顯示獨奏按鈕
     pub solo_button: bool,
 
     pub step: f64,
@@ -170,7 +185,6 @@ impl Default for Settings {
             beta_updates: false,
             log_usage: false,
             layout: LIST_LAYOUT.to_owned(),
-            flyout: FLYOUT_LAYOUT.to_owned(),
             layout_options: BTreeMap::new(),
             widgets: BTreeMap::new(),
             widget_options: BTreeMap::new(),
@@ -179,6 +193,10 @@ impl Default for Settings {
             accent: "#35e0c2".to_owned(),
             style: INSIDE_STYLE.to_owned(),
             style_options: BTreeMap::new(),
+            flyout: FLYOUT_LAYOUT.to_owned(),
+            flyout_options: BTreeMap::new(),
+            flyout_style: INSIDE_STYLE.to_owned(),
+            flyout_style_options: BTreeMap::new(),
             solo_button: true,
             step: 1.0,
             fine_step: 0.5,
@@ -251,6 +269,16 @@ fn switch(options: &mut Options, ability: Ability, from: &str, to: &str, declare
 }
 
 impl Settings {
+    /// 每一項選擇：欄位的名稱與選的排法或樣式。主畫面與小面板分開，換回預設等規則都相同。
+    pub(crate) fn choices(&self) -> [(&'static str, &String); 4] {
+        [
+            ("layout", &self.layout),
+            ("style", &self.style),
+            ("flyout", &self.flyout),
+            ("flyoutStyle", &self.flyout_style),
+        ]
+    }
+
     /// 一支推桿另外指定樣式：和全部推桿換樣式是同一條規則，`from` 是它原本用的。
     pub(crate) fn use_style(&mut self, from: &str, to: &str, declared: &Declared) {
         if is_item_id(&self.style) {
@@ -264,13 +292,16 @@ impl Settings {
     /// 排法、樣式或小工具的選項寫 `null` 時還原預設值。
     pub(crate) fn patched(&self, patch: &Json, declared: &Declared) -> Result<Self, ApiError> {
         let mut base = self.clone();
-        if let Some(layout) = patch["layout"].as_str() {
-            let options = &mut base.layout_options;
-            switch(options, Ability::Layouts, &self.layout, layout, declared);
-        }
-        if let Some(style) = patch["style"].as_str() {
-            let options = &mut base.style_options;
-            switch(options, Ability::Styles, &self.style, style, declared);
+        let options = [
+            (Ability::Layouts, &mut base.layout_options),
+            (Ability::Styles, &mut base.style_options),
+            (Ability::Layouts, &mut base.flyout_options),
+            (Ability::Styles, &mut base.flyout_style_options),
+        ];
+        for ((field, from), (ability, options)) in self.choices().into_iter().zip(options) {
+            if let Some(to) = patch[field].as_str() {
+                switch(options, ability, from, to, declared);
+            }
         }
         let mut json = serde_json::to_value(base).map_err(ApiError::invalid)?;
         let mut patch = patch.clone();
@@ -283,7 +314,7 @@ impl Settings {
                 shown.entry(id.clone()).or_insert(Json::Null);
             }
         }
-        for name in ["layoutOptions", "styleOptions", "widgetOptions"] {
+        for name in OPTION_FIELDS.map(|(field, _)| field) {
             let (Some(saved), Some(changed)) = (
                 json[name].as_object_mut(),
                 patch.get_mut(name).and_then(Json::as_object_mut),
@@ -308,9 +339,9 @@ impl Settings {
         merge(&mut json, &patch)?;
         let settings: Self = serde_json::from_value(json).map_err(ApiError::invalid)?;
         settings.check()?;
-        check_id("排法", &self.layout, &settings.layout)?;
-        check_id("排法", &self.flyout, &settings.flyout)?;
-        check_id("樣式", &self.style, &settings.style)?;
+        for ((field, before), (_, after)) in self.choices().into_iter().zip(settings.choices()) {
+            check_id(field, before, after)?;
+        }
         for (name, ability, before, after) in [
             (
                 "排法",
@@ -323,6 +354,18 @@ impl Settings {
                 Ability::Styles,
                 &self.style_options,
                 &settings.style_options,
+            ),
+            (
+                "小面板排法",
+                Ability::Layouts,
+                &self.flyout_options,
+                &settings.flyout_options,
+            ),
+            (
+                "小面板樣式",
+                Ability::Styles,
+                &self.flyout_style_options,
+                &settings.flyout_style_options,
             ),
             (
                 "小工具",
@@ -405,7 +448,7 @@ fn check_id(name: &str, before: &str, after: &str) -> Result<(), ApiError> {
     if before == after || is_item_id(after) {
         Ok(())
     } else {
-        Err(ApiError::invalid(format!("{name}要寫成 插件識別碼/代號")))
+        Err(ApiError::invalid(format!("{name} 要寫成 插件識別碼/代號")))
     }
 }
 

@@ -7,7 +7,7 @@ import { Scenery } from './state/scenery.svelte.ts'
 import { tauriScenery } from './state/tauri-scenery.ts'
 import { WindowState } from './state/window.svelte.ts'
 
-const panel = startPanel('layout')
+const panel = startPanel('main')
 const scenery = new Scenery(tauriScenery)
 addEventListener('resize', () => scenery.moved())
 

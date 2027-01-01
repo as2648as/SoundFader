@@ -150,7 +150,7 @@ export const settingsZhTW = {
   startOverNote: '只還原「{name}」的選項。',
   layoutsPage: '排法',
   flyout: '系統匣小面板',
-  flyoutNote: '點系統匣圖示時顯示的內容',
+  flyoutNote: '點系統匣圖示時打開的小面板。排法與樣式和主畫面分開設定。',
   'sizes.sidebar': '側欄寬度',
   'sizes.padRow': '按鈕高度',
   stylesPage: '樣式',

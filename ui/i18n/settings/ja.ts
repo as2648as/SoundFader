@@ -149,7 +149,7 @@ export const settingsJa = {
   startOverNote: '「{name}」のオプションだけを元に戻します。',
   layoutsPage: 'レイアウト',
   flyout: 'トレイのミニパネル',
-  flyoutNote: 'トレイのアイコンをクリックすると表示される内容',
+  flyoutNote: 'トレイのアイコンをクリックすると開くパネルです。レイアウトとスタイルはメイン画面とは別に設定できます。',
   'sizes.sidebar': 'サイドバーの幅',
   'sizes.padRow': 'ボタンの高さ',
   stylesPage: 'スタイル',

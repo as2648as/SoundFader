@@ -110,6 +110,7 @@ pub fn check_choices(state: &Json, ops: &[Json]) -> Result<(), Problem> {
             ("layout", "layouts"),
             ("flyout", "layouts"),
             ("style", "styles"),
+            ("flyoutStyle", "styles"),
         ] {
             let Some(chosen) = op["params"][field].as_str() else {
                 continue;

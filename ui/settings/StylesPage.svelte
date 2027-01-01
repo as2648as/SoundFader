@@ -1,8 +1,9 @@
-<!-- 選全部推桿的樣式、改它的選項並預覽 -->
+<!-- 選全部推桿的樣式、改它的選項並預覽；主畫面與系統匣小面板共用這一頁的內容 -->
 <script lang="ts">
   import { styleWith } from '../components/fader/fallback.ts'
   import { locale, t } from '../i18n/index.svelte.ts'
   import { textOf } from '../layout/arranging.ts'
+  import type { Look } from '../state/look.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import FaderPreview from './FaderPreview.svelte'
   import ModulePage from './ModulePage.svelte'
@@ -10,9 +11,10 @@
   import Pick from './parts/Pick.svelte'
   import Row from './parts/Row.svelte'
 
-  let { panel }: { panel: Panel } = $props()
+  /** `look` 是改哪一個畫面的；沒寫時是主畫面。 */
+  let { panel, look = panel.look }: { panel: Panel; look?: Look } = $props()
 
-  const { style } = $derived(panel)
+  const { style } = $derived(look)
   const previews = $derived(style.previews ?? [])
   /** 預覽的狀態，是樣式的 `previews` 的 `key`；不在裡面時是「正常」。 */
   let preview = $state('')
@@ -37,24 +39,24 @@
   current={style}
   {note}
   fields={style.options ?? []}
-  values={panel.styleOptionsOf(style)}
+  values={look.styleOptionsOf(style)}
   tagOf={({ id }) => (panel.styles.find((one) => one.id === id)?.full ? undefined : t('compactOnly'))}
   onchoose={(id) => {
     preview = ''
-    panel.chooseStyle(id)
+    look.chooseStyle(id)
   }}
   onpreview={(id, value) => {
     show(id)
-    panel.previewStyleOption(id, value)
+    look.previewStyleOption(id, value)
   }}
   onoption={(id, value) => {
     show(id)
-    panel.setStyleOption(id, value)
+    look.setStyleOption(id, value)
   }}
-  onreset={panel.resetStyle}
+  onreset={look.resetStyle}
 >
   <Card icon="eye-outline" title={t('preview')} summary="" open={!panel.isFolded('preview')} onopen={(open) => panel.fold('preview', !open)}>
-    <FaderPreview {panel} {style} {shown} />
+    <FaderPreview {panel} {look} {style} {shown} />
     {#if previews.length > 0}
       <Row title={t('previewState')}>
         <Pick
