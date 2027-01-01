@@ -27,6 +27,7 @@
   import WidgetMenu from './components/WidgetMenu.svelte'
   import type { Layout } from './layout-plugins/api.ts'
   import { textOf } from './layout/arranging.ts'
+  import { LAYER_NAMES, layerColor, LAYERS } from './layout/layers.ts'
   import { placeMenu } from './layout/popup.ts'
   import SettingsView from './settings/SettingsView.svelte'
   import SetupView from './setup/SetupView.svelte'
@@ -102,11 +103,16 @@
   const padPopup = $derived(popup?.kind === 'pad' ? popup : null)
   const menuPad = $derived(padPopup && panel?.pads.find((pad) => pad.id === padPopup.id))
 
-  // 各層的底色在根元素計算，所以在那裡選用哪一組；純色只有一種
+  // 各層的底色在根元素計算，所以寫在那裡；純色用樣式表裡的
   $effect(() => {
-    const { source, depth } = settings?.background ?? { source: 'solid' }
-    if (source === 'solid') delete document.documentElement.dataset.depth
-    else document.documentElement.dataset.depth = depth
+    const { dataset, style } = document.documentElement
+    const layers = settings && settings.background.source !== 'solid' ? panel?.layers : undefined
+    if (layers) dataset.layered = ''
+    else delete dataset.layered
+    for (const layer of LAYER_NAMES) {
+      if (layers) style.setProperty(LAYERS[layer].variable, layerColor(layer, layers[layer]))
+      else style.removeProperty(LAYERS[layer].variable)
+    }
   })
 
   /** 放在輔助色上的文字，依亮度選深色或白色。 */

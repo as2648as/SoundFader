@@ -1,5 +1,6 @@
 /** 控制接口的格式，和 crates/sf-api 相同。介面其他地方只從這裡取得這些型別。 */
 import type { Json, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
+import type { Layer } from '../layout/layers.ts'
 import type { SizeName } from '../layout/sizes.ts'
 
 /** 音量，單位 dB；JSON 沒有負無限大，所以寫成文字。 */
@@ -406,12 +407,14 @@ export interface Look {
   saturation: number
 }
 
+/** 背景透出來時，每一層疊上多少顏色：負數是那一層的深色，正數是共用的亮色，數值是不透明度的百分比。 */
+export type Layers = Record<Layer, number>
+
 /** 背景是底色，上面可以疊一張圖；每種來源各記一份調整。 */
 export interface Background {
   /** 圖從哪裡來：沒有、桌布、視窗後面，或自己的圖片。 */
   source: 'solid' | 'mica' | 'acrylic' | 'image'
-  /** 背景透出來時，每一區都一樣深，或每往內一層就再深一點。 */
-  depth: 'even' | 'layered'
+  layers: Layers
   mica: Look
   /** Windows 負責模糊與上色，所以只有壓暗有作用。 */
   acrylic: Look
@@ -420,7 +423,7 @@ export interface Background {
   place: { fit: 'fill' | 'contain'; zoom: number; x: number; y: number }
 }
 
-export type BackgroundChange = { [K in keyof Background]?: K extends 'source' | 'depth' ? Background[K] : Partial<Background[K]> }
+export type BackgroundChange = { [K in keyof Background]?: K extends 'source' ? Background[K] : Partial<Background[K]> }
 
 /** 看過就不再自動出現的說明：第一次開啟、使用教學，以及關閉後會留在系統匣。 */
 export type Guide = 'setup' | 'tour' | 'tray'
@@ -449,7 +452,7 @@ export type SettingsChange = {
 
 export const changeBackground = (now: Background, change: BackgroundChange = {}): Background => ({
   source: change.source ?? now.source,
-  depth: change.depth ?? now.depth,
+  layers: { ...now.layers, ...change.layers },
   mica: { ...now.mica, ...change.mica },
   acrylic: { ...now.acrylic, ...change.acrylic },
   image: { ...now.image, ...change.image },

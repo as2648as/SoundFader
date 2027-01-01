@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "settings": {
     "language": "ja",
     "startWithWindows": false,
@@ -30,7 +30,11 @@
       "padRow": null
     },
     "background": {
-      "depth": "layered",
+      "layers": {
+        "content": -25,
+        "card": -25,
+        "button": -35
+      },
       "source": "acrylic",
       "mica": {
         "blur": 60.0,

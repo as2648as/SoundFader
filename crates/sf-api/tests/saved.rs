@@ -57,6 +57,34 @@ fn 由改格式前的最後一版開啟_設定相同() {
     );
 }
 
+#[test]
+fn 由0_3_0開啟_區塊深淺換成畫面相同的數值_其他設定不變() {
+    for (depth, layers) in [
+        (
+            "layered",
+            json!({ "content": -25, "card": -25, "button": -35 }),
+        ),
+        ("even", json!({ "content": 0, "card": 8, "button": 12 })),
+    ] {
+        let old = json!({
+            "version": 2,
+            "settings": { "language": "ja", "background": { "source": "acrylic", "depth": depth } },
+            "remembered": { "seen": ["setup", "tour"] },
+        });
+        let settings = SettingsFile::read(old.to_string().as_bytes()).unwrap();
+        assert!(settings.is_converted());
+        let rig = Rig::open(Files {
+            settings,
+            ..Files::default()
+        });
+        let file = serde_json::to_value(rig.api.settings_file()).unwrap();
+        assert_eq!(file["settings"]["background"]["layers"], layers, "{depth}");
+        assert_eq!(file["settings"]["background"]["source"], "acrylic");
+        assert_eq!(file["settings"]["language"], "ja");
+        assert_eq!(file["remembered"]["seen"], json!(["setup", "tour"]));
+    }
+}
+
 /// 清單替同時顯示的輸出存的內容。
 fn opened(rig: &mut Rig) -> Json {
     let mut layout = rig.api.layout().clone();

@@ -40,8 +40,6 @@ choices! {
     /// 疊在底色上的圖從哪裡來：沒有、桌布、視窗後面，或自己的圖片
     BackgroundSource { Solid, Mica, Acrylic, Image }
     Fit { Fill, Contain }
-    /// 背景透出來時，各層的底色：每一區都一樣深，或每往內一層就再深一點
-    Depth { Even, Layered }
     /// 外部連線能做什麼，由少到多。沒有「自動套用」：改版面一律由使用者同意
     AccessLevel { Off, View, Control, Ask }
 }
@@ -53,6 +51,9 @@ const INSIDE_STYLE: &str = "soundfader.styles/inside";
 /// 插件回報的摘要也是小工具，代號固定是這個
 pub(crate) const SUMMARY_WIDGET: &str = "summary";
 const MAX_WIDGETS: usize = 256;
+
+/// 每一層最深與最亮的數值；再亮時，後面是純白就看不清楚主畫面的次要文字
+const LAYER_RANGE: (i8, i8) = (-60, 12);
 
 /// 排法、樣式或小工具的選項寫成 JSON 的長度，各自全部加起來
 const MAX_OPTIONS: usize = 8192;
@@ -113,13 +114,22 @@ pub struct Sizes {
 #[serde(default)]
 pub struct Background {
     pub source: BackgroundSource,
-    pub depth: Depth,
+    pub layers: Layers,
     pub mica: Look,
     /// Windows 負責模糊與上色，所以只有壓暗有作用
     pub acrylic: Look,
     pub image: Look,
     /// 自己的圖片放在哪裡，換圖片時重設
     pub place: Place,
+}
+
+/// 背景透出來時，每一層疊上多少顏色：負數是那一層的深色，正數是共用的亮色，數值是不透明度的百分比。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Layers {
+    pub content: i8,
+    pub card: i8,
+    pub button: i8,
 }
 
 /// 疊上去的圖怎麼調整。
@@ -176,7 +186,7 @@ impl Default for Background {
     fn default() -> Self {
         Self {
             source: BackgroundSource::Mica,
-            depth: Depth::Layered,
+            layers: Layers::default(),
             mica: Look {
                 blur: 60.0,
                 dim: 80,
@@ -185,6 +195,16 @@ impl Default for Background {
             acrylic: Look::default(),
             image: Look::default(),
             place: Place::default(),
+        }
+    }
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            content: -25,
+            card: -25,
+            button: -35,
         }
     }
 }
@@ -338,6 +358,7 @@ impl Settings {
         within("sizes.sidebar", sidebar.unwrap_or(250), 250, 600)?;
         within("sizes.padRow", pad_row.unwrap_or(42), 42, 120)?;
         let Background {
+            layers,
             mica,
             acrylic,
             image,
@@ -349,6 +370,19 @@ impl Settings {
             within(&name("blur"), look.blur, 0.0, 100.0)?;
             within(&name("dim"), look.dim, 20, 100)?;
             within(&name("saturation"), look.saturation, 0, 200)?;
+        }
+        for (name, layer) in [
+            ("content", layers.content),
+            ("card", layers.card),
+            ("button", layers.button),
+        ] {
+            let (darkest, lightest) = LAYER_RANGE;
+            within(
+                &format!("background.layers.{name}"),
+                layer,
+                darkest,
+                lightest,
+            )?;
         }
         within("background.place.zoom", place.zoom, 100, 300)?;
         within("background.place.x", place.x, 0.0, 100.0)?;

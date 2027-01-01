@@ -250,7 +250,9 @@ pub struct SettingsFile {
 
 impl SettingsFile {
     /// 目前的格式。改變格式時加一，並在 `settings/old.rs` 轉換舊版。
-    pub const VERSION: u32 = 2;
+    pub const VERSION: u32 = 3;
+    /// 從這一版開始沒有收合側欄等舊的排法。
+    pub const NEW_LAYOUTS: u32 = 2;
 
     /// 內容不正確，或由更新的版本寫入時是 `None`。
     pub fn read(json: &[u8]) -> Option<Self> {
@@ -259,7 +261,7 @@ impl SettingsFile {
         if version > Self::VERSION.into() {
             return None;
         }
-        let was_side = version < Self::VERSION.into() && upgrade(&mut file);
+        let was_side = version < Self::VERSION.into() && upgrade(&mut file, version);
         let file: Self = serde_json::from_value(file).ok()?;
         Some(Self { was_side, ..file })
     }

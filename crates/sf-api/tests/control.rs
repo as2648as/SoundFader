@@ -396,6 +396,33 @@ fn 設定只寫要改的欄位_其他不變且超出範圍時拒絕() {
 }
 
 #[test]
+fn 區塊深淺_只改有寫的那一層_超出範圍時拒絕() {
+    let mut rig = Rig::new();
+    let window = rig.window;
+    let layers = |rig: &mut Rig| rig.state()["settings"]["background"]["layers"].clone();
+    let change = |layers: Json| json!({ "background": { "layers": layers } });
+    assert_eq!(
+        layers(&mut rig),
+        json!({ "content": -25, "card": -25, "button": -35 })
+    );
+    rig.run("settings.update", change(json!({ "content": -60 })));
+    rig.run("settings.update", change(json!({ "button": 12 })));
+    let changed = json!({ "content": -60, "card": -25, "button": 12 });
+    assert_eq!(layers(&mut rig), changed);
+    for wrong in [
+        json!({ "content": -61 }),
+        json!({ "card": 13 }),
+        json!({ "button": 300 }),
+        json!({ "card": 1.5 }),
+        json!({ "window": 0 }),
+    ] {
+        let error = rig.call(window, "settings.update", change(wrong));
+        assert_eq!(error.unwrap_err().code, ErrorCode::InvalidParams);
+    }
+    assert_eq!(layers(&mut rig), changed);
+}
+
+#[test]
 fn 調整過的大小_重新開啟後保留_寫null恢復預設() {
     let mut rig = Rig::new();
     let sizes = |rig: &mut Rig| rig.state()["settings"]["sizes"].clone();

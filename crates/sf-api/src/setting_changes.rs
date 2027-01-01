@@ -65,7 +65,9 @@ fn name(state: &State, path: &[&str]) -> Say {
         ["style"] => Say::key("faderStyle"),
         ["soloButton"] => Say::key("showSolo"),
         ["background", "source"] => Say::key("background"),
-        ["background", "depth"] => Say::key("depth"),
+        ["background", "layers", layer] => {
+            part(Say::key("layers"), Say::key(format!("layers.{layer}")))
+        }
         ["background", "place", "fit"] => Say::key("imageFit"),
         ["background", "place", axis @ ("x" | "y")] => {
             part(Say::key("imagePosition"), axis.to_uppercase().into())
@@ -102,7 +104,6 @@ fn value(state: &State, path: &[&str], value: &Json) -> Say {
             _ => Say::key("followSystem"),
         },
         ["background", "source"] => Say::key(text),
-        ["background", "depth"] => Say::key(format!("depth.{text}")),
         ["background", "place", "fit"] => Say::key(joined("fit", text)),
         [field @ ("popup" | "aiMark")] => Say::key(joined(field, text)),
         ["updateMode"] => Say::key(format!("updateMode.{text}")),

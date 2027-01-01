@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "settings": {
     "language": "zh-TW",
     "startWithWindows": true,
@@ -40,7 +40,11 @@
       "padRow": null
     },
     "background": {
-      "depth": "layered",
+      "layers": {
+        "content": -25,
+        "card": -25,
+        "button": -35
+      },
       "source": "image",
       "mica": {
         "blur": 45.0,

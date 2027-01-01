@@ -1,12 +1,13 @@
 <script lang="ts">
   import { t } from '../i18n/index.svelte.ts'
-  import type { BackgroundChange } from '../state/api.ts'
+  import { LAYER_NAMES, LAYER_RANGE, LAYERS } from '../layout/layers.ts'
+  import type { BackgroundChange, Layers } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
   import ImageSettings from './ImageSettings.svelte'
   import LookFields from './LookFields.svelte'
   import Card from './parts/Card.svelte'
-  import Pick from './parts/Pick.svelte'
+  import NumberBox from './parts/NumberBox.svelte'
   import Row from './parts/Row.svelte'
   import Tiles from './parts/Tiles.svelte'
   import Wide from './parts/Wide.svelte'
@@ -16,7 +17,9 @@
   const background = $derived(panel.settings.background)
   const update = (change: BackgroundChange) => panel.updateSettings({ background: change })
   const KINDS = ['solid', 'mica', 'acrylic', 'image'] as const
-  const DEPTHS = ['even', 'layered'] as const
+
+  const usual = Object.fromEntries(LAYER_NAMES.map((layer) => [layer, LAYERS[layer].usual])) as Layers
+  const isUsual = $derived(LAYER_NAMES.every((layer) => background.layers[layer] === usual[layer]))
 </script>
 
 {#snippet picture(kind: (typeof KINDS)[number])}<i class={kind}></i>{/snippet}
@@ -38,11 +41,23 @@
   {:else if background.source === 'image'}
     <ImageSettings {panel} {scenery} />
   {/if}
-  <!-- 純色時兩種相同 -->
   {#if background.source !== 'solid'}
-    <Row title={t('depth')} note={t('depthNote')}>
-      <Pick label={t('depth')} options={DEPTHS.map((value) => ({ value, label: t(`depth.${value}`) }))} value={background.depth} onchange={(depth) => update({ depth })} />
+    <Row title={t('layers')} note={t('layersNote')}>
+      <button type="button" disabled={isUsual} onclick={() => panel.setLayers(usual)}>{t('resetLayers')}</button>
     </Row>
+    {#each LAYER_NAMES as layer (layer)}
+      {const title = $derived(t(`layers.${layer}`))}
+      <Row {title}>
+        <NumberBox
+          label={title}
+          {...LAYER_RANGE}
+          unit="%"
+          value={panel.layers[layer]}
+          onpreview={(value) => panel.previewLayers({ [layer]: value })}
+          onchange={(value) => panel.setLayers({ [layer]: value })}
+        />
+      </Row>
+    {/each}
   {/if}
 </Card>
 

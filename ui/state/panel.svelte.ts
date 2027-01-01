@@ -29,6 +29,7 @@ import {
   type Group,
   type Guide,
   type Jump,
+  type Layers,
   type Message,
   type Method,
   type Option,
@@ -153,6 +154,7 @@ export class Panel {
   scale = $state.raw(new Scale(DEFAULT_MAX_DB))
   /** 正在拖曳調整、還沒存檔的大小。 */
   #previewing = $state.raw<Partial<Record<SizeName, number | null>>>({})
+  #previewingLayers = $state.raw<Partial<Layers>>({})
   /** 教學暫時切換的輸出，使用者自己切換後就以選的為準。 */
   #group = $state<string | null>(null)
   /** 訊息視窗開著時不另外跳出訊息，新訊息也直接算看過。 */
@@ -848,6 +850,23 @@ export class Panel {
 
   /** null 是還原預設。 */
   resize = (name: SizeName, value: number | null) => this.updateSettings({ sizes: { [name]: value } })
+
+  // ---- 背景 ----
+
+  /** 各層疊上多少顏色；拖動中是滑桿目前的位置。 */
+  get layers(): Layers {
+    return { ...this.settings.background.layers, ...this.#previewingLayers }
+  }
+
+  /** 拖動中先照這個數值顯示，不存檔。 */
+  previewLayers(wanted: Partial<Layers>) {
+    this.#previewingLayers = wanted
+  }
+
+  setLayers(layers: Partial<Layers>) {
+    this.#previewingLayers = {}
+    this.updateSettings({ background: { layers } })
+  }
 
   // ---- 排法 ----
 

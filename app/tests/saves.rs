@@ -106,8 +106,12 @@ fn 開啟舊版的設定檔_只轉換一次_轉換前的檔案一直保留() {
         let dir = copy("once", version);
         let old = fs::read(dir.join("layout.json")).unwrap();
         let (_, first) = Storage::open(&dir, 1).unwrap();
-        for name in ["layout.json", "session.json", "settings.json"] {
-            assert_eq!(on_disk(&dir, name)["version"], 2, "{version} {name}");
+        for (name, current) in [
+            ("layout.json", 2),
+            ("session.json", 2),
+            ("settings.json", 3),
+        ] {
+            assert_eq!(on_disk(&dir, name)["version"], current, "{version} {name}");
         }
         for time in 2..=9 {
             let (mut storage, loaded) = Storage::open(&dir, time).unwrap();

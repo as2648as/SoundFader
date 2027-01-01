@@ -40,8 +40,15 @@ const BARS: [&str; 3] = [
 
 const KNOB_STYLE: &str = "soundfader.styles/knob";
 
-/// 整份檔案由第 1 版轉成目前的版本。傳回以前是不是用收合側欄，這時清單要顯示原本展開的輸出，見 [`show_opened`]。
-pub(crate) fn upgrade(file: &mut Json) -> bool {
+/// 整份檔案由 `version` 轉成目前的版本。傳回以前是不是用收合側欄，這時清單要顯示原本展開的輸出，見 [`show_opened`]。
+pub(crate) fn upgrade(file: &mut Json, version: u64) -> bool {
+    let was_side = version < 2 && replace_layouts(file);
+    convert_depth(file);
+    was_side
+}
+
+/// 第 2 版：排法與樣式改由插件提供。
+fn replace_layouts(file: &mut Json) -> bool {
     convert_remembered(file);
     convert_updates(file);
     if let Some(settings) = file.get_mut("settings").and_then(Json::as_object_mut) {
@@ -55,6 +62,21 @@ pub(crate) fn upgrade(file: &mut Json) -> bool {
         return was_side;
     }
     false
+}
+
+/// 第 3 版：區塊深淺由兩種選項改成每一層各自的數值，畫面不變。
+fn convert_depth(file: &mut Json) {
+    let background = file.pointer_mut("/settings/background");
+    let Some(background) = background.and_then(Json::as_object_mut) else {
+        return;
+    };
+    let layers = match background.remove("depth") {
+        Some(depth) if depth == "even" => json!({ "content": 0, "card": 8, "button": 12 }),
+        Some(depth) if depth == "layered" => json!({ "content": -25, "card": -25, "button": -35 }),
+        // 更早的版本沒有這個選項，用預設值
+        _ => return,
+    };
+    background.insert("layers".to_owned(), layers);
 }
 
 /// 更新方式以前存在更新紀錄裡；紀錄則是每種結果各記一個版本，最近找到的是提示過的那一版。

@@ -294,7 +294,7 @@ impl Storage {
         }
         let has_layout_converted = !storage.before_layout.is_empty();
         let mut was_side = std::mem::take(&mut loaded.files.settings.was_side);
-        if has_layout_converted && !loaded.files.settings.is_converted() {
+        if has_layout_converted && loaded.files.settings.version >= SettingsFile::NEW_LAYOUTS {
             // 上次只存好設定就中斷，版面要重新轉換，所以看設定轉換前的備份
             was_side = storage.was_side_before();
         }
@@ -411,7 +411,7 @@ impl Storage {
     fn was_side_before(&self) -> bool {
         let backups = self.backups(SETTINGS).unwrap_or_default();
         let mut contents = backups.iter().rev().filter_map(|path| fs::read(path).ok());
-        let old = contents.find(|json| version(json) < Some(SettingsFile::VERSION.into()));
+        let old = contents.find(|json| version(json) < Some(SettingsFile::NEW_LAYOUTS.into()));
         old.and_then(|json| SettingsFile::read(&json))
             .is_some_and(|file| file.was_side)
     }
@@ -851,12 +851,12 @@ mod tests {
     fn 由更新的版本寫入_不使用也不覆蓋() {
         let dir = folder("newer");
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("settings.json"), b"{\"version\":3}").unwrap();
+        fs::write(dir.join("settings.json"), b"{\"version\":99}").unwrap();
 
         let (_, loaded) = Storage::open(&dir, 5).unwrap();
         assert!(!loaded.damaged[0].restored);
         let kept = fs::read(dir.join("settings.damaged-5.json")).unwrap();
-        assert_eq!(kept, b"{\"version\":3}");
+        assert_eq!(kept, b"{\"version\":99}");
     }
 
     #[test]

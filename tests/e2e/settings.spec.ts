@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, outputButton, recordRequests, test } from './fixtures.ts'
+import { expect, outputButton, painted, recordRequests, test } from './fixtures.ts'
 
 test.use({ viewport: { width: 900, height: 700 } })
 
@@ -664,15 +664,18 @@ const contrasts = (page: Page, behind: number[]) =>
     return found
   }, behind)
 
+/** 0.3.0 的「一致」與「分層」，更新後的畫面要相同。 */
+const USED_BEFORE = [{ content: 0, card: 8, button: 12 }, { content: -25, card: -25, button: -35 }]
+
 test('預設的壓暗配純白背景_主畫面與設定頁的文字對比至少 4.5', async ({ page }) => {
   await page.evaluate(() => window.fakeCore.setWindows(true))
   const check = async () => {
     for (const source of ['mica', 'acrylic', 'image'] as const) {
-      for (const depth of ['even', 'layered'] as const) {
-        await page.evaluate((to) => window.panel.updateSettings({ background: to }), { source, depth })
+      for (const layers of USED_BEFORE) {
+        await page.evaluate((to) => window.panel.updateSettings({ background: to }), { source, layers })
         const texts = await contrasts(page, [255, 255, 255])
         expect(texts.length).toBeGreaterThan(20)
-        expect(texts.filter(({ contrast }) => contrast < 4.5), `${source} ${depth}`).toEqual([])
+        expect(texts.filter(({ contrast }) => contrast < 4.5), `${source} ${JSON.stringify(layers)}`).toEqual([])
       }
     }
   }
@@ -683,11 +686,11 @@ test('預設的壓暗配純白背景_主畫面與設定頁的文字對比至少 
 
 test('壓暗調到最低_後面是深色或淺色時，兩種深淺的文字都看得見', async ({ page }) => {
   const check = async () => {
-    for (const depth of ['even', 'layered'] as const) {
-      await page.evaluate((to) => window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 20 }, depth: to } }), depth)
+    for (const layers of USED_BEFORE) {
+      await page.evaluate((to) => window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 20 }, layers: to } }), layers)
       for (const behind of [[34, 66, 92], [232, 226, 218]]) {
         const texts = await contrasts(page, behind)
-        expect(texts.filter(({ contrast }) => contrast < 2.4), `${depth} ${behind}`).toEqual([])
+        expect(texts.filter(({ contrast }) => contrast < 2.4), `${JSON.stringify(layers)} ${behind}`).toEqual([])
       }
     }
   }
@@ -696,27 +699,107 @@ test('壓暗調到最低_後面是深色或淺色時，兩種深淺的文字都�
   await check()
 })
 
-test('背景透出來時_主畫面與設定頁的外框直接是視窗的底，內容區同一種深淺；純色時不能選深淺', async ({ page }) => {
-  const color = (selector: string) => page.locator(selector).first().evaluate((one) => getComputedStyle(one).backgroundColor)
+test('區塊深淺三條都在兩端_預設的壓暗配純白或純黑背景，主畫面的文字對比至少 4.5，外觀頁至少 3', async ({ page }) => {
+  const lowest = async () => {
+    const found: number[] = []
+    for (const source of ['mica', 'acrylic', 'image'] as const) {
+      for (const value of [-60, 12]) {
+        await page.evaluate((to) => window.panel.updateSettings({ background: to }), { source, layers: { content: value, card: value, button: value } })
+        for (const behind of [[255, 255, 255], [0, 0, 0]]) found.push(...(await contrasts(page, behind)).map(({ contrast }) => contrast))
+      }
+    }
+    return Math.min(...found)
+  }
+  expect(await lowest()).toBeGreaterThanOrEqual(4.5)
+  await openSettings(page, '外觀')
+  expect(await lowest()).toBeGreaterThanOrEqual(3)
+})
+
+const colorOf = (page: Page, selector: string) => page.locator(selector).first().evaluate((one) => getComputedStyle(one).backgroundColor)
+
+test('背景透出來時_外框直接是視窗的底，內容區疊上設定的顏色；純色時不能調整深淺', async ({ page }) => {
   const NONE = 'rgba(0, 0, 0, 0)'
   await openSettings(page, '外觀')
-  const depths = page.getByRole('group', { name: '區塊深淺' })
-  await expect(depths).toHaveCount(0)
+  const content = page.getByRole('slider', { name: '內容區' })
+  await expect(content).toHaveCount(0)
   await page.getByRole('button', { name: '壓克力' }).click()
   await page.getByRole('slider', { name: '壓暗' }).fill('20')
   await expect(page.locator('.backdrop')).toHaveCSS('background-color', 'rgba(13, 16, 23, 0.6)')
-  await expect(depths.getByRole('button', { name: '分層' })).toHaveAttribute('aria-pressed', 'true')
-  for (const [name, content] of [['分層', 'rgba(13, 16, 23, 0.25)'], ['一致', NONE]]) {
-    await depths.getByRole('button', { name }).click()
-    for (const side of ['.app > header', '.app > footer', '.settings nav']) expect(await color(side), `${name} ${side}`).toBe(NONE)
-    expect(await color('.settings [role=tabpanel]'), name).toBe(content)
+  await expect(content).toHaveValue('-25')
+  for (const [value, color] of [['-25', 'rgba(13, 16, 23, 0.25)'], ['12', 'rgba(150, 172, 214, 0.12)'], ['0', 'rgba(150, 172, 214, 0)']]) {
+    await content.fill(value)
+    for (const side of ['.app > header', '.app > footer', '.settings nav']) expect(await colorOf(page, side), `${value} ${side}`).toBe(NONE)
+    expect(await colorOf(page, '.settings [role=tabpanel]')).toBe(color)
   }
-  expect((await settingsOf(page)).background.depth).toBe('even')
   await page.keyboard.press('Escape')
-  expect(await color('.list')).toBe(NONE)
-  expect(await color('main .frame')).toBe(NONE)
-  await page.evaluate(() => window.panel.updateSettings({ background: { depth: 'layered' } }))
-  await expect.poll(() => color('main .frame')).toBe('rgba(13, 16, 23, 0.25)')
+  expect(await colorOf(page, '.list')).toBe(NONE)
+  await page.evaluate(() => window.panel.updateSettings({ background: { layers: { content: -50 } } }))
+  await expect.poll(() => colorOf(page, 'main .frame')).toBe('rgba(13, 16, 23, 0.5)')
+  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'solid' } }))
+  await expect.poll(() => colorOf(page, 'main .frame')).toBe('rgba(0, 0, 0, 0.18)')
+})
+
+test('區塊深淺的三個數值_各自只改變自己的那一層', async ({ page }) => {
+  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic' } }))
+  const look = async () => {
+    await painted(page)
+    return Promise.all(['main .frame', '[data-channel=f1] .strip', '[data-channel=f1] button:text-is("M")'].map((one) => colorOf(page, one)))
+  }
+  const usual = ['rgba(13, 16, 23, 0.25)', 'rgba(20, 25, 36, 0.25)', 'rgba(32, 40, 56, 0.35)']
+  expect(await look()).toEqual(usual)
+  for (const [index, layer] of ['content', 'card', 'button'].entries()) {
+    await page.evaluate((one) => window.panel.updateSettings({ background: { layers: { [one]: 10 } } }), layer)
+    expect(await look(), layer).toEqual(usual.with(index, 'rgba(150, 172, 214, 0.1)'))
+    await page.evaluate(() => window.panel.updateSettings({ background: { layers: { content: -25, card: -25, button: -35 } } }))
+  }
+})
+
+test('拖動區塊深淺_整個視窗立即改變，放開才存一次；還原後不能再還原', async ({ page }) => {
+  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic' } }))
+  await openSettings(page, '外觀')
+  const slider = page.getByRole('slider', { name: '內容區' })
+  const reset = page.getByRole('button', { name: '還原預設值' })
+  await expect(reset).toBeDisabled()
+  await slider.scrollIntoViewIfNeeded()
+  const sent = await recordRequests(page)
+  const saved = async () => (await sent.jsonValue()).filter(({ method }) => method === 'settings.update').map(({ params }) => params)
+  const color = () => colorOf(page, '.settings [role=tabpanel]')
+  const { x, y, width, height } = (await slider.boundingBox())!
+  await page.mouse.move(x + width * 0.49, y + height / 2)
+  await page.mouse.down()
+  const seen = new Set<string>()
+  for (const at of [0.4, 0.3, 0.2, 0.1]) {
+    await page.mouse.move(x + width * at, y + height / 2)
+    await painted(page)
+    seen.add(await color())
+  }
+  expect(seen.size).toBe(4)
+  await expect(page.getByRole('spinbutton', { name: '內容區' })).toHaveValue(await slider.inputValue())
+  await page.mouse.move(x - 40, y + height / 2)
+  expect(await saved()).toEqual([])
+  await page.mouse.up()
+  expect(await saved()).toEqual([{ background: { layers: { content: -60 } } }])
+  expect((await settingsOf(page)).background.layers).toEqual({ content: -60, card: -25, button: -35 })
+  await expect.poll(color).toBe('rgba(13, 16, 23, 0.6)')
+  await reset.click()
+  await expect.poll(color).toBe('rgba(13, 16, 23, 0.25)')
+  await expect(reset).toBeDisabled()
+  expect((await settingsOf(page)).background.layers).toEqual({ content: -25, card: -25, button: -35 })
+})
+
+test('拖到一半離開設定_存成當時看到的深淺，主畫面相同', async ({ page }) => {
+  await page.evaluate(() => window.panel.updateSettings({ background: { source: 'acrylic' } }))
+  await openSettings(page, '外觀')
+  const slider = page.getByRole('slider', { name: '內容區' })
+  await slider.scrollIntoViewIfNeeded()
+  const { x, y, height } = (await slider.boundingBox())!
+  await page.mouse.move(x + 60, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x - 40, y + height / 2)
+  await expect.poll(() => colorOf(page, '.settings [role=tabpanel]')).toBe('rgba(13, 16, 23, 0.6)')
+  await page.keyboard.press('Escape')
+  await expect.poll(() => colorOf(page, 'main .frame')).toBe('rgba(13, 16, 23, 0.6)')
+  expect((await settingsOf(page)).background.layers.content).toBe(-60)
 })
 
 test.describe('關閉視窗', () => {
@@ -828,7 +911,7 @@ test.describe('背景', () => {
     expect(moved.y).toBeGreaterThan(60)
     await position.press('ArrowRight')
     expect((await settingsOf(page)).background.place.x).toBeLessThan(moved.x)
-    await page.getByRole('button', { name: '還原' }).click()
+    await page.getByRole('button', { name: '還原', exact: true }).click()
     expect((await rememberedOf(page)).image).toEqual({ name: '海邊.jpg' })
     expect((await settingsOf(page)).background.place).toMatchObject({ zoom: 100, x: 50, y: 50 })
   })

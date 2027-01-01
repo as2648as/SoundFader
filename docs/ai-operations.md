@@ -155,7 +155,9 @@
   - `background` 是視窗背景：底色上面可以疊一張圖。`source` 是圖從哪裡來：`solid` 沒有、`mica` 桌布、`acrylic` 視窗後面、`image` 使用者選的圖片。
     - `mica`、`acrylic` 與 `image` 各記一份調整，欄位相同：`blur` 是模糊度 (0 到 100 px)、`dim` 是壓暗 (20 到 100%)、`saturation` 是飽和度 (0 到 200，100 是原本的顏色)。只寫要改的即可。
     - 壓克力由 Windows 負責模糊與上色，只有 `dim` 有作用。
-    - `depth` 是背景透出來時各區塊的深淺：`even` 整個視窗同一種，`layered` 每往內一層就再深一點 (預設)。`solid` 時沒有作用。
+    - `layers` 是背景透出來時各區塊的深淺：`content` 內容區、`card` 卡片、`button` 按鈕，都是 -60 到 12 的整數。
+      - 負數疊深色、正數疊亮色、0 不疊加，數值是不透明度的百分比。預設是 -25、-25、-35。
+      - 只寫要改的即可。`mica`、`acrylic` 與 `image` 共用，`solid` 時沒有作用。
     - `place` 是使用者的圖片放在哪裡：`fit` 是 `fill` 或 `contain`，`zoom` 是 100 到 300，`x` 與 `y` 是 0 到 100，50 是置中。
     - 圖片要請使用者在「設定 → 外觀」選擇；還沒選擇時，`image` 只有底色。
     - 改用桌布並調暗：`{"background": {"source": "mica", "mica": {"dim": 90}}}`。

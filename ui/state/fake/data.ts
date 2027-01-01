@@ -815,7 +815,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sizes: { sidebar: null, padRow: null },
   background: {
     source: 'solid',
-    depth: 'layered',
+    layers: { content: -25, card: -25, button: -35 },
     mica: { blur: 60, dim: 80, saturation: 100 },
     acrylic: { blur: 0, dim: 65, saturation: 100 },
     image: { blur: 0, dim: 65, saturation: 100 },

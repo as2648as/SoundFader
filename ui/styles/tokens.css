@@ -4,7 +4,7 @@
   --bg: #0d1017;
   /*
    * 由外到內的底色：外框 (標題列、狀態列與左側欄) 直接是視窗背景，接著是內容區、卡片、按鈕。
-   * 這裡是純色背景的；背景會透出來時，換成最後面的其中一組，每一組只有這些值不同。
+   * 這裡是純色背景的；背景會透出來時改用半透明的顏色，由下面的深色與亮色和設定的數值算出。
    */
   --content: rgb(0 0 0 / 0.18);
   --panel: #141924;
@@ -12,6 +12,10 @@
   --set-side: var(--panel);
   --set-page: var(--panel);
   --set-card: rgb(150 172 214 / 0.08);
+  --dark-content: 13 16 23;
+  --dark-card: 20 25 36;
+  --dark-button: 32 40 56;
+  --light: 150 172 214;
   --well: rgb(6 9 15 / 0.38);
   --groove: #0a0d14;
   /* 音量表由小到大的漸層，位置是推桿刻度上的 -10、-6、-1 與 0，讀成 dBFS：-10 以下綠色，-6 到 -1 黃色，0 以上紅色。顏色只表示離滿刻度多近；過載要大於 0，由 isOverloaded 判斷 */
@@ -45,21 +49,8 @@
   --solo: #f2c14e;
 }
 
-/* 每一區都和外框一樣深，卡片與按鈕只亮一點 */
-[data-depth='even'] {
-  --content: transparent;
-  --panel: rgb(150 172 214 / 0.08);
-  --raise: rgb(150 172 214 / 0.12);
-  --set-side: transparent;
-  --set-page: var(--content);
-  --set-card: var(--panel);
-}
-
-/* 每往內一層就再深一點 */
-[data-depth='layered'] {
-  --content: rgb(13 16 23 / 0.25);
-  --panel: rgb(20 25 36 / 0.25);
-  --raise: rgb(32 40 56 / 0.35);
+/* 背景透出來時，各層的底色由 ui/App.svelte 依設定的數值寫入 */
+[data-layered] {
   --set-side: transparent;
   --set-page: var(--content);
   --set-card: var(--panel);

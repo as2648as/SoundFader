@@ -20,7 +20,7 @@ declare global {
   interface Window {
     mockup: Mockup
     /** 模擬頁的設定頁。 */
-    V63: { N: { ex: { added: boolean } } }
+    V63: { N: { ex: { added: boolean }; look: object } }
   }
 }
 
@@ -714,6 +714,31 @@ export const SCENES: Scene[] = [
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
+      document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
+      await Promise.resolve()
+      document.querySelector<HTMLElement>('[data-page=appearance]')!.click()
+      await new Promise(requestAnimationFrame)
+      for (const picture of document.querySelectorAll<HTMLElement>('.tiles i')) picture.style.visibility = 'hidden'
+    },
+  },
+  {
+    // 區塊深淺；壓暗到底，兩邊看不到後面
+    name: 'settings-layers',
+    width: 900,
+    height: 700,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.syncWindows(true)
+      window.V63.N.ex.added = false
+      Object.assign(window.V63.N.look, { acrylic: { dim: 100 }, layers: { content: -60, card: 12, button: -35 } })
+      Object.assign(window.mockup.state, { ls: true, bg: 'acrylic', page: 'settings', tab: 'look' })
+      const hide = document.createElement('style')
+      hide.textContent = '.pk63 i { visibility: hidden }'
+      document.head.append(hide)
+    },
+    ours: async () => {
+      window.fakeCore.setWindows(true)
+      window.panel.updateSettings({ background: { source: 'acrylic', acrylic: { dim: 100 }, layers: { content: -60, card: 12 } } })
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=appearance]')!.click()

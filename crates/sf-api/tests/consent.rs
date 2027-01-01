@@ -250,6 +250,26 @@ fn 提案的內容_列出設定的新值與隱藏的程式() {
 }
 
 #[test]
+fn AI一次改三層的深淺_復原一次全部還原() {
+    let mut rig = Rig::new();
+    let ai = rig.ai();
+    let layers = |rig: &mut Rig| rig.state()["settings"]["background"]["layers"].clone();
+    let usual = layers(&mut rig);
+    let wanted = json!({ "content": 0, "card": 8, "button": 12 });
+    let params = json!({ "background": { "layers": wanted.clone() } });
+    let proposal = propose(
+        &mut rig,
+        ai,
+        json!([{ "method": "settings.update", "params": params }]),
+    );
+    press(&mut rig, &proposal, "accept").unwrap();
+    assert_eq!(layers(&mut rig), wanted);
+    let undo = decided(&rig)["undo"].clone();
+    rig.run("changes.undo", json!({ "undo": undo }));
+    assert_eq!(layers(&mut rig), usual);
+}
+
+#[test]
 fn 不會改變任何東西或文字會誤導_不提出() {
     let mut rig = Rig::new();
     rig.start(MIXER);
