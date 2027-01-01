@@ -31,7 +31,14 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
 | 系統匣的小面板 | `ui/flyout.ts`、`ui/Flyout.svelte` | 設定的 `flyout`、`flyoutOptions`、`flyoutStyle`、`flyoutStyleOptions` |
 
 - 共用的部分在 `ui/components/Screen.svelte` (選單、提示與拖曳) 與 `MainView.svelte` (排法)。小面板不能編輯版面，要編輯或跳到別頁時叫出主視窗。
-- 兩個畫面的排法與樣式互不影響，規則相同，由 `ui/state/look.svelte.ts` 的 `Look` 決定讀寫哪一份。主視窗的 `panel.looks` 兩份都有，設定頁才能改小面板的。
+- 兩個畫面選的排法與樣式互不影響，規則相同，由 `ui/state/look.svelte.ts` 的 `Look` 決定讀寫哪一份。主視窗的 `panel.looks` 兩份都有，設定頁才能改小面板的。
+- 要看到什麼、怎麼擺，每個畫面各自一份；聲音、外觀、鎖定與順序共用：
+  - 各自一份的是隱藏、收合、按鈕區的收合，以及排法自己存的 `shared` (例如清單的釘選)。操作用 `screen` 指定畫面，沒有寫的是主畫面。
+  - 存檔與控制接口都把主畫面的放在外層，小面板的放在同一層的 `flyout`，核心用 `crates/sf-core/src/layout.rs` 的 `Screens` 讀寫。沒有 `flyout` 的存檔，開啟時沿用主畫面的一次，所以不必加一版，0.3.1 也讀得懂。
+  - 畫面在 `ui/state/screens.ts` 換成自己那一份，其他程式不必分辨。
+  - 只算位置的排法要在主畫面編輯，位置與它的 `shared` 是一組，所以小面板沿用主畫面的，只有收合是自己的。
+  - 編輯版面看不到小面板，所以小面板的修改不算一步，Ctrl+Z 不會退回它。
+  - 圖示的滾輪與提示用小面板的主要輸出，主畫面隱藏預設輸出時才不會改調別的。
 - 小面板在主畫面畫好後才建立，之後一直藏著，打開時才不用等。視窗的大小固定，內容較矮時用視窗的形狀去掉多餘的部分，見 `app/src/flyout.rs`。
 - 畫面停住或當掉時，兩個視窗一起重新載入，只算一次失敗。
 - 快捷鍵由主視窗處理；正在使用小面板時，只有「在其他程式中也有效」的才有作用。

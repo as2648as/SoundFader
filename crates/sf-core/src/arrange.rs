@@ -8,7 +8,7 @@ use sf_protocol::is_valid_id;
 use crate::Error;
 use crate::core::Core;
 use crate::edit::{check_order, rearrange};
-use crate::layout::Id;
+use crate::layout::{Id, Screen};
 
 /// 一種排法存的內容寫成 JSON 的長度：每個群組的，以及整個排法共用的。
 const MAX_DATA: usize = 2048;
@@ -65,8 +65,11 @@ impl Core {
     ///
     /// `order` 沒列出的群組留在原位；`data` 與 `folded` 只列有改變的群組，`data` 的 `null` 是清掉；
     /// `shared` 是 `None` 時不變。
+    ///
+    /// 折疊與共用的內容只改這個畫面；順序與每個群組的內容每個畫面共用。
     pub fn arrange_groups(
         &mut self,
+        screen: Screen,
         layout: &str,
         order: &[Id],
         data: BTreeMap<Id, Json>,
@@ -92,7 +95,12 @@ impl Core {
             return Err(Error::NotFound(id.clone()));
         }
         if let Some(value) = &shared {
-            check(&self.layout.layout_shared, layout, value, MAX_SHARED)?;
+            check(
+                &self.layout.saved[screen].layout_shared,
+                layout,
+                value,
+                MAX_SHARED,
+            )?;
         }
         rearrange(&mut self.layout.group_order, order);
         for (id, value) in data {
@@ -102,11 +110,11 @@ impl Core {
         }
         for (id, folded) in folded {
             if let Some(group) = self.layout.groups.get_mut(id) {
-                group.folded = *folded;
+                group.seen[screen].folded = *folded;
             }
         }
         if let Some(value) = shared {
-            store(&mut self.layout.layout_shared, layout, value);
+            store(&mut self.layout.saved[screen].layout_shared, layout, value);
         }
         self.layout_changed = true;
         Ok(())

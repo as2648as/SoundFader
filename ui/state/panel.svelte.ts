@@ -48,12 +48,13 @@ import {
   type Snapshot,
 } from './api.ts'
 import { Editor } from './editor.svelte.ts'
-import { Look, optionChange, ownerOf, type LookSource, type ScreenName } from './look.svelte.ts'
+import { Look, optionChange, ownerOf, type LookSource } from './look.svelte.ts'
 import { Icons } from './icons.svelte.ts'
 import { MeterBoard } from './meters.ts'
 import { Modules, type ImportModule } from './modules.svelte.ts'
 import { functionAt } from './pad-rules.ts'
 import { PadTexts } from './pad-texts.ts'
+import { changedOn, seenOn, type ScreenName } from './screens.ts'
 import { Styles } from './styles.svelte.ts'
 import { Texts } from './texts.svelte.ts'
 import type {
@@ -102,7 +103,7 @@ export interface PanelOptions {
   now: () => number
   /** 取得插件在畫面裡執行的檔案。 */
   importModule: ImportModule
-  /** 顯示哪一個畫面，決定用哪一份排法與樣式；沒寫時是主視窗。 */
+  /** 顯示哪一個畫面，決定用哪一份排法、樣式、隱藏與收合；沒寫時是主視窗。 */
   screen?: ScreenName
 }
 
@@ -140,11 +141,15 @@ export class Panel {
   /** 剛才不能使用、已經換掉的樣式；使用者關掉提示後是 null。 */
   failedStyle = $state.raw<ReadyStyle | null>(null)
   #options: PanelOptions
+  readonly #screen: ScreenName
   #texts: Texts
   #icons: Icons
   #modules: Modules
   #styles: Styles
+  /** 核心送來的，包含每個畫面的那一份。 */
   #snapshot = $state.raw<Snapshot | null>(null)
+  /** 這個畫面看到的。 */
+  #seen = $derived.by(() => this.#snapshot && seenOn(this.#screen, this.#snapshot))
   /** 使用者正在調整的音量，核心確認前先顯示這個值。 */
   #levels = new SvelteMap<string, number>()
   #sending = new Map<string, Sending>()
@@ -165,6 +170,7 @@ export class Panel {
 
   constructor(options: PanelOptions) {
     this.#options = options
+    this.#screen = options.screen ?? 'main'
     this.#texts = new Texts(options.connection)
     this.#icons = new Icons(options.connection)
     this.#modules = new Modules(options.importModule, this.#request)
@@ -180,7 +186,7 @@ export class Panel {
       preview: (change) => this.previewSettings(change),
     }
     this.looks = { main: new Look(source, 'main'), flyout: new Look(source, 'flyout') }
-    this.look = this.looks[options.screen ?? 'main']
+    this.look = this.looks[this.#screen]
     this.padTexts = new PadTexts({
       data: () => this.#data,
       say: this.#texts.say,
@@ -202,6 +208,7 @@ export class Panel {
       unfoldFor: this.#unfoldFor,
       revealChange: this.#revealChange,
       refreshMeters: () => void this.#subscribeMeters(),
+      onScreen: this.#onScreen,
     })
   }
 
@@ -316,7 +323,8 @@ export class Panel {
 
   #request: Connection['request'] = (method, params) => {
     const work = this.#options.connection.request(method, params)
-    if (EDITS.has(method)) this.editor.follow(work)
+    // 編輯版面不能復原小面板的
+    if (EDITS.has(method) && !('screen' in params && params.screen === 'flyout')) this.editor.follow(work)
     return work
   }
 
@@ -390,9 +398,13 @@ export class Panel {
     },
   }
 
-  /** 目前的排法存的共用內容；拖曳時是還沒存檔的。 */
+  /**
+   * 目前的排法存的共用內容；拖曳時是還沒存檔的。
+   * 只算位置的排法要在主畫面編輯，它存的內容和每個輸出的位置是一組，所以小面板也用主畫面的。
+   */
   get layoutShared(): Json {
-    return this.sharedOf(this.look.layout.id)
+    const { layout } = this.look
+    return this.#screen !== 'main' && 'arrange' in layout ? (this.#snapshot?.layoutShared[layout.id] ?? null) : this.sharedOf(layout.id)
   }
 
   /** 一種排法存的共用內容。 */
@@ -403,8 +415,18 @@ export class Panel {
   }
 
   get #data(): Snapshot {
+    if (!this.#seen) throw new Error('還沒收到核心的資料')
+    return this.#seen
+  }
+
+  get #raw(): Snapshot {
     if (!this.#snapshot) throw new Error('還沒收到核心的資料')
     return this.#snapshot
+  }
+
+  /** 改這個畫面自己的那一份時，和操作一起送出；沒有寫的就是主畫面。 */
+  get #onScreen(): { screen?: ScreenName } {
+    return this.#screen === 'main' ? {} : { screen: this.#screen }
   }
 
   /** 編輯版面時也列出隱藏的項目，核心已經把它們排在最後。 */
@@ -713,7 +735,7 @@ export class Panel {
     // 換排法或樣式時由核心決定沿用哪些選項，等它回覆才不會先閃過預設的樣子
     if (choices.some((field) => change[field] !== undefined && change[field] !== settings[field])) return this.#send(this.#request('settings.update', change))
     // 先套用再送出，畫面才不會閃回原本的樣子
-    this.#snapshot = { ...this.#data, settings: changed(settings, change) }
+    this.#snapshot = { ...this.#raw, settings: changed(settings, change) }
     this.#send(this.#request('settings.update', change))
   }
 
@@ -725,19 +747,17 @@ export class Panel {
   /** 看過這一項說明，之後不再自動出現。 */
   see(guide: Guide) {
     if (this.hasSeen(guide)) return
-    this.#remember({ seen: [...this.remembered.seen, guide] })
+    const { remembered } = this.#raw
+    this.#snapshot = { ...this.#raw, remembered: { ...remembered, seen: [...remembered.seen, guide] } }
     this.run('page.seen', { guide })
   }
 
   fold(section: Section, folded: boolean) {
     if (this.isFolded(section) === folded) return
     const others = this.remembered.folded.filter((one) => one !== section)
-    this.#remember({ folded: folded ? [...others, section] : others })
-    this.run('page.fold', { section, folded })
-  }
-
-  #remember(change: Partial<Remembered>) {
-    this.#snapshot = { ...this.#data, remembered: { ...this.remembered, ...change } }
+    const { remembered } = this.#raw
+    this.#snapshot = { ...this.#raw, remembered: changedOn(this.#screen, remembered, { folded: folded ? [...others, section] : others }) }
+    this.run('page.fold', { section, folded, ...this.#onScreen })
   }
 
   // ---- 使用教學 ----
@@ -794,8 +814,8 @@ export class Panel {
       return
     }
     // 小工具和排法同時存在，不能動到正在拖曳的排列
-    this.#snapshot = { ...this.#data, layoutShared: { ...this.#data.layoutShared, [owner]: shared } }
-    this.run('group.arrange', { layout: owner, shared })
+    this.#snapshot = changedOn(this.#screen, this.#raw, { layoutShared: { ...this.#data.layoutShared, [owner]: shared } })
+    this.run('group.arrange', { layout: owner, shared, ...this.#onScreen })
   }
 
   /** 不能折疊的群組略過。 */
@@ -803,9 +823,10 @@ export class Panel {
     const { groups } = this.#data
     const changed = ids.filter((id) => this.#canFold(groups[id]) && this.#isFolded(groups[id]) !== folded)
     // 先套用再送出，展開後才能立刻捲到裡面的推桿
-    const next = Object.fromEntries(changed.map((id) => [id, { ...groups[id], folded }]))
-    this.#snapshot = { ...this.#data, groups: { ...groups, ...next } }
-    for (const id of changed) this.run('group.update', { id, folded })
+    const raw = this.#raw.groups
+    const next = Object.fromEntries(changed.map((id) => [id, changedOn(this.#screen, raw[id], { folded })]))
+    this.#snapshot = { ...this.#raw, groups: { ...raw, ...next } }
+    for (const id of changed) this.run('group.update', { id, folded, ...this.#onScreen })
   }
 
   /** 使用者折疊或展開一個群組；排法可以自己決定結果。 */
@@ -1047,7 +1068,7 @@ export class Panel {
     }
     const { hidden } = isGroup ? group : fader
     const hideLabel = t(hidden ? 'showAgain' : isGroup ? 'hideGroup' : 'hideFader')
-    const hideNote = hidden ? '' : t('hideHint')
+    const hideNote = hidden ? '' : t(this.#screen === 'main' ? 'hideHint' : 'hideHintFlyout')
     sections.push({ heading: null, items: [{ ...item('check', MENU.hide, hideLabel, false, true), detail: hideNote }] })
     return { title, sections }
   }

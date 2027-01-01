@@ -4,6 +4,7 @@ import { arrange, rearrange } from '../../layout/order.ts'
 import { DEFAULT_MAX_DB } from '../../layout/fader.ts'
 import { isFree } from '../../layout/pads.ts'
 import { fadersOf } from '../pad-rules.ts'
+import type { ScreenName } from '../screens.ts'
 import {
   ApiError,
   changeBackground,
@@ -18,6 +19,7 @@ import {
   type ErrorCode,
   type Fader,
   type Fn,
+  type Group,
   type Item,
   type Message,
   type MeterTable,
@@ -101,7 +103,10 @@ const DEVICE_CURVE = 34
 
 /** 插件標示用來決定主要輸出的選項。 */
 const MAIN_OPTION = 'windows/default'
-const WHOLES = ['groupOrder', 'main', 'layoutShared', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps', 'features'] as const
+const WHOLES = ['groupOrder', 'main', 'layoutShared', 'flyout', 'sources', 'settings', 'remembered', 'access', 'update', 'undoSteps', 'features'] as const
+
+/** 一個畫面自己的那一份。 */
+const on = <T extends { flyout: object }>(item: T, screen: ScreenName | undefined): T['flyout'] => (screen === 'flyout' ? item.flyout : item)
 
 type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 /** 功能或按鈕 → 快捷鍵；`keys` 是 null 時是清除了。 */
@@ -220,6 +225,7 @@ export class FakeCore implements Connection {
       groupOrder: groups.map((group) => group.id),
       main: null,
       layoutShared: {},
+      flyout: { groupOrder: groups.map((group) => group.id), main: null, layoutShared: {} },
       sources: matrixSources(),
       settings: { ...structuredClone(DEFAULT_SETTINGS), ...settings },
       remembered: structuredClone(DEFAULT_REMEMBERED),
@@ -251,7 +257,7 @@ export class FakeCore implements Connection {
 
   async request<M extends Method>(method: M, params: Params<M>): Promise<Result<M>> {
     const handler = this.#methods[method] as (params: Params<M>) => Result<M>
-    const before = this.#isEditing && EDITS.has(method) ? this.layout() : null
+    const before = this.#isEditing && EDITS.has(method) && !('screen' in params && params.screen === 'flyout') ? this.layout() : null
     let result = handler(params)
     if (before) {
       const undo = this.#steps.add(before, this.layout(), () => `u${this.#nextId++}`)
@@ -390,25 +396,29 @@ export class FakeCore implements Connection {
   #derive() {
     this.#state.ticks = this.#now()
     const { groups, faders, pads, plugins, commands } = this.#state
-    const hiddenLast = (ids: string[], items: Record<string, { hidden: boolean }>) => [
-      ...ids.filter((id) => !items[id].hidden),
-      ...ids.filter((id) => items[id].hidden),
-    ]
+    const hiddenLast = (ids: string[], items: Record<string, Group | Fader>, screen: ScreenName) => {
+      const isHidden = (id: string) => on(items[id], screen).hidden
+      return [...ids.filter((id) => !isHidden(id)), ...ids.filter(isHidden)]
+    }
     this.#state.undoSteps = this.#steps.count
     for (const { value, items } of Object.values(this.#state.options)) {
       for (const item of items) item.hidden = !item.listed && item.id !== value
     }
     // 停用的插件不列在畫面上
     const enabled = this.#groupOrder.filter((id) => plugins[groups[id].plugin].enabled)
-    this.#state.groupOrder = hiddenLast(enabled, groups)
-    const usable = enabled.filter((id) => !groups[id].hidden && faders[id]?.master)
     const device = this.#state.options[MAIN_OPTION]?.value ?? ''
-    const main = usable.includes(device) ? { group: device, option: MAIN_OPTION } : usable.length > 0 ? { group: usable[0], option: null } : null
-    this.#state.main = main
+    for (const screen of ['main', 'flyout'] as const) {
+      const seen = on(this.#state, screen)
+      seen.groupOrder = hiddenLast(enabled, groups, screen)
+      const usable = enabled.filter((id) => !on(groups[id], screen).hidden && faders[id]?.master)
+      seen.main = usable.includes(device) ? { group: device, option: MAIN_OPTION } : usable.length > 0 ? { group: usable[0], option: null } : null
+      for (const group of Object.values(groups)) {
+        const order = hiddenLast(this.#order.get(group.id)!, faders, screen)
+        const shown = order.filter((id) => !on(faders[id], screen).hidden).map((id) => ({ id, lockedSlot: faders[id].slot }))
+        on(group, screen).faders = [...arrange(shown).map(({ id }) => id), ...order.slice(shown.length)]
+      }
+    }
     for (const group of Object.values(groups)) {
-      const order = hiddenLast(this.#order.get(group.id)!, faders)
-      const shown = order.filter((id) => !faders[id].hidden).map((id) => ({ id, lockedSlot: faders[id].slot }))
-      group.faders = [...arrange(shown).map(({ id }) => id), ...order.slice(shown.length)]
       group.online = plugins[group.plugin].state === 'connected'
       const members = group.faders.map((id) => faders[id])
       const soloing = members.some((fader) => fader.solo)
@@ -1205,7 +1215,7 @@ export class FakeCore implements Connection {
       this.#joinGroup(group, id)
       return { id }
     },
-    'fader.update': ({ id, hidden, locked, source, maxDb, name, color, icon, title, style }) => {
+    'fader.update': ({ id, screen, hidden, locked, source, maxDb, name, color, icon, title, style }) => {
       const { faders } = this.#state
       const fader = faders[id]
       if (!fader) throw new ApiError('notFound', id)
@@ -1236,7 +1246,7 @@ export class FakeCore implements Connection {
         this.#order.set(fader.group, [...shown])
         fader.slot = locked ? shown.indexOf(id) : null
       }
-      if (hidden !== undefined) fader.hidden = hidden
+      if (hidden !== undefined) on(fader, screen).hidden = hidden
       if (maxDb !== undefined) fader.maxDb = maxDb
       return {}
     },
@@ -1256,24 +1266,25 @@ export class FakeCore implements Connection {
       this.#groupOrder = rearrange(this.#groupOrder, ids)
       return {}
     },
-    'group.arrange': ({ layout, order = [], data = {}, shared, folded = {} }) => {
-      const { groups, layoutShared } = this.#state
+    'group.arrange': ({ layout, screen, order = [], data = {}, shared, folded = {} }) => {
+      const { groups } = this.#state
+      const { layoutShared } = on(this.#state, screen)
       for (const id of Object.keys({ ...data, ...folded })) if (!(id in groups)) throw new ApiError('notFound', id)
       this.#groupOrder = rearrange(this.#groupOrder, order)
       for (const [id, value] of Object.entries(data)) {
         if (value === null) delete groups[id].layoutData[layout]
         else groups[id].layoutData[layout] = structuredClone(value)
       }
-      for (const [id, value] of Object.entries(folded)) groups[id].folded = value
+      for (const [id, value] of Object.entries(folded)) on(groups[id], screen).folded = value
       if (shared === null) delete layoutShared[layout]
       else if (shared !== undefined) layoutShared[layout] = structuredClone(shared)
       return {}
     },
-    'group.update': ({ id, name, hidden, folded }) => {
+    'group.update': ({ id, screen, name, hidden, folded }) => {
       const group = this.#state.groups[id]
-      if (folded !== undefined) group.folded = folded
+      if (folded !== undefined) on(group, screen).folded = folded
       if (name !== undefined) group.name = name?.trim() || null
-      if (hidden !== undefined) group.hidden = hidden
+      if (hidden !== undefined) on(group, screen).hidden = hidden
       return {}
     },
     'edit.begin': () => {
@@ -1511,10 +1522,10 @@ export class FakeCore implements Connection {
       if (guide === 'tour') this.#offerFound()
       return {}
     },
-    'page.fold': ({ section, folded }) => {
-      const { remembered } = this.#state
-      remembered.folded = remembered.folded.filter((one) => one !== section)
-      if (folded) remembered.folded.push(section)
+    'page.fold': ({ section, folded, screen }) => {
+      const saved = on(this.#state.remembered, screen)
+      saved.folded = saved.folded.filter((one) => one !== section)
+      if (folded) saved.folded.push(section)
       return {}
     },
     'page.module': ({ plugin, ability, load, items }) => {

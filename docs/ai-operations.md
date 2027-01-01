@@ -39,6 +39,13 @@
 
 `get_state` 的 `main_output` 是主要輸出的代號，例如 Windows 的預設輸出；使用者只說「音量」而沒有說是哪一個時，通常是指它。沒有時不列出。
 
+隱藏、收合與排法的 `shared`，主畫面與系統匣小面板各有一份。下面的 `fader.update`、`group.update` 與 `group.arrange` 都可以寫 `"screen": "flyout"` 改小面板的，沒有寫時是主畫面 (`"main"`)。
+
+- 名稱、顏色、來源、鎖定、順序、音量與每個輸出的 `data` 兩邊共用，寫哪個 `screen` 都一樣。
+- 使用者說「小面板」或「系統匣」時才改小面板的。小面板的在 `get_state` 的 `flyout_hidden`、`flyout_folded`、`master_flyout_hidden` 與 `flyout_layout_shared`。
+- 圖示的滾輪與提示依小面板的隱藏決定主要輸出，所以主畫面隱藏它不影響滾輪；`main_output` 是主畫面的。
+- 在小面板隱藏「喇叭」，主畫面不變：`{"id": "g3", "hidden": true, "screen": "flyout"}`。
+
 - `fader.set`：`{"id", "db"}`
   - 設定音量。總輸出用輸出的 `master`。
   - 超過 `max_db` 時停在 `max_db`，回覆寫的是實際使用的值。
@@ -46,7 +53,7 @@
 - `fader.add`：`{"group": 輸出, "source": 來源, "name"?, "color"?: "#rrggbb", "icon"?}`
   - 新增推桿。已經接通的路由都會自動列出，所以沒有推桿的就是還沒接通；會建立路由，並先保持靜音。
   - 復原後推桿改成隱藏，軟體裡的路由仍在。
-- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "title"?, "style"?, "maxDb"?, "hidden"?, "locked"?, "source"?}`
+- `fader.update`：`{"id", "name"?, "color"?, "icon"?, "title"?, "style"?, "maxDb"?, "hidden"?, "locked"?, "source"?, "screen"?}`
   - 名稱、顏色、圖示與隱藏都只改這一支。同一個來源的每一支要一起改時用 `source.update`。
   - `source` 換成控制別的來源，只限 `can_add_faders` 是 `true` 的輸出，總輸出不能用。原本的來源仍然接通，會另外列出一支推桿。
   - `removable` 的推桿寫上原本的 `source` 是重新接通，並先保持靜音。
@@ -61,10 +68,10 @@
 - `source.update`：`{"id": 來源, "name"?, "color"?, "icon"?, "title"?, "style"?}`
   - 改這個來源在每個輸出的推桿，推桿自己設定過的不變。來源在推桿的 `source`。`null` 恢復預設。
 - `fader.order`：`{"group", "ids": [依順序的推桿]}`
-- `group.update`：`{"id", "name"?, "hidden"?, "folded"?}`
+- `group.update`：`{"id", "name"?, "hidden"?, "folded"?, "screen"?}`
   - `folded` 收合這個輸出，多個輸出並列的排法只顯示它的名稱與總輸出。沒有其他推桿的輸出一直是這樣，改它的 `folded` 會略過，不算錯誤。
 - `group.order`：`{"ids": [依順序的輸出]}`
-- `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}}`
+- `group.arrange`：`{"layout": 排法的識別碼, "order"?: [依順序的輸出], "data"?: {"<輸出>": 內容}, "shared"?: 內容, "folded"?: {"<輸出>": true}, "screen"?}`
   - 一次換好輸出的順序、收合、排法替多個輸出記住的內容，以及整個排法共用的內容。只換順序時用 `group.order`，只收合一個輸出時用 `group.update`。
   - 內容的格式由排法決定。內建的「分頁」「依序排列」沒有內容可以改，「清單」「正在播放」與「自由擺放」見下面。
   - `data` 與 `folded` 只寫有改變的輸出，`shared` 沒有改變就不寫，`null` 是清掉。現有的內容在 `get_state` 的 `layout_data` 與 `layout_shared`。
@@ -72,8 +79,8 @@
   - 「清單」(`soundfader.layouts/list`) 只用 `shared`：`{"version": 1, "open": [輸出], "folded": [插件]}`。
     - `open` 是同時顯示的輸出，兩個以上才寫；只看一個時是空的。選項 `pinned` 是 `true` 時是釘選的輸出，一個也要寫，裝置不在時仍保留在裡面。
     - `folded` 是清單裡收合的段落，以插件的識別碼表示，例如 `matrix`。
-  - 「正在播放」(`soundfader.layouts/flyout`) 只用 `shared`：`{"version": 1, "folded": [輸出]}`，是收合程式的輸出；和 `group.update` 的 `folded` 無關。
-  - 「自由擺放」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，直向與橫向各一份，沒寫的方向會清掉。
+  - 「正在播放」(`soundfader.layouts/flyout`) 只用 `shared`：`{"version": 1, "folded": [輸出]}`，是收合程式的輸出；和 `group.update` 的 `folded` 無關。小面板用的是這種排法時，要加 `"screen": "flyout"`。
+  - 「自由擺放」(`soundfader.layouts/grid`) 的 `data`：`{"version": 1, "vertical"?: 排列, "horizontal"?: 排列}`，小面板也用主畫面的位置，直向與橫向各一份，沒寫的方向會清掉。
     - 排列是 `{"x", "y", "w"?, "h"?, "turn"?, "form"?: "strips|rows", "sizes"?}`。寬度分成 12 欄，一列 48px，`x`、`y` 從 0 開始。
     - `w`、`h` 是目前看到的格數，用來判斷收合後誰要靠回來，不會改變大小。要改大小時寫 `sizes`：`{"strips"|"rows"|"strips-folded"|"rows-folded": [寬, 高]}`，`null` 是依內容決定。
     - `form` 單獨決定這個輸出的方向：`strips` 直向、`rows` 橫向，沒寫就用這種排法的 `direction` 選項。

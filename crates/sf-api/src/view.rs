@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{
     Core, FEATURES, FaderLayout, Id, Key, KeyProblem, Keys, Lamp, Layout, Look, Needs, Pad, Path,
-    Phase, Problem, Title,
+    Phase, Problem, Screen, Title,
 };
 use sf_protocol::{
     Ability, Availability, Catalog, Db, ItemState, Label, Scope, SettingValues, Text, Usability,
@@ -36,10 +36,11 @@ pub struct Snapshot {
     pub commands: BTreeMap<String, CommandView>,
     pub messages: BTreeMap<String, Message>,
     pub group_order: Vec<Id>,
-    /// 主要輸出；沒有可以當主要輸出的是 `None`
+    /// 主畫面的主要輸出；沒有可以當主要輸出的是 `None`
     pub main: Option<MainView>,
-    /// 總覽的各種排法存的共用內容
+    /// 主畫面上各種排法存的共用內容
     pub layout_shared: BTreeMap<String, Json>,
+    pub flyout: FlyoutView,
     pub sources: Vec<SourceView>,
     pub settings: Settings,
     pub remembered: Remembered,
@@ -51,7 +52,16 @@ pub struct Snapshot {
     pub features: Vec<FeatureView>,
 }
 
-/// 系統匣的圖示、小面板與排法使用的主要輸出；一定有總輸出，而且沒有隱藏。
+/// 系統匣小面板自己的一份；圖示的滾輪與提示也用它的主要輸出。
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlyoutView {
+    pub group_order: Vec<Id>,
+    pub main: Option<MainView>,
+    pub layout_shared: BTreeMap<String, Json>,
+}
+
+/// 主要輸出；一定有總輸出，而且在那個畫面沒有隱藏。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct MainView {
     pub group: Id,
@@ -112,6 +122,14 @@ impl From<Phase> for PluginState {
     }
 }
 
+/// 系統匣小面板上的群組，其他內容和主畫面相同。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct GroupOnFlyout {
+    pub hidden: bool,
+    pub folded: bool,
+    pub faders: Vec<Id>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GroupView {
@@ -130,6 +148,7 @@ pub struct GroupView {
     pub faders: Vec<Id>,
     /// 使用者可以把來源接到這裡
     pub routable: bool,
+    pub flyout: GroupOnFlyout,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -180,6 +199,13 @@ pub struct FaderView {
     /// VST 完成前固定是直通
     pub path: &'static str,
     pub effects: [Json; 0],
+    pub flyout: FaderOnFlyout,
+}
+
+/// 系統匣小面板上的推桿，其他內容和主畫面相同。
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FaderOnFlyout {
+    pub hidden: bool,
 }
 
 /// 總推桿沒有來源，沒有自訂顏色時使用。
@@ -503,25 +529,36 @@ impl Snapshot {
                 name: group.name.clone(),
                 default_name: Say::label(&group.plugin, &group.last.name),
                 icon,
-                hidden: core.is_group_hidden(id),
-                folded: group.folded,
+                hidden: core.is_group_hidden(id, Screen::Main),
+                folded: group.seen.main.folded,
                 layout_data: group.layout_data.clone(),
                 listed: group.listed,
                 availability: core.group_availability(id),
                 online: online(&group.plugin),
-                faders: core.strip_order(id),
+                faders: core.strip_order(id, Screen::Main),
                 routable: group.last.routable,
+                flyout: GroupOnFlyout {
+                    hidden: core.is_group_hidden(id, Screen::Flyout),
+                    folded: group.seen.flyout.folded,
+                    faders: core.strip_order(id, Screen::Flyout),
+                },
             };
             snapshot.groups.insert(id.clone(), view);
         }
-        let (hidden, order): (Vec<_>, Vec<_>) = layout
-            .group_order
-            .iter()
-            .filter(|id| snapshot.groups.get(*id).is_some_and(|group| group.listed))
-            .cloned()
-            .partition(|id| snapshot.groups[id].hidden);
-        snapshot.group_order = order.into_iter().chain(hidden).collect();
-        snapshot.layout_shared = layout.layout_shared.clone();
+        // 隱藏的排在最後
+        let order = |is_hidden: fn(&GroupView) -> bool| -> Vec<Id> {
+            let (hidden, order): (Vec<_>, Vec<_>) = layout
+                .group_order
+                .iter()
+                .filter(|id| snapshot.groups.get(*id).is_some_and(|group| group.listed))
+                .cloned()
+                .partition(|id| is_hidden(&snapshot.groups[id]));
+            order.into_iter().chain(hidden).collect()
+        };
+        let orders = [order(|it| it.hidden), order(|it| it.flyout.hidden)];
+        [snapshot.group_order, snapshot.flyout.group_order] = orders;
+        snapshot.layout_shared = layout.saved.main.layout_shared.clone();
+        snapshot.flyout.layout_shared = layout.saved.flyout.layout_shared.clone();
 
         for (id, fader) in layout
             .faders
@@ -690,15 +727,22 @@ impl Snapshot {
                 });
             }
         }
-        let usable = || {
-            let order = snapshot.group_order.iter();
-            order.filter(|id| !snapshot.groups[*id].hidden && layout.master_of(id).is_some())
+        let main = |order: &[Id], is_hidden: fn(&GroupView) -> bool| {
+            let usable = || {
+                let order = order.iter();
+                order.filter(|id| {
+                    !is_hidden(&snapshot.groups[*id]) && layout.master_of(id).is_some()
+                })
+            };
+            let marked = usable().find(|id| mains.contains_key(*id));
+            marked.or_else(|| usable().next()).map(|id| MainView {
+                group: id.clone(),
+                option: mains.get(id).cloned(),
+            })
         };
-        let marked = usable().find(|id| mains.contains_key(*id));
-        snapshot.main = marked.or_else(|| usable().next()).map(|id| MainView {
-            group: id.clone(),
-            option: mains.get(id).cloned(),
-        });
+        let on_flyout = main(&snapshot.flyout.group_order, |it| it.flyout.hidden);
+        snapshot.main = main(&snapshot.group_order, |it| it.hidden);
+        snapshot.flyout.main = on_flyout;
         snapshot
     }
 
@@ -765,6 +809,7 @@ impl Snapshot {
             &old.layout_shared,
             &self.layout_shared,
         )?;
+        whole(&mut state, "flyout", &old.flyout, &self.flyout)?;
         whole(&mut state, "sources", &old.sources, &self.sources)?;
         whole(&mut state, "settings", &old.settings, &self.settings)?;
         whole(&mut state, "remembered", &old.remembered, &self.remembered)?;
@@ -890,7 +935,7 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         silent: state.silent,
         enabled: state.ready,
         availability: state.availability,
-        hidden: state.hidden,
+        hidden: from.core.hidden(id, Screen::Main),
         listed: state.listed,
         slot: fader.slot,
         kinds: vec![fader.kind().to_string()],
@@ -901,5 +946,8 @@ fn fader_view(from: &Inputs, id: &str, fader: &FaderLayout) -> FaderView {
         guarded: fader.guarded,
         path: "direct",
         effects: [],
+        flyout: FaderOnFlyout {
+            hidden: from.core.hidden(id, Screen::Flyout),
+        },
     }
 }

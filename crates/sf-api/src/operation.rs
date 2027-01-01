@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
-use sf_core::{Function, Id, Key, NewFader, Pad, PadPlace};
+use sf_core::{Function, Id, Key, NewFader, Pad, PadPlace, Screen};
 use sf_protocol::{Ability, Db, SettingValues};
 
 use crate::meters::MeterFormat;
@@ -112,8 +112,11 @@ operations! {
 
     "fader.remove" Edit FaderRemove { id: Id }
     "fader.order" Edit FaderOrder { group: Id, ids: Vec<Id> }
+    // 名稱共用；隱藏與折疊只改一個畫面
     "group.update" Edit GroupUpdate {
         id: Id,
+        #[serde(default)]
+        screen: Screen,
         #[serde(default, deserialize_with = "written")]
         name: Option<Option<String>>,
         #[serde(default)]
@@ -123,9 +126,12 @@ operations! {
     }
     "option.item.update" Edit OptionItemUpdate { id: Key, item: String, hidden: bool }
     "group.order" Edit GroupOrder { ids: Vec<Id> }
-    // 總覽的一次調整：順序、折疊、多個群組的內容與共用的內容一起換。內容由排法決定，核心不認識
+    // 總覽的一次調整：順序、折疊、多個群組的內容與共用的內容一起換。內容由排法決定，核心不認識。
+    // 折疊與共用的內容只改一個畫面，其他每個畫面共用
     "group.arrange" Edit GroupArrange {
         layout: String,
+        #[serde(default)]
+        screen: Screen,
         #[serde(default)]
         order: Vec<Id>,
         #[serde(default)]
@@ -186,7 +192,12 @@ operations! {
     "page.activity" Window PageActivity { busy: bool }
     // 程式記得的事：看過某一項說明，以及收合或展開某個區域
     "page.seen" Window PageSeen { guide: String }
-    "page.fold" Window PageFold { section: String, folded: bool }
+    "page.fold" Window PageFold {
+        section: String,
+        folded: bool,
+        #[serde(default)]
+        screen: Screen,
+    }
     // 畫面載入插件檔案的結果；`items` 是 null 時不能使用
     "page.module" Window PageModule {
         plugin: String,
@@ -221,6 +232,17 @@ impl Operation {
         let operation = serde_json::from_value(json!({ "method": method, "params": params }))
             .map_err(ApiError::invalid)?;
         Ok((level, operation))
+    }
+
+    /// 改的是主畫面，或每個畫面共用的內容。編輯版面看不到小面板，所以小面板的不能在那裡逐步復原。
+    pub fn is_on_main(&self) -> bool {
+        match self {
+            Self::GroupUpdate { screen, .. } | Self::GroupArrange { screen, .. } => {
+                *screen == Screen::Main
+            }
+            Self::FaderUpdate(params) => params["screen"] != json!(Screen::Flyout),
+            _ => true,
+        }
     }
 
     /// 可以放進整批、也能復原的控制操作。編輯操作全部可以。

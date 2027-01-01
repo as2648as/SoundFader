@@ -4,7 +4,7 @@ use sf_protocol::{Availability, Db, Label, Range, Scope, Value};
 
 use crate::Key;
 use crate::core::{Core, Engaged};
-use crate::layout::{FaderLayout, Id, Layout, Level, is_shown};
+use crate::layout::{FaderLayout, Id, Layout, Level, Screen, is_shown};
 use crate::level::{DEFAULT_MAX_DB, HIGHEST_MAX_DB, add, clamp, from_user, same, same_value};
 use crate::pad::{Change, Prop, PropKind, Shift, Subject, Target};
 use crate::plugin::{Item, Kind};
@@ -23,7 +23,6 @@ pub struct StripState {
     pub silent: bool,
     pub ready: bool,
     pub availability: Availability,
-    pub hidden: bool,
     pub listed: bool,
     /// 有幾個聲道的電平
     pub channels: usize,
@@ -492,23 +491,23 @@ impl Core {
         }
     }
 
-    /// 推桿是不是隱藏，不含整個群組隱藏的情況。正在讓別支沒有聲音的一定顯示。
-    pub fn hidden(&self, strip: &str) -> bool {
+    /// 推桿在這個畫面是不是隱藏，不含整個群組隱藏的情況。正在讓別支沒有聲音的一定顯示。
+    pub fn hidden(&self, strip: &str, screen: Screen) -> bool {
         self.layout.faders.get(strip).is_some_and(|fader| {
             let is_silencing = fader.is_master() && self.mute(strip, true) == Some(true);
             let in_use = self.is_soloed(strip) || is_silencing;
-            !is_shown(in_use, fader.shown, !fader.last.hidden)
+            !is_shown(in_use, fader.seen[screen].shown, !fader.last.hidden)
         })
     }
 
     /// 舊存檔轉換來的總推桿和群組代號相同，所以要分開查。裡面有獨奏時一定顯示，才找得到怎麼解除。
-    pub fn is_group_hidden(&self, group: &str) -> bool {
+    pub fn is_group_hidden(&self, group: &str, screen: Screen) -> bool {
         let has_solo = self.soloed().any(|id| {
             let fader = self.layout.faders.get(id);
             fader.is_some_and(|fader| fader.group == group)
         });
         let group = self.layout.groups.get(group);
-        group.is_some_and(|it| !is_shown(has_solo, it.shown, !it.last.hidden))
+        group.is_some_and(|it| !is_shown(has_solo, it.seen[screen].shown, !it.last.hidden))
     }
 
     /// 插件有沒有列出這支推桿；沒有時主畫面與編輯版面都不顯示。
@@ -540,7 +539,6 @@ impl Core {
                 }),
             ready: self.ready(strip),
             availability: self.availability(strip),
-            hidden: self.hidden(strip),
             listed: self.listed(strip),
             channels: self.meters(strip).len(),
             held_by: self.held.get(strip).copied(),
@@ -580,12 +578,12 @@ impl Core {
     }
 
     /// 群組內推桿的顯示順序：先套用鎖定位置，隱藏的排在最後。
-    pub fn strip_order(&self, group: &str) -> Vec<Id> {
-        let (shown, hidden) = self.split_order(group);
+    pub fn strip_order(&self, group: &str, screen: Screen) -> Vec<Id> {
+        let (shown, hidden) = self.split_order(group, screen);
         shown.into_iter().chain(hidden).cloned().collect()
     }
 
-    pub(crate) fn split_order(&self, group: &str) -> (Vec<&Id>, Vec<&Id>) {
+    pub(crate) fn split_order(&self, group: &str, screen: Screen) -> (Vec<&Id>, Vec<&Id>) {
         let Some(layout) = self.layout.groups.get(group) else {
             return Default::default();
         };
@@ -597,7 +595,7 @@ impl Core {
                 let fader = self.layout.faders.get(*id);
                 fader.is_some_and(|fader| fader.group == group && fader.listed)
             })
-            .partition(|id| self.hidden(id));
+            .partition(|id| self.hidden(id, screen));
         let (mut locked, mut order): (Vec<_>, Vec<_>) =
             shown.into_iter().partition(|id| locked_at(id).is_some());
         locked.sort_by_key(|id| locked_at(id));
@@ -609,8 +607,8 @@ impl Core {
     }
 
     /// 除了總推桿，還看得到其他推桿的群組才能折疊。`with_hidden` 是編輯版面時，隱藏的也看得到。
-    pub fn can_fold(&self, group: &str, with_hidden: bool) -> bool {
-        let (shown, hidden) = self.split_order(group);
+    pub fn can_fold(&self, group: &str, screen: Screen, with_hidden: bool) -> bool {
+        let (shown, hidden) = self.split_order(group, screen);
         let hidden = hidden.into_iter().filter(|_| with_hidden);
         shown
             .into_iter()

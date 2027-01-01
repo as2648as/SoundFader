@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value as Json, json};
-use sf_core::{Core, Id, Layout};
+use sf_core::{Core, Id, Layout, Screen};
 use soundfader_app::storage::{Content, Converted, Loaded, Storage};
 
 const VERSIONS: [&str; 3] = ["0.1.0", "e422279", "05175d6"];
@@ -28,9 +28,9 @@ fn summary(core: &Core) -> Json {
                 "plugin": group.plugin,
                 "code": group.last.id,
                 "name": group.name,
-                "hidden": core.is_group_hidden(id),
-                "folded": group.folded,
-                "strips": core.strip_order(id).iter().map(|id| strip(core, layout, id)).collect::<Vec<_>>(),
+                "hidden": core.is_group_hidden(id, Screen::Main),
+                "folded": group.seen.main.folded,
+                "strips": core.strip_order(id, Screen::Main).iter().map(|id| strip(core, layout, id)).collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -55,7 +55,7 @@ fn strip(core: &Core, layout: &Layout, id: &Id) -> Json {
         "look": look,
         "tint": source.map(|source| &source.tint),
         "slot": fader.slot,
-        "hidden": state.hidden,
+        "hidden": core.hidden(id, Screen::Main),
         "db": state.db,
         "mute": state.mute,
         "volumes": volumes,
@@ -141,7 +141,7 @@ fn 轉換時任何一個檔案寫不進去_下次開啟的結果相同() {
     let whole = copy("whole", "0.1.0");
     fs::write(whole.join("settings.json"), SIDE).unwrap();
     let expected = Storage::open(&whole, 1).unwrap().1.files;
-    let shown = &expected.layout.layout_shared["soundfader.layouts/list"]["open"];
+    let shown = &expected.layout.saved.main.layout_shared["soundfader.layouts/list"]["open"];
     assert!(shown.as_array().unwrap().contains(&json!("g29")));
     for name in ["session", "settings", "layout"] {
         let dir = copy(name, "0.1.0");
@@ -241,7 +241,7 @@ fn 同一個程式的兩筆舊紀錄_合成一筆_位置與名稱是畫面上的
     assert_eq!(look("f15").name.as_deref(), Some("瀏覽器"));
     assert_eq!(layout.faders["f13"].level.db.unwrap().0, -5.0);
     for id in ["f17", "f18", "f19"] {
-        assert_eq!(layout.faders[id].shown, Some(false), "{id}");
+        assert_eq!(layout.faders[id].seen.main.shown, Some(false), "{id}");
     }
     let item = &loaded.files.session.core.restore;
     let item = item

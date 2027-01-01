@@ -6,7 +6,9 @@ use sf_protocol::{Availability, Catalog, Db, Fader, KnownRoute, Source, State, W
 
 use crate::Key;
 use crate::core::{Core, Effect, Event};
-use crate::layout::{FaderLayout, GroupLayout, Id, Layout, Level, Look, SourceLayout};
+use crate::layout::{
+    FaderLayout, FaderSeen, GroupLayout, GroupSeen, Id, Layout, Level, Look, Screens, SourceLayout,
+};
 use crate::plugin::{Item, Kind, Listing};
 
 /// 沒有自訂顏色時依序使用。
@@ -127,8 +129,10 @@ impl Core {
                 let layout = GroupLayout {
                     plugin: name.to_owned(),
                     name: None,
-                    shown: is_left_over.then_some(false),
-                    folded: false,
+                    seen: Screens::same(GroupSeen {
+                        shown: is_left_over.then_some(false),
+                        folded: false,
+                    }),
                     layout_data: BTreeMap::new(),
                     order: Vec::new(),
                     last: group.clone(),
@@ -180,7 +184,7 @@ impl Core {
                 let id = self.layout.new_id('f');
                 let mut layout = self.new_fader(name, &group, fader.source.as_deref());
                 if self.layout.is_left_over(&group, fader.source.as_deref()) {
-                    layout.shown = Some(false);
+                    layout.seen = Screens::same(FaderSeen { shown: Some(false) });
                     self.left_over.insert(id.clone());
                 }
                 self.layout.faders.insert(id.clone(), layout);
@@ -319,7 +323,7 @@ impl Core {
             group: group.to_owned(),
             source: source.map(str::to_owned),
             look: Look::default(),
-            shown: None,
+            seen: Screens::default(),
             slot: None,
             guarded: false,
             level: Level::default(),

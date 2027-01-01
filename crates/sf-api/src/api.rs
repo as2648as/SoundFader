@@ -1241,8 +1241,12 @@ impl Api {
                 }
                 json!({})
             }
-            Operation::PageFold { section, folded } => {
-                let all = &mut self.remembered.folded;
+            Operation::PageFold {
+                section,
+                folded,
+                screen,
+            } => {
+                let all = &mut self.remembered.sections[screen].folded;
                 self.settings_changed |= if folded {
                     all.insert(section)
                 } else {
@@ -1271,7 +1275,7 @@ impl Api {
                 self.state.edit(by, operation, time)?;
                 json!({ "undo": self.remember_undo(client.name(), &before, None)? })
             }
-            operation if is_editing && caller.level == Level::Edit => {
+            operation if is_editing && caller.level == Level::Edit && operation.is_on_main() => {
                 self.edit_step(caller, operation, time)?
             }
             operation => {

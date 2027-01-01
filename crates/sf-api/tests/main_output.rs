@@ -93,3 +93,25 @@ fn 標示的輸出沒有總輸出_跳過它() {
     let unmarked = json!({ "group": speakers, "option": null });
     assert_eq!(main_of(&mut rig), unmarked);
 }
+
+#[test]
+fn 在一個畫面隱藏標示的輸出_只有那個畫面改用別的() {
+    for (screen, [main, flyout]) in [
+        ("main", ["main", "Speakers"]),
+        ("flyout", ["Speakers", "main"]),
+    ] {
+        let mut rig = rig();
+        let id = rig.group("Speakers");
+        rig.run(
+            "group.update",
+            json!({ "id": id, "hidden": true, "screen": screen }),
+        );
+        let state = rig.state();
+        assert_eq!(state["main"]["group"], *rig.group(main), "{screen}");
+        assert_eq!(
+            state["flyout"]["main"]["group"],
+            *rig.group(flyout),
+            "{screen}"
+        );
+    }
+}

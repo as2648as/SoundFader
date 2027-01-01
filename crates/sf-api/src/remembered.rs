@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
+use sf_core::Screens;
 
 /// 使用教學，看完或略過都算。
 const TOUR: &str = "tour";
@@ -16,10 +17,17 @@ const TRAY: &str = "tray";
 pub struct Remembered {
     /// 看過的說明。之後新增的說明只要換一個代號；不認得的可能來自別的版本，原樣保留
     pub seen: BTreeSet<String>,
-    /// 收合起來的區域，例如按鈕區
-    pub folded: BTreeSet<String>,
+    #[serde(flatten)]
+    pub sections: Screens<Sections>,
     /// 複製到設定資料夾的背景圖片；只有主程式確認過檔案後才會改變
     pub image: Option<BackgroundImage>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sections {
+    /// 收合起來的區域，例如按鈕區
+    pub folded: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

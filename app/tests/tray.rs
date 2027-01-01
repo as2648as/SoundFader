@@ -197,3 +197,25 @@ fn 在圖示上往上滾_停在零_原本就超過的不再增加但可以往下
     app.until(|_| main_of(&tray).is_none_or(|main| main.db.is_none()));
     app.close();
 }
+
+#[test]
+fn 主畫面隱藏預設輸出_滾輪仍調它_小面板隱藏後才改用下一個() {
+    let world = World::new("tray-hidden");
+    let mut app = world.open();
+    app.until_ready(ROUTES);
+    let tray = app.tray();
+    let (name, master) = main_master(&app);
+    let group = app.group(&name);
+    app.run("fader.set", json!({ "id": master, "db": -6 }));
+    app.run("group.update", json!({ "id": group, "hidden": true }));
+    app.until(|state| state["main"]["group"] != *group && state["faders"][&master]["db"] == -6.0);
+    app.until(|_| main_of(&tray).is_some_and(|main| main.db == Some(Db(-6.0))));
+    assert_eq!(main_of(&tray).unwrap().name, Some(Say::Raw(name.clone())));
+    tray.turn(-1);
+    app.until(|state| state["faders"][&master]["db"].as_f64() < Some(-6.0));
+
+    let hide = json!({ "id": group, "hidden": true, "screen": "flyout" });
+    app.run("group.update", hide);
+    app.until(|_| main_of(&tray).is_some_and(|main| main.name != Some(Say::Raw(name.clone()))));
+    app.close();
+}

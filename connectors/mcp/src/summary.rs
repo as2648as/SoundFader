@@ -177,6 +177,9 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         let mut output = json!({ "id": id, "name": group_name(group, texts) });
         set(&mut output, "hidden", &group["hidden"], &json!(false));
         set(&mut output, "folded", &group["folded"], &json!(false));
+        for (name, field) in [("flyout_hidden", "hidden"), ("flyout_folded", "folded")] {
+            set(&mut output, name, &group["flyout"][field], &json!(false));
+        }
         set(&mut output, "layout_data", &group["layoutData"], &json!({}));
         set(
             &mut output,
@@ -197,6 +200,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
                     &fader["hidden"],
                     &json!(false),
                 );
+                set(
+                    &mut output,
+                    "master_flyout_hidden",
+                    &fader["flyout"]["hidden"],
+                    &json!(false),
+                );
                 set(&mut output, "master_style", &fader["style"], &Json::Null);
                 continue;
             }
@@ -204,6 +213,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
             level(&mut entry, fader);
             set(&mut entry, "style", &fader["style"], &Json::Null);
             set(&mut entry, "hidden", &fader["hidden"], &json!(false));
+            set(
+                &mut entry,
+                "flyout_hidden",
+                &fader["flyout"]["hidden"],
+                &json!(false),
+            );
             set(&mut entry, "removable", &fader["removable"], &json!(false));
             // 只有使用者能解除靜音
             set(
@@ -300,6 +315,12 @@ pub fn state(state: &Json, texts: &Texts, with_settings: bool) -> Json {
         &mut summary,
         "layout_shared",
         &state["layoutShared"],
+        &json!({}),
+    );
+    set(
+        &mut summary,
+        "flyout_layout_shared",
+        &state["flyout"]["layoutShared"],
         &json!({}),
     );
     if with_settings {
@@ -440,6 +461,44 @@ mod tests {
             language: "zh-TW".into(),
             plugins: HashMap::from([("p".to_owned(), plugin)]),
         }
+    }
+
+    #[test]
+    fn 小面板隱藏與收合的_另外標出_和主畫面相同名稱的欄位不混在一起() {
+        let on = |hidden: bool| json!({ "hidden": hidden, "folded": hidden });
+        let mut group = on(false);
+        group["name"] = "喇叭".into();
+        group["faders"] = json!(["m1", "f1"]);
+        group["flyout"] = on(true);
+        let mut from = json!({
+            "groupOrder": ["g1"],
+            "groups": { "g1": group },
+            "faders": {
+                "m1": { "id": "m1", "master": true, "hidden": false, "flyout": { "hidden": true } },
+                "f1": { "id": "f1", "name": "音樂", "hidden": true, "flyout": { "hidden": false } },
+            },
+            "flyout": { "layoutShared": { "a/b": 1 } },
+        });
+        let shown = state(&from, &texts(json!({})), false);
+        let output = &shown["outputs"][0];
+        let marks = [
+            "hidden",
+            "folded",
+            "flyout_hidden",
+            "flyout_folded",
+            "master_flyout_hidden",
+        ];
+        let marks = marks.map(|name| output[name] == true);
+        assert_eq!(marks, [false, false, true, true, true]);
+        let fader = &output["faders"][0];
+        assert_eq!(
+            (&fader["hidden"], &fader["flyout_hidden"]),
+            (&json!(true), &Json::Null)
+        );
+        assert_eq!(shown["flyout_layout_shared"], json!({ "a/b": 1 }));
+        from["flyout"]["layoutShared"] = json!({});
+        let shown = state(&from, &texts(json!({})), false);
+        assert_eq!(shown["flyout_layout_shared"], Json::Null);
     }
 
     #[test]

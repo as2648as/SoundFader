@@ -2,6 +2,7 @@
 import type { Json, Measure, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
 import type { Layer } from '../layout/layers.ts'
 import type { SizeName } from '../layout/sizes.ts'
+import type { ScreenName } from './screens.ts'
 
 /** 音量，單位 dB；JSON 沒有負無限大，所以寫成文字。 */
 export type Db = number | '-inf'
@@ -132,6 +133,8 @@ export interface Group {
   hidden: boolean
   /** 群組並列的排法只顯示名稱與總推桿。 */
   folded: boolean
+  /** 小面板自己的一份；外層是主畫面的。 */
+  flyout: Pick<Group, 'hidden' | 'folded' | 'faders'>
   /** 各種排法替這個群組存的內容，以排法的識別碼為鍵。 */
   layoutData: Record<string, Json>
   listed: boolean
@@ -181,6 +184,8 @@ export interface Fader {
   channels: number
   heldBy: string | null
   guarded: boolean
+  /** 小面板自己的一份；外層是主畫面的。 */
+  flyout: Pick<Fader, 'hidden'>
   path: 'direct'
   effects: []
 }
@@ -440,6 +445,8 @@ export type Section = 'pads' | 'preview'
 export interface Remembered {
   seen: string[]
   folded: string[]
+  /** 小面板自己的一份；外層是主畫面的。 */
+  flyout: Pick<Remembered, 'folded'>
   /** 選好的背景圖片，`name` 是原本的檔名；沒有圖片時是 null。 */
   image: { name: string } | null
 }
@@ -534,6 +541,8 @@ export interface Wholes {
   main: { group: string; option: string | null } | null
   /** 各種排法存的共用內容，以排法的識別碼為鍵。 */
   layoutShared: Record<string, Json>
+  /** 小面板自己的一份；外層是主畫面的。系統匣圖示的滾輪也用這裡的主要輸出。 */
+  flyout: Pick<Wholes, 'groupOrder' | 'main' | 'layoutShared'>
   sources: Source[]
   settings: Settings
   remembered: Remembered
@@ -543,6 +552,11 @@ export interface Wholes {
   undoSteps: number
   /** 可以用快捷鍵執行的功能，依設定頁的順序。 */
   features: ShortcutFeature[]
+}
+
+/** 改哪一個畫面的；沒寫是主畫面。 */
+interface OnScreen {
+  screen?: ScreenName
 }
 
 export interface Snapshot extends Collections, Wholes {
@@ -631,7 +645,7 @@ export interface Methods {
   'fader.solo': [params: ById & { solo: boolean }, result: Nothing]
   'fader.hold': [params: ById & { held: boolean }, result: Nothing]
   'fader.add': [params: { group: string; source: string; name?: string }, result: ById]
-  'fader.update': [params: ById & FaderChange, result: Nothing]
+  'fader.update': [params: ById & OnScreen & FaderChange, result: Nothing]
   'fader.remove': [params: ById, result: { undo: string }]
   /** 沒有自己設定的每一支都跟著變。 */
   'source.update': [params: ById & LookChange, result: Nothing]
@@ -639,12 +653,13 @@ export interface Methods {
   'fader.order': [params: { group: string; ids: string[] }, result: Nothing]
   /** 只列出要調整的群組，沒列出的留在原位。 */
   'group.order': [params: { ids: string[] }, result: Nothing]
-  /** 排法的一次調整：順序、折疊與排法存的內容一起換；`data` 與 `folded` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。 */
+  /** 排法的一次調整：順序、折疊與排法存的內容一起換；`data` 與 `folded` 只列有改變的群組，`shared` 沒寫是不變，null 是清掉。折疊與 `shared` 只改一個畫面，其他共用。 */
   'group.arrange': [
-    params: { layout: string; order?: string[]; data?: Record<string, Json>; shared?: Json; folded?: Record<string, boolean> },
+    params: OnScreen & { layout: string; order?: string[]; data?: Record<string, Json>; shared?: Json; folded?: Record<string, boolean> },
     result: Nothing,
   ]
-  'group.update': [params: ById & { name?: string | null; hidden?: boolean; folded?: boolean }, result: Nothing]
+  /** 名稱共用；隱藏與折疊只改一個畫面。 */
+  'group.update': [params: ById & OnScreen & { name?: string | null; hidden?: boolean; folded?: boolean }, result: Nothing]
   'changes.undo': [params: { undo: string }, result: Nothing]
   'pad.add': [params: Pick<PadSetup, 'x' | 'y' | 'w' | 'h'> & Partial<PadSetup>, result: ById]
   'pad.update': [params: ById & PadChange, result: Nothing]
@@ -701,7 +716,7 @@ export interface Methods {
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
   'page.seen': [params: { guide: Guide }, result: Nothing]
-  'page.fold': [params: { section: Section; folded: boolean }, result: Nothing]
+  'page.fold': [params: OnScreen & { section: Section; folded: boolean }, result: Nothing]
   /** 載入插件檔案的結果；`items` 是 null 時不能使用。 */
   'page.module': [
     params: { plugin: string; ability: ModuleAbility; load: number; items: ModuleItem[] | null },

@@ -3,7 +3,7 @@
 
 mod support;
 
-use sf_core::{FaderPatch, Id, Lamp, Until};
+use sf_core::{FaderPatch, Id, Lamp, Screen, Until};
 use sf_protocol::Scope;
 use support::*;
 
@@ -362,7 +362,7 @@ fn 總推桿和其他推桿一樣可以隱藏與固定位置() {
     desk.core
         .update_fader(ME, &master, patch(Some(true), None))
         .unwrap();
-    assert!(desk.core.strip(&master).hidden);
+    assert!(desk.core.hidden(&master, Screen::Main));
     desk.core
         .update_fader(ME, &master, patch(Some(false), Some(true)))
         .unwrap();
@@ -370,7 +370,7 @@ fn 總推桿和其他推桿一樣可以隱藏與固定位置() {
         .order_faders(&main, &[web.clone(), music.clone(), mic.clone()])
         .unwrap();
     assert_eq!(
-        desk.core.strip_order(&main),
+        desk.core.strip_order(&main, Screen::Main),
         [web, music, mic, master.clone()]
     );
     assert!(desk.core.remove_fader(&master).is_err());

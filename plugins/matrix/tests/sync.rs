@@ -109,7 +109,7 @@ impl World {
         let first = Self::start(Layout::default(), matrix);
         let (mut layout, mut matrix) = (first.core.layout().clone(), first.matrix);
         for group in layout.groups.values_mut() {
-            group.folded = true;
+            group.seen.main.folded = true;
         }
         edit(&mut layout, &mut matrix);
         Self::start(layout, matrix)
@@ -556,7 +556,7 @@ fn 總輸出不是0dB時在Matrix套用整組0dB_總輸出回到0dB且拉動後�
     for total in [-11.6, -13.0] {
         let mut world = World::open_with(|layout, _| {
             let hidden = find(layout, WEB);
-            layout.faders.get_mut(&hidden).unwrap().shown = Some(false);
+            layout.faders.get_mut(&hidden).unwrap().seen.main.shown = Some(false);
         });
         // 左右有差距的推桿
         world.change_point(4, Some(-3.0), None);
@@ -664,7 +664,7 @@ fn 剛調整音量就在Matrix改成別的_顯示Matrix的值() {
 fn 輸出隱藏時在Matrix調整_仍跟著變() {
     let mut world = World::open_with(|layout, _| {
         for group in layout.groups.values_mut() {
-            group.shown = Some(false);
+            group.seen.main.shown = Some(false);
         }
     });
     world.change(&FADERS, Some(-3.0), Some(true));

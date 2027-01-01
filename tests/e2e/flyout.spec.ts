@@ -76,7 +76,8 @@ test('收合_只收起程式並記住，推桿的長度與位置不變，主畫�
   const after = await columns(page)
   for (const [id, line] of Object.entries(after)) expect(line, id).toEqual(before[id])
   const saved = await state(page)
-  expect(saved.layoutShared[LAYOUT]).toEqual({ version: 1, folded: ['ws'] })
+  expect(saved.flyout.layoutShared[LAYOUT]).toEqual({ version: 1, folded: ['ws'] })
+  expect(saved.layoutShared).toEqual({})
   expect(saved.groups.ws.folded).toBe(folded)
   await expect.poll(() => covered(page)).toBe((await box(page).boundingBox())!.height)
   await arrow(page, 'ws').click()
@@ -149,7 +150,7 @@ test('換主要輸出_從標題的清單選，新的移到最上面；Esc 先關
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(outputs(page).nth(0)).toHaveAttribute('data-group', 'ws2')
-  expect((await state(page)).main).toMatchObject({ group: 'ws2' })
+  expect((await state(page)).flyout.main).toMatchObject({ group: 'ws2' })
   await expect(output(page, 'ws').locator('button.name')).toHaveCount(0)
 })
 
@@ -259,6 +260,80 @@ test('主畫面換樣式、樣式選項、排法選項與單支的樣式_小面�
   expect(main(await state(page))).toEqual(kept)
 })
 
+const request = (page: Page, method: string, params: object) =>
+  page.evaluate(([method, params]) => window.fakeCore.request(method as 'group.update', params as never), [method, params] as const)
+const use = async (page: Page, layout: string) => {
+  await page.evaluate((flyout) => window.panel.updateSettings({ flyout }), `soundfader.layouts/${layout}`)
+  await painted(page)
+}
+
+test('從小面板隱藏輸出與推桿_主畫面不變；選單的小字指向小面板的設定頁', async ({ page }) => {
+  await open(page)
+  await page.locator('[data-channel=w1] [data-title]').click()
+  const hide = menu(page).getByRole('menuitemcheckbox', { name: /隱藏/ })
+  await expect(hide).toContainText('可到「系統匣小面板」設定頁顯示')
+  await hide.click()
+  await expect(faders(page, 'ws')).toHaveCount(2)
+  await output(page, 'ws2').locator('.name').click({ button: 'right' })
+  await menu(page).getByRole('menuitemcheckbox', { name: /隱藏/ }).click()
+  await expect(outputs(page)).toHaveCount(1)
+  const { faders: all, groups } = await state(page)
+  expect([all.w1.hidden, all.w1.flyout.hidden, groups.ws2.hidden, groups.ws2.flyout.hidden]).toEqual([false, true, false, true])
+})
+
+test('主畫面隱藏、收合與釘選_小面板不變，主要輸出也不變', async ({ page }) => {
+  await open(page)
+  await request(page, 'group.update', { id: 'ws', hidden: true, folded: true })
+  await request(page, 'fader.update', { id: 'w5', hidden: true })
+  await request(page, 'group.arrange', { layout: LAYOUT, shared: { version: 1, folded: ['ws2'] } })
+  await painted(page)
+  await expect(outputs(page).nth(0)).toHaveAttribute('data-group', 'ws')
+  await expect(faders(page, 'ws')).toHaveCount(3)
+  await expect(faders(page, 'ws2')).toHaveCount(2)
+  expect((await state(page)).main).toMatchObject({ group: 'ws2' })
+})
+
+test('並列的排法收合輸出_只改小面板；位置與順序沿用主畫面的', async ({ page }) => {
+  await open(page)
+  const GRID = 'soundfader.layouts/grid'
+  for (const layout of ['flow', 'grid']) {
+    await use(page, layout)
+    const card = page.locator('[data-card=ws]')
+    await expect(card.locator('[data-channel]')).toHaveCount(4)
+    await card.getByRole('heading').click({ button: 'right' })
+    await menu(page).getByRole('menuitem', { name: '收合輸出' }).click()
+    await expect(card.locator('[data-channel]')).toHaveCount(1)
+    const saved = await state(page)
+    expect([saved.groups.ws.folded, saved.groups.ws.flyout.folded], layout).toEqual([false, true])
+    expect(saved.groups.ws.layoutData).toEqual({})
+    await request(page, 'group.update', { id: 'ws', folded: false, screen: 'flyout' })
+  }
+  // 主畫面重新排列後，小面板跟著放在新的位置
+  await page.setViewportSize({ width: 800, height: HEIGHT })
+  await painted(page)
+  const x = async () => (await page.locator('[data-card=ws]').boundingBox())!.x
+  const before = await x()
+  const place = (x: number, turn: number) => ({ version: 1, horizontal: { x, y: 0, turn }, vertical: { x, y: 0, turn } })
+  await request(page, 'group.arrange', { layout: GRID, data: { ws: place(6, 2), ws2: place(0, 2) }, shared: { version: 1, turn: 2, reset: { vertical: 0, horizontal: 0 } } })
+  await expect.poll(x).toBeGreaterThan(before + 100)
+  await request(page, 'group.arrange', { layout: GRID, shared: { version: 1, turn: 3, reset: { vertical: 3, horizontal: 3 } } })
+  await expect.poll(x).toBe(before)
+})
+
+test('小面板用清單釘選、收合按鈕區_主畫面那一份不變', async ({ page }) => {
+  await open(page)
+  await request(page, 'page.fold', { section: 'pads', folded: true })
+  await use(page, 'list')
+  await page.evaluate(() => window.panel.saveShared('soundfader.layouts/list', { version: 1, open: ['ws2'], folded: [] }))
+  await page.evaluate(() => window.panel.fold('pads', true))
+  await request(page, 'page.fold', { section: 'pads', folded: false })
+  const saved = await state(page)
+  expect(saved.layoutShared).toEqual({})
+  expect(saved.flyout.layoutShared['soundfader.layouts/list']).toMatchObject({ open: ['ws2'] })
+  expect([saved.remembered.folded, saved.remembered.flyout.folded]).toEqual([[], ['pads']])
+  expect(await page.evaluate(() => window.panel.isFolded('pads'))).toBe(true)
+})
+
 test.describe('主畫面', () => {
   for (const [width, height] of [[1180, 800], [620, 520], [400, 428]] as const) {
     test(`視窗 ${width} x ${height} 也選這種排法_可以操作與編輯版面，沒有程式在播放時不是空白`, async ({ panel, page }) => {
@@ -295,6 +370,27 @@ test.describe('主畫面', () => {
     await expect(page.locator('[data-inspector] aside')).toBeVisible()
     expect(await page.evaluate(() => window.panel.editor.selection)).toEqual({ kind: 'channel', id: 'f2' })
     expect(await page.evaluate(() => window.controls.opening)).toBeNull()
+  })
+
+  test('設定頁重新顯示從小面板隱藏的_主畫面隱藏的不列出；編輯版面中也不算一步', async ({ panel, page }) => {
+    await page.setViewportSize({ width: 1180, height: 800 })
+    await page.evaluate(async () => {
+      await window.fakeCore.request('group.update', { id: 'dac', hidden: true, screen: 'flyout' })
+      await window.fakeCore.request('fader.update', { id: 'f1', hidden: true, screen: 'flyout' })
+      await window.fakeCore.request('fader.update', { id: 'f2', hidden: true })
+    })
+    await page.getByRole('button', { name: '編輯版面', exact: true }).click()
+    await page.getByRole('button', { name: '設定', exact: true }).click()
+    await page.getByRole('tab', { name: '系統匣小面板', exact: true }).click()
+    const again = page.getByRole('tabpanel').getByRole('button', { name: /^重新顯示/ })
+    await page.getByRole('tabpanel').getByText('已隱藏', { exact: true }).click()
+    await expect(again).toHaveCount(2)
+    await again.first().click()
+    await expect(again).toHaveCount(1)
+    await again.first().click()
+    await expect(page.getByRole('tabpanel').getByText('已隱藏', { exact: true })).toHaveCount(0)
+    const { groups, faders, undoSteps } = await panel.core()
+    expect([groups.dac.flyout.hidden, faders.f1.flyout.hidden, faders.f2.hidden, undoSteps]).toEqual([false, false, true, 0])
   })
 
   test('設定頁選小面板的排法與樣式_只改小面板，620 x 520 也放得下', async ({ panel, page }) => {

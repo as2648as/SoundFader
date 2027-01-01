@@ -83,7 +83,8 @@ fn 看過的說明與收合_重開後保留_外部連線不能直接或提案修
         assert_eq!(refused.code, ErrorCode::InvalidParams, "{change}");
     }
     let mut rig = rig.reopen();
-    let remembered = json!({ "seen": ["tray"], "folded": ["pads"], "image": null });
+    let remembered =
+        json!({ "seen": ["tray"], "folded": ["pads"], "flyout": { "folded": [] }, "image": null });
     assert_eq!(rig.state()["remembered"], remembered);
     rig.run("page.fold", json!({ "section": "pads", "folded": false }));
     assert_eq!(rig.state()["remembered"]["folded"], json!([]));
@@ -145,7 +146,11 @@ fn 由0_3_0開啟_區塊深淺換成畫面相同的數值_其他設定不變() {
 fn opened(rig: &mut Rig) -> Json {
     let mut layout = rig.api.layout().clone();
     show_opened(&mut layout);
-    let shared = layout.layout_shared.get("soundfader.layouts/list");
+    let shared = layout
+        .saved
+        .main
+        .layout_shared
+        .get("soundfader.layouts/list");
     shared.map_or(Json::Null, |it| it["open"].clone())
 }
 

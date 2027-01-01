@@ -101,6 +101,7 @@
     "folded": [
       "pads"
     ],
+    "flyout": { "folded": ["pads"] },
     "image": {
       "name": "a.png"
     }

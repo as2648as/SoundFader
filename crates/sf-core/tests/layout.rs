@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use sf_core::{
-    Effect, Error, Event, FaderPatch, Id, Item, Key, Lamp, Look, PluginEvent, SourcePatch, Until,
+    Effect, Error, Event, FaderPatch, Id, Item, Key, Lamp, Look, PluginEvent, Screen, SourcePatch,
+    Until,
 };
 use sf_protocol::{Availability, Db, Fader, Value};
 use support::*;
@@ -420,7 +421,7 @@ fn 復原新增的推桿_軟體裡還接通所以改成隱藏() {
     desk.run();
     desk.relist(MIXER);
     assert_eq!(desk.route("chat", "main"), Some(chat.clone()));
-    assert!(desk.core.hidden(&chat));
+    assert!(desk.core.hidden(&chat, Screen::Main));
 }
 
 #[test]
@@ -521,7 +522,7 @@ fn 復原刪除的推桿_回到原位並保留名稱與音量() {
     desk.core.update_fader(ME, &mic, patch).unwrap();
     desk.volume(&mic, -20.0);
     let before = desk.core.layout().clone();
-    let order = desk.core.strip_order(&main);
+    let order = desk.core.strip_order(&main, Screen::Main);
 
     let kept = desk.software[MIXER].values.clone();
     desk.unlink("mic>main");
@@ -531,7 +532,7 @@ fn 復原刪除的推桿_回到原位並保留名稱與音量() {
     desk.core.replace_layout(before).unwrap();
     desk.run();
 
-    assert_eq!(desk.core.strip_order(&main), order);
+    assert_eq!(desk.core.strip_order(&main, Screen::Main), order);
     assert_eq!(
         desk.core.layout().faders[&mic].look.name.as_deref(),
         Some("主麥")
@@ -558,8 +559,8 @@ fn 隱藏程式的一支推桿_其他裝置的仍顯示() {
     let speakers = desk.listed("game");
     hide(&mut desk, &speakers, true);
     desk.play_on("game", "headset");
-    assert!(desk.core.hidden(&speakers));
-    assert!(!desk.core.hidden(&desk.listed("game@headset")));
+    assert!(desk.core.hidden(&speakers, Screen::Main));
+    assert!(!desk.core.hidden(&desk.listed("game@headset"), Screen::Main));
 }
 
 #[test]
@@ -568,10 +569,10 @@ fn 插件預設隱藏_使用者選擇顯示後以使用者為準() {
     desk.software.get_mut(APPS).unwrap().catalog.faders[1].hidden = true;
     desk.connect(APPS);
     let game = desk.listed("game");
-    assert!(desk.core.hidden(&game));
+    assert!(desk.core.hidden(&game, Screen::Main));
     hide(&mut desk, &game, false);
     desk.relist(APPS);
-    assert!(!desk.core.hidden(&game));
+    assert!(!desk.core.hidden(&game, Screen::Main));
 }
 
 #[test]
@@ -585,11 +586,14 @@ fn 隱藏的推桿_排在最後且重新顯示後回到原位() {
 
     hide(&mut desk, &mic, true);
     assert_eq!(
-        desk.core.strip_order(&main),
+        desk.core.strip_order(&main, Screen::Main),
         [music.clone(), master.clone(), mic.clone()]
     );
     hide(&mut desk, &mic, false);
-    assert_eq!(desk.core.strip_order(&main), [mic, music, master]);
+    assert_eq!(
+        desk.core.strip_order(&main, Screen::Main),
+        [mic, music, master]
+    );
 }
 
 #[test]
@@ -610,7 +614,10 @@ fn 鎖定的推桿_其他推桿重新排序時留在同一格() {
     desk.core
         .order_faders(&main, &[web.clone(), mic.clone()])
         .unwrap();
-    assert_eq!(desk.core.strip_order(&main), [web, music, mic, master]);
+    assert_eq!(
+        desk.core.strip_order(&main, Screen::Main),
+        [web, music, mic, master]
+    );
 }
 
 #[test]
@@ -628,7 +635,10 @@ fn 調整順序時有隱藏的推桿_隱藏的留在原位() {
         .order_faders(&main, &[web.clone(), mic.clone()])
         .unwrap();
     hide(&mut desk, &music, false);
-    assert_eq!(desk.core.strip_order(&main), [web, music, mic, master]);
+    assert_eq!(
+        desk.core.strip_order(&main, Screen::Main),
+        [web, music, mic, master]
+    );
 }
 
 /// 遊戲在喇叭上，和瀏覽器同一組。
@@ -925,7 +935,13 @@ fn 裝置移除後接回_群組回到原位並保留名稱() {
     desk.connect(APPS);
     let speakers = desk.group(APPS, "speakers");
     desk.core
-        .update_group(&speakers, Some(Some("喇叭".to_owned())), None, None)
+        .update_group(
+            Screen::Main,
+            &speakers,
+            Some(Some("喇叭".to_owned())),
+            None,
+            None,
+        )
         .unwrap();
     let catalog = desk.software[APPS].catalog.clone();
     let order = desk.core.layout().group_order.clone();
@@ -1040,6 +1056,7 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
     let main = desk.group(MIXER, "main");
     let core = &mut desk.core;
     core.arrange_groups(
+        Screen::Main,
         "test.a/x",
         &[],
         data(&[(&main, json!({ "x": 1 }))]),
@@ -1048,6 +1065,7 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
     )
     .unwrap();
     core.arrange_groups(
+        Screen::Main,
         "test.b/x",
         &[],
         data(&[(&main, json!([true, "二"]))]),
@@ -1064,6 +1082,7 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
         ])
     );
     core.arrange_groups(
+        Screen::Main,
         "test.a/x",
         &[],
         data(&[(&main, json!(null))]),
@@ -1073,16 +1092,30 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
     .unwrap();
     assert_eq!(kept(core), data(&[("test.b/x", json!([true, "二"]))]));
 
-    let shared = |core: &sf_core::Core| core.layout().layout_shared.clone();
+    let shared = |core: &sf_core::Core| core.layout().saved.main.layout_shared.clone();
     for (layout, value) in [
         ("test.a/x", json!([1])),
         ("test.b/x", json!({ "zones": 2 })),
     ] {
-        core.arrange_groups(layout, &[], data(&[]), Some(value), &BTreeMap::new())
-            .unwrap();
-    }
-    core.arrange_groups("test.a/x", &[], data(&[]), None, &BTreeMap::new())
+        core.arrange_groups(
+            Screen::Main,
+            layout,
+            &[],
+            data(&[]),
+            Some(value),
+            &BTreeMap::new(),
+        )
         .unwrap();
+    }
+    core.arrange_groups(
+        Screen::Main,
+        "test.a/x",
+        &[],
+        data(&[]),
+        None,
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(
         shared(core),
         data(&[
@@ -1091,6 +1124,7 @@ fn 替一種排法存內容_其他排法與其他群組不變_清掉時只清這
         ])
     );
     core.arrange_groups(
+        Screen::Main,
         "test.a/x",
         &[],
         data(&[]),
@@ -1132,8 +1166,15 @@ fn 排列有一項不正確_順序與內容都不變() {
         ),
     ] {
         assert!(
-            core.arrange_groups(layout, &order, data, Some(json!(1)), &BTreeMap::new())
-                .is_err(),
+            core.arrange_groups(
+                Screen::Main,
+                layout,
+                &order,
+                data,
+                Some(json!(1)),
+                &BTreeMap::new()
+            )
+            .is_err(),
             "{layout}"
         );
         assert_eq!(*core.layout(), before);
@@ -1141,18 +1182,32 @@ fn 排列有一項不正確_順序與內容都不變() {
     let good = || data(&[(main, json!("x".repeat(2046)))]);
     let large = Some(json!("x".repeat(16383)));
     assert!(
-        core.arrange_groups("test.a/grid", &order, good(), large, &BTreeMap::new())
-            .is_err()
+        core.arrange_groups(
+            Screen::Main,
+            "test.a/grid",
+            &order,
+            good(),
+            large,
+            &BTreeMap::new()
+        )
+        .is_err()
     );
     assert_eq!(*core.layout(), before);
     let folded = [(main.clone(), true), ("g99".into(), true)].into();
     assert!(
-        core.arrange_groups("test.a/grid", &order, good(), None, &folded)
+        core.arrange_groups(Screen::Main, "test.a/grid", &order, good(), None, &folded)
             .is_err()
     );
     assert_eq!(*core.layout(), before);
     let shared = Some(json!("x".repeat(16382)));
-    core.arrange_groups("test.a/grid", &order, good(), shared, &BTreeMap::new())
-        .unwrap();
+    core.arrange_groups(
+        Screen::Main,
+        "test.a/grid",
+        &order,
+        good(),
+        shared,
+        &BTreeMap::new(),
+    )
+    .unwrap();
     assert_eq!(core.layout().group_order, order);
 }

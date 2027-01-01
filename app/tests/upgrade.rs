@@ -171,7 +171,7 @@ fn 控制好幾個來源的推桿_拆成一個來源一支_各自的音量不變
         (layout.faders["f2"].slot, layout.faders["f4"].slot),
         (Some(0), None)
     );
-    assert_eq!(layout.faders["f4"].shown, None);
+    assert_eq!(layout.faders["f4"].seen.main.shown, None);
     // 按鈕按下後，比較小聲的那一個仍然比較小聲
     assert_eq!(
         items(layout, "p1"),
@@ -204,7 +204,7 @@ fn 接到ASIO第3個以後接孔的推桿_移到新的輸出_總輸出的音量�
     assert_eq!(layout.group_order, ["g1", "g4", "g9"]);
     let new = &layout.groups["g4"];
     assert_eq!(
-        (new.last.id.as_str(), &new.name, new.folded),
+        (new.last.id.as_str(), &new.name, new.seen.main.folded),
         ("ASIO32.OUT/3", &None, true)
     );
     assert_eq!(order(layout, "g1"), ["f2", "g1"]);
@@ -231,9 +231,9 @@ fn 單聲道麥克風多出來的接孔_先隱藏_按鈕仍控制全部() {
     let layout = &upgraded.layout;
     assert_eq!(upgraded.learned[MATRIX]["split.ASIO64A.IN"], "1,2");
     assert_eq!(layout.faders["f2"].last.volumes.len(), 2);
-    assert_eq!(layout.faders["f2"].shown, None);
+    assert_eq!(layout.faders["f2"].seen.main.shown, None);
     assert_eq!(layout.faders["f4"].source.as_deref(), Some("ASIO64A.IN/2"));
-    assert_eq!(layout.faders["f4"].shown, Some(false));
+    assert_eq!(layout.faders["f4"].seen.main.shown, Some(false));
     assert_eq!(upgraded.hidden, ["f4"]);
     assert_eq!(
         items(layout, "p1"),
@@ -316,7 +316,7 @@ fn 同一個來源有兩支而且改過_切開來源保留每一支() {
     let layout = &upgraded.layout;
     assert_eq!(order(layout, "g1"), ["f2", "f3", "g1"]);
     assert_eq!(layout.faders["f3"].source.as_deref(), Some("VAIO1.IN/3"));
-    assert_eq!(layout.faders["f3"].shown, None);
+    assert_eq!(layout.faders["f3"].seen.main.shown, None);
     assert!(upgraded.merged.is_empty());
 }
 

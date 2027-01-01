@@ -10,7 +10,9 @@ use crate::catalog::route_taken;
 use crate::core::{Core, Owner};
 use crate::function::{Amount, Function, Item, Until};
 use crate::lamp::{Problem, commands_of};
-use crate::layout::{FaderLayout, Id, Layout, Level, Look, ShownLevel, Title};
+use crate::layout::{
+    FaderLayout, FaderSeen, Id, Layout, Level, Look, Screen, Screens, ShownLevel, Title,
+};
 use crate::level::{FLOOR_DB, HIGHEST_MAX_DB, same, same_value};
 use crate::operate::By;
 use crate::pad::{
@@ -50,6 +52,8 @@ pub struct FaderPatch {
     /// 從 SoundFader 最高能調到幾 dB
     #[serde(rename = "maxDb", deserialize_with = "written")]
     pub max_db: Option<Option<f64>>,
+    /// 在哪一個畫面隱藏；其他欄位每個畫面共用
+    pub screen: Screen,
     pub hidden: Option<bool>,
     pub locked: Option<bool>,
     /// 和目前相同時，軟體裡沒有這條路由就重新接通
@@ -221,7 +225,7 @@ impl Core {
         if let Some(hidden) = patch.hidden
             && let Some(fader) = self.layout.faders.get_mut(id)
         {
-            fader.shown = Some(!hidden);
+            fader.seen[patch.screen].shown = Some(!hidden);
         }
         if let Some(source) = source {
             self.reroute(id, &source, by);
@@ -264,7 +268,12 @@ impl Core {
         };
         let group = fader.group.clone();
         // 先把畫面上的順序存下來，鎖定後其他推桿才不會移動
-        let shown: Vec<Id> = self.split_order(&group).0.into_iter().cloned().collect();
+        let shown: Vec<Id> = self
+            .split_order(&group, Screen::Main)
+            .0
+            .into_iter()
+            .cloned()
+            .collect();
         let slot = shown.iter().position(|other| other == id);
         if locked && slot.is_none() {
             return;
@@ -366,8 +375,10 @@ impl Core {
         Ok(())
     }
 
+    /// 名稱共用，隱藏與折疊只改這個畫面。
     pub fn update_group(
         &mut self,
+        screen: Screen,
         id: &str,
         name: Option<Option<String>>,
         hidden: Option<bool>,
@@ -383,10 +394,10 @@ impl Core {
             group.name = name;
         }
         if let Some(hidden) = hidden {
-            group.shown = Some(!hidden);
+            group.seen[screen].shown = Some(!hidden);
         }
         if let Some(folded) = folded {
-            group.folded = folded;
+            group.seen[screen].folded = folded;
         }
         self.layout_changed = true;
         Ok(())
@@ -705,7 +716,9 @@ impl Core {
             let is_untouched = layout.faders.get(&id).is_some_and(|fader| {
                 !is_restored(&id, fader)
                     && fader.look == Look::default()
-                    && fader.shown != Some(true)
+                    && [&fader.seen.main, &fader.seen.flyout]
+                        .iter()
+                        .all(|it| it.shown != Some(true))
                     && fader.slot.is_none()
             });
             if !is_untouched {
@@ -731,7 +744,7 @@ impl Core {
             }
             if layout.groups.contains_key(&fader.group) {
                 let hidden = FaderLayout {
-                    shown: Some(false),
+                    seen: Screens::same(FaderSeen { shown: Some(false) }),
                     ..fader.clone()
                 };
                 layout.faders.insert(id.clone(), hidden);

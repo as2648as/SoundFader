@@ -149,7 +149,7 @@ export const settingsZhCN = {
   startOverNote: '只还原“{name}”的选项。',
   layoutsPage: '排法',
   flyout: '系统托盘小面板',
-  flyoutNote: '点系统托盘图标时打开的小面板。排法与样式和主画面分开设置。',
+  flyoutNote: '点系统托盘图标时打开的小面板。排法、样式与隐藏的项目都和主画面分开。',
   'sizes.sidebar': '侧栏宽度',
   'sizes.padRow': '按钮高度',
   stylesPage: '样式',

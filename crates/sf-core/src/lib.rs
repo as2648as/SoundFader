@@ -37,7 +37,8 @@ pub use items::display_key;
 pub use key::Key;
 pub use lamp::{Countdown, Lamp, Needs, PadState, Pick, Problem, Reason};
 pub use layout::{
-    FaderLayout, GroupLayout, Id, Layout, Level, Look, ShownLevel, SourceLayout, Title,
+    FaderLayout, FaderSeen, GroupLayout, GroupSeen, Id, Layout, LayoutSaved, Level, Look, Screen,
+    Screens, ShownLevel, SourceLayout, Title,
 };
 pub use level::{DEFAULT_MAX_DB, FLOOR_DB};
 pub use old_pads::{Converted, convert_pads};

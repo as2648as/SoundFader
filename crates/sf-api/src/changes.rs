@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value as Json;
 use sf_core::{
     Amount, By, Core, FEATURES, FaderLayout, Function, GroupLayout, Id, Item, Key, Layout, Pad,
-    Receipt, ShownLevel, Target, Until, display_key,
+    Receipt, Screen, ShownLevel, Target, Until, display_key,
 };
 use sf_protocol::{Db, Value};
 
@@ -204,12 +204,17 @@ pub(crate) fn describe(before: &State, after: &State) -> Vec<MessageItem> {
         });
     }
 
-    if old.layout_shared != new.layout_shared {
-        items.push(MessageItem {
-            title: Say::key("change.layout"),
-            body: Vec::new(),
-            target: None,
-        });
+    for (screen, title) in [
+        (Screen::Main, "change.layout"),
+        (Screen::Flyout, "change.flyoutLayout"),
+    ] {
+        if old.saved[screen] != new.saved[screen] {
+            items.push(MessageItem {
+                title: Say::key(title),
+                body: Vec::new(),
+                target: None,
+            });
+        }
     }
 
     for id in old.faders.keys() {
@@ -558,11 +563,26 @@ fn fader_changes(core: &Core, old: Option<&FaderLayout>, fader: &FaderLayout) ->
     if old.limit() != fader.limit() {
         body.push(Say::key("field.maxDb").with_number("db", fader.limit().0));
     }
-    body.extend(shown_change(old.shown, fader.shown));
+    for screen in SCREENS {
+        let change = shown_change(old.seen[screen].shown, fader.seen[screen].shown);
+        body.extend(change.map(|change| on(screen, change)));
+    }
     if !old.is_same(fader) {
         body.push(Say::key("field.source"));
     }
     body
+}
+
+const SCREENS: [Screen; 2] = [Screen::Main, Screen::Flyout];
+
+/// 改的是小面板時要寫出來；沒有寫的是主畫面。
+fn on(screen: Screen, change: Say) -> Say {
+    match screen {
+        Screen::Main => change,
+        Screen::Flyout => Say::key("field.setting")
+            .with("name", Say::key("flyout"))
+            .with("value", change),
+    }
 }
 
 fn shown_change(old: Option<bool>, new: Option<bool>) -> Option<Say> {
@@ -580,13 +600,17 @@ fn group_changes(old: &GroupLayout, group: &GroupLayout) -> Vec<Say> {
     if old.name != group.name {
         body.push(Say::key("field.name").with("value", group_name(group)));
     }
-    body.extend(shown_change(old.shown, group.shown));
-    if old.folded != group.folded {
-        body.push(Say::key(if group.folded {
-            "field.folded"
-        } else {
-            "field.unfolded"
-        }));
+    for screen in SCREENS {
+        let (old, seen) = (&old.seen[screen], &group.seen[screen]);
+        let fold = (old.folded != seen.folded).then(|| {
+            Say::key(if seen.folded {
+                "field.folded"
+            } else {
+                "field.unfolded"
+            })
+        });
+        let changes = shown_change(old.shown, seen.shown).into_iter().chain(fold);
+        body.extend(changes.map(|change| on(screen, change)));
     }
     if old.layout_data != group.layout_data {
         body.push(Say::key("field.position"));

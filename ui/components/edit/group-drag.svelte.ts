@@ -133,8 +133,13 @@ export class GroupDrag {
 
   /** 執行排法的動作，只改畫面。沒有算出正確的結果時回傳 false。 */
   #act({ plugin, input }: Placed, base: Arrangement | null, action: Action): boolean {
+    const editor = this.#host.editor()
     try {
-      this.#host.editor().arrange(plugin.id, runChange(plugin, input, action), base)
+      const change = runChange(plugin, input, action)
+      // 位置每個畫面共用，只有主畫面能改；其他畫面只收合自己的
+      const isMain = editor.host.onScreen.screen === undefined
+      if (!isMain && !change.folded) return false
+      editor.arrange(plugin.id, isMain ? change : { folded: change.folded }, base)
       return true
     } catch (error) {
       console.warn(`排法 ${plugin.id} 沒有算出正確的結果`, error)

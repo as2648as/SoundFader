@@ -17,6 +17,7 @@ import {
 } from './api.ts'
 import type { Icons } from './icons.svelte.ts'
 import type { PadTexts } from './pad-texts.ts'
+import type { ScreenName } from './screens.ts'
 import type { StyleField, TitleStyle } from './view.ts'
 
 /** 側欄正在編輯什麼。 */
@@ -60,6 +61,8 @@ export interface EditorHost {
   unfoldFor: (id: string) => void
   /** 切換到看得見改變的畫面；`before` 是改變前的狀態。 */
   revealChange: (before: Snapshot) => void
+  /** 改這個畫面自己的那一份時，和操作一起送出；沒有寫的就是主畫面。 */
+  onScreen: { screen?: ScreenName }
   /** 看得到的推桿或需要的來源電平改變了。 */
   refreshMeters: () => void
 }
@@ -271,12 +274,14 @@ export class Editor {
     if (!separate && fader.ownLook) void this.updateFader(fader.id, { name: null, color: null, icon: null, title: null, style: null })
   }
 
-  updateGroup(id: string, change: { name?: string | null; hidden?: boolean }) {
+  updateGroup(id: string, change: { name?: string | null }) {
     return this.run(this.host.request('group.update', { id, ...change }))
   }
 
+  /** 只在這個畫面隱藏。 */
   setHidden(id: string, hidden: boolean) {
-    return id in this.host.data().groups ? this.updateGroup(id, { hidden }) : this.updateFader(id, { hidden })
+    const method = id in this.host.data().groups ? 'group.update' : 'fader.update'
+    return this.run(this.host.request(method, { id, hidden, ...this.host.onScreen }))
   }
 
   async addFader(group: string, source: string, name: string) {
@@ -395,7 +400,7 @@ export class Editor {
     // 沒有改變時留下的是上一次的，已經送出了
     if (!arrangement || arrangement === this.#sending) return
     this.#sending = arrangement
-    await this.run(this.host.request('group.arrange', arrangement))
+    await this.run(this.host.request('group.arrange', { ...arrangement, ...this.host.onScreen }))
     if (this.#sending === arrangement) this.#sending = null
     if (this.#arrangement === arrangement) this.#arrangement = null
   }

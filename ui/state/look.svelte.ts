@@ -7,16 +7,14 @@ import { FALLBACK_LAYOUT, fallbackOptions } from '../layout/fallback.ts'
 import type { ReadyStyle } from '../style-plugins/api.ts'
 import type { Widget } from '../widget-plugins/api.ts'
 import type { ModuleAbility, OptionField, Settings, SettingsChange } from './api.ts'
+import type { ScreenName } from './screens.ts'
 import type { StyleField } from './view.ts'
 
 /** 各自存在哪些設定。只有主視窗能替單支推桿指定樣式，所以其他畫面不看。 */
 const FIELDS = {
   main: { layout: 'layout', layoutOptions: 'layoutOptions', style: 'style', styleOptions: 'styleOptions', hasOwnStyles: true },
   flyout: { layout: 'flyout', layoutOptions: 'flyoutOptions', style: 'flyoutStyle', styleOptions: 'flyoutStyleOptions', hasOwnStyles: false },
-} as const
-
-/** 哪一個畫面。 */
-export type ScreenName = keyof typeof FIELDS
+} as const satisfies Record<ScreenName, object>
 
 /** 排法、樣式或小工具屬於哪個插件。 */
 export const ownerOf = (item: string) => item.split('/')[0]

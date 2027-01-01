@@ -6,8 +6,8 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value as Json, json};
 use sf_core::{
-    By, Core, FaderPatch, Function, Id, Key, Layout, Pad, Pressed, ShortcutPatch, SourcePatch,
-    Until,
+    By, Core, FaderPatch, Function, Id, Key, Layout, Pad, Pressed, Screen, ShortcutPatch,
+    SourcePatch, Until,
 };
 use sf_protocol::Db;
 
@@ -34,9 +34,10 @@ pub(crate) struct State {
 
 impl State {
     /// 只有總輸出的群組不能折疊或展開，存的狀態不變。找不到的群組留給核心回報。
-    fn accepts_fold(&mut self, group: &str) -> bool {
+    fn accepts_fold(&mut self, group: &str, screen: Screen) -> bool {
+        let with_hidden = self.editing && screen == Screen::Main;
         let accepts = !self.core.layout().groups.contains_key(group)
-            || self.core.can_fold(group, self.editing);
+            || self.core.can_fold(group, screen, with_hidden);
         self.skipped |= !accepts;
         accepts
     }
@@ -93,12 +94,13 @@ impl State {
             Operation::FaderOrder { group, ids } => core.order_faders(&group, &ids)?,
             Operation::GroupUpdate {
                 id,
+                screen,
                 name,
                 hidden,
                 folded,
             } => {
-                let folded = folded.filter(|_| self.accepts_fold(&id));
-                self.core.update_group(&id, name, hidden, folded)?;
+                let folded = folded.filter(|_| self.accepts_fold(&id, screen));
+                self.core.update_group(screen, &id, name, hidden, folded)?;
             }
             Operation::OptionItemUpdate { id, item, hidden } => {
                 core.update_option_item(&id, &item, hidden)?;
@@ -106,14 +108,15 @@ impl State {
             Operation::GroupOrder { ids } => core.order_groups(&ids)?,
             Operation::GroupArrange {
                 layout,
+                screen,
                 order,
                 data,
                 shared,
                 mut folded,
             } => {
-                folded.retain(|id, _| self.accepts_fold(id));
+                folded.retain(|id, _| self.accepts_fold(id, screen));
                 self.core
-                    .arrange_groups(&layout, &order, data, shared, &folded)?;
+                    .arrange_groups(screen, &layout, &order, data, shared, &folded)?;
             }
             Operation::PadAdd(pad) => return Ok(json!({ "id": core.add_pad(pad)? })),
             Operation::PadUpdate(params) => {

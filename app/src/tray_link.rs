@@ -122,7 +122,7 @@ struct State {
     pads: Map<String, Json>,
     groups: Map<String, Json>,
     faders: Map<String, Json>,
-    /// 主要輸出；沒有時是 `null`
+    /// 主要輸出；沒有時是 `null`。用小面板的，主畫面隱藏它時才不會改調別的輸出
     main: Json,
     /// 滾輪一格是幾 dB；還沒收到設定時是 0
     step: f64,
@@ -147,8 +147,8 @@ impl State {
                 }
             }
         }
-        if let Some(main) = changes.get("main") {
-            self.main = main.clone();
+        if let Some(flyout) = changes.get("flyout") {
+            self.main = flyout["main"].clone();
         }
         if let Some(step) = changes["settings"]["step"].as_f64() {
             self.step = step;

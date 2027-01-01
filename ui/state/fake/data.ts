@@ -425,6 +425,7 @@ export const fader = (
   channels: 2,
   heldBy: null,
   guarded: false,
+  flyout: { hidden: change.hidden ?? false },
   path: 'direct',
   effects: [],
   ...change,
@@ -458,6 +459,7 @@ function section(plugin: PluginId, groups: GroupRow[], faders: Fader[]): Section
       hidden: false,
       folded: false,
       layoutData: {},
+      flyout: { hidden: false, folded: false, faders: [] },
       listed: true,
       availability: 'active',
       online: true,
@@ -833,4 +835,4 @@ export const DEFAULT_SETTINGS: Settings = {
   fineStep: 0.5,
 }
 
-export const DEFAULT_REMEMBERED: Remembered = { seen: ['tour'], folded: [], image: null }
+export const DEFAULT_REMEMBERED: Remembered = { seen: ['tour'], folded: [], flyout: { folded: [] }, image: null }

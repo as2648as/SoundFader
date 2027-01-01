@@ -3,7 +3,7 @@
 
 mod support;
 
-use sf_core::{Error, Event, FaderPatch, Key};
+use sf_core::{Error, Event, FaderPatch, Key, Screen};
 use sf_protocol::{Availability, AvailabilityItem, Db, Fader, State, Text, Value};
 use support::*;
 
@@ -422,15 +422,19 @@ fn 隱藏獨奏中的推桿或輸出_獨奏不變而且仍顯示_解除後才隱
     };
     desk.core.update_fader(ME, &mic, patch).unwrap();
     desk.core
-        .update_group(&group, None, Some(true), None)
+        .update_group(Screen::Main, &group, None, Some(true), None)
         .unwrap();
     desk.run();
     assert_eq!(*desk.value(MIXER, "music>main.mute"), on(true));
-    assert!(!desk.core.hidden(&mic) && !desk.core.is_group_hidden(&group));
+    assert!(
+        !desk.core.hidden(&mic, Screen::Main) && !desk.core.is_group_hidden(&group, Screen::Main)
+    );
 
     desk.solo(&mic, false);
     assert_eq!(*desk.value(MIXER, "music>main.mute"), on(false));
-    assert!(desk.core.hidden(&mic) && desk.core.is_group_hidden(&group));
+    assert!(
+        desk.core.hidden(&mic, Screen::Main) && desk.core.is_group_hidden(&group, Screen::Main)
+    );
 }
 
 #[test]
@@ -475,7 +479,10 @@ fn 群組沒有總音量_沒有總推桿() {
     desk.connect(APPS);
     desk.play_on("game", "headset");
     let group = desk.group(APPS, "headset");
-    assert_eq!(desk.core.strip_order(&group), [desk.listed("game@headset")]);
+    assert_eq!(
+        desk.core.strip_order(&group, Screen::Main),
+        [desk.listed("game@headset")]
+    );
     assert_eq!(
         desk.core.set_volume(ME, &group, Db(0.0)),
         Err(Error::NotFound(group))
@@ -637,7 +644,7 @@ fn 推桿不在清單裡_不顯示_列為不存在的仍顯示() {
     software.catalog.faders.remove(1);
     desk.relist(APPS);
 
-    let shown = desk.core.strip_order(&group);
+    let shown = desk.core.strip_order(&group, Screen::Main);
     assert!(shown.contains(&browser));
     assert!(!shown.contains(&game));
     assert_eq!(desk.core.strip(&browser).availability, Availability::Absent);

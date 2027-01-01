@@ -132,6 +132,7 @@
       "pads",
       "preview"
     ],
+    "flyout": { "folded": ["pads", "preview"] },
     "image": {
       "name": "海邊.jpg"
     }

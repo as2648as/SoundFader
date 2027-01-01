@@ -5,7 +5,7 @@ mod support;
 
 use sf_core::{
     Amount, Error, Event, FaderPatch, Failed, Function, Item, Key, Lamp, Layout, Pad, PadChoice,
-    PluginEvent, Pressed, Prop, PropKind, Reason, Session, Until,
+    PluginEvent, Pressed, Prop, PropKind, Reason, Screen, Session, Until,
 };
 use sf_protocol::{Choice, ChoiceItem, Connection, Db, Scope, State, Text, Usability, Value};
 use support::*;
@@ -1122,7 +1122,8 @@ fn 輸出_推桿_總推桿與項目_使用中一定顯示_再看使用者的選�
         };
         if let Some(shown) = chosen {
             let core = &mut desk.core;
-            core.update_group(&group, None, Some(!shown), None).unwrap();
+            core.update_group(Screen::Main, &group, None, Some(!shown), None)
+                .unwrap();
             core.update_fader(ME, &mic, patch(!shown)).unwrap();
             core.update_fader(ME, &total, patch(!shown)).unwrap();
         }
@@ -1139,15 +1140,27 @@ fn 輸出_推桿_總推桿與項目_使用中一定顯示_再看使用者的選�
             desk.core.run_function(ME, room, desk.now).unwrap();
             desk.run();
         }
-        assert_eq!(!desk.core.is_group_hidden(&group), expected, "輸出 {case}");
-        assert_eq!(!desk.core.hidden(&total), expected, "總推桿 {case}");
+        assert_eq!(
+            !desk.core.is_group_hidden(&group, Screen::Main),
+            expected,
+            "輸出 {case}"
+        );
+        assert_eq!(
+            !desk.core.hidden(&total, Screen::Main),
+            expected,
+            "總推桿 {case}"
+        );
         assert_eq!(
             !desk.core.is_item_hidden(&effect, "room"),
             expected,
             "項目 {case}"
         );
         if chosen.is_some() {
-            assert_eq!(!desk.core.hidden(&mic), expected, "推桿 {case}");
+            assert_eq!(
+                !desk.core.hidden(&mic, Screen::Main),
+                expected,
+                "推桿 {case}"
+            );
         }
     }
 }

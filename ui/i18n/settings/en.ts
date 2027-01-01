@@ -149,7 +149,7 @@ export const settingsEn = {
   startOverNote: 'Only resets the options of {name}.',
   layoutsPage: 'Layouts',
   flyout: 'Tray panel',
-  flyoutNote: 'The panel that opens when you click the tray icon. Its layout and style are separate from the main window.',
+  flyoutNote: 'The panel that opens when you click the tray icon. Its layout, style and hidden items are separate from the main window.',
   'sizes.sidebar': 'Sidebar width',
   'sizes.padRow': 'Button height',
   stylesPage: 'Styles',

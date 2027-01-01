@@ -1,6 +1,7 @@
 //! 要存檔的版面。插件離線或移除時，仍靠這裡的內容顯示推桿。
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Index, IndexMut};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -32,9 +33,8 @@ pub struct Layout {
     pub items: BTreeMap<Key, BTreeMap<String, bool>>,
     /// 插件最後一次說的狀態，沒有的就是可以用；鍵是選項或 `displaySet` 的代號
     pub item_states: BTreeMap<Key, BTreeMap<String, ItemState>>,
-    /// 總覽的各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub layout_shared: BTreeMap<String, Json>,
+    #[serde(flatten)]
+    pub saved: Screens<LayoutSaved>,
     /// 功能或按鈕的代號 → 快捷鍵。0.1.0 不接受按鈕有多的欄位，所以不放在按鈕裡
     pub shortcuts: BTreeMap<String, Shortcut>,
     /// 由舊版轉換來的群組，更新前沒有顯示的推桿還沒找完，找到時先隱藏。
@@ -83,6 +83,99 @@ impl Layout {
     }
 }
 
+/// 哪一個畫面；要看到什麼、怎麼擺各自一份，聲音、外觀與順序共用。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Screen {
+    #[default]
+    Main,
+    /// 系統匣的小面板，滾輪與圖示的提示也用這一份
+    Flyout,
+}
+
+/// 每個畫面各自一份的內容。主畫面的存在外層，和還沒有小面板的版本相同；
+/// 讀到沒有小面板那一份的存檔時，沿用主畫面的。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    from = "SavedScreens<T>",
+    bound(deserialize = "T: Clone + Deserialize<'de>")
+)]
+pub struct Screens<T> {
+    #[serde(flatten)]
+    pub main: T,
+    pub flyout: T,
+}
+
+#[derive(Deserialize)]
+struct SavedScreens<T> {
+    #[serde(flatten)]
+    main: T,
+    flyout: Option<T>,
+}
+
+impl<T: Clone> From<SavedScreens<T>> for Screens<T> {
+    fn from(SavedScreens { main, flyout }: SavedScreens<T>) -> Self {
+        let flyout = flyout.unwrap_or_else(|| main.clone());
+        Self { main, flyout }
+    }
+}
+
+impl<T: Clone> Screens<T> {
+    /// 每個畫面都相同。
+    pub fn same(seen: T) -> Self {
+        Self {
+            main: seen.clone(),
+            flyout: seen,
+        }
+    }
+}
+
+impl<T> Index<Screen> for Screens<T> {
+    type Output = T;
+
+    fn index(&self, screen: Screen) -> &T {
+        match screen {
+            Screen::Main => &self.main,
+            Screen::Flyout => &self.flyout,
+        }
+    }
+}
+
+impl<T> IndexMut<Screen> for Screens<T> {
+    fn index_mut(&mut self, screen: Screen) -> &mut T {
+        match screen {
+            Screen::Main => &mut self.main,
+            Screen::Flyout => &mut self.flyout,
+        }
+    }
+}
+
+/// 各種排法存的共用內容，以排法的識別碼為鍵；不認得的也原樣保留。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LayoutSaved {
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layout_shared: BTreeMap<String, Json>,
+}
+
+/// 使用者在一個畫面上怎麼看這個群組。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GroupSeen {
+    /// 使用者選的顯示或隱藏；沒選過時用插件的預設
+    pub shown: Option<bool>,
+    /// 總覽只顯示名稱與總推桿
+    pub folded: bool,
+}
+
+/// 使用者在一個畫面上怎麼看這支推桿。
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FaderSeen {
+    /// 使用者選的顯示或隱藏；沒選過時用插件的預設
+    pub shown: Option<bool>,
+}
+
 /// 要不要顯示：使用中的一定顯示，再看使用者的選擇，沒選過時用插件的預設。
 pub(crate) fn is_shown(in_use: bool, chosen: Option<bool>, by_default: bool) -> bool {
     in_use || chosen.unwrap_or(by_default)
@@ -127,11 +220,8 @@ pub enum Title {
 pub struct GroupLayout {
     pub plugin: String,
     pub name: Option<String>,
-    /// 使用者選的顯示或隱藏；沒選過時用插件的預設
-    pub shown: Option<bool>,
-    /// 總覽只顯示名稱與總推桿；舊的存檔沒有
-    #[serde(default)]
-    pub folded: bool,
+    #[serde(flatten)]
+    pub seen: Screens<GroupSeen>,
     /// 總覽的各種排法替這個群組存的內容，以排法的識別碼為鍵；不認得的也原樣保留
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layout_data: BTreeMap<String, Json>,
@@ -152,8 +242,8 @@ pub struct FaderLayout {
     /// 插件自己的來源代號
     pub source: Option<String>,
     pub look: Look,
-    /// 使用者選的顯示或隱藏；沒選過時用插件的預設
-    pub shown: Option<bool>,
+    #[serde(flatten)]
+    pub seen: Screens<FaderSeen>,
     /// 鎖定在第幾格
     pub slot: Option<usize>,
     /// 外部連線新建立的路由，只能在本機視窗解除靜音

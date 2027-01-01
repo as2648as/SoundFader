@@ -351,7 +351,8 @@ pub fn show_opened(layout: &mut Layout) {
             let mut faders = layout.faders.values();
             faders.any(|it| it.group == **id && !it.is_master())
         };
-        group.is_some_and(|it| !it.folded && it.shown != Some(false)) && has_sources()
+        group.is_some_and(|it| !it.seen.main.folded && it.seen.main.shown != Some(false))
+            && has_sources()
     };
     let open: Vec<_> = layout
         .group_order
@@ -361,7 +362,11 @@ pub fn show_opened(layout: &mut Layout) {
         .collect();
     if !open.is_empty() {
         let shown = json!({ "version": 1, "open": open, "folded": [] });
-        layout.layout_shared.insert(LIST_LAYOUT.to_owned(), shown);
+        for saved in [&mut layout.saved.main, &mut layout.saved.flyout] {
+            saved
+                .layout_shared
+                .insert(LIST_LAYOUT.to_owned(), shown.clone());
+        }
     }
 }
 

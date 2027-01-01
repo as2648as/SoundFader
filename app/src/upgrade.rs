@@ -11,8 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value as Json, json};
 use sf_core::{
-    FaderLayout, GroupLayout, Id, Key, Layout, Level, Look, Restore, Session, SourceLayout,
-    convert_pads,
+    FaderLayout, FaderSeen, GroupLayout, GroupSeen, Id, Key, Layout, LayoutSaved, Level, Look,
+    Restore, Screens, Session, SourceLayout, convert_pads,
 };
 use sf_protocol::{Db, Fader, Group, ItemState, Label, Range, Source, Usability};
 
@@ -161,7 +161,9 @@ impl Upgrade {
             next_id: old.next_id,
             items: items(old),
             item_states: item_states(old),
-            layout_shared: old.layout_shared.clone(),
+            saved: Screens::same(LayoutSaved {
+                layout_shared: old.layout_shared.clone(),
+            }),
             ..Layout::default()
         };
         let mut upgrade = Self {
@@ -255,8 +257,10 @@ impl Upgrade {
         let group = GroupLayout {
             plugin: old.plugin.clone(),
             name: old.name.clone().filter(|_| is_first),
-            shown: old.hidden.map(|hidden| !hidden),
-            folded: old.folded,
+            seen: Screens::same(GroupSeen {
+                shown: old.hidden.map(|hidden| !hidden),
+                folded: old.folded,
+            }),
             layout_data: if is_first {
                 old.layout_data.clone()
             } else {
@@ -299,7 +303,7 @@ impl Upgrade {
                 if strip.is_program {
                     let key = strip.fader.source_key();
                     let hidden = key.and_then(|key| old.hidden.get(&key));
-                    strip.fader.shown = hidden.map(|hidden| !hidden);
+                    strip.fader.seen = shown_as(hidden.map(|hidden| !hidden));
                 }
                 self.rename_items(&mut strip, bound);
                 strips.push(strip);
@@ -321,7 +325,7 @@ impl Upgrade {
                 last.meters.retain(is_own);
                 // 以前看不到的那幾支：同一個裝置多出來的接孔，更新後先隱藏
                 if strip_exists(&strips, bound, group) {
-                    strip.fader.shown = Some(false);
+                    strip.fader.seen = shown_as(Some(false));
                     strip.is_extra = true;
                 }
                 strips.push(strip);
@@ -519,8 +523,8 @@ impl Upgrade {
             kept.fader.guarded |= fader.guarded;
             kept.fader.look = kept.fader.look.or(&fader.look);
             // 其中一支原本看得到，就仍要看得到
-            if fader.shown != Some(false) && kept.fader.shown == Some(false) {
-                kept.fader.shown = fader.shown;
+            if !is_hidden(&fader.seen) && is_hidden(&kept.fader.seen) {
+                kept.fader.seen = fader.seen;
             }
         }
         let mutes = &kept.fader.last.mutes;
@@ -573,7 +577,7 @@ impl Upgrade {
     fn add_faders(&mut self, old: &old::Layout, mut strips: Vec<Strip>) {
         self.share_looks(old, &mut strips);
         for strip in strips {
-            if strip.is_extra && strip.fader.shown == Some(false) {
+            if strip.is_extra && is_hidden(&strip.fader.seen) {
                 self.hidden.push(strip.id.clone());
             }
             self.layout.faders.insert(strip.id, strip.fader);
@@ -844,7 +848,7 @@ fn strip<'a>(bound: &Bound<'a>, group: &Id, source: &str, code: &str) -> Strip<'
             group: group.clone(),
             source: Some(source.to_owned()),
             look: old.look.clone(),
-            shown: old.hidden.map(|hidden| !hidden),
+            seen: shown_as(old.hidden.map(|hidden| !hidden)),
             slot: old.slot,
             guarded: old.guarded,
             level: old.level.clone(),
@@ -889,7 +893,7 @@ fn master(old: &old::Group, group: &Id, code: &str) -> Option<FaderLayout> {
         group: group.clone(),
         source: None,
         look: old.look.clone(),
-        shown: None,
+        seen: Screens::default(),
         slot: old.slot,
         guarded: false,
         level: old.level.clone(),
@@ -912,6 +916,15 @@ fn named(name: &Label, suffix: Option<String>) -> Label {
         (Label::Literal(name), Some(suffix)) => format!("{name} {suffix}").into(),
         _ => name.clone(),
     }
+}
+
+/// 舊版沒有小面板，兩個畫面都和主畫面相同。
+fn shown_as(shown: Option<bool>) -> Screens<FaderSeen> {
+    Screens::same(FaderSeen { shown })
+}
+
+fn is_hidden(seen: &Screens<FaderSeen>) -> bool {
+    seen.main.shown == Some(false)
 }
 
 /// 和來源相同的不必留在推桿。

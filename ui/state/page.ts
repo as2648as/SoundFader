@@ -1,7 +1,7 @@
 /** 主視窗與系統匣小面板開啟畫面時相同的部分。 */
 import { invoke } from '@tauri-apps/api/core'
 import { watchErrors } from './errors.ts'
-import type { ScreenName } from './look.svelte.ts'
+import type { ScreenName } from './screens.ts'
 import { Panel } from './panel.svelte.ts'
 import { importModule } from './tauri-modules.ts'
 import { TauriConnection } from './tauri.ts'

@@ -94,6 +94,7 @@
     "folded": [
       "preview"
     ],
+    "flyout": { "folded": ["preview"] },
     "image": null
   }
 }
