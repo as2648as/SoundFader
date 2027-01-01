@@ -1,4 +1,4 @@
-<!-- 旋鈕本體。CSS 變數 --dial 是直徑，--dial-line 與 --dial-mark 是外圈與刻線的粗細和長度，小的旋鈕要粗一點；太窄時旋鈕縮小，佔用的高度不變 -->
+<!-- 旋鈕本體。CSS 變數 --dial 是直徑，--dial-line 與 --dial-mark 是外圈與刻線的粗細和長度，小的旋鈕要粗一點；太窄時旋鈕縮小，高度跟著圓形，不多佔空間 -->
 <script lang="ts">
   import type { FaderStyleProps } from '../api.ts'
 
@@ -40,11 +40,8 @@
 
 <style>
   .place {
-    display: grid;
     flex: none;
-    place-items: center;
     width: min(100%, var(--dial));
-    height: var(--dial);
   }
 
   .dial {
@@ -52,9 +49,10 @@
     --drag-length: 160px;
 
     position: relative;
-    width: min(100%, var(--dial));
     aspect-ratio: 1;
     border-radius: 50%;
+    /* 外圈轉了 135 度，方形的角會超出，讓外層以為內容比較寬 */
+    overflow: clip;
   }
 
   svg {

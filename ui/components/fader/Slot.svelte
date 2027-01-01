@@ -3,6 +3,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { stripSize } from '../../layout/group-size.ts'
   import type { ChannelEvents, ChannelView, FaderLook } from '../../state/view.ts'
   import type { Channel, Mounted, Place } from '../../style-plugins/api.ts'
   import AiMark from '../AiMark.svelte'
@@ -24,6 +25,8 @@
     place: Place
     /** 使用者固定的推桿高度。 */
     fixed?: number | null
+    /** 使用者固定的直向推桿寬度。 */
+    width?: number | null
     /** 同一組有推桿同時顯示圖示與名稱。 */
     twoLines?: boolean
   }
@@ -35,6 +38,7 @@
     horizontal,
     place,
     fixed = null,
+    width = null,
     twoLines = false,
   }: Props = $props()
 
@@ -56,7 +60,7 @@
   const sizeWhen = (fixed: number | null) =>
     place === 'compact'
       ? styleWith(style, 'compact').compact.size
-      : styleWith(style, 'full').full.size(shapeOf(channel, { horizontal, place, fixed, titleWidth: 0, soloSpace: look.soloButton }))
+      : stripSize(styleWith(style, 'full').full.size, shapeOf(channel, { horizontal, place, fixed, titleWidth: 0, soloSpace: look.soloButton }), width)
   const size = $derived(sizeWhen(fixed))
   /** 高度固定的樣式不拉高。 */
   const isRigid = $derived.by(() => {
@@ -122,15 +126,15 @@
     const current = style
     let last = ''
     let frame = requestAnimationFrame(function check() {
-      const { offsetWidth: width, offsetHeight: height } = body
+      const { offsetWidth, offsetHeight } = body
       // 看不到時沒有大小，例如收起來的預覽
-      if (width === 0) return
+      if (offsetWidth === 0) return
       const { hasMute, hasSolo } = shown
-      const problem = problemOf(controls.placed, body, { horizontal, place, hasMute, hasSolo, width })
+      const problem = problemOf(controls.placed, body, { horizontal, place, hasMute, hasSolo, width: offsetWidth })
       if (problem === null) return
       // 視窗剛改變大小時，清單、排法與名稱欄要在這之後才跟著改，推桿可能暫時比樣式要求的還小。
       // 下一次更新時大小沒有再改變，才是樣式自己的問題
-      const measured = [width, height, innerWidth, innerHeight].join()
+      const measured = [offsetWidth, offsetHeight, innerWidth, innerHeight].join()
       if (measured === last) return events.styles.failed(current, problem)
       last = measured
       frame = requestAnimationFrame(check)
@@ -175,7 +179,7 @@
   data-fader={id}
   data-strip={horizontal ? undefined : ''}
   data-row={isRow ? '' : undefined}
-  data-master={isRow && channel.isMaster ? '' : undefined}
+  data-master={!isCompact && channel.isMaster ? '' : undefined}
   data-overload={overload ? '' : undefined}
   data-icon={channel.icon.kind === 'image' ? channel.icon.url : channel.icon.name}
   data-default-icon={channel.iconIsDefault ? '' : undefined}
@@ -198,7 +202,8 @@
     position: relative;
     isolation: isolate;
     display: flex;
-    flex: 0 calc((var(--natural-width) - var(--edges, 0px)) / var(--natural-width)) var(--natural-width);
+    /* 乘上 100，只有一支時也會縮到放得下；總和小於 1 時 CSS 只縮一部分 */
+    flex: 0 calc(100 * (var(--natural-width) - var(--edges, 0px)) / var(--natural-width)) var(--natural-width);
     min-width: var(--min-width);
 
     &.rigid {

@@ -2,7 +2,7 @@
 import { isInSection, lookProblem, prepare, problemOf, runChange, runLook, runSelect, shownOptions, type Unsized } from '../layout/arranging.ts'
 import { fadersOf } from '../layout/group-faders.ts'
 import { barSize } from '../style-plugins/kit/bar-size.ts'
-import type { StripSize } from '../layout/group-size.ts'
+import { stripSize, type StripSize } from '../layout/group-size.ts'
 import type { Action, ActionItem, Box, Change, Group, Input, Json, LayoutPlugin, OptionValue, Result, SelectInput } from './api.ts'
 
 const AREAS = [
@@ -64,16 +64,16 @@ const isMasterOnly = ({ folded, faders, shown }: Pick<Group, 'folded' | 'faders'
 const PADS = { width: 300, height: 120 }
 
 /** 大小依直條的樣式計算；推桿換成別的樣式時只有數字不同。 */
-const stripSize = (master: boolean, iconOnly: boolean): StripSize => (situation) =>
-  barSize({ ...situation, master, iconOnly, titleWidth: situation.horizontal ? 70 : 0, soloSpace: true })
+const barStrip = (master: boolean, iconOnly: boolean): StripSize => ({ width, ...situation }) =>
+  stripSize(barSize, { ...situation, master, iconOnly, titleWidth: situation.horizontal ? 70 : 0, soloSpace: true }, width)
 
 /** 和主程式一樣，先讓排法挑選推桿，再依挑選的填上大小；挑選不正確時用預設的，由另一項檢查列出原因。 */
 export function sized(plugin: LayoutPlugin, input: Unsized): Input {
-  const { form, faderHeight } = runLook(plugin, input.options).look
-  const fixed = { vertical: form === 'strips' ? faderHeight : null, horizontal: form === 'rows' ? faderHeight : null }
+  const { form, faderHeight, faderWidth } = runLook(plugin, input.options).look
+  const fixed = { vertical: form === 'strips' ? faderHeight : null, horizontal: form === 'rows' ? faderHeight : null, width: faderWidth }
   return prepare(plugin, input, (id, picked, folded) => {
     const { faders } = input.groups.find((one) => one.id === id)!
-    const sizes = new Map(faders.map(({ id, master }, index) => [id, stripSize(master, index % 3 === 2)]))
+    const sizes = new Map(faders.map(({ id, master }, index) => [id, barStrip(master, index % 3 === 2)]))
     const shown = picked ?? faders.filter(({ master }) => master || !folded).map((fader) => fader.id)
     return {
       strips: shown.map((fader) => sizes.get(fader)!),
@@ -146,12 +146,13 @@ export const brokenCases = (plugin: LayoutPlugin, { name, input }: Case): Case[]
 export const measured = (input: Input): Input => ({
   ...input,
   groups: input.groups.map((one, index) => {
-    const taller = (sizes: Group['forms']): Group['forms'] => Object.fromEntries(Object.entries(sizes).map(([form, { min, natural, max }]) => {
+    const taller = (forms: Group['forms']): Group['forms'] => Object.fromEntries(Object.entries(forms).map(([form, sizes]) => {
+      const { min, natural, max } = sizes
       const height = natural.height + ((index * 37) % 90)
       // 橫向在群組裡捲動，最矮的高度不變；其他的只有操作區可以縮短
       const isScrolled = form === 'rows' && min.height < natural.height
       const least = isScrolled ? min.height : height - (natural.height - min.height)
-      return [form, { min: { ...min, height: least }, natural: { ...natural, height }, max: { ...max, height: Math.max(max.height, height) } }]
+      return [form, { ...sizes, min: { ...min, height: least }, natural: { ...natural, height }, max: { ...max, height: Math.max(max.height, height) } }]
     }))
     return { ...one, forms: taller(one.forms) }
   }),

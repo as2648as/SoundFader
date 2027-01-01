@@ -15,7 +15,7 @@
   import MessageToast from './components/MessageToast.svelte'
   import Notice from './components/Notice.svelte'
   import PadMenu from './components/PadMenu.svelte'
-  import { flash, highlightScrollbars, measureHeight } from './components/panel-layout.ts'
+  import { flash, highlightScrollbars, measureFaders } from './components/panel-layout.ts'
   import StatusBar from './components/StatusBar.svelte'
   import StatusWidgets from './components/StatusWidgets.svelte'
   import TitleBar from './components/TitleBar.svelte'
@@ -26,7 +26,7 @@
   import { channelIn } from './components/view/state.ts'
   import WidgetMenu from './components/WidgetMenu.svelte'
   import type { Layout } from './layout-plugins/api.ts'
-  import { textOf } from './layout/arranging.ts'
+  import { textOf, type Measured } from './layout/arranging.ts'
   import { LAYER_NAMES, layerColor, LAYERS } from './layout/layers.ts'
   import { placeMenu } from './layout/popup.ts'
   import SettingsView from './settings/SettingsView.svelte'
@@ -86,8 +86,8 @@
   let inSettings = $state(false)
   /** 設定要停在哪一頁；從齒輪開啟時沒有。 */
   let settingsPage = $state<string>()
-  /** 開啟設定前推桿的高度；設定頁看不到主畫面，要先量好。 */
-  let faderHeight = $state<number>()
+  /** 開啟設定前推桿的大小；設定頁看不到主畫面，要先量好。 */
+  let measured = $state.raw<Measured>({})
   /** 排不出來、已經改用備援的排法。 */
   let failedLayout = $state.raw<Layout | null>(null)
   /** 關閉後把焦點還給開啟它的元素。 */
@@ -307,7 +307,7 @@
   function openSettings(page?: string) {
     close()
     settingsPage = page
-    faderHeight = measureHeight(root) || undefined
+    measured = measureFaders(root)
     inSettings = true
   }
 
@@ -448,7 +448,7 @@
   />
   {#if panel && settings}
     {#if inSettings}
-      <SettingsView {panel} {scenery} page={settingsPage} {faderHeight} onback={toggleSettings} ontour={startTour} />
+      <SettingsView {panel} {scenery} page={settingsPage} {measured} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
     {/if}
@@ -523,7 +523,7 @@
         options={panel.layoutOptions}
         say={panel.say}
         source={panel.layoutSource}
-        measure={() => measureHeight(root)}
+        measure={() => measureFaders(root)}
         onlayout={panel.chooseLayout}
         onoption={panel.setLayoutOption}
         onaction={(action) => panel.actOnLayout?.(action)}

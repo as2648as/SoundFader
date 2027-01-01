@@ -47,7 +47,7 @@ function checkOption(where: string, option: unknown): asserts option is Option {
     const { min, max, step = 1, auto, unit, measure, default: value } = option
     if (auto !== undefined) checkWords(`${name} 的 auto `, auto)
     if (unit !== undefined) checkWords(`${name} 的 unit `, unit)
-    if (measure !== undefined && measure !== 'faderHeight') fail(`${name} 的 measure 只能是 faderHeight`)
+    if (measure !== undefined && measure !== 'faderHeight' && measure !== 'faderWidth') fail(`${name} 的 measure 只能是 faderHeight 或 faderWidth`)
     const numbers = [min, max, step, auto !== undefined && value === 'auto' ? min : value] as number[]
     if (!numbers.every(Number.isFinite)) fail(`${name} 要有 min、max 與 default`)
     const [low, high, by, usual] = numbers

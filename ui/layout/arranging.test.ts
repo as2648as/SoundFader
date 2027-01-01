@@ -7,6 +7,7 @@ import type { StripSize } from './group-size.ts'
 const sizes: Sizes = {
   min: { width: 100, height: 80 },
   natural: { width: 200, height: 100 },
+  snug: 200,
   max: { width: 400, height: 300 },
 }
 const group = (id: string) => ({ id, folded: false, foldable: true, faders: [], shown: [], forms: { strips: sizes, rows: sizes }, data: null })
@@ -106,7 +107,7 @@ test('折疊的群組_附上展開並顯示全部推桿時的大小；沒有折�
     strips: folded ? [master] : [strip, strip, master],
     masterOnly: folded,
     titleWidth: 124,
-    fixed: { vertical: null, horizontal: null },
+    fixed: { vertical: null, horizontal: null, width: null },
   }))
   const [shut, open] = prepared.groups
   expect(shut.forms.strips!.natural.width).toBe(142)
@@ -226,11 +227,11 @@ test.each<[string, unknown, RegExp]>([
 })
 
 test('推桿怎麼畫_沒寫的用預設；不正確或拋出錯誤時全部用預設並說明原因', () => {
-  const usual = { form: 'rows', align: 'center', faderHeight: null }
+  const usual = { form: 'rows', align: 'center', faderHeight: null, faderWidth: null }
   const run = (look?: () => unknown) => runLook({ ...plugin(good), ...(look && { look: look as LayoutPlugin['look'] }) }, {})
   expect(run()).toEqual({ look: usual, problem: null })
-  expect(run(() => ({ form: 'strips', faderHeight: 200 }))).toEqual({ look: { form: 'strips', align: 'center', faderHeight: 200 }, problem: null })
-  for (const wrong of [null, { form: 'line' }, { align: 'top' }, { form: 'strips', faderHeight: 0 }, { faderHeight: NaN }]) {
+  expect(run(() => ({ form: 'strips', faderHeight: 200, faderWidth: 90 }))).toEqual({ look: { form: 'strips', align: 'center', faderHeight: 200, faderWidth: 90 }, problem: null })
+  for (const wrong of [null, { form: 'line' }, { align: 'top' }, { form: 'strips', faderHeight: 0 }, { faderHeight: NaN }, { faderWidth: 0 }]) {
     const { look, problem } = run(() => wrong)
     expect([look, typeof problem]).toEqual([usual, 'string'])
   }

@@ -27,7 +27,8 @@
 
 <style>
   .strip {
-    --dial: 100px;
+    /* 寬度固定得比較大時跟著變大，左右各留一點 */
+    --dial: max(100px, 100% - 4px);
     --title-size: 13px;
     --title-shrink: 0;
     --buttons-height: 28px;
@@ -39,16 +40,17 @@
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    padding: 10px 12px 12px;
+    /* 縮到最窄時，兩顆按鈕仍然放得下 */
+    padding: 10px min(12px, (100% - 45px) / 2) 12px;
     border: 1px solid var(--line);
     border-radius: 14px;
     background: var(--panel);
 
     &.compact {
-      --dial: 80px;
+      --dial: max(80px, 100% - 10px);
 
       gap: 6px;
-      padding: 8px 8px 10px;
+      padding: 8px min(8px, (100% - 45px) / 2) 10px;
     }
 
     &.master {
@@ -89,12 +91,6 @@
   @container content (max-width: 500px) {
     .strip:not(.compact) {
       padding-inline: 3px;
-    }
-  }
-
-  @container card (max-width: 430px) {
-    .strip.compact {
-      padding-inline: 2px;
     }
   }
 

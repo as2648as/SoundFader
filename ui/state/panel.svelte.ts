@@ -360,10 +360,10 @@ export class Panel {
     return optionsOf(FALLBACK_LAYOUT, { ...replaced, ...saved[FALLBACK_LAYOUT.id] })
   })
 
-  /** 可以改的排法選項；樣式的大小固定時，推桿高度改了也沒有作用，所以不列。 */
+  /** 可以改的排法選項；樣式的高度固定時，推桿高度改了也沒有作用，所以不列。 */
   get layoutFields(): LayoutOption[] {
     const { options = [] } = this.layout
-    return options.filter((option) => !('measure' in option && option.measure) || this.#isStretchy)
+    return options.filter((option) => !('measure' in option && option.measure === 'faderHeight') || this.#isStretchy)
   }
 
   /** 推桿的高度會跟著「推桿高度」改變。 */

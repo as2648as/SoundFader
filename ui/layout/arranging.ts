@@ -1,5 +1,5 @@
 /** 只算位置的排法，主程式這一邊：執行排列插件、檢查結果，不正確時交給備援。 */
-import type { Action, ActionItem, Box, Layout, Change, Group, Input, Json, LayoutPlugin, Look, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
+import type { Action, ActionItem, Box, Layout, Change, Group, Input, Json, LayoutPlugin, Look, Measure, Note, Option, OptionValue, Result, Section, SelectInput, Size, Text } from '../layout-plugins/api.ts'
 import { defaultShown } from './group-faders.ts'
 import { formsOf, type Content } from './group-size.ts'
 
@@ -48,6 +48,15 @@ export function nearest({ min, max, step = 1 }: { min: number; max: number; step
   return Number((min + Math.min(steps, Math.floor((max - min) / step + 1e-6)) * step).toFixed(6))
 }
 
+/** 從畫面上量到的推桿大小；沒有推桿時是空的。 */
+export type Measured = Readonly<Partial<Record<Measure, number>>>
+
+/** 自動時，數字從量到的大小開始；量不到時沒有。 */
+export function measuredOf(field: Parameters<typeof nearest>[0] & { measure?: Measure }, measured: Measured = {}): number | undefined {
+  const size = field.measure && measured[field.measure]
+  return size === undefined ? undefined : nearest(field, size)
+}
+
 /** 依其他選項目前的值，要列出來的選項。 */
 export const shownOptions = <One extends Pick<Option, 'when' | 'hidden'>>(options: readonly One[] = [], values: Readonly<Record<string, unknown>>): One[] =>
   options.filter(({ when = {}, hidden }) => !hidden && Object.entries(when).every(([id, value]) => values[id] === value))
@@ -61,15 +70,18 @@ const ALIGNS = ['left', 'center', 'right']
 /** 推桿怎麼畫哪裡不正確；null 是可以使用。 */
 export function lookProblem(look: unknown): string | null {
   if (typeof look !== 'object' || look === null) return 'look 要傳回物件'
-  const { form = 'rows', align = 'center', faderHeight = null } = look as Look
+  const { form = 'rows', align = 'center', faderHeight = null, faderWidth = null } = look as Look
   if (form !== 'strips' && form !== 'rows') return 'look 的 form 要是 strips 或 rows'
   if (!ALIGNS.includes(align)) return 'look 的 align 要是 left、center 或 right'
-  return faderHeight === null || (Number.isFinite(faderHeight) && faderHeight > 0) ? null : `look 的 faderHeight 是 ${faderHeight}`
+  for (const [name, size] of Object.entries({ faderHeight, faderWidth })) {
+    if (size !== null && !(Number.isFinite(size) && size > 0)) return `look 的 ${name} 是 ${size}`
+  }
+  return null
 }
 
 /** 執行排法決定推桿怎麼畫；不正確時用預設的，並傳回原因。 */
 export function runLook(plugin: Pick<LayoutPlugin, 'look'>, options: Record<string, OptionValue>): { look: Required<Look>; problem: string | null } {
-  const usual: Required<Look> = { form: 'rows', align: 'center', faderHeight: null }
+  const usual: Required<Look> = { form: 'rows', align: 'center', faderHeight: null, faderWidth: null }
   try {
     const look = plugin.look ? plugin.look(options) : {}
     const problem = lookProblem(look)

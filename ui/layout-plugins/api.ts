@@ -53,6 +53,8 @@ export interface Look {
   align?: 'left' | 'center' | 'right'
   /** `form` 那一種推桿固定多高 (px)：直向是操作區，橫向是整列。null 是依空間調整。 */
   faderHeight?: number | null
+  /** 直向的推桿固定多寬 (px)，總輸出會再寬一點。null 是依空間調整；`form` 是 `rows` 時沒有作用。 */
+  faderWidth?: number | null
 }
 
 export interface Edit {
@@ -119,10 +121,13 @@ export type Option = {
       auto?: Words
       /** 接在數字後面，例如 `px`。 */
       unit?: Words
-      /** 自動時，拉桿從畫面上量到的推桿高度開始；沒寫時從最小值開始。 */
-      measure?: 'faderHeight'
+      /** 自動時，拉桿從畫面上量到的推桿高度或寬度開始；沒寫時從最小值開始。 */
+      measure?: Measure
     }
 )
+
+/** 可以從畫面上量到的大小。 */
+export type Measure = 'faderHeight' | 'faderWidth'
 
 export type OptionValue = string | boolean | number
 
@@ -141,6 +146,8 @@ export interface Sizes {
   min: Size
   /** 剛好放得下內容。第一次呼叫時高度是估計值，第二次是實際量到的。 */
   natural: Size
+  /** 所有推桿縮窄但名稱、數值與按鈕仍看得清楚時，最窄的寬度，在 `min.width` 與 `natural.width` 之間。橫向，或使用者固定了寬度時，和 `natural.width` 相同。 */
+  snug: number
   /** 高度再大也只是多出空白。寬度沒有上限，是很大的數字。 */
   max: Size
 }

@@ -1,6 +1,6 @@
 <!-- 一組設定；裝置的設定頁，以及排法、樣式與小工具的選項共用。依其他設定目前的值，只列出有作用的 -->
 <script lang="ts">
-  import { shownOptions } from '../layout/arranging.ts'
+  import { shownOptions, type Measured } from '../layout/arranging.ts'
   import type { OptionShape, Say, SettingValue } from '../state/api.ts'
   import SettingField from './base/SettingField.svelte'
 
@@ -11,14 +11,14 @@
     say: (say: Say) => string
     /** 拖動拉桿時馬上送出；沒寫時放開才送出。 */
     live?: boolean
-    /** 畫面上量到的推桿高度；看不到主畫面時沒有。 */
-    faderHeight?: number
+    /** 畫面上量到的推桿大小；看不到主畫面時沒有。 */
+    measured?: Measured
     onchange: (id: string, value: SettingValue) => void
   }
 
-  let { fields, values, say, live, faderHeight, onchange }: Props = $props()
+  let { fields, values, say, live, measured, onchange }: Props = $props()
 </script>
 
 {#each shownOptions(fields, values) as field (field.id)}
-  <SettingField {field} value={values[field.id]} {say} {live} {faderHeight} onchange={(value) => onchange(field.id, value)} />
+  <SettingField {field} value={values[field.id]} {say} {live} {measured} onchange={(value) => onchange(field.id, value)} />
 {/each}

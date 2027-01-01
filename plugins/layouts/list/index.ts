@@ -1,5 +1,5 @@
 import type { ViewLayout } from '../../../ui/layout-plugins/view.ts'
-import { direction, faderAlign, faderHeight, look } from '../../../ui/layout-plugins/kit/options.ts'
+import { direction, faderAlign, faderHeight, faderWidth, look } from '../../../ui/layout-plugins/kit/options.ts'
 import { LIST_WIDTH } from './list-width.ts'
 import List from './List.svelte'
 
@@ -32,6 +32,7 @@ export const list: ViewLayout = {
       unit: 'px',
       name: { en: 'List width', 'zh-TW': '清單寬度', 'zh-CN': '清单宽度', ja: '一覧の幅' },
     },
+    faderWidth(),
     ...faderHeight(),
     faderAlign(),
   ],

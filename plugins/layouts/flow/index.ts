@@ -1,5 +1,5 @@
 import type { Choice, LayoutPlugin } from '../../../ui/layout-plugins/api.ts'
-import { direction, faderAlign, faderHeight, look } from '../../../ui/layout-plugins/kit/options.ts'
+import { direction, faderAlign, faderHeight, faderWidth, look } from '../../../ui/layout-plugins/kit/options.ts'
 import { ordered } from '../shared/ordered.ts'
 
 const count = (number: number): Choice => ({ id: String(number), name: { en: String(number) } })
@@ -19,6 +19,7 @@ export const flow: LayoutPlugin = {
       items: [{ id: 'auto', name: { en: 'Automatic', 'zh-TW': '自動', 'zh-CN': '自动', ja: '自動' } }, ...[1, 2, 3, 4].map(count)],
       default: 'auto',
     },
+    faderWidth(),
     ...faderHeight(),
     faderAlign(),
   ],

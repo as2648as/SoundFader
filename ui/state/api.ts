@@ -1,5 +1,5 @@
 /** 控制接口的格式，和 crates/sf-api 相同。介面其他地方只從這裡取得這些型別。 */
-import type { Json, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
+import type { Json, Measure, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
 import type { Layer } from '../layout/layers.ts'
 import type { SizeName } from '../layout/sizes.ts'
 
@@ -111,7 +111,7 @@ export type FieldShape = { id: string; name: Say; note?: Say | null; when?: Reco
       step?: number
       unit?: Say | null
       auto?: Say | null
-      measure?: 'faderHeight'
+      measure?: Measure
     }
   | { type: 'text'; maxLength?: number }
   /** 把 1 到 `size` 切成幾段；值是使用者指定的，`auto` 是插件判斷的，寫法見 `layout/split.ts`。 */

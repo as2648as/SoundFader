@@ -2,7 +2,7 @@
 <script lang="ts">
   import { locale } from '../i18n/index.svelte.ts'
   import type { Layout, Option, OptionValue } from '../layout-plugins/api.ts'
-  import { textOf } from '../layout/arranging.ts'
+  import { textOf, type Measured } from '../layout/arranging.ts'
   import type { Say } from '../state/api.ts'
   import SettingFields from './SettingFields.svelte'
 
@@ -15,12 +15,12 @@
     /** 選項的值，已經補上預設值。 */
     options: Record<string, OptionValue>
     say: (say: Say) => string
-    faderHeight?: number
+    measured?: Measured
     onlayout: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
   }
 
-  let { layouts, layout, fields, options, say, faderHeight, onlayout, onoption }: Props = $props()
+  let { layouts, layout, fields, options, say, measured, onlayout, onoption }: Props = $props()
 </script>
 
 <div class="choices">
@@ -34,7 +34,7 @@
   </div>
   {#if layouts.some(({ id }) => id === layout.id)}
     <div class="options">
-      {#key layout.id}<SettingFields {fields} values={options} {say} live {faderHeight} onchange={onoption} />{/key}
+      {#key layout.id}<SettingFields {fields} values={options} {say} live {measured} onchange={onoption} />{/key}
     </div>
   {/if}
 </div>

@@ -5,7 +5,7 @@
   import type { Fader, LayoutPlugin, OptionValue } from '../layout-plugins/api.ts'
   import { runLook, textOf, type ContentOf } from '../layout/arranging.ts'
   import { fadersOf, splitFaders } from '../layout/group-faders.ts'
-  import type { StripSize } from '../layout/group-size.ts'
+  import { stripSize, type StripSize } from '../layout/group-size.ts'
   import { titleColumnWidth } from '../layout/titles.ts'
   import { shapeOf } from './fader/channel.ts'
   import { styleWith } from './fader/fallback.ts'
@@ -61,10 +61,11 @@
     return look
   })
   const aligned = $derived(alignVariables(look.form === 'rows' ? 'center' : look.align))
-  /** 固定的推桿高度；null 是依空間調整。 */
+  /** 固定的推桿高度，以及直向推桿的寬度；null 是依空間調整。 */
   const fixed = $derived({
     strips: look.form === 'strips' ? look.faderHeight : null,
     rows: look.form === 'rows' ? look.faderHeight : null,
+    width: look.faderWidth,
   })
 
   let cards: HTMLElement
@@ -127,16 +128,16 @@
     const { channels, shortName, badges, titleOptions } = groups.find((group) => group.id === id)!
     const { shown, masterOnly } = splitFaders({ folded, channels }, picked)
     const grip = editor.active && !masterOnly ? GRIP : 0
-    const sizeOf = (channel: (typeof shown)[number]): StripSize => (situation) => {
+    const sizeOf = (channel: (typeof shown)[number]): StripSize => ({ width, ...situation }) => {
       const shape = { ...situation, titleWidth: situation.horizontal ? titleWidth : 0, soloSpace: settings.soloButton }
-      const { min, natural } = styleWith(channel.style, 'full').full.size(shapeOf(channel, shape))
+      const { min, natural } = stripSize(styleWith(channel.style, 'full').full.size, shapeOf(channel, shape), width)
       return situation.horizontal ? { min, natural: [natural[0] + grip, natural[1]] } : { min, natural }
     }
     return {
       masterOnly,
       strips: shown.map(sizeOf),
       titleWidth: TITLE.others + textWidth(shortName, 700) + TITLE.option * (badges.length + titleOptions.length),
-      fixed: { vertical: fixed.strips, horizontal: fixed.rows },
+      fixed: { vertical: fixed.strips, horizontal: fixed.rows, width: fixed.width },
     }
   }
 
@@ -180,11 +181,11 @@
     return () => clearInterval(timer)
   })
 
-  /** 推桿高度以外的選項。 */
+  /** 推桿高度與寬度以外的選項。 */
   const moving = $derived((plugin.options ?? []).filter((option) => !('measure' in option)).map(({ id }) => options[id]))
   /** 排法自己放按鈕區時，有沒有東西要放。 */
   const hasPads = $derived(pads !== undefined && plugin.pads === 'own' && (panel.pads.length > 0 || editor.active))
-  /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗與推桿高度時不播。 */
+  /** 會讓群組移到別的位置的內容；只有這些改變時才播放動畫，拉動視窗、推桿高度與寬度時不播。 */
   const arrangement = $derived(
     JSON.stringify([
       plugin.id,
@@ -377,6 +378,7 @@
           events={channelEvents}
           place={!masterOnly ? 'group' : form === 'line' ? 'line' : 'folded'}
           fixed={form === 'strips' ? fixed.strips : fixed.rows}
+          width={fixed.width}
         />
       </div>
       {#if edit.resize && !group.hidden}

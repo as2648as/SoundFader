@@ -1,3 +1,4 @@
+import type { Measured } from '../layout/arranging.ts'
 import { extraRowHeight } from '../layout/overview.ts'
 import { showIconsOnly, titleColumnWidth } from '../layout/titles.ts'
 
@@ -82,13 +83,13 @@ export const alignVariables = (align: 'left' | 'center' | 'right') => ({
   '--after': align === 'right' ? '0' : '1',
 })
 
-/** 目前畫面上推桿的高度：直向是推桿本身，橫向是整列。 */
-export function measureHeight(root: HTMLElement): number {
-  const element =
-    root.querySelector('[data-row]:not([data-master])') ??
-    root.querySelector('[data-strip]:not([data-folded] *) [role=slider]') ??
-    root.querySelector('[data-strip] [role=slider]')
-  return element?.getBoundingClientRect().height ?? 0
+/** 目前畫面上推桿的大小。高度直向是推桿本身，橫向是整列；寬度只有直向的才有。以展開的、不是總輸出的推桿為準。 */
+export function measureFaders(root: HTMLElement): Measured {
+  const first = (kind: string) =>
+    [':not([data-folded] *):not([data-master])', ':not([data-folded] *)', ''].map((only) => root.querySelector(kind + only)).find((found) => found)
+  const [row, strip] = [first('[data-row]'), first('[data-strip]')]
+  const sizeOf = (element: Element | null | undefined, side: 'width' | 'height') => element?.getBoundingClientRect()[side] || undefined
+  return { faderHeight: sizeOf(row ?? strip?.querySelector('[role=slider]'), 'height'), faderWidth: sizeOf(strip, 'width') }
 }
 
 /** 閃動三下，讓使用者找到跳轉的位置。 */

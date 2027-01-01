@@ -1,10 +1,10 @@
 import type { Direction, LayoutPlugin, Look, OptionValue } from '../layout-plugins/api.ts'
-import { direction, faderAlign, faderHeight, look } from '../layout-plugins/kit/options.ts'
+import { direction, faderAlign, faderHeight, faderWidth, look } from '../layout-plugins/kit/options.ts'
 
 /** 讓備用的排法用被代替的排法決定的樣子，畫面才不會突然換方向。 */
-export function fallbackOptions({ form, align = 'center', faderHeight }: Look): Record<string, OptionValue> {
+export function fallbackOptions({ form, align = 'center', faderHeight, faderWidth }: Look): Record<string, OptionValue> {
   const direction: Direction = form === 'strips' ? 'vertical' : 'horizontal'
-  return { direction, faderAlign: align, [`${direction}Height`]: faderHeight ?? 'auto' }
+  return { direction, faderAlign: align, [`${direction}Height`]: faderHeight ?? 'auto', verticalWidth: faderWidth ?? 'auto' }
 }
 
 /**
@@ -17,7 +17,7 @@ export const FALLBACK_LAYOUT: LayoutPlugin = {
   name: { en: 'Basic' },
   icon: '',
   edit: { move: 'order' },
-  options: [direction('horizontal'), ...faderHeight(), faderAlign()],
+  options: [direction('horizontal'), faderWidth(), ...faderHeight(), faderAlign()],
   look,
   arrange({ area, gap, options, groups }) {
     const form = look(options).form!

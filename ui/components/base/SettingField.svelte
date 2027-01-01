@@ -1,6 +1,6 @@
 <!-- 一個設定；寫法見 docs/plugin-page.md 的「設定」 -->
 <script lang="ts">
-  import { nearest } from '../../layout/arranging.ts'
+  import { measuredOf, nearest, type Measured } from '../../layout/arranging.ts'
   import type { OptionShape, Say, SettingValue } from '../../state/api.ts'
   import FieldRow from './Field.svelte'
   import Segmented from './Segmented.svelte'
@@ -11,11 +11,11 @@
     value: SettingValue
     say: (say: Say) => string
     live?: boolean
-    faderHeight?: number
+    measured?: Measured
     onchange: (value: SettingValue) => void
   }
 
-  let { field, value, say, live = false, faderHeight, onchange }: Props = $props()
+  let { field, value, say, live = false, measured, onchange }: Props = $props()
 
   /** 超過這個數量時，並排的按鈕放不下。 */
   const MOST_BUTTONS = 5
@@ -29,7 +29,7 @@
   const number = $derived.by(() => {
     if (field.type !== 'number') return undefined
     if (value !== 'auto') return Number(value)
-    return field.measure === 'faderHeight' && faderHeight !== undefined ? nearest(field, faderHeight) : undefined
+    return measuredOf(field, measured)
   })
 
   /** 超出範圍時套用上下限並對齊間隔，看不懂的內容還原成目前的值。 */
@@ -68,7 +68,7 @@
   </div>
 {:else if field.type === 'number'}
   {const { min, max, step = 1, unit, auto } = $derived(field)}
-  <div class="row">
+  <div class="row" role={auto ? 'group' : undefined} aria-label={auto ? label : undefined}>
     <span>{label}{#if note}<small>{note}</small>{/if}</span>
     <span class="typed">
       <input type="number" aria-label={label} {min} {max} {step} value={number ?? ''} onchange={(event) => commit(event.currentTarget, { min, max, step })} />

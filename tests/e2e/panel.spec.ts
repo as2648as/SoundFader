@@ -228,7 +228,7 @@ test.describe('畫面切換', () => {
     await openLayouts(page)
     await page.getByRole('slider', { name: '推桿高度' }).fill('320')
     await expect.poll(height).toBe(320)
-    await page.getByRole('checkbox', { name: '配合視窗自動調整' }).check()
+    await page.getByRole('group', { name: '推桿高度' }).getByRole('checkbox', { name: '配合視窗自動調整' }).check()
     await expect.poll(height).toBe(automatic)
   })
 })

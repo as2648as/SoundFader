@@ -18,6 +18,7 @@
   const direction = $derived(part.direction ?? 'vertical')
   const place = $derived(part.place ?? 'group')
   const height = $derived(part.faderHeight ?? null)
+  const width = $derived(part.faderWidth ?? null)
   /** 沒有標題就不能展開，所以只有加上外框時才依折疊的狀態顯示。 */
   const content = $derived(
     group && splitFaders({ folded: part.framed === true && group.folded, channels: group.channels }, part.faders),
@@ -31,6 +32,7 @@
       part.framed,
       part.align,
       height,
+      width,
       settings.soloButton,
       panel.editor.active,
       group && [group.id, group.name, group.hidden, group.folded, group.foldable, group.titleOptions],
@@ -80,6 +82,7 @@
       events={ui.channels}
       place={content.masterOnly ? 'folded' : place}
       fixed={height}
+      {width}
     />
   {/snippet}
   {#if part.framed}

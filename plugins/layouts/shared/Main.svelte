@@ -3,7 +3,7 @@
   import { fromAction } from 'svelte/attachments'
   import type { Direction, LayoutPlugin } from '../../../ui/layout-plugins/api.ts'
   import type { CardsPart, GroupPart, Host, ViewProps } from '../../../ui/layout-plugins/view.ts'
-  import { heightOf, look } from '../../../ui/layout-plugins/kit/options.ts'
+  import { heightOf, look, widthOf } from '../../../ui/layout-plugins/kit/options.ts'
   import { ordered } from './ordered.ts'
   import { say, TEXTS } from './texts.ts'
 
@@ -24,6 +24,7 @@
   const group = $derived(shown.length === 1 ? host.groups.find(({ id }) => id === shown[0]) : undefined)
   const direction = $derived(options.direction as Direction)
   const height = $derived(heightOf(options))
+  const width = $derived(widthOf(options))
   const align = $derived(options.faderAlign as GroupPart['align'])
   const hasOptions = $derived(group !== undefined && group.badges.length + group.options.length > 0)
 </script>
@@ -38,7 +39,7 @@
       {#if group}
         <div
           class={['view', { stretched: height === null }]}
-          {@attach fromAction(host.parts.group, () => ({ id: group.id, direction, place: 'single' as const, align, faderHeight: height }))}
+          {@attach fromAction(host.parts.group, () => ({ id: group.id, direction, place: 'single' as const, align, faderHeight: height, faderWidth: width }))}
           {@attach fromAction(host.parts.scroll, () => ({ fade: true }))}
         ></div>
       {:else if shown.length > 0}

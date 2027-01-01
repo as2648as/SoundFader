@@ -13,18 +13,19 @@ describe.each(layouts.map((layout) => [layout.id, layout] as const))('排法 %s'
 const sizes = (min: number, natural: [number, number], max: [number, number]): Sizes => ({
   min: { width: min, height: 50 },
   natural: { width: natural[0], height: natural[1] },
+  snug: natural[0],
   max: { width: max[0], height: max[1] },
 })
 
-/** 直向寬 `width`、最矮 200，橫向寬 340、高 `height`。 */
-const group = (id: string, { width = 200, height = 200, least = 200 } = {}): Group => ({
+/** 直向寬 `width`、縮窄後 `snug`、最矮 200，橫向寬 340、高 `height`。 */
+const group = (id: string, { width = 200, snug = width, height = 200, least = 200 }: { width?: number; snug?: number; height?: number; least?: number } = {}): Group => ({
   id,
   folded: false,
   foldable: true,
   shown: [],
   faders: [],
   forms: {
-    strips: { min: { width: 100, height: least }, natural: { width, height: 300 }, max: { width: 100_000, height: 560 } },
+    strips: { min: { width: 100, height: least }, natural: { width, height: 300 }, snug, max: { width: 100_000, height: 560 } },
     rows: sizes(150, [340, height], [100_000, height * 1.5]),
   },
   data: null,
@@ -69,6 +70,19 @@ describe('依序排列直向', () => {
       [0, 330, 345],
       [355, 330, 345],
     ])
+  })
+
+  test('縮窄能少一列_才縮窄，每個從看得清楚的寬度往通常的分到一樣的比例', () => {
+    const both = (widths: [number, number][], area?: Input['area'], columns = 'auto') =>
+      columnsOf(places(widths.map(([width, snug], index) => group(`g${index}`, { width, snug })), { area, options: { columns } }))
+    // 扣掉間距有 690：通常要 720，縮窄後最少 590，所以兩個都分到差距的 100 / 130
+    expect(both([[410, 290], [310, 300]])).toEqual([[0, 0, 382], [392, 0, 308]])
+    // 縮窄也放不下，和不能縮窄時相同
+    expect(both([[600, 430], [400, 285]])).toEqual([[0, 0, 700], [0, 330, 700]])
+    // 三列變成兩列：只有放不下的那一列縮窄
+    expect(both([[400, 300], [400, 300], [400, 300]])).toEqual([[0, 0, 345], [355, 0, 345], [0, 330, 700]])
+    // 使用者指定了數量時照指定的，寬度依需要的比例
+    expect(both([[410, 290], [310, 300]], undefined, '2')).toEqual([[0, 0, 392], [402, 0, 298]])
   })
 
   test('每列兩個_後面的往下排，最後一列只有一個時用滿寬度', () => {

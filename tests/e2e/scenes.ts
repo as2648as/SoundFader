@@ -212,6 +212,8 @@ export const SCENES: Scene[] = [
     width: 1180,
     height: 800,
     levels: MANY,
+    // 模擬頁沒有箭頭的標題會提早截斷
+    allowedPixels: 500,
     mockup: () => {
       window.mockup.addManyOutputs()
       window.mockup.layout('flow', { dir: 'v' })

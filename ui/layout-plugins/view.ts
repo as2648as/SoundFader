@@ -392,6 +392,8 @@ export interface GroupPart {
   align?: 'left' | 'center' | 'right'
   /** 固定推桿高度 (px)：直向是操作區，橫向是整列。null 是依空間調整。 */
   faderHeight?: number | null
+  /** 固定直向推桿的寬度 (px)，總輸出會再寬一點。null 是依空間調整。 */
+  faderWidth?: number | null
 }
 
 export interface TitlePart {

@@ -3,7 +3,7 @@
   import type { Snippet } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Option, OptionValue, Text } from '../layout-plugins/api.ts'
-  import { optionsOf, textOf } from '../layout/arranging.ts'
+  import { optionsOf, textOf, type Measured } from '../layout/arranging.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { SettingIcon } from './parts/icons.ts'
   import Card from './parts/Card.svelte'
@@ -35,7 +35,7 @@
     values: Readonly<Record<string, OptionValue>>
     /** 名稱下方的標示。 */
     tagOf?: (module: Module) => string | undefined
-    faderHeight?: number
+    measured?: Measured
     onchoose: (id: string) => void
     onoption: (id: string, value: OptionValue) => void
     onreset: () => void
@@ -54,7 +54,7 @@
     fields,
     values,
     tagOf,
-    faderHeight,
+    measured,
     onchoose,
     onoption,
     onreset,
@@ -100,7 +100,7 @@
       </Wide>
     {/if}
     {#if isListed}
-      {#key current.id}<Fields {fields} {values} say={panel.say} live {faderHeight} onchange={onoption} />{/key}
+      {#key current.id}<Fields {fields} {values} say={panel.say} live {measured} onchange={onoption} />{/key}
     {/if}
   </Card>
   {@render children?.()}

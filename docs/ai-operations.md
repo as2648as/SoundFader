@@ -142,7 +142,7 @@
       - `soundfader.layouts/flow` 依序排列、`soundfader.layouts/grid` 自由擺放。
       - `direction` 是推桿方向：`vertical` 或 `horizontal`。
       - `faderAlign` 是直向的推桿對齊：`left`、`center`、`right`。
-      - `verticalHeight` 與 `horizontalHeight` 是推桿高度，自由擺放沒有。
+      - `verticalWidth` 是直向推桿的寬度 (54 到 160 px)，`verticalHeight` 與 `horizontalHeight` 是推桿高度，`auto` 是配合視窗；自由擺放都沒有。
       - 清單另有 `side` (`left` 或 `right`) 與 `listWidth` (64 到 320 px)；依序排列另有 `columns`，是每列最多幾個 (`auto` 或 `"1"` 到 `"4"`)，視窗不夠寬時會減少。
     - 換成清單並改成橫向：`{"layout": "soundfader.layouts/list", "layoutOptions": {"soundfader.layouts/list": {"direction": "horizontal"}}}`。之前同時顯示好幾個輸出時會照舊；要只看一個，另外用 `group.arrange` 把 `shared` 的 `open` 寫成 `[]`，並保留原本的 `folded`。看哪一個由使用者在清單點選。
     - 直向推桿固定 300 px 高：`{"layoutOptions": {"soundfader.layouts/flow": {"direction": "vertical", "verticalHeight": 300}}}`。

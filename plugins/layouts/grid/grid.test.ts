@@ -11,6 +11,7 @@ const WIDE = { width: 1190, height: 700 }
 const sizes = (min: [number, number], natural: [number, number], max: [number, number]): Sizes => ({
   min: { width: min[0], height: min[1] },
   natural: { width: natural[0], height: natural[1] },
+  snug: natural[0],
   max: { width: max[0], height: max[1] },
 })
 

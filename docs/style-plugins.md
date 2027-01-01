@@ -285,6 +285,8 @@ options: [
 - 橫向的 `natural` 寬度要加上 `titleWidth`，名稱才會完整顯示。
 - 直條的操作長度建議至少 110 px，`min` 要放得下，可以用 `ui/style-plugins/kit/bar-size.ts` 的 `SHORTEST_FADER`。比較短的樣式，例如旋鈕，用 `--drag-length` 指定拖曳的距離。
 - 直向時高度的 `min` 比 `natural` 小，主程式就會依空間拉高或縮短。兩者相同時高度固定，和其他樣式放在一起時靠下對齊。
+- 直向的寬度由主程式決定，不一定是 `natural`：空間不足時縮到 `min`，使用者把推桿固定得比較寬時也可能超過 `natural`。外框要填滿主程式給的寬度，用容器查詢改變內容。
+- 高度固定的樣式，內容可以跟著寬度變高或變矮，例如旋鈕；主程式會量實際的高度，`size` 寫通常寬度時的高度就好。
 - 橫向的寬度一定會填滿群組。
 
 ## 一定要遵守的規則
@@ -339,7 +341,7 @@ options: [
 | `title.ts` | 推桿標題的選項 `TITLE` |
 | `effects.ts` | 狀態特效的選項 `EFFECTS` 與它的預覽狀態 `ALERTS`，以及靜音鈕明暗 `breathe` 與跟著聲音變亮 `glow` |
 | `bar-size.ts` | 內建直條的 `size` |
-| `Dial.svelte` | 旋鈕 |
+| `Dial.svelte` | 旋鈕，直徑是 CSS 變數 `--dial`，放不下時縮到外層的寬度，高度跟著直徑 |
 | `small-knob.ts` | 精簡形式的小旋鈕 `SMALL_KNOB` |
 
 不使用 `Title.svelte` 時，要自己依 `channel.titleStyle` 與 `channel.icon` 決定顯示圖示或名稱。

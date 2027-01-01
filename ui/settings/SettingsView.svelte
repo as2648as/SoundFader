@@ -3,6 +3,7 @@
   import LampDot from '../components/LampDot.svelte'
   import { fadeEdges } from '../components/panel-layout.ts'
   import { t, type MessageKey } from '../i18n/index.svelte.ts'
+  import type { Measured } from '../layout/arranging.ts'
   import { hasDevice, type Plugin } from '../state/api.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import type { Scenery } from '../state/scenery.svelte.ts'
@@ -26,15 +27,15 @@
     /** 開啟時停在哪一頁；沒有時是「一般」。 */
     page?: string
     /** 開啟前主畫面上推桿的高度；沒有顯示推桿時沒有。 */
-    faderHeight?: number
+    measured?: Measured
     onback: () => void
     /** 重看使用教學。 */
     ontour: () => void
   }
 
-  let { panel, scenery, page: opened, faderHeight, onback, ontour }: Props = $props()
+  let { panel, scenery, page: opened, measured, onback, ontour }: Props = $props()
 
-  type PageProps = { panel: Panel; scenery: Scenery; faderHeight?: number; ontour: () => void }
+  type PageProps = { panel: Panel; scenery: Scenery; measured?: Measured; ontour: () => void }
   const PAGES = {
     general: { icon: 'cog', page: General },
     appearance: { icon: 'palette', page: Appearance },
@@ -183,7 +184,7 @@
         {#if plugin}
           <PluginPage {panel} {plugin} />
         {:else if Current}
-          <Current {panel} {scenery} {faderHeight} {ontour} />
+          <Current {panel} {scenery} {measured} {ontour} />
         {:else}
           <AddPlugin {panel} onadded={(id) => (chosen = pageOf(id))} />
         {/if}

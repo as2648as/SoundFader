@@ -3,7 +3,7 @@
   依其他設定目前的值，只列出有作用的。
 -->
 <script lang="ts">
-  import { nearest, shownOptions } from '../../layout/arranging.ts'
+  import { measuredOf, shownOptions, type Measured } from '../../layout/arranging.ts'
   import type { FieldShape, Say, SettingValue } from '../../state/api.ts'
   import Card from './Card.svelte'
   import NumberBox from './NumberBox.svelte'
@@ -21,12 +21,12 @@
     live?: boolean
     /** 每個設定各自一張卡片；沒寫時是卡片裡的子項目。 */
     cards?: boolean
-    /** 主畫面上量到的推桿高度；沒有時是 undefined。 */
-    faderHeight?: number
+    /** 主畫面上量到的推桿大小；看不到主畫面時沒有。 */
+    measured?: Measured
     onchange: (id: string, value: SettingValue) => void
   }
 
-  let { fields, values, say, live = false, cards = false, faderHeight, onchange }: Props = $props()
+  let { fields, values, say, live = false, cards = false, measured, onchange }: Props = $props()
 
   type Numeric = Extract<FieldShape, { type: 'number' }>
 
@@ -34,7 +34,7 @@
   function numberOf(field: Numeric): number | undefined {
     const value = values[field.id]
     if (value !== 'auto') return Number(value)
-    return field.measure === 'faderHeight' && faderHeight !== undefined ? nearest(field, faderHeight) : undefined
+    return measuredOf(field, measured)
   }
 
   const noteOf = (field: FieldShape) => {

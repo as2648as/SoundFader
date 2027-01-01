@@ -3,7 +3,7 @@
   import { untrack } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Action, Layout, Option, OptionValue } from '../layout-plugins/api.ts'
-  import { shownActions, textOf } from '../layout/arranging.ts'
+  import { shownActions, textOf, type Measured } from '../layout/arranging.ts'
   import type { ReadyStyle } from '../style-plugins/api.ts'
   import LayoutChoices from './LayoutChoices.svelte'
   import type { Say } from '../state/api.ts'
@@ -22,7 +22,7 @@
     /** 提供目前的排法的插件。 */
     source: string | null
     /** 量出畫面上推桿的高度。 */
-    measure: () => number
+    measure: () => Measured
     onlayout: (id: string) => void
     onoption: (key: string, value: OptionValue) => void
     /** 執行排法的動作。 */
@@ -56,12 +56,12 @@
     onstyleoptions,
   }: Props = $props()
 
-  let faderHeight = $state(untrack(() => measure()))
+  let measured = $state.raw(untrack(() => measure()))
 
   // 換排法、方向或改回自動後，等畫面重新排好再量
   $effect(() => {
     void [layout, options]
-    const frame = requestAnimationFrame(() => (faderHeight = measure()))
+    const frame = requestAnimationFrame(() => (measured = measure()))
     return () => cancelAnimationFrame(frame)
   })
 
@@ -74,9 +74,9 @@
   </div>
   {#if layouts.length === 0}
     <small>{t('noLayouts')}</small>
-    <div class="options"><SettingFields {fields} values={options} {say} live {faderHeight} onchange={onoption} /></div>
+    <div class="options"><SettingFields {fields} values={options} {say} live {measured} onchange={onoption} /></div>
   {:else}
-    <LayoutChoices {layouts} {layout} {fields} {options} {say} {faderHeight} {onlayout} {onoption} />
+    <LayoutChoices {layouts} {layout} {fields} {options} {say} {measured} {onlayout} {onoption} />
   {/if}
   {#if actions.length > 0}
     <div class="actions">

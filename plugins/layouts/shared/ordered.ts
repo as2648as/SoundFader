@@ -9,8 +9,9 @@ const PEEK = 42
 const ROUNDING = 1e-6
 
 /**
- * 輸出依序往下排，一列放幾個由 `perRow` 決定，寬度依各自需要的比例分完；null 是自動，放得下幾個就放幾個。
- * 需要的寬度是名稱、推桿、數值與按鈕都沒有收起。放不下指定的數量時減少到放得下。
+ * 輸出依序往下排，一列放幾個由 `perRow` 決定，寬度依各自需要的比例分完；null 是自動，放得下幾個就放幾個，
+ * 直向時推桿縮窄一點就能少一列的話就縮窄。需要的寬度是名稱、推桿、數值與按鈕都沒有收起。
+ * 放不下指定的數量時減少到放得下。
  */
 export function ordered(input: Input, perRow: number | null): Result {
   const { groups, options } = input
@@ -27,13 +28,17 @@ const within = (count: number, most: number) => Math.max(1, Math.min(most, count
 /** 直向：同一列一樣高，推桿多的比較寬。 */
 function inRows(items: Item[], perRow: number | null, { area, gap }: Input, isFixed: boolean): Boxes {
   const wide = ({ natural }: Item) => Math.min(area.width, natural.width)
+  /** 推桿縮窄但還看得清楚的寬度。 */
+  const snug = (item: Item) => Math.min(area.width, item.snug)
+  const roomOf = (row: Item[]) => area.width - gap * (row.length - 1)
   /** 這一列用滿寬度時，每個放大或縮小幾倍。 */
-  const scaleOf = (row: Item[]) => (area.width - gap * (row.length - 1)) / sum(row.map(wide))
+  const scaleOf = (row: Item[]) => roomOf(row) / sum(row.map(wide))
 
   let rows: Item[][]
   if (perRow === null) {
-    const { length } = linesOf(items, area.width, gap, wide)
-    rows = linesOf(items, shortestLimit(items, length, gap, wide), gap, wide)
+    const countOf = (lengthOf: typeof wide) => linesOf(items, area.width, gap, lengthOf).length
+    const lengthOf = countOf(snug) < countOf(wide) ? snug : wide
+    rows = linesOf(items, shortestLimit(items, countOf(lengthOf), gap, lengthOf), gap, lengthOf)
   } else {
     const cut = (count: number) =>
       Array.from({ length: Math.ceil(items.length / count) }, (_, index) => items.slice(index * count, (index + 1) * count))
@@ -41,6 +46,14 @@ function inRows(items: Item[], perRow: number | null, { area, gap }: Input, isFi
     let count = within(perRow, items.length)
     while (count > 1 && !cut(count).every(fits)) count--
     rows = cut(count)
+  }
+
+  /** 放不下通常的寬度時，每個從看得清楚的寬度往通常的分到一樣的比例，才不會有人特別窄。 */
+  const widthsOf = (row: Item[]): ((item: Item) => number) => {
+    const [room, usual, least] = [roomOf(row), sum(row.map(wide)), sum(row.map(snug))]
+    // 使用者指定數量時照需要的比例縮小
+    if (usual <= room || perRow !== null) return (item) => wide(item) * scaleOf(row)
+    return (item) => snug(item) + ((wide(item) - snug(item)) * (room - least)) / (usual - least)
   }
 
   const heights = isFixed
@@ -54,11 +67,11 @@ function inRows(items: Item[], perRow: number | null, { area, gap }: Input, isFi
   const boxes: Boxes = {}
   let y = 0
   rows.forEach((row, index) => {
-    const scale = scaleOf(row)
+    const widthOf = widthsOf(row)
     let x = 0
     row.forEach((item, at) => {
       // 小數捨去後剩下的給最後一個，右邊才會對齊
-      const width = at === row.length - 1 ? area.width - x : Math.floor(wide(item) * scale + ROUNDING)
+      const width = at === row.length - 1 ? area.width - x : Math.floor(widthOf(item) + ROUNDING)
       boxes[item.id] = { x, y, width, height: heights[index], form: item.form }
       x += width + gap
     })
