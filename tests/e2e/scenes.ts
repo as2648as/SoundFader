@@ -874,12 +874,11 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'tour-apps',
+    name: 'tour-hide',
     width: 900,
     height: 700,
     levels: LEVELS,
     mockup: () => {
-      window.mockup.syncWindows(true)
       window.mockup.actions.tour()
       window.mockup.render()
       for (let step = 0; step < 1; step++) {
@@ -888,7 +887,6 @@ export const SCENES: Scene[] = [
       }
     },
     ours: async () => {
-      window.fakeCore.setWindows(true)
       window.fakeCore.startTour()
       await window.tourStep(1)
     },
@@ -896,24 +894,6 @@ export const SCENES: Scene[] = [
   {
     name: 'tour-outputs',
     width: 620,
-    height: 520,
-    levels: LEVELS,
-    mockup: () => {
-      window.mockup.actions.tour()
-      window.mockup.render()
-      for (let step = 0; step < 1; step++) {
-        window.mockup.actions.tnext()
-        window.mockup.render()
-      }
-    },
-    ours: async () => {
-      window.fakeCore.startTour()
-      await window.tourStep(1)
-    },
-  },
-  {
-    name: 'tour-view',
-    width: 400,
     height: 520,
     levels: LEVELS,
     mockup: () => {
@@ -930,9 +910,9 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'tour-edit',
-    width: 900,
-    height: 700,
+    name: 'tour-view',
+    width: 400,
+    height: 520,
     levels: LEVELS,
     mockup: () => {
       window.mockup.actions.tour()
@@ -948,9 +928,9 @@ export const SCENES: Scene[] = [
     },
   },
   {
-    name: 'tour-settings',
-    width: 400,
-    height: 520,
+    name: 'tour-edit',
+    width: 900,
+    height: 700,
     levels: LEVELS,
     mockup: () => {
       window.mockup.actions.tour()
@@ -963,6 +943,24 @@ export const SCENES: Scene[] = [
     ours: async () => {
       window.fakeCore.startTour()
       await window.tourStep(4)
+    },
+  },
+  {
+    name: 'tour-settings',
+    width: 400,
+    height: 520,
+    levels: LEVELS,
+    mockup: () => {
+      window.mockup.actions.tour()
+      window.mockup.render()
+      for (let step = 0; step < 5; step++) {
+        window.mockup.actions.tnext()
+        window.mockup.render()
+      }
+    },
+    ours: async () => {
+      window.fakeCore.startTour()
+      await window.tourStep(5)
     },
   },
 ]

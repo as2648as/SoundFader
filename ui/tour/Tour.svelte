@@ -3,7 +3,7 @@
   目標隨時會移動或消失，所以每次更新畫面都重新量測，有改變才移動。
 -->
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { locale, t } from '../i18n/index.svelte.ts'
   import type { Panel } from '../state/panel.svelte.ts'
   import { Lock } from './lock.ts'
@@ -18,7 +18,7 @@
 
   let { panel, root, onend }: Props = $props()
 
-  const ORDER = ['fader', 'apps', 'outputs', 'view', 'edit', 'settings'] as const
+  const ORDER = ['fader', 'hide', 'outputs', 'view', 'edit', 'settings'] as const
   type Step = (typeof ORDER)[number]
   /** 可以直接試用的目標；其他的會離開主畫面。 */
   const OPERABLE: ReadonlySet<Step> = new Set<Step>(['fader', 'outputs', 'view'])
@@ -29,7 +29,7 @@
   /** 只有部分排法有切換輸出的地方；教學中途也可能換排法。 */
   let hasOutputs = $state(false)
   let gone = $state.raw<ReadonlySet<Step>>(new Set())
-  /** 第一步圈住的推桿。 */
+  /** 第一步圈住的推桿，決定要教哪些按鈕。 */
   let faderId = $state<string | null>(null)
 
   const channels = $derived(panel.groups.flatMap((group) => group.channels))
@@ -37,22 +37,10 @@
   const hasFaders = $derived(sources.size > 0)
   const fader = $derived(channels.find(({ id }) => id === faderId))
 
-  /** 會自動出現推桿的群組；優先選已經有推桿的。 */
-  const automatic = $derived.by(() => {
-    const { faders, groups } = panel.snapshot
-    const listed = (id: string) => !faders[id].master && !groups[faders[id].group].routable
-    return (
-      panel.groups.find((group) => group.channels.some(({ id }) => listed(id))) ??
-      // 不能接收來源的群組，推桿都由插件列出
-      panel.groups.find(({ id }) => !groups[id].routable)
-    )
-  })
-  const listed = $derived(automatic?.channels.filter(({ isMaster }) => !isMaster).map(({ id }) => id) ?? [])
-
   const steps = $derived.by(() => {
     const exists: Record<Step, boolean> = {
       fader: channels.length > 0,
-      apps: automatic !== undefined,
+      hide: hasFaders,
       outputs: hasOutputs && hasFaders && panel.groups.length > 1,
       view: true,
       edit: true,
@@ -68,10 +56,6 @@
   $effect(() => {
     wanted = step
   })
-  $effect(() => {
-    const id = automatic?.id
-    if (step === 'apps' && id !== undefined) untrack(() => panel.showGroup(id))
-  })
 
   function next() {
     if (isLast) onend()
@@ -82,16 +66,13 @@
 
   function targetsOf(step: Step): HTMLElement[] {
     switch (step) {
-      case 'fader': {
+      case 'fader':
+      case 'hide': {
         const shown = findAll('[data-region] [data-channel]').filter((one) => one.offsetWidth > 0)
         const usable = shown.filter((one) => one.querySelector('[role=slider]:not([aria-disabled=true])'))
         // 總輸出沒有獨奏，排在最前面時也先教其他推桿
         const source = usable.find((one) => sources.has(one.dataset.channel!))
         return [source ?? usable[0] ?? shown[0]].filter(Boolean)
-      }
-      case 'apps': {
-        const own = findAll('[data-region] [data-channel]').filter((one) => listed.includes(one.dataset.channel!))
-        return own.length > 0 ? own : findAll('[data-region] .group').slice(0, 1)
       }
       // 展開的清單在外框以外
       case 'outputs':

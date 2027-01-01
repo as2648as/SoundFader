@@ -825,7 +825,8 @@ export class Panel {
     // 第一步要教音量、靜音與獨奏，只有總輸出的教不到獨奏
     const hasSolo = (group: GroupView | null) => this.settings.soloButton && group?.channels.some(({ isMaster }) => !isMaster)
     const found = hasSolo(this.selectedGroup) ? undefined : this.groups.find(hasSolo)
-    if (found) this.showGroup(found.id)
+    // 結束後恢復原本的輸出
+    if (found) this.#group = found.id
   }
 
   /** 看完或略過後不再自動出現。 */
@@ -833,11 +834,6 @@ export class Panel {
     this.touring = false
     this.#group = null
     this.see('tour')
-  }
-
-  /** 教學期間先切到這個輸出，結束後恢復。 */
-  showGroup(id: string) {
-    this.#group = id
   }
 
   // ---- 大小 ----

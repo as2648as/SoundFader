@@ -19,7 +19,7 @@ async function start(page: Page) {
 /** 圈住的目標；依畫面上的元件找，不靠教學自己的判斷。 */
 const TARGETS: Record<string, string> = {
   fader: '.view [data-channel]:first-child',
-  apps: '[data-channel=w1], [data-channel=w2], [data-channel=w3]',
+  hide: '.view [data-channel]:first-child',
   outputs: '.list, [role=tablist]',
   view: 'footer [data-tour=view]',
   edit: 'footer button[aria-label="編輯版面"], footer button[aria-label="Edit layout"], footer button[aria-label="编辑布局"], footer button[aria-label="レイアウトを編集"]',
@@ -62,22 +62,21 @@ async function problems(page: Page, { target, overlaps = false, focus = true }: 
 }
 
 /** 一路按到最後，回傳每一步與編號。 */
-async function walk(page: Page, options: { overlaps?: string[]; fader?: string } = {}) {
+async function walk(page: Page, options: { fader?: string } = {}) {
   const seen: string[] = []
   for (let guard = 0; guard < 8 && (await card(page).count()) > 0; guard++) {
     const step = (await card(page).getAttribute('data-tour-step'))!
     const count = await card(page).locator('.actions span').textContent()
     seen.push(`${step} ${count}`)
-    expect(await problems(page, { overlaps: options.overlaps?.includes(step), target: step === 'fader' ? options.fader : undefined }), step).toEqual([])
+    expect(await problems(page, { target: step === 'fader' || step === 'hide' ? options.fader : undefined }), step).toEqual([])
     await card(page).locator('.primary').click()
     await painted(page)
   }
   return seen
 }
 /** 沒有切換輸出的地方時，略過那一步。 */
-const FOUR = ['fader 1 / 4', 'view 2 / 4', 'edit 3 / 4', 'settings 4 / 4']
-const FIVE = ['fader 1 / 5', 'outputs 2 / 5', 'view 3 / 5', 'edit 4 / 5', 'settings 5 / 5']
-const SIX = ['fader 1 / 6', 'apps 2 / 6', 'outputs 3 / 6', 'view 4 / 6', 'edit 5 / 6', 'settings 6 / 6']
+const FIVE = ['fader 1 / 5', 'hide 2 / 5', 'view 3 / 5', 'edit 4 / 5', 'settings 5 / 5']
+const SIX = ['fader 1 / 6', 'hide 2 / 6', 'outputs 3 / 6', 'view 4 / 6', 'edit 5 / 6', 'settings 6 / 6']
 
 const change = (page: Page, what: 'plugins' | 'groups' | 'faders', id: string, state: object) =>
   page.evaluate(([what, id, state]) => window.fakeCore.change(what, id, state), [what, id, state] as const)
@@ -95,7 +94,7 @@ for (const [width, height] of [[900, 700], [620, 428], [400, 428]] as const) {
           [direction, style] as const,
         )
         await start(page)
-        expect(await walk(page)).toEqual(FIVE)
+        expect(await walk(page)).toEqual(SIX)
       })
     }
   }
@@ -106,13 +105,14 @@ for (const [width, height] of [[900, 700], [620, 428], [400, 428]] as const) {
     await page.setViewportSize({ width, height })
     await page.evaluate(() => window.useLayout('tabs'))
     await start(page)
-    expect(await walk(page)).toEqual(FIVE)
+    expect(await walk(page)).toEqual(SIX)
   })
 }
 
 test('400×520 換排法那一步_圈住選項與切換的按鈕，卡片不蓋住也不超出', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 520 })
   await start(page)
+  await press(page, '下一步')
   await press(page, '下一步')
   await press(page, '下一步')
   await expect(at(page, 'view')).toBeVisible()
@@ -123,13 +123,9 @@ test('400×520 換排法那一步_圈住選項與切換的按鈕，卡片不蓋�
 for (const language of ['zh-CN', 'ja', 'en'] as const) {
   test(`最小的視窗 ${language}_六步的文字都放得下`, async ({ page }) => {
     await page.setViewportSize({ width: 400, height: 428 })
-    await page.evaluate((to) => {
-      window.fakeCore.setWindows(true)
-      window.panel.updateSettings({ language: to })
-    }, language)
+    await page.evaluate((to) => window.panel.updateSettings({ language: to }), language)
     await start(page)
-    // 推桿幾乎佔滿視窗，卡片只能蓋住一部分
-    expect(await walk(page, { overlaps: ['apps'] })).toEqual(SIX)
+    expect(await walk(page)).toEqual(SIX)
   })
 }
 
@@ -148,10 +144,12 @@ for (const layout of ['flow', 'grid'] as const) {
       })
       await start(page)
       await press(page, '下一步')
+    await press(page, '下一步')
       await chooseLayout(page, layout)
       await overview(page, direction)
       await expect(page.locator('.card').first()).toBeVisible()
       expect(await problems(page)).toEqual([])
+      await press(page, '上一步')
       await press(page, '上一步')
       await expect(at(page, 'fader')).toBeVisible()
       expect(await problems(page, { target: '.card [data-channel=f1]' })).toEqual([])
@@ -167,13 +165,13 @@ test('第一次開啟完成後_自動出現一次，看完後不再出現，焦�
   await page.locator('.primary').click()
   await page.locator('.primary').click()
   await expect(at(page, 'fader')).toBeVisible()
-  expect(await walk(page)).toEqual(FIVE)
+  expect(await walk(page)).toEqual(SIX)
   await expect(page.locator('[data-tour=settings]')).toBeFocused()
   expect(await seen(page)).toContain('tour')
   await expect(page.locator('[inert]')).toHaveCount(0)
 })
 
-test('只選自動列出的插件_多一步推桿會自動增減；還沒有程式發出聲音時圈住主畫面', async ({ page }) => {
+test('只有總輸出時_沒有隱藏推桿那一步，出現推桿後才有', async ({ page }) => {
   await page.evaluate(() => {
     window.fakeCore.startSetup()
     for (const id of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8']) window.fakeCore.change('faders', id, { listed: false })
@@ -181,24 +179,33 @@ test('只選自動列出的插件_多一步推桿會自動增減；還沒有程�
   await page.getByRole('checkbox', { name: 'Windows' }).click()
   await page.getByRole('checkbox', { name: 'Matrix' }).click()
   await page.locator('.primary').click()
-  await expect(at(page, 'fader')).toContainText('1 / 5')
+  await expect(at(page, 'fader')).toContainText('1 / 4')
   // 只有總推桿，沒有獨奏
   await expect(card(page).locator('kbd')).toHaveText(['M'])
-  await press(page, '下一步')
-  await expect(card(page)).toContainText('推桿會自動增減')
-  expect(await problems(page, { target: '.view > *', overlaps: true })).toEqual([])
   // 程式開始發出聲音
   await page.evaluate(() => {
     for (const id of ['w1', 'w2', 'w3']) window.fakeCore.change('faders', id, { listed: true })
   })
-  await expect(card(page)).toContainText('2 / 6')
+  await expect(at(page, 'fader')).toContainText('1 / 6')
+  await press(page, '下一步')
+  await expect(at(page, 'hide')).toContainText('隱藏推桿')
   expect(await problems(page)).toEqual([])
 })
 
-test('兩個都用而且目前是別的輸出_切到有程式的輸出', async ({ page }) => {
-  await page.evaluate(() => window.fakeCore.setWindows(true))
+test('隱藏推桿那一步_圈住和第一步相同的推桿，不切換輸出', async ({ page }) => {
+  await page.evaluate(() => {
+    window.fakeCore.setWindows(true)
+    window.panel.selectGroup('phone')
+  })
   await start(page)
-  expect(await walk(page)).toEqual(SIX)
+  const ring = () => page.locator('.ring').boundingBox()
+  expect(await problems(page)).toEqual([])
+  const first = await ring()
+  await press(page, '下一步')
+  await expect(at(page, 'hide')).toBeVisible()
+  expect(await problems(page)).toEqual([])
+  expect(await ring()).toEqual(first)
+  expect(await shownOutput(page)).toBe('phone')
 })
 
 test('先不建立而沒有推桿_照空面板的流程', async ({ page }) => {
@@ -249,7 +256,7 @@ test('可以操作的目標直接試用_其他地方點不到，也不會開啟�
   await painted(page)
   expect(await panel.coreLevel('f2')).toBe(-6)
   // 編輯版面與設定只說明，不能按
-  for (const step of ['outputs', 'view', 'edit', 'settings']) {
+  for (const step of ['hide', 'outputs', 'view', 'edit', 'settings']) {
     await press(page, '下一步')
     await expect(at(page, step)).toBeVisible()
     if (step !== 'edit' && step !== 'settings') continue
@@ -267,6 +274,7 @@ for (const layout of ['list', 'tabs']) {
     await page.evaluate((to) => window.useLayout(to), layout)
     await start(page)
     await press(page, '下一步')
+    await press(page, '下一步')
     const target = layout === 'list' ? page.locator('.list [data-name=win]') : page.locator('[role=tab][data-output=win]')
     await target.click()
     await expect(target).toHaveAttribute(layout === 'list' ? 'aria-pressed' : 'aria-selected', 'true')
@@ -281,7 +289,7 @@ for (const layout of ['list', 'tabs']) {
 
 test('只用鍵盤_焦點只到卡片與可以操作的目標', async ({ page }) => {
   await start(page)
-  for (const target of ['[data-channel=f1]', '[data-tour=outputs]', '[data-tour-none]']) {
+  for (const target of ['[data-channel=f1]', '[data-tour-none]', '[data-tour=outputs]', '[data-tour-none]']) {
     await arranged(page)
     await expect(card(page).locator('.primary')).toBeFocused()
     const visited: (string | null)[] = []
@@ -315,7 +323,7 @@ test('換步驟後畫面還沒更新就再按 Enter_每一次都有作用', asyn
     // 已經排定的那一次執行完，之後就不再更新
     for (let frame = 0; frame < 2; frame++) await new Promise(real)
   })
-  for (let step = 0; step < 4; step++) {
+  for (let step = 0; step < 5; step++) {
     await page.keyboard.press('Enter')
     await expect(card(page)).toBeVisible()
     await expect(card(page).locator('.primary')).toBeFocused()
@@ -329,7 +337,7 @@ for (const how of ['略過', 'Escape', '完成']) {
     if (how === 'Escape') await page.keyboard.press('Escape')
     if (how === '略過') await press(page, how)
     if (how === '完成') {
-      for (let step = 0; step < 4; step++) await press(page, '下一步')
+      for (let step = 0; step < 5; step++) await press(page, '下一步')
       await press(page, how)
     }
     await expect(card(page)).toHaveCount(0)
@@ -348,7 +356,7 @@ test('在關於重看_用目前的排法，沒有切換輸出的地方就略過�
   await page.getByRole('tab', { name: '關於' }).click()
   await page.getByRole('button', { name: '重看' }).click()
   await expect(page.locator('.card').first()).toBeVisible()
-  expect(await walk(page, { fader: '.card [data-channel=f1]' })).toEqual(FOUR)
+  expect(await walk(page, { fader: '.card [data-channel=f1]' })).toEqual(FIVE)
   await expect(page.locator('.card').first()).toBeVisible()
   expect(await settings(page)).toEqual(before)
   const methods = (await sent.jsonValue()).map(({ method }) => method)
@@ -359,11 +367,13 @@ test('教學期間自己換排法_步驟數跟著變，回上一步略過沒有�
   await start(page)
   await press(page, '下一步')
   await press(page, '下一步')
+  await press(page, '下一步')
   await page.locator('footer').getByRole('button', { name: '依序排列' }).click()
   await expect(page.locator('.card').first()).toBeVisible()
-  await expect(at(page, 'view')).toContainText('2 / 4')
+  await expect(at(page, 'view')).toContainText('3 / 5')
   await press(page, '上一步')
-  await expect(at(page, 'fader')).toContainText('1 / 4')
+  await press(page, '上一步')
+  await expect(at(page, 'fader')).toContainText('1 / 5')
   expect(await problems(page, { target: '.card [data-channel=f1]' })).toEqual([])
   expect((await settings(page)).layout).toBe('soundfader.layouts/flow')
   await press(page, '略過')
@@ -422,7 +432,9 @@ test('教學已經切換輸出後自己選另一個_以自己選的為準，結�
   await start(page)
   expect(await shownOutput(page)).toBe('win')
   await press(page, '下一步')
+  await press(page, '下一步')
   await page.locator('[data-tour=outputs] [data-output=vmic]').click()
+  await press(page, '上一步')
   await press(page, '上一步')
   await expect(at(page, 'fader')).toBeVisible()
   expect(await shownOutput(page)).toBe('vmic')
@@ -457,9 +469,10 @@ test('重看時換成有切換輸出的排法_多出那一步，外框跟著移�
   await overview(page, 'vertical')
   await start(page)
   await press(page, '下一步')
-  await expect(at(page, 'view')).toContainText('2 / 4')
-  await page.locator('footer').getByRole('button', { name: '清單' }).click()
+  await press(page, '下一步')
   await expect(at(page, 'view')).toContainText('3 / 5')
+  await page.locator('footer').getByRole('button', { name: '清單' }).click()
+  await expect(at(page, 'view')).toContainText('4 / 6')
   // 焦點留在剛按的按鈕
   expect(await problems(page, { focus: false })).toEqual([])
   await press(page, '上一步')
@@ -487,13 +500,14 @@ test('縮放視窗、增減推桿與離線_外框跟著移動', async ({ page })
 test('目標永久消失_跳到下一個有效的步驟，步數跟著變', async ({ page }) => {
   await start(page)
   await press(page, '下一步')
-  await expect(at(page, 'outputs')).toContainText('2 / 5')
+  await press(page, '下一步')
+  await expect(at(page, 'outputs')).toContainText('3 / 6')
   for (const id of ['win', 'vmic', 'phone']) await change(page, 'groups', id, { hidden: true })
-  await expect(at(page, 'view')).toContainText('2 / 4')
+  await expect(at(page, 'view')).toContainText('3 / 5')
   expect(await problems(page)).toEqual([])
   // 又出現時不會跳回去
   await change(page, 'groups', 'win', { hidden: false })
-  await expect(at(page, 'view')).toContainText('3 / 5')
+  await expect(at(page, 'view')).toContainText('4 / 6')
 })
 
 test('教學期間的訊息_照常累積但不跳出，結束後也不補跳', async ({ page, panel }) => {
