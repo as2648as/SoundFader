@@ -128,12 +128,17 @@ fn 插件當掉後恢復_記下原因與中斷多久() {
 }
 
 /// 用 Windows 內建的程式解開，確認別的程式也讀得懂；檔名 → 內容。
-fn unpack(archive: &Path) -> BTreeMap<String, String> {
-    let dir = archive.with_extension("unpacked");
+///
+/// 它用系統的字碼頁讀路徑，英文 Windows 開不了中文的，所以先複製到英文的工作目錄，只傳相對的檔名。
+fn unpack(world: &World, archive: &Path) -> BTreeMap<String, String> {
+    let work = world.dir.join("unpack");
+    let dir = work.join("files");
     fs::create_dir_all(&dir).unwrap();
+    fs::copy(archive, work.join("archive.zip")).unwrap();
     let tar = Path::new(&std::env::var("SystemRoot").unwrap()).join("System32/tar.exe");
     let mut command = Command::new(tar);
-    command.arg("-xf").arg(archive).arg("-C").arg(&dir);
+    command.args(["-xf", "archive.zip", "-C", "files"]);
+    command.current_dir(&work);
     assert!(command.status().unwrap().success());
     let mut found = BTreeMap::new();
     for (prefix, folder) in [("", dir.clone()), ("logs/", dir.join("logs"))] {
@@ -177,7 +182,7 @@ fn 匯出診斷資料_包含環境_設定摘要與所有紀錄_沒有個人內�
     assert_eq!(app.run("logs.export", json!({})), json!({ "saved": true }));
     app.close();
 
-    let files = unpack(&archive);
+    let files = unpack(&world, &archive);
     assert_eq!(files["environment.txt"], "SoundFader 0.0.0\n…\\環境");
     assert_eq!(
         files["logs/old.2026-01-01.log"],
@@ -228,7 +233,7 @@ fn 匯出診斷資料_取消或失敗時不留下檔案_原本的檔案不變() 
     // 可以再試一次，並取代原本的
     drop(locked);
     assert_eq!(app.run("logs.export", json!({})), json!({ "saved": true }));
-    assert!(unpack(&archive).contains_key("environment.txt"));
+    assert!(unpack(&world, &archive).contains_key("environment.txt"));
     app.close();
 }
 
