@@ -6,8 +6,6 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-/// 第一次開啟的畫面，完成後才算看過。
-const SETUP: &str = "setup";
 /// 使用教學，看完或略過都算。
 const TOUR: &str = "tour";
 /// 第一次關閉視窗時，說明會留在系統匣。
@@ -31,20 +29,16 @@ pub struct BackgroundImage {
 }
 
 impl Remembered {
-    /// 已經用過的人，不必從頭設定與看教學。
+    /// 已經用過的人，不必看教學。
     pub fn used() -> Self {
         Self {
-            seen: BTreeSet::from([SETUP.to_owned(), TOUR.to_owned()]),
+            seen: BTreeSet::from([TOUR.to_owned()]),
             ..Self::default()
         }
     }
 
-    pub fn is_first_run(&self) -> bool {
-        !self.seen.contains(SETUP)
-    }
-
-    pub(crate) fn finish_setup(&mut self) {
-        self.seen.insert(SETUP.to_owned());
+    pub(crate) fn knows_tour(&self) -> bool {
+        self.seen.contains(TOUR)
     }
 
     pub fn knows_tray(&self) -> bool {

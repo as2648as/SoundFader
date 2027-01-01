@@ -1,10 +1,10 @@
 import type { Messages } from './index.svelte.ts'
 import { settingsZhCN } from './settings/zh-CN.ts'
-import { setupZhCN } from './setup/zh-CN.ts'
+import { tourZhCN } from './tour/zh-CN.ts'
 
 export const zhCN: Messages = {
   ...settingsZhCN,
-  ...setupZhCN,
+  ...tourZhCN,
   settings: '设置',
   editLayout: '编辑布局',
   mute: '静音',
@@ -273,6 +273,8 @@ export const zhCN: Messages = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
   'plugin.offline.body': '打开 {plugin} 后会自动连接，设置都会保留。',
+  'plugin.detected': '检测到 {plugin}',
+  'plugin.detected.body': '可以一起放进 SoundFader。加入后，{plugin} 已经接通的推子会直接出现，不会改变任何音量。',
   'plugin.failed': '{plugin} 插件多次意外退出',
   'plugin.failed.body': '已停止自动重启，可以手动重新启动。',
   'layouts.failed': '无法使用“{plugin}”的排法',
@@ -318,6 +320,8 @@ export const zhCN: Messages = {
   'shortcut.lost': '有快捷键没有恢复',
   'shortcut.lost.body': '原来的按键已经有别的用途，所以下列项目目前没有快捷键。需要时可以重新指定。',
   'button.restart': '重新启动',
+  'button.addPlugin': '加入 {plugin}',
+  'button.skipPlugin': '不用',
   'button.tryViews': '全部再试一次',
   'button.retry': '重试失败的项目',
   'button.show': '重新显示',

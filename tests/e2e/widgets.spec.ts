@@ -349,14 +349,11 @@ test('摘要有動作時_是按鈕，按下執行，說明用插件寫的', asyn
   await expect.poll(async () => (await panel.core()).faders.f1.mute).toBe(true)
 })
 
-test('第一次開啟時不顯示_設定頁與編輯版面時照樣顯示', async ({ panel, page }) => {
+test('設定頁與編輯版面時照樣顯示', async ({ panel, page }) => {
   await showSummary(page)
   await page.getByRole('button', { name: '設定', exact: true }).click()
   await expect(summary(page)).toBeVisible()
   await page.keyboard.press('Escape')
   await panel.startEditing()
   await expect(summary(page)).toBeVisible()
-  await page.getByRole('button', { name: '完成' }).click()
-  await page.evaluate(() => window.fakeCore.startSetup())
-  await expect(page.locator('footer [data-widget]')).toHaveCount(0)
 })

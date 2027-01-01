@@ -8,15 +8,14 @@ use sf_host::Log;
 use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior, interval_at};
 use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
-use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
 use windows::Win32::System::ProcessStatus::{
     GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
+
+use crate::running;
 
 pub const INTERVAL: Duration = Duration::from_secs(60);
 
@@ -116,7 +115,7 @@ impl Usage {
 
 /// 自己與自己開啟的所有程序。
 fn own_processes() -> Vec<Measured> {
-    let all = list();
+    let all = running::list();
     let mut own: Vec<Measured> = Vec::new();
     let mut waiting: Vec<(u32, u64)> = vec![(std::process::id(), 0)];
     while let Some((id, opened)) = waiting.pop() {
@@ -134,30 +133,6 @@ fn own_processes() -> Vec<Measured> {
         own.push(measured);
     }
     own
-}
-
-/// 編號 → 由誰開啟，以及執行檔的名稱。
-fn list() -> HashMap<u32, (u32, String)> {
-    let mut found = HashMap::new();
-    let mut entry = PROCESSENTRY32W {
-        dwSize: size_of::<PROCESSENTRY32W>() as u32,
-        ..PROCESSENTRY32W::default()
-    };
-    // SAFETY: entry 在呼叫期間有效，並寫明了大小；清單用完後關閉。
-    unsafe {
-        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
-            return found;
-        };
-        let mut next = Process32FirstW(snapshot, &mut entry);
-        while next.is_ok() {
-            let name = entry.szExeFile.split(|unit| *unit == 0).next();
-            let name = String::from_utf16_lossy(name.unwrap_or_default());
-            found.insert(entry.th32ProcessID, (entry.th32ParentProcessID, name));
-            next = Process32NextW(snapshot, &mut entry);
-        }
-        let _ = CloseHandle(snapshot);
-    }
-    found
 }
 
 /// 已經結束，或不能讀取的是 `None`。

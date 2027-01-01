@@ -29,7 +29,7 @@
   const ACTIVITY_MS = 30_000
   let reportedAt = -Infinity
   /** 重新啟動會打斷的事。 */
-  const busy = $derived(panel.editor.active || dialogs.count > 0 || (panel.ready && panel.quiet))
+  const busy = $derived(panel.editor.active || dialogs.count > 0 || panel.touring)
   const ready = $derived(panel.ready)
 
   function reportActivity() {

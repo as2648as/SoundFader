@@ -36,6 +36,8 @@ pub struct Rig {
     pub shown: usize,
     /// 顯示或隱藏視窗的次數
     pub toggled: usize,
+    /// 要主程式找的軟體
+    pub wanted: Vec<BTreeMap<String, Vec<String>>>,
     pub session: SessionFile,
     /// 存檔停住，只留最新的一次
     pub is_disk_paused: bool,
@@ -57,6 +59,7 @@ pub fn plugins() -> Vec<PluginInfo> {
         builtin,
         order: 0,
         provides: vec![Ability::Device],
+        detect: Vec::new(),
     };
     vec![
         info(MIXER, true),
@@ -103,6 +106,7 @@ impl Rig {
             hotkeys: Vec::new(),
             shown: 0,
             toggled: 0,
+            wanted: Vec::new(),
             session,
             is_disk_paused: false,
             unsaved: None,
@@ -203,6 +207,7 @@ impl Rig {
                 Output::Hotkeys(hotkeys) => self.hotkeys = hotkeys,
                 Output::ShowWindow => self.shown += 1,
                 Output::ToggleWindow => self.toggled += 1,
+                Output::FindSoftware(wanted) => self.wanted.push(wanted),
                 Output::Plugin { plugin, request } => {
                     let name = plugin.clone();
                     if let PluginRequest::Configure { .. } | PluginRequest::Open { .. } = request {

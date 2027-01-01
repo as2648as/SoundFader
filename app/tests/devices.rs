@@ -254,7 +254,6 @@ fn 裝置恢復與再次開啟_隱藏的推桿仍然隱藏() {
     connect_screen(&mut world.server.matrix());
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
-    app.finish_setup();
     let hidden = app.fader("Matrix In 2", SCREEN);
     app.run("fader.update", json!({ "id": hidden, "hidden": true }));
 
@@ -280,7 +279,6 @@ fn 在Matrix中斷路由後刪除推桿_再次開啟不出現_接回來時自動
     connect_screen(&mut world.server.matrix());
     let mut app = world.open();
     app.until_ready(ROUTES + SCREEN_ROUTES);
-    app.finish_setup();
     let game = app.fader("Matrix In 2", SCREEN);
     assert!(app.call("fader.remove", json!({ "id": game })).is_err());
     for side in 1..=2 {

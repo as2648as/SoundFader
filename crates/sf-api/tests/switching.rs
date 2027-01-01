@@ -19,6 +19,7 @@ fn info(id: &str, builtin: bool) -> PluginInfo {
         builtin,
         order: 0,
         provides: vec![Ability::Layouts, Ability::Styles],
+        detect: Vec::new(),
     }
 }
 

@@ -19,6 +19,7 @@ fn studio() -> PluginInfo {
         builtin: false,
         order: 0,
         provides: vec![Ability::Layouts],
+        detect: Vec::new(),
     }
 }
 

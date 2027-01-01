@@ -121,7 +121,13 @@
       <button type="button" onclick={() => core.propose()}>AI 提出變更</button>
       <button type="button" onclick={() => core.offerUpdate('9.9.9', '- 新功能\n- 修正問題')}>有新版</button>
       <button type="button" onclick={() => core.addTalkPad()}>加入「按住說話」</button>
-      <button type="button" onclick={() => core.startSetup()}>第一次開啟</button>
+      <button
+        type="button"
+        onclick={() => {
+          core.firstRun(true)
+          setTimeout(() => core.listWindows(), 500)
+        }}>第一次開啟</button
+      >
       <button type="button" onclick={() => core.startTour()}>使用教學</button>
       <button type="button" onclick={() => location.reload()}>重設</button>
       <span role="status">{note}</span>

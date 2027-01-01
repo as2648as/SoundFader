@@ -682,6 +682,8 @@ export class FakeCore implements Connection {
     }
     if (button === 'install' || button === 'openPage') this.#methods['update.install']({})
     if (button === 'tryViews') this.#tryViews(Object.values(this.#state.plugins))
+    if (button === 'addPlugin') this.#methods['plugin.enable']({ id: message.target!.id })
+    if (button === 'addPlugin' || button === 'skipPlugin') delete this.#state.messages[message.id]
     if (button === 'skip') delete this.#state.messages[message.id]
     if (button === 'retry') {
       this.fail(false)
@@ -852,21 +854,47 @@ export class FakeCore implements Connection {
     })
   }
 
-  /** 完成第一次開啟時失敗。 */
-  setupFails = false
-
-  /** 回到第一次開啟；兩個插件都有，沒有按鈕，也還沒改過名稱。 */
-  startSetup() {
+  /** 第一次開啟：只有 Windows，而且還在啟動；沒有按鈕。`found` 是 Matrix 正在執行，看完教學才提示。 */
+  firstRun(found = false) {
     if (!this.scenario.windows) this.setWindows(true)
     this.#scene(() => {
+      this.#methods['plugin.disable']({ id: 'matrix' })
+      Object.assign(this.#state.plugins.windows, { state: 'starting', listed: false })
       this.#state.pads = {}
       this.#state.remembered.seen = []
+      this.#found = found
     })
   }
 
-  /** 完成第一次開啟之後，還沒看過教學。 */
+  /** 插件列出裝置與程式。 */
+  listWindows() {
+    this.#scene(() => Object.assign(this.#state.plugins.windows, { state: 'connected', listed: true }))
+  }
+
+  /** 偵測到 Matrix 正在執行，還沒提示。 */
+  #found = false
+
+  #offerFound() {
+    if (!this.#found) return
+    this.#found = false
+    const args = { plugin: 'Matrix' }
+    this.#post({
+      kind: 'plugin.detected',
+      level: 'info',
+      title: { key: 'plugin.detected', args },
+      body: { key: 'plugin.detected.body', args },
+      buttons: [
+        { id: 'skipPlugin', label: { key: 'button.skipPlugin', args }, primary: false },
+        { id: 'addPlugin', label: { key: 'button.addPlugin', args }, primary: true },
+      ],
+      target: { type: 'plugin', id: 'matrix' },
+      attention: true,
+    })
+  }
+
+  /** 還沒看過教學。 */
   startTour() {
-    this.#scene(() => (this.#state.remembered.seen = ['setup']))
+    this.#scene(() => (this.#state.remembered.seen = []))
   }
 
   /** 加入一個選項：插件宣告什麼，畫面就有什麼，不看是哪個插件。 */
@@ -1451,25 +1479,13 @@ export class FakeCore implements Connection {
       else this.openedDownloads++
       return {}
     },
-    'setup.finish': ({ plugins: chosen, faders: kept = {}, names = {} }) => {
-      const { remembered, plugins, faders, groups } = this.#state
-      if (this.setupFails) throw new ApiError('failed', '')
-      for (const fader of Object.values(faders)) {
-        if (!fader.master && kept[fader.plugin]?.includes(fader.id) === false) fader.hidden = true
-      }
-      for (const [id, name] of Object.entries(names)) (groups[id] ?? faders[id]).name = name
-      for (const { id, provides } of Object.values(plugins)) {
-        if (provides.includes('device') && !chosen.includes(id)) this.#methods['plugin.disable']({ id })
-      }
-      remembered.seen.push('setup')
-      return {}
-    },
     'page.activity': ({ busy }) => {
       this.activity.push(busy)
       return {}
     },
     'page.seen': ({ guide }) => {
       this.#state.remembered.seen.push(guide)
+      if (guide === 'tour') this.#offerFound()
       return {}
     },
     'page.fold': ({ section, folded }) => {

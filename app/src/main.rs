@@ -28,7 +28,7 @@ use soundfader_app::autostart::UserStartup;
 use soundfader_app::hotkeys;
 use soundfader_app::hub::{Config, Hub};
 use soundfader_app::options::{Options, USAGE};
-use soundfader_app::{modules, pipe, plugins, report, usage};
+use soundfader_app::{modules, pipe, plugins, report, running, usage};
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{App, AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use windows::Win32::UI::HiDpi::{
@@ -240,6 +240,7 @@ fn open(
             keyboard,
             show_window: on_window(desktop::open),
             toggle_window: on_window(desktop::toggle),
+            programs: Arc::new(running::programs),
         })?;
         pipe::start(&hub, &data, logs.log("connections"));
         let usage = usage::follow(hub.settings(), logs.log("usage"), usage::INTERVAL);

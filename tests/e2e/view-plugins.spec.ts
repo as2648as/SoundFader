@@ -436,10 +436,8 @@ for (const [from, leave] of [
     await page.getByRole('button', { name: '設定', exact: true }).click()
     await page.getByRole('button', { name: '返回' }).click()
   }],
-  ['第一次開啟完成後', async (page: Page) => {
-    await page.evaluate(() => window.fakeCore.startSetup())
-    await page.getByRole('button', { name: '下一步' }).click()
-    await page.getByRole('button', { name: '先不建立' }).click()
+  ['第一次開啟看完教學後', async (page: Page) => {
+    await page.evaluate(() => window.fakeCore.startTour())
     await page.getByRole('button', { name: '略過' }).click()
   }],
 ] as const) {

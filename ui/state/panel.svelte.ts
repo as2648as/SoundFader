@@ -310,9 +310,11 @@ export class Panel {
     return this.#snapshot !== null
   }
 
-  /** 這時訊息照常累積，但不跳出來。 */
-  get quiet() {
-    return !this.hasSeen('setup') || this.touring
+  /** 每個裝置插件都有結果：連不上，或已經列出推桿。 */
+  get isListed() {
+    return Object.values(this.#data.plugins).every(
+      (plugin) => !plugin.enabled || !hasDevice(plugin) || (plugin.state === 'connected' ? plugin.listed : plugin.state !== 'starting'),
+    )
   }
 
   get settings(): Settings {
@@ -1425,7 +1427,8 @@ export class Panel {
       return
     }
     const { popup } = this.settings
-    if (this.quiet || popup === 'none') return
+    // 教學期間照常累積，但不跳出來
+    if (this.touring || popup === 'none') return
     const [latest] = unread
       .filter(({ attention }) => attention || (before && popup === 'all'))
       .sort((a, b) => b.time - a.time)

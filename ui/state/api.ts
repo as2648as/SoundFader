@@ -425,8 +425,8 @@ export interface Background {
 
 export type BackgroundChange = { [K in keyof Background]?: K extends 'source' ? Background[K] : Partial<Background[K]> }
 
-/** 看過就不再自動出現的說明：第一次開啟、使用教學，以及關閉後會留在系統匣。 */
-export type Guide = 'setup' | 'tour' | 'tray'
+/** 看過就不再自動出現的說明：使用教學，以及關閉後會留在系統匣。 */
+export type Guide = 'tour' | 'tray'
 
 /** 可以收合的區域：主畫面的按鈕區，以及設定頁的樣式預覽。 */
 export type Section = 'pads' | 'preview'
@@ -687,14 +687,6 @@ export interface Methods {
   'edit.step': [params: Nothing, result: Nothing]
   /** `nothing`：剩下的都已經被別處改過，沒有可以還原的內容。 */
   'edit.undo': [params: Nothing, result: { status: 'done' | 'nothing' }]
-  /**
-   * 完成第一次開啟。`plugins` 是要使用的裝置插件，其他的停用；`faders` 是需要挑選的插件各要留下哪些推桿，
-   * 空的是先不建立，之後也不自動列出；`names` 是輸出與推桿的名稱。
-   */
-  'setup.finish': [
-    params: { plugins: string[]; faders?: Record<string, string[]>; names?: Record<string, string> },
-    result: Nothing,
-  ]
   /** 使用者正在操作視窗；`busy` 時不能自動重新啟動。 */
   'page.activity': [params: { busy: boolean }, result: Nothing]
   'page.seen': [params: { guide: Guide }, result: Nothing]

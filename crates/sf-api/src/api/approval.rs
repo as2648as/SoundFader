@@ -372,6 +372,19 @@ impl Api {
                     .id;
                 return Ok(self.ask_app(caller, AppAction::RestartPlugin(plugin)));
             }
+            "addPlugin" => {
+                let plugin = target
+                    .filter(|_| by.local)
+                    .ok_or_else(ApiError::local_only)?
+                    .id;
+                return self.enable(caller, plugin);
+            }
+            "skipPlugin" => {
+                if !by.local {
+                    return Err(ApiError::local_only());
+                }
+                self.dismiss(id)?;
+            }
             "tryViews" => {
                 if !by.local {
                     return Err(ApiError::local_only());

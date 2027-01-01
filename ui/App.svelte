@@ -30,7 +30,6 @@
   import { LAYER_NAMES, layerColor, LAYERS } from './layout/layers.ts'
   import { placeMenu } from './layout/popup.ts'
   import SettingsView from './settings/SettingsView.svelte'
-  import SetupView from './setup/SetupView.svelte'
   import type { Stage } from './shortcuts/features.ts'
   import { readKeyboard } from './shortcuts/keyboard.svelte.ts'
   import { isTyping } from './shortcuts/keys.ts'
@@ -122,9 +121,9 @@
     return r * 0.299 + g * 0.587 + b * 0.114 > 130 ? '#0a1016' : '#fff'
   })
 
-  // 完成第一次開啟後自動出現一次
+  // 還沒看過時自動出現一次。剛開啟時插件還沒列出推桿，知道有什麼可以教才開始
   $effect(() => {
-    if (panel && settings && panel.hasSeen('setup') && !panel.hasSeen('tour')) untrack(() => !panel?.touring && startTour())
+    if (panel && settings && !panel.hasSeen('tour') && panel.isListed) untrack(() => !panel?.touring && startTour())
   })
 
   function startTour() {
@@ -360,7 +359,7 @@
 
   /** 看得到哪個畫面；null 是被對話框、選單或教學蓋住，這時不能在看不到的地方改音量或版面。 */
   const stage: Stage = $derived.by(() => {
-    if (!settings || !panel?.hasSeen('setup') || panel.touring || dialogs.count > 0) return null
+    if (!settings || !panel || panel.touring || dialogs.count > 0) return null
     // 選排法時可以同時操作推桿
     if (popup && popup.kind !== 'layout') return null
     return inSettings ? 'settings' : 'main'
@@ -448,9 +447,7 @@
     onclose={controls.close}
   />
   {#if panel && settings}
-    {#if !panel.hasSeen('setup')}
-      <SetupView {panel} />
-    {:else if inSettings}
+    {#if inSettings}
       <SettingsView {panel} {scenery} page={settingsPage} {faderHeight} onback={toggleSettings} ontour={startTour} />
     {:else}
       <MainView {panel} {popups} onlayoutproblem={(layout) => (failedLayout = layout)} />
@@ -487,7 +484,6 @@
       listOpen={popup?.kind === 'widgets'}
       onmenu={openWidgetMenu}
       {inSettings}
-      lampsOnly={!panel.hasSeen('setup')}
       unread={panel.unread.count}
       unreadWarning={panel.unread.warning}
       messagesOpen={popup?.kind === 'messages'}
@@ -557,7 +553,7 @@
     {#if moved}<div class="moved" data-moved {@attach follow}>{moved.title}</div>{/if}
     {#if panel.touring}<Tour {panel} {root} onend={() => void endTour()} />{/if}
 
-    {#if panel.quiet}
+    {#if panel.touring}
       <!-- 等結束後再說明 -->
     {:else if panel.waitingAgain !== null}
       <Notice

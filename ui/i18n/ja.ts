@@ -1,10 +1,10 @@
 import type { Messages } from './index.svelte.ts'
 import { settingsJa } from './settings/ja.ts'
-import { setupJa } from './setup/ja.ts'
+import { tourJa } from './tour/ja.ts'
 
 export const ja: Messages = {
   ...settingsJa,
-  ...setupJa,
+  ...tourJa,
   settings: '設定',
   editLayout: 'レイアウトを編集',
   mute: 'ミュート',
@@ -273,6 +273,8 @@ export const ja: Messages = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} が見つかりません',
   'plugin.offline.body': '{plugin} を起動すると自動で接続します。設定は保持されます。',
+  'plugin.detected': '{plugin} が見つかりました',
+  'plugin.detected.body': 'SoundFader に追加できます。{plugin} で接続済みのフェーダーが表示され、音量は変わりません。',
   'plugin.failed': '{plugin} プラグインが何度も終了しました',
   'plugin.failed.body': '自動再起動を停止しました。手動で再起動できます。',
   'layouts.failed': '「{plugin}」の配置を使用できません',
@@ -318,6 +320,8 @@ export const ja: Messages = {
   'shortcut.lost': '復元されなかったショートカットがあります',
   'shortcut.lost.body': '元のキーが別の用途で使われているため、次の項目には現在ショートカットがありません。必要な場合は設定し直してください。',
   'button.restart': '再起動',
+  'button.addPlugin': '{plugin} を追加',
+  'button.skipPlugin': '不要',
   'button.tryViews': 'すべてもう一度試す',
   'button.retry': '失敗分を再試行',
   'button.show': '再表示',

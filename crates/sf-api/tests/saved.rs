@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::{Value as Json, json};
-use sf_api::{Files, SettingsFile, show_opened};
+use sf_api::{ErrorCode, Files, SettingsFile, show_opened};
 use support::*;
 
 /// 每次修改格式時，比對整份內容，才看得出有沒有遺漏。
@@ -28,9 +28,65 @@ fn converts(old: &str, expected: &str) {
 }
 
 #[test]
-fn 第一次使用_關閉視窗時直接結束() {
+fn 第一次使用_關閉視窗時縮到系統匣_原本選擇結束的人不變() {
     let settings = Rig::new().state()["settings"].clone();
-    assert_eq!(settings["closeToTray"], false);
+    assert_eq!(settings["closeToTray"], true);
+    let old = json!({ "version": 3, "settings": { "closeToTray": false } });
+    let mut rig = Rig::open(Files {
+        settings: saved_settings(old),
+        ..Files::default()
+    });
+    for _ in 0..2 {
+        assert_eq!(rig.state()["settings"]["closeToTray"], false);
+        rig = rig.reopen();
+    }
+}
+
+#[test]
+fn 舊版的設定檔_不出現使用教學() {
+    // 舊版從來沒有改過 firstRun
+    let old =
+        json!({ "version": 1, "settings": { "firstRun": true, "step": 2 }, "plugins": [MIXER] });
+    let mut rig = Rig::open(Files {
+        settings: saved_settings(old),
+        ..Files::default()
+    });
+    for _ in 0..2 {
+        let state = rig.state();
+        assert_eq!(state["remembered"]["seen"], json!(["tour"]));
+        assert_eq!(state["settings"]["step"], 2.0);
+        rig = rig.reopen();
+    }
+}
+
+#[test]
+fn 看過的說明與收合_重開後保留_外部連線不能直接或提案修改() {
+    let mut rig = Rig::new();
+    let ai = rig.ai();
+    for (method, params) in [
+        ("page.seen", json!({ "guide": "tray" })),
+        ("page.fold", json!({ "section": "pads", "folded": true })),
+    ] {
+        let refused = rig.call(ai, method, params.clone()).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::LocalOnly, "{method}");
+        let ops = json!({ "ops": [{ "method": method, "params": params }] });
+        assert!(rig.call(ai, "changes.apply", ops).is_err(), "{method}");
+        rig.run(method, params);
+    }
+    for change in [
+        json!({ "seen": [] }),
+        json!({ "remembered": { "seen": [] } }),
+        json!({ "image": { "name": "不存在.png" } }),
+    ] {
+        let ops = json!({ "ops": [{ "method": "settings.update", "params": change }] });
+        let refused = rig.call(ai, "changes.apply", ops).unwrap_err();
+        assert_eq!(refused.code, ErrorCode::InvalidParams, "{change}");
+    }
+    let mut rig = rig.reopen();
+    let remembered = json!({ "seen": ["tray"], "folded": ["pads"], "image": null });
+    assert_eq!(rig.state()["remembered"], remembered);
+    rig.run("page.fold", json!({ "section": "pads", "folded": false }));
+    assert_eq!(rig.state()["remembered"]["folded"], json!([]));
 }
 
 #[test]

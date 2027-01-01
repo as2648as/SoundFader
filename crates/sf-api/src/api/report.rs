@@ -12,7 +12,9 @@ use crate::Say;
 use crate::changes::{
     command_name, feature_name, group_name, item_name, option_name, pad_name, strip_name,
 };
-use crate::message::{Button, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE};
+use crate::message::{
+    Button, DETECTED, Jump, JumpKind, Message, MessageItem, MessageLevel, NOTICE,
+};
 use crate::module::ModuleProblem;
 
 impl Api {
@@ -459,6 +461,30 @@ impl Api {
         message.body = Some(Say::key("shortcut.lost.body"));
         message.items = items.collect();
         self.messages.post(message, time.utc);
+    }
+
+    /// 還沒用過的插件控制的軟體正在執行，問使用者要不要加入。
+    pub(super) fn post_detected(&mut self, plugin: &str, time: Time) {
+        let Some(info) = self.plugins.get(plugin) else {
+            return;
+        };
+        let say = |key: &str| Say::key(key).with("plugin", info.say_name());
+        let mut message = Message::new(DETECTED, say("plugin.detected"))
+            .button("skipPlugin", false)
+            .button("addPlugin", true);
+        for button in &mut message.buttons {
+            button.label = say(&format!("button.{}", button.id));
+        }
+        message.attention = true;
+        message.body = Some(say("plugin.detected.body"));
+        message.target = Some(Jump::new(JumpKind::Plugin, plugin));
+        self.messages.post(message, time.utc);
+    }
+
+    /// 已經啟用，不必再問。
+    pub(super) fn close_detected(&mut self, plugin: &str) {
+        let target = Jump::new(JumpKind::Plugin, plugin);
+        self.messages.withdraw(DETECTED, &target);
     }
 
     pub(super) fn retire_failures(&mut self, pad: &str) {

@@ -1,10 +1,10 @@
 import type { Messages } from './index.svelte.ts'
 import { settingsEn } from './settings/en.ts'
-import { setupEn } from './setup/en.ts'
+import { tourEn } from './tour/en.ts'
 
 export const en: Messages = {
   ...settingsEn,
-  ...setupEn,
+  ...tourEn,
   settings: 'Settings',
   editLayout: 'Edit layout',
   mute: 'Mute',
@@ -273,6 +273,8 @@ export const en: Messages = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '{plugin} not found',
   'plugin.offline.body': 'Open {plugin} and it connects automatically. Your faders are kept.',
+  'plugin.detected': '{plugin} found',
+  'plugin.detected.body': 'You can add it to SoundFader. Faders already connected in {plugin} will appear; no volume changes.',
   'plugin.failed': 'The {plugin} plugin keeps stopping',
   'plugin.failed.body': 'It no longer restarts by itself. You can restart it.',
   'layouts.failed': "The layouts from “{plugin}” can't be used",
@@ -318,6 +320,8 @@ export const en: Messages = {
   'shortcut.lost': 'Some shortcuts were not restored',
   'shortcut.lost.body': 'Their keys are now used for something else, so these items have no shortcut. You can assign new ones if needed.',
   'button.restart': 'Restart',
+  'button.addPlugin': 'Add {plugin}',
+  'button.skipPlugin': 'No thanks',
   'button.tryViews': 'Try all again',
   'button.retry': 'Retry failed',
   'button.show': 'Show again',

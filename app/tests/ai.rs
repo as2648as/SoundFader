@@ -1108,7 +1108,7 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
     }
     let look = json!({ "blur": 7, "dim": 33, "saturation": 44 });
     let change = json!({
-        "language": "en", "startWithWindows": true, "startHidden": true, "closeToTray": true,
+        "language": "en", "startWithWindows": true, "startHidden": true, "closeToTray": false,
         "alwaysOnTop": true, "popup": "all", "aiMark": "tag", "updateMode": "onQuit",
         "betaUpdates": true, "logUsage": true,
         "layout": "soundfader.layouts/tabs",
@@ -1169,7 +1169,7 @@ fn AI修改每一項設定_四種語言都用設定頁上的名稱() {
             "縮放：150",
             "視窗背景：圖片",
             "接收測試版：開",
-            "關閉時縮到系統匣：開",
+            "關閉時縮到系統匣：關",
             "按住 Shift 時每次調整：0.2",
             "語言：English",
             "排法：分頁",

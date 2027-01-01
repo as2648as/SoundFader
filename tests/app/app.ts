@@ -47,7 +47,7 @@ export class World {
   #port = 0
   #open: App | null = null
 
-  /** `isNew` 是還沒有設定檔，會出現第一次開啟。 */
+  /** `isNew` 是還沒有設定檔，和第一次開啟相同。 */
   constructor(test: string, isNew = false) {
     if (!existsSync(program)) throw new Error('找不到正式版，請先執行 pnpm build')
     const dir = path.join(targetDir, 'app-tests', test)
@@ -88,7 +88,10 @@ export class World {
 
   async #startMatrix() {
     execFileSync('cargo', ['build', '--quiet', '--locked', '-p', 'sf-matrix-sim'], { cwd: root, stdio: 'inherit' })
-    this.#matrix = spawn(path.join(targetDir, 'debug/sf-matrix-sim.exe'), { stdio: ['pipe', 'pipe', 'inherit'] })
+    // 主程式依程式名稱偵測 Matrix
+    const program = path.join(path.dirname(this.data), 'VBAudioMatrixSim.exe')
+    cpSync(path.join(targetDir, 'debug/sf-matrix-sim.exe'), program)
+    this.#matrix = spawn(program, { stdio: ['pipe', 'pipe', 'inherit'] })
     const lines = createInterface({ input: this.#matrix.stdout! })
     this.#port = await new Promise((resolve) => {
       lines.on('line', (line) => {

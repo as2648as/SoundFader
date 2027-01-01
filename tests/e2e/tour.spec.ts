@@ -159,26 +159,61 @@ for (const layout of ['flow', 'grid'] as const) {
   }
 }
 
-test('第一次開啟完成後_自動出現一次，看完後不再出現，焦點在設定按鈕', async ({ page }) => {
-  await page.evaluate(() => window.fakeCore.startSetup())
+const firstRun = (page: Page, found = false) => page.evaluate((found) => window.fakeCore.firstRun(found), found)
+const listWindows = (page: Page) => page.evaluate(() => window.fakeCore.listWindows())
+
+test('第一次開啟_直接進主畫面，列出推桿後教學自動出現一次，看完後不再出現，焦點在設定按鈕', async ({ page }) => {
+  await firstRun(page)
+  await expect(page.locator('[data-region]')).toBeVisible()
+  await painted(page)
   await expect(card(page)).toHaveCount(0)
-  await page.locator('.primary').click()
-  await page.locator('.primary').click()
+  await listWindows(page)
   await expect(at(page, 'fader')).toBeVisible()
   expect(await walk(page)).toEqual(SIX)
   await expect(page.locator('[data-tour=settings]')).toBeFocused()
   expect(await seen(page)).toContain('tour')
   await expect(page.locator('[inert]')).toHaveCount(0)
+  await expect(page.locator('.toast')).toHaveCount(0)
+})
+
+test('偵測到 Matrix_教學結束才跳出提示，加入後推桿直接出現，不送出音量', async ({ page }) => {
+  await firstRun(page, true)
+  await listWindows(page)
+  await expect(card(page)).toBeVisible()
+  await expect(page.locator('.toast')).toHaveCount(0)
+  const sent = await recordRequests(page)
+  await press(page, '略過')
+  const toast = page.locator('.toast')
+  await expect(toast).toContainText('偵測到 Matrix')
+  await expect(page.locator('.list [data-output=dac]')).toHaveCount(0)
+  await toast.getByRole('button', { name: '加入 Matrix' }).click()
+  await expect(toast).toHaveCount(0)
+  await expect(page.locator('.list [data-output=dac]')).toBeVisible()
+  expect((await sent.jsonValue()).filter(({ method }) => method.startsWith('fader.'))).toEqual([])
+})
+
+test('偵測到 Matrix 但不用_收掉提示，維持只有 Windows', async ({ page }) => {
+  await firstRun(page, true)
+  await listWindows(page)
+  await press(page, '略過')
+  await page.locator('.toast').getByRole('button', { name: '不用' }).click()
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(page.locator('.list [data-output=dac]')).toHaveCount(0)
+})
+
+test('插件連不上_教學照樣出現', async ({ page }) => {
+  await firstRun(page)
+  await page.evaluate(() => window.fakeCore.setPluginState('windows', 'failed'))
+  await expect(card(page)).toBeVisible()
 })
 
 test('只有總輸出時_沒有隱藏推桿那一步，出現推桿後才有', async ({ page }) => {
   await page.evaluate(() => {
-    window.fakeCore.startSetup()
+    window.fakeCore.firstRun()
     for (const id of ['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'w7', 'w8']) window.fakeCore.change('faders', id, { listed: false })
+    window.fakeCore.listWindows()
   })
-  await page.getByRole('checkbox', { name: 'Windows' }).click()
-  await page.getByRole('checkbox', { name: 'Matrix' }).click()
-  await page.locator('.primary').click()
+
   await expect(at(page, 'fader')).toContainText('1 / 4')
   // 只有總推桿，沒有獨奏
   await expect(card(page).locator('kbd')).toHaveText(['M'])
@@ -208,11 +243,9 @@ test('隱藏推桿那一步_圈住和第一步相同的推桿，不切換輸出'
   expect(await shownOutput(page)).toBe('phone')
 })
 
-test('先不建立而沒有推桿_照空面板的流程', async ({ page }) => {
-  await page.evaluate(() => window.fakeCore.startSetup())
-  await page.locator('.primary').click()
-  await page.getByRole('button', { name: '先不建立' }).click()
-  await expect(at(page, 'fader')).toBeVisible()
+test('沒有推桿_照空面板的流程', async ({ page }) => {
+  for (const id of ['dac', 'win', 'vmic', 'phone']) await emptyOutput(page, id)
+  await start(page)
   await expect(card(page).locator('kbd')).toHaveText(['M'])
   for (const [step, count] of [['view', '2 / 4'], ['edit', '3 / 4'], ['settings', '4 / 4']]) {
     await press(page, '下一步')
@@ -524,7 +557,6 @@ test('教學期間的訊息_照常累積但不跳出，結束後也不補跳', a
 
 test('標題列與需要決定的對話框_教學期間仍可使用', async ({ page }) => {
   await start(page)
-  await page.evaluate(() => window.panel.updateSettings({ closeToTray: true }))
   const close = () => page.locator('header').getByRole('button', { name: '關閉' }).click()
   await close()
   const dialog = page.getByRole('dialog', { name: 'SoundFader 會留在系統匣' })

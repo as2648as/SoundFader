@@ -45,6 +45,10 @@ pub struct Manifest {
     /// 狀態列的小工具：插件資料夾內的一個 JavaScript 模組，寫法見 `docs/widget-plugins.md`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub widgets: Option<String>,
+    /// 控制的軟體，寫執行中程式名稱的開頭，例如 `["obs64"]`，不分大小寫。`SoundFader` 的內建插件使用：
+    /// 有寫的不會自動啟用，看到軟體在執行時才問使用者要不要加入
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detect: Vec<String>,
     /// 預設語言；目前的介面語言缺字時使用
     #[serde(default = "default_locale")]
     pub locale: String,
@@ -79,6 +83,9 @@ impl Manifest {
         }
         if !manifest.run.is_empty() && manifest.protocol.is_none() {
             return Err("有 run 時要寫 protocol".to_owned());
+        }
+        if manifest.detect.iter().any(|name| name.trim().is_empty()) {
+            return Err("detect 的程式名稱不能是空的".to_owned());
         }
         Ok(manifest)
     }

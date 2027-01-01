@@ -34,7 +34,6 @@ mod configure;
 mod confirm;
 mod editing;
 mod report;
-mod setup;
 mod summary;
 mod update;
 
@@ -125,6 +124,8 @@ pub enum Output {
     ShowWindow,
     /// 顯示或隱藏視窗，和點系統匣圖示相同
     ToggleWindow,
+    /// 找找看這些插件控制的軟體有沒有在執行；內容是程式名稱的開頭。找到的用 [`Api::software_found`] 交回來
+    FindSoftware(BTreeMap<String, Vec<String>>),
     /// 權限被關閉，要中斷連線
     Disconnect(ConnectionId),
 }
@@ -200,6 +201,8 @@ pub struct PluginInfo {
     pub order: usize,
     /// 讀不出來時是空的
     pub provides: Vec<Ability>,
+    /// 控制的軟體，寫執行中程式名稱的開頭；有寫的內建插件不會自動啟用，偵測到才提示
+    pub detect: Vec<String>,
 }
 
 impl PluginInfo {
@@ -231,7 +234,7 @@ pub struct SettingsFile {
     pub settings: Settings,
     pub remembered: Remembered,
     pub plugins: BTreeSet<String>,
-    /// 存檔時有哪些內建插件；之後的版本新增的要自動啟用一次。0.1.0 沒有這個欄位
+    /// 處理過哪些內建插件：自動啟用、提示過或使用者自己啟用的；其他的是還沒用過。0.1.0 沒有這個欄位
     #[serde(skip_serializing_if = "Option::is_none")]
     pub known: Option<BTreeSet<String>>,
     /// 使用者同意啟用外部插件時，檔案的指紋；改變後要重新同意
@@ -332,6 +335,8 @@ pub struct Api {
     remembered: Remembered,
     plugins: BTreeMap<String, PluginInfo>,
     enabled: BTreeSet<String>,
+    /// 處理過的內建插件，不再自動啟用或提示
+    known: BTreeSet<String>,
     /// 啟用中的插件在畫面裡執行的檔案
     modules: BTreeMap<(String, Ability), ModuleView>,
     approved: BTreeMap<String, String>,
@@ -457,6 +462,7 @@ impl Api {
                 .map(|plugin| (plugin.id.clone(), plugin))
                 .collect(),
             enabled,
+            known: files.settings.known.unwrap_or_default(),
             modules: BTreeMap::new(),
             approved: files.settings.approved,
             configured: files.settings.configured,
@@ -505,7 +511,7 @@ impl Api {
             settings: self.state.settings.clone(),
             remembered: self.remembered.clone(),
             plugins: self.enabled.clone(),
-            known: Some(self.builtin_ids().cloned().collect()),
+            known: Some(self.known.clone()),
             approved: self.approved.clone(),
             configured: self.configured.clone(),
             learned: self.learned.clone(),
@@ -513,11 +519,6 @@ impl Api {
             updates: self.updates.record(),
             was_side: false,
         }
-    }
-
-    fn builtin_ids(&self) -> impl Iterator<Item = &String> {
-        let builtin = self.plugins.iter().filter(|(_, plugin)| plugin.builtin);
-        builtin.map(|(id, _)| id)
     }
 
     pub fn messages_file(&self) -> MessagesFile {
@@ -804,6 +805,40 @@ impl Api {
         self.state.settings.background.place = Place::default();
         self.remembered.image = Some(BackgroundImage { name });
         self.settings_changed = true;
+        self.flush(time)
+    }
+
+    /// 主視窗從看不到變成看得到。
+    pub fn window_shown(&mut self, time: Time) -> Vec<Output> {
+        self.find_software();
+        self.flush(time)
+    }
+
+    /// 還沒用過的內建插件，看到它控制的軟體在執行就提示一次。教學期間的訊息不會跳出來，所以等看完教學。
+    fn find_software(&mut self) {
+        if !self.remembered.knows_tour() {
+            return;
+        }
+        let unused = self.plugins.values().filter(|plugin| {
+            plugin.builtin && !plugin.detect.is_empty() && !self.known.contains(&plugin.id)
+        });
+        let wanted: BTreeMap<_, _> = unused
+            .map(|plugin| (plugin.id.clone(), plugin.detect.clone()))
+            .collect();
+        if !wanted.is_empty() {
+            self.outputs.push(Output::FindSoftware(wanted));
+        }
+    }
+
+    /// [`Output::FindSoftware`] 找到這些插件控制的軟體正在執行。
+    pub fn software_found(&mut self, plugins: &[String], time: Time) -> Vec<Output> {
+        for id in plugins {
+            // 貼出時就記住，不論使用者有沒有理它
+            if self.known.insert(id.clone()) {
+                self.settings_changed = true;
+                self.post_detected(id, time);
+            }
+        }
         self.flush(time)
     }
 
@@ -1141,16 +1176,7 @@ impl Api {
                 self.installed(&id)?;
                 return Ok(self.ask_app(caller, AppAction::CheckPlugin(id)));
             }
-            Operation::PluginEnable { id } => {
-                let has_device = self.installed(&id)?.has_device();
-                if self.enabled.insert(id.clone()) {
-                    if has_device {
-                        self.state.core.add_plugin(&id);
-                    }
-                    self.settings_changed = true;
-                }
-                return Ok(self.ask_app(caller, AppAction::EnablePlugin(id)));
-            }
+            Operation::PluginEnable { id } => return self.enable(caller, id),
             Operation::PluginDisable { id } => {
                 if self.installed(&id)?.is_essential() {
                     let reason = "內建的排法與樣式不能停用";
@@ -1208,17 +1234,16 @@ impl Api {
                 json!({})
             }
             Operation::EditUndo {} => self.undo_step(caller)?,
-            Operation::SetupFinish {
-                plugins,
-                faders,
-                names,
-            } => return self.finish_setup(caller, &plugins, &faders, names, time),
             Operation::PageActivity { busy } => {
                 self.set_busy(connection, busy);
                 json!({})
             }
             Operation::PageSeen { guide } => {
-                self.settings_changed |= self.remembered.seen.insert(guide);
+                if self.remembered.seen.insert(guide) {
+                    self.settings_changed = true;
+                    // 教學剛看完，視窗已經開著
+                    self.find_software();
+                }
                 json!({})
             }
             Operation::PageFold { section, folded } => {
@@ -1262,6 +1287,22 @@ impl Api {
             }
         };
         Ok(Answer::Now(json))
+    }
+
+    fn enable(&mut self, caller: &Caller, id: String) -> Result<Answer, ApiError> {
+        let plugin = self.installed(&id)?;
+        let (has_device, builtin) = (plugin.has_device(), plugin.builtin);
+        if self.enabled.insert(id.clone()) {
+            if has_device {
+                self.state.core.add_plugin(&id);
+            }
+            self.settings_changed = true;
+        }
+        if builtin {
+            self.settings_changed |= self.known.insert(id.clone());
+            self.close_detected(&id);
+        }
+        Ok(self.ask_app(caller, AppAction::EnablePlugin(id)))
     }
 
     /// 停用後就無法再送出，先恢復獨奏與「按住」改掉的部分。

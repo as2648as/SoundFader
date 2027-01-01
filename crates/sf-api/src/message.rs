@@ -11,6 +11,8 @@ use crate::Say;
 const MAX_MESSAGES: usize = 100;
 /// 提醒的狀況代號開頭，後面接 [`Key`]
 pub(crate) const NOTICE: &str = "notice:";
+/// 偵測到還沒用過的插件控制的軟體
+pub(crate) const DETECTED: &str = "plugin.detected";
 const MAX_AGE_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -333,6 +335,14 @@ impl Messages {
             }
         }
         self.changed |= self.entries.remove(id).is_some();
+    }
+
+    /// 這個對象的這種訊息已經處理過。
+    pub fn withdraw(&mut self, kind: &str, target: &Jump) {
+        let gone = self.entries.extract_if(.., |_, message| {
+            message.kind == kind && message.target.as_ref() == Some(target)
+        });
+        self.changed |= gone.count() > 0;
     }
 
     /// 留下還成立的狀況與還沒決定的提案。

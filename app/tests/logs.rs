@@ -70,6 +70,7 @@ fn assert_in_order(text: &str, expected: &[&str]) {
 fn 每次開啟與結束_寫下語言與啟用的插件() {
     let world = World::new("log-start");
     world.open().close();
+    world.open().close();
     let text = read(&world, "soundfader");
     assert_in_order(
         &text,

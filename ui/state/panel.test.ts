@@ -455,7 +455,6 @@ test.each([
   ['已經看過', () => connection.core.propose(), () => connection.core.request('message.read', {})],
   ['，但設定不跳出', () => connection.core.propose(), () => connection.core.request('settings.update', { popup: 'none' })],
   ['，但不需要處理', () => connection.core.setOffline(true), () => connection.core.request('settings.update', { popup: 'all' })],
-  ['，但還沒完成第一次開啟', () => connection.core.propose(), () => connection.core.startSetup()],
 ])('開啟時就有訊息%s_不跳出', async (_name, post, arrange) => {
   post()
   arrange()

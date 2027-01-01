@@ -40,7 +40,7 @@ pnpm build    # 產生 target/release/SoundFader.exe 與旁邊的 plugins/
   - `layout.json` 與 `session.json` 在 `app/src/upgrade.rs` 一起轉換，因為還原紀錄用到版面的代號。轉換不寫入音量，各版本的存檔在 `app/tests/fixtures/saves/`。
   - 版面最後才寫。中途結束時版面還是舊的，下次會重新轉換，結果相同。
 - 轉換前的最後一份備份會一直保留，換回舊版的程式時由它恢復；還沒備份好就不會取代原檔。
-- 要重設時，連 `backups/` 裡的一起刪除，否則會由備份恢復。主檔損壞而且沒有備份時改用預設值，但不會再出現第一次開啟的畫面。
+- 要重設時，連 `backups/` 裡的一起刪除，否則會由備份恢復。主檔損壞而且沒有備份時改用預設值，但不會再出現使用教學。
 - 讀不到時先重試幾秒，仍讀不到就不開啟，也不更動檔案。
 
 設定頁選的放在 `settings`；程式自己記得的事放在 `remembered`：看過的說明 (`seen`)、收合的區域 (`folded`) 與有沒有背景圖片 (`image`)。後者不能用 `settings.update` 修改，所以 AI 也不能提案。新增說明時只要換一個代號，用 `page.seen` 記下。
@@ -70,16 +70,18 @@ target/release/SoundFader.exe --matrix-port <連接埠> --data target/test-data
 
 在 Matrix 接通的路由都會自動列出，不想看的用隱藏。由舊版更新時，更新前就接通、但版面沒有的推桿先隱藏：還沒找完的輸出記在 `layout.json` 的 `unconverted`，找完就拿掉；當時不在的裝置等它回來再處理。
 
-沒有設定檔時會先出現第一次開啟的畫面 (`ui/setup/`)，完成時由 `setup.finish` 一次套用插件、推桿與名稱：
+第一次開啟直接進主畫面，接著出現使用教學：
 
-- 插件的清單有 `routable` 的來源才需要挑選推桿；沒有的由插件自動列出，不能用插件的名稱判斷。
-- 完成前關閉時，下次從頭開始。
-- 沒有選的推桿改成隱藏；之後才接通的照常出現。
-- 0.1.0 的設定檔讀取時當成已經完成，不會出現第一次開啟與使用教學。
+- `plugin.json` 沒有寫 `detect` 的內建插件自動啟用，也就是 Windows、排法與樣式；推桿照平常的規則自動出現。
+- 寫了 `detect` 的 (Matrix) 不啟用。看到它控制的軟體正在執行時貼出一則訊息，由使用者決定要不要加入：
+  - 看完教學時檢查一次，之後每次主視窗從看不到變成看得到時檢查，沒有計時器。
+  - 只讀取執行中的程式名稱 (`app/src/running.rs`)，不啟動插件，也不連到任何軟體。
+  - 每個插件只提示一次。貼出時就記進 `settings.json` 的 `known`，不論使用者按了哪個按鈕或沒有理它；之後仍可在設定的插件頁啟用。
+- `known` 是處理過的內建插件：自動啟用、提示過或使用者自己啟用的。更新後新增的內建插件不在裡面，所以套用相同的規則。
 
 要重看時，正式版換一個 `--data` 資料夾；預覽頁按「第一次開啟」。
 
-使用教學 (`ui/tour/`) 在第一次開啟完成後出現，看過就不再自動出現，「設定 → 關於」可以重看。它依畫面上的元件量位置，每次更新畫面都重新量測；要圈的元件用 `data-tour` 標示，推桿用 `data-channel`，不可依賴樣式的 class。教學使用目前的排法，沒有切換輸出的地方 (`data-tour="outputs"`) 時略過那一步。
+使用教學 (`ui/tour/`) 在插件列出推桿後出現，看過就不再自動出現，「設定 → 關於」可以重看。它依畫面上的元件量位置，每次更新畫面都重新量測；要圈的元件用 `data-tour` 標示，推桿用 `data-channel`，不可依賴樣式的 class。教學使用目前的排法，沒有切換輸出的地方 (`data-tour="outputs"`) 時略過那一步。
 
 ## 介面
 
@@ -300,7 +302,7 @@ pnpm bundle    # 建置正式版，並在 target/bundle/ 產生安裝檔、免�
 | `tools/matrix-sim/` | 假的 Matrix |
 | `tools/plugin-check/` | 插件檢查工具 |
 | `app/` | Tauri 主程式；`app/installer/` 是安裝檔的額外步驟 |
-| `ui/` | Svelte 介面；`ui/setup/` 是第一次開啟的畫面，`ui/tour/` 是使用教學，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/`、`ui/style-plugins/` 與 `ui/widget-plugins/` 是排法、樣式與小工具的接口與合格測試 |
+| `ui/` | Svelte 介面；`ui/tour/` 是使用教學，`ui/state/fake/` 是預覽與測試用的假資料，`ui/layout-plugins/`、`ui/style-plugins/` 與 `ui/widget-plugins/` 是排法、樣式與小工具的接口與合格測試 |
 | `tests/e2e/` | 介面操作測試，以及和模擬頁的截圖比對；`tests/e2e/readme/` 是 README 圖片的內容 |
 | `tests/app/` | 開啟正式版的測試 |
 | `scripts/` | 建置、檢查與發布的工具 |

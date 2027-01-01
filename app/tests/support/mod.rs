@@ -247,6 +247,8 @@ pub struct World {
     /// 顯示或隱藏視窗的次數
     pub toggled: Arc<AtomicUsize>,
     pub environment: String,
+    /// 執行中的程式
+    pub programs: Arc<Mutex<Vec<String>>>,
 }
 
 #[derive(Default)]
@@ -296,6 +298,7 @@ impl World {
             shown: Arc::default(),
             toggled: Arc::default(),
             environment: "SoundFader".to_owned(),
+            programs: Arc::default(),
         };
         // 開啟時要換成假 Matrix 的連接埠；沒有換掉就連不上
         world.install("matrix", "soundfader-matrix.exe", &["--port", "1"]);
@@ -343,8 +346,18 @@ impl World {
         self.dir.join("plugins").join(name)
     }
 
-    /// 開啟主程式，並像視窗一樣訂閱狀態。
+    /// 開啟主程式，並像視窗一樣訂閱狀態。第一次開啟時加入 Matrix，測試才有它的推桿。
     pub fn open(&self) -> App {
+        let is_new = !self.dir.join("data/settings.json").exists();
+        let mut app = self.open_plain();
+        if is_new {
+            app.run("plugin.enable", json!({ "id": MATRIX }));
+        }
+        app
+    }
+
+    /// 照使用者實際開啟的樣子，不加入 Matrix。
+    pub fn open_plain(&self) -> App {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -364,6 +377,10 @@ impl World {
                 keyboard: self.keyboard.clone().map(FakeKeyboard::opener),
                 show_window: count(&self.shown),
                 toggle_window: count(&self.toggled),
+                programs: Arc::new({
+                    let programs = self.programs.clone();
+                    move || programs.lock().unwrap().clone()
+                }),
             })
             .unwrap();
             let window = hub.connect(Client::Window, Box::new(TestPort(sender)));
@@ -600,11 +617,6 @@ impl App {
     /// 電腦鎖定或進入睡眠。
     pub fn leave_computer(&self) {
         self.hub.release_pads();
-    }
-
-    /// 完成第一次開啟，使用兩個插件與全部推桿。
-    pub fn finish_setup(&mut self) {
-        self.run("setup.finish", json!({ "plugins": [MATRIX, WINDOWS] }));
     }
 
     /// 等到狀態符合條件。條件也可以是軟體那一邊的值，它改變時不會有通知，所以要反覆確認。

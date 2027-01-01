@@ -104,7 +104,7 @@
           "type": "array"
         },
         "searching": {
-          "description": "還在找其他接通的路由；找完後送出 [`crate::Changed`]。第一次設定時顯示「尋找中」",
+          "description": "還在找其他接通的路由；找完後送出 [`crate::Changed`]",
           "type": "boolean"
         },
         "sources": {
@@ -1126,6 +1126,13 @@
       },
       "description": "`plugin.json` 的內容。至少要有 `run`、`layouts`、`styles` 或 `widgets`。",
       "properties": {
+        "detect": {
+          "description": "控制的軟體，寫執行中程式名稱的開頭，例如 `[\"obs64\"]`，不分大小寫。`SoundFader` 的內建插件使用： 有寫的不會自動啟用，看到軟體在執行時才問使用者要不要加入",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "id": {
           "description": "不會和別人重複的識別碼，例如 `com.example.obs-audio`；只能用小寫英文、數字、`-` 與 `.`",
           "type": "string"

@@ -9,8 +9,6 @@
     lamps: LampView[]
     /** 設定頁開著時，只留下和畫面切換無關的按鈕。 */
     inSettings: boolean
-    /** 第一次開啟時還沒有可以切換的畫面。 */
-    lampsOnly?: boolean
     unread: number
     /** 未讀訊息裡有警告，鈴鐺改用黃色。 */
     unreadWarning: boolean
@@ -33,7 +31,6 @@
   let {
     lamps,
     inSettings,
-    lampsOnly = false,
     unread,
     unreadWarning,
     messagesOpen,
@@ -54,16 +51,14 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <footer
   {@attach !listOpen && ((bar) => fitTools(bar, (widgets) => (tucked = widgets)))}
-  oncontextmenu={lampsOnly ? undefined : onmenu}
+  oncontextmenu={onmenu}
 >
   <div class="lamps" data-shrinks>
     {#each lamps as lamp (lamp.id)}<StatusLamp {lamp} />{/each}
   </div>
-  {#if !lampsOnly}
-    {#if lamps.length > 0}<span class="line" aria-hidden="true"></span>{/if}
-    {@render widgets(tucked)}
-  {/if}
-  <div class="tools" hidden={lampsOnly}>
+  {#if lamps.length > 0}<span class="line" aria-hidden="true"></span>{/if}
+  {@render widgets(tucked)}
+  <div class="tools">
     {#if !inSettings}{@render layoutTools()}{/if}
     {#if editTools}
       {@render editTools()}

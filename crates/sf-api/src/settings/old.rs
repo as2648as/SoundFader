@@ -103,15 +103,13 @@ fn convert_remembered(file: &mut Json) {
         return;
     };
     let mut take = |name: &str| settings.remove(name).unwrap_or_default();
-    // 沒有 `tourSeen` 的存檔更舊，已經用過的人不需要從頭設定。
-    // 舊版也一直把 `firstRun` 存成 `true`，但完成之後才會看到教學
-    let has_toured = take("tourSeen") != false;
-    let is_set_up = take("firstRun") == false || has_toured;
+    // 沒有 `tourSeen` 的存檔更舊，已經用過的人不需要看教學
     let seen = [
-        ("setup", is_set_up),
-        ("tour", has_toured),
+        ("tour", take("tourSeen") != false),
         ("tray", take("trayNoticeShown") == true),
     ];
+    // 第一次開啟的畫面已經拿掉
+    take("firstRun");
     let folded = [
         ("pads", take("padsOpen") == false),
         ("preview", take("previewOpen") == false),

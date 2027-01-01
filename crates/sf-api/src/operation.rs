@@ -1,6 +1,6 @@
 //! 操作清單與每個操作需要的權限。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::{Value as Json, json};
@@ -179,15 +179,6 @@ operations! {
     "edit.end" Window EditEnd {}
     "edit.step" Window EditStep {}
     "edit.undo" Window EditUndo {}
-    // 完成第一次開啟。`plugins` 是要使用的裝置插件，其他的停用；`faders` 是需要挑選的插件各要留下哪些推桿，
-    // 空的是先不建立，之後也不自動列出；`names` 是輸出與推桿的名稱
-    "setup.finish" Window SetupFinish {
-        plugins: BTreeSet<String>,
-        #[serde(default)]
-        faders: BTreeMap<String, BTreeSet<Id>>,
-        #[serde(default)]
-        names: BTreeMap<Id, String>,
-    }
     "window.toggle" Window WindowToggle {}
     // 使用者正在指定新的快捷鍵，這時先不登記，才不會按了就執行。連線結束時自動恢復
     "shortcut.record" Window ShortcutRecord { on: bool }

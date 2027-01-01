@@ -801,7 +801,7 @@ export const DEFAULT_SETTINGS: Settings = {
   language: 'system',
   startWithWindows: false,
   startHidden: false,
-  closeToTray: false,
+  closeToTray: true,
   alwaysOnTop: false,
   popup: 'needed',
   aiMark: 'flash',
@@ -829,4 +829,4 @@ export const DEFAULT_SETTINGS: Settings = {
   fineStep: 0.5,
 }
 
-export const DEFAULT_REMEMBERED: Remembered = { seen: ['setup', 'tour'], folded: [], image: null }
+export const DEFAULT_REMEMBERED: Remembered = { seen: ['tour'], folded: [], image: null }

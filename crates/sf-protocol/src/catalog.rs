@@ -23,7 +23,7 @@ pub struct Catalog {
     pub options: Vec<Choice>,
     #[serde(skip_serializing_if = "is_default")]
     pub commands: Vec<Command>,
-    /// 還在找其他接通的路由；找完後送出 [`crate::Changed`]。第一次設定時顯示「尋找中」
+    /// 還在找其他接通的路由；找完後送出 [`crate::Changed`]
     #[serde(skip_serializing_if = "is_default")]
     pub searching: bool,
 }

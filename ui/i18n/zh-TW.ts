@@ -1,10 +1,10 @@
 import { settingsZhTW } from './settings/zh-TW.ts'
-import { setupZhTW } from './setup/zh-TW.ts'
+import { tourZhTW } from './tour/zh-TW.ts'
 
 /** 只放共用介面的文字；和軟體有關的文字由插件提供。 */
 export const zhTW = {
   ...settingsZhTW,
-  ...setupZhTW,
+  ...tourZhTW,
   settings: '設定',
   editLayout: '編輯版面',
   mute: '靜音',
@@ -273,6 +273,8 @@ export const zhTW = {
   // 以下的鍵由控制接口指定
   'plugin.offline': '找不到 {plugin}',
   'plugin.offline.body': '開啟 {plugin} 後會自動連線，設定都會保留。',
+  'plugin.detected': '偵測到 {plugin}',
+  'plugin.detected.body': '可以一起放進 SoundFader。加入後，{plugin} 已經接通的推桿會直接出現，不會改變任何音量。',
   'plugin.failed': '{plugin} 插件多次意外結束',
   'plugin.failed.body': '已停止自動重啟，可以手動重新啟動。',
   'layouts.failed': '無法使用「{plugin}」的排法',
@@ -318,6 +320,8 @@ export const zhTW = {
   'shortcut.lost': '有快捷鍵沒有恢復',
   'shortcut.lost.body': '原本的按鍵已經有別的用途，所以下列項目目前沒有快捷鍵。需要時可以重新指定。',
   'button.restart': '重新啟動',
+  'button.addPlugin': '加入 {plugin}',
+  'button.skipPlugin': '不用',
   'button.tryViews': '全部再試一次',
   'button.retry': '重試失敗的項目',
   'button.show': '重新顯示',

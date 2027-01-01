@@ -120,7 +120,7 @@
   - 用 `get_state` 的 `settings: true` 查看現有欄位。
   - `language` 是介面語言：`system` (預設)、`zh-TW`、`zh-CN`、`ja`、`en`。
   - `startWithWindows` 是開機時自動啟動，`alwaysOnTop` 是視窗保持在最上層，預設都是 `false`。
-  - `closeToTray` 是關閉視窗時縮到系統匣，預設是 `false`，也就是直接結束程式。
+  - `closeToTray` 是關閉視窗時縮到系統匣，預設是 `true`；設為 `false` 時直接結束程式。
   - `soloButton` 是顯示獨奏按鈕，預設是 `true`。改成 `false` 會一併解除目前的獨奏。
   - `popup` 是哪些訊息主動跳出：`needed` 需要處理的 (預設)、`all` 全部、`none` 不跳出。
   - `aiMark` 是怎麼標示 AI 的改動：`flash` 閃動加標籤 (預設)、`tag` 只有標籤、`none` 不標示。

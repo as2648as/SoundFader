@@ -758,6 +758,8 @@ export const SCENES: Scene[] = [
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
+      // 基準圖是舊的預設
+      window.panel.updateSettings({ closeToTray: false })
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=general]')!.click()
@@ -776,6 +778,8 @@ export const SCENES: Scene[] = [
     },
     ours: async () => {
       window.fakeCore.setWindows(true)
+      // 基準圖是舊的預設
+      window.panel.updateSettings({ closeToTray: false })
       document.querySelector<HTMLElement>('footer [aria-label="設定"]')!.click()
       await Promise.resolve()
       document.querySelector<HTMLElement>('[data-page=general]')!.click()

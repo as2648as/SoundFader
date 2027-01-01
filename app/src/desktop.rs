@@ -365,7 +365,9 @@ fn to_tray<R: Runtime>(window: &Window<R>) {
 
 fn set_visible<R: Runtime>(app: &AppHandle<R>, is_visible: bool) {
     let desktop = app.state::<Desktop>();
-    desktop.is_visible.store(is_visible, Ordering::SeqCst);
+    if !desktop.is_visible.swap(is_visible, Ordering::SeqCst) && is_visible {
+        app.state::<Bridge>().hub.window_shown();
+    }
     update_needs_answer(app);
 }
 

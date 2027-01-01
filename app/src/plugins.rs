@@ -1,6 +1,5 @@
 //! 內建插件的位置，以及插件管理員和核心之間的訊息轉換。
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use sf_api::{PluginInfo, PluginRequest, SettingsFile};
@@ -19,7 +18,7 @@ const STYLES: &str = "soundfader.styles";
 
 /// 識別碼、資料夾名稱，以及資料夾讀不到時顯示的名稱。
 ///
-/// 設定的插件清單、排法與樣式，以及第一次開啟時的輸出，都依這裡的順序排列。
+/// 設定的插件清單、排法與樣式，以及第一次排列輸出時，都依這裡的順序。
 const BUILTIN: [(&str, &str, &str); 4] = [
     (WINDOWS, "windows", "Windows"),
     (MATRIX, "matrix", "Matrix"),
@@ -30,16 +29,18 @@ const BUILTIN: [(&str, &str, &str); 4] = [
 /// 0.1.0 的內建插件；那時的設定檔沒有記錄有哪些。
 const FIRST: [&str; 2] = [MATRIX, WINDOWS];
 
-/// 第一次開啟，或更新後多了內建插件時，自動啟用新的。使用者停用過的不會再啟用。
-pub fn enable_new(settings: &mut SettingsFile, is_first_run: bool) {
-    let known = settings.known.take().unwrap_or_else(|| {
-        let first = FIRST.into_iter().filter(|_| !is_first_run);
-        first.map(str::to_owned).collect::<BTreeSet<_>>()
+/// 第一次開啟，或更新後多了內建插件時，自動啟用新的。使用者停用過的不會再啟用；
+/// 寫明控制哪個軟體的不啟用，偵測到軟體時才問使用者。
+pub fn enable_new(settings: &mut SettingsFile, builtin: &[Installed], is_new: bool) {
+    let known = settings.known.get_or_insert_with(|| {
+        let first = FIRST.into_iter().filter(|_| !is_new);
+        first.map(str::to_owned).collect()
     });
-    let builtin = BUILTIN.into_iter().map(|(id, ..)| id.to_owned());
-    settings
-        .plugins
-        .extend(builtin.filter(|id| !known.contains(id)));
+    for Installed { info, .. } in builtin {
+        if info.detect.is_empty() && known.insert(info.id.clone()) {
+            settings.plugins.insert(info.id.clone());
+        }
+    }
 }
 
 /// 一個已安裝的插件。
@@ -86,6 +87,7 @@ impl Installed {
         self.info.provides = manifest.abilities().collect();
         self.info.name.clone_from(&manifest.name);
         self.info.version.clone_from(&manifest.version);
+        self.info.detect.clone_from(&manifest.detect);
     }
 
     pub fn locales(&self) -> PathBuf {
@@ -115,6 +117,7 @@ pub fn builtin(dir: &Path, matrix_port: Option<u16>) -> Vec<Installed> {
                     builtin: true,
                     order,
                     provides: Vec::new(),
+                    detect: Vec::new(),
                 },
                 dir: dir.join(folder),
                 arguments,
@@ -134,6 +137,7 @@ pub fn external(id: String, dir: PathBuf) -> Installed {
             builtin: false,
             order: 0,
             provides: Vec::new(),
+            detect: Vec::new(),
         },
         dir,
         arguments: None,

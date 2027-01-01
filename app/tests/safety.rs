@@ -228,7 +228,6 @@ fn 第一次開啟_只列出已經接通的路由() {
     assert_eq!(app.state["faders"][&game]["db"], -6.0);
 
     // 使用者隱藏後，下次開啟仍然隱藏
-    app.finish_setup();
     app.run("fader.update", json!({ "id": mic, "hidden": true }));
     app.close();
     let mut app = world.open();
@@ -493,7 +492,7 @@ fn 調整過輸出順序後啟用另一個插件_原本的順序不變且新的�
     let world = World::new("order");
     let mut app = world.open();
     app.until_ready(ROUTES);
-    app.run("setup.finish", json!({ "plugins": [MATRIX] }));
+    app.run("plugin.disable", json!({ "id": WINDOWS }));
     let order = |app: &App| app.state["groupOrder"].as_array().unwrap().clone();
     app.until(|state| state["plugins"][WINDOWS]["state"] == "disabled");
     app.close();

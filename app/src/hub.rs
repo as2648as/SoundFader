@@ -37,7 +37,7 @@ use crate::saver::{Saved, Saver};
 use crate::storage::{Content, Converted, SavedViews, Storage, VERSION, WindowPlace};
 use crate::texts;
 use crate::update::Updater;
-use crate::{backdrop, diagnostics, external};
+use crate::{backdrop, diagnostics, external, running};
 
 /// 最久多久重新看一次有沒有到期的事。
 const LONGEST_SLEEP: Duration = Duration::from_secs(30);
@@ -73,6 +73,8 @@ pub struct Config {
     pub show_window: Arc<dyn Fn() + Send + Sync>,
     /// 顯示或隱藏視窗；不能等它完成
     pub toggle_window: Arc<dyn Fn() + Send + Sync>,
+    /// 執行中的程式的執行檔名稱
+    pub programs: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
 }
 
 /// 一條連線的另一端，例如視窗。內容會依序送達。
@@ -112,6 +114,9 @@ enum Input {
     PageStuck,
     SkipViews,
     ReleasePads,
+    WindowShown,
+    /// 這些插件控制的軟體正在執行
+    SoftwareFound(Vec<String>),
     Hotkey(HotkeyEvent),
     Shutdown(bool, oneshot::Sender<bool>),
 }
@@ -190,6 +195,11 @@ impl Hub {
     /// 使用者要求先不使用外部的排法、樣式與小工具，重新開啟後仍然有效。
     pub fn skip_views(&self) {
         let _ = self.inputs.send(Input::SkipViews);
+    }
+
+    /// 主視窗從看不到變成看得到。
+    pub fn window_shown(&self) {
+        let _ = self.inputs.send(Input::WindowShown);
     }
 
     /// 上次關閉時視窗的位置。
@@ -278,7 +288,7 @@ struct Worker {
     reopens: bool,
     /// 內建插件的順序
     order: Vec<String>,
-    /// 由我們排的輸出順序，只在第一次開啟時有；和目前不同代表使用者調整過，之後不再排
+    /// 由我們排的輸出順序，開啟時還沒有任何輸出才有；和目前不同代表使用者調整過，之後不再排
     arranged: Option<Vec<Id>>,
     ports: HashMap<ConnectionId, Box<dyn Port>>,
     keeper: Keeper,
@@ -289,6 +299,7 @@ struct Worker {
     hotkeys: Hotkeys,
     show_window: Arc<dyn Fn() + Send + Sync>,
     toggle_window: Arc<dyn Fn() + Send + Sync>,
+    programs: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     /// 正在下載的更新
     download: Option<AbortHandle>,
     data: PathBuf,
@@ -326,7 +337,7 @@ impl Worker {
         let started = Instant::now();
         let time = time_since(started);
         let (mut storage, mut loaded) = Storage::open(&config.data, time.utc)?;
-        plugins::enable_new(&mut loaded.files.settings, loaded.is_new);
+        plugins::enable_new(&mut loaded.files.settings, &config.plugins, loaded.is_new);
         let added = external::list(&config.data).into_iter();
         config
             .plugins
@@ -345,8 +356,8 @@ impl Worker {
             // 圖片被移走或沒有一起搬過來
             remembered.image = None;
         }
-        let is_first_run = remembered.is_first_run();
-        let arranged = is_first_run.then(|| loaded.files.layout.group_order.clone());
+        let has_outputs = !loaded.files.layout.group_order.is_empty();
+        let arranged = (!has_outputs).then(Vec::new);
         let settings = watch::Sender::new(loaded.files.settings.settings.clone());
         let remembered = watch::Sender::new(loaded.files.settings.remembered.clone());
         let api = Api::new(loaded.files, infos, time);
@@ -396,6 +407,7 @@ impl Worker {
             }),
             show_window: config.show_window,
             toggle_window: config.toggle_window,
+            programs: config.programs,
             download: None,
             data: config.data,
             unsaved: loaded.unsaved,
@@ -675,6 +687,8 @@ impl Worker {
             }
             Input::SkipViews => self.withhold(ModuleProblem::Skipped),
             Input::ReleasePads => self.api.release_pads(time),
+            Input::WindowShown => self.api.window_shown(time),
+            Input::SoftwareFound(plugins) => self.api.software_found(&plugins, time),
             Input::Hotkey(event) => self.api.hotkey(event, time),
             // 結束由 `run` 處理
             Input::Shutdown(..) => return,
@@ -791,12 +805,25 @@ impl Worker {
                 Output::Hotkeys(wanted) => self.hotkeys.set(wanted),
                 Output::ShowWindow => (self.show_window)(),
                 Output::ToggleWindow => (self.toggle_window)(),
+                Output::FindSoftware(wanted) => self.find_software(wanted),
                 Output::Disconnect(connection) => {
                     self.ports.remove(&connection);
                 }
             }
         }
         requests
+    }
+
+    /// 只看執行中的程式名稱，不啟動插件，也不連到任何軟體。
+    fn find_software(&self, wanted: BTreeMap<String, Vec<String>>) {
+        let (programs, inputs) = (self.programs.clone(), self.inputs.clone());
+        tokio::task::spawn_blocking(move || {
+            let programs = programs();
+            let running = wanted.into_iter();
+            let running = running.filter(|(_, names)| running::is_running(&programs, names));
+            let found = running.map(|(plugin, _)| plugin).collect();
+            let _ = inputs.send(Input::SoftwareFound(found));
+        });
     }
 
     /// 送出要求後不等回覆。
@@ -1251,7 +1278,7 @@ impl Worker {
 
     // ---- 輸出的順序 ----
 
-    /// 第一次開啟時依內建插件的順序排列，不受哪個插件先連上影響。同一個插件內維持原本的順序。
+    /// 還沒有任何輸出時依內建插件的順序排列，不受哪個插件先連上影響。同一個插件內維持原本的順序。
     ///
     /// 其他時候新的輸出一律接在最後，已經排過的不動。
     fn default_order(&self) -> Vec<String> {
