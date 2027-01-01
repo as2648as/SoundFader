@@ -96,7 +96,7 @@ type Handlers = { [M in Method]: (params: Params<M>) => Result<M> }
 /** 功能或按鈕 → 快捷鍵；`keys` 是 null 時是清除了。 */
 type SavedShortcuts = Record<string, { keys: string | null; global: boolean }>
 
-/** 每支推桿各聲道的 dB。 */
+/** 每支推桿各聲道的電平 (dBFS)。 */
 export type StillLevels = Record<string, readonly number[]>
 
 export interface Scenario {

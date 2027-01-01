@@ -642,7 +642,7 @@ impl App {
         text
     }
 
-    /// 等到再收到幾筆即時音量，用來確認這段時間沒有發生別的事。
+    /// 等到再收到幾筆即時電平，用來確認這段時間沒有發生別的事。
     pub fn frames(&mut self, count: usize) {
         let end = self.frames.len() + count;
         while self.frames.len() < end {
@@ -668,7 +668,7 @@ impl App {
         });
     }
 
-    /// 像畫面一樣訂閱所有推桿的即時音量。
+    /// 像畫面一樣訂閱所有推桿的即時電平。
     pub fn watch_meters(&mut self) -> Json {
         let faders: Vec<String> = self.state["faders"]
             .as_object()

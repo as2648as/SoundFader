@@ -76,7 +76,7 @@
     ['offline', 'Matrix 離線', (on) => core.setOffline(on)],
     ['windows', '接入 Windows 音效', (on) => core.setWindows(on)],
     ['unplugged', '拔除裝置', (on) => core.setUnplugged(on)],
-    ['hot', '音量過載', (on) => core.setHot(on)],
+    ['hot', '過載', (on) => core.setHot(on)],
     ['limited', 'Matrix 限制增益', (on) => core.setLimited(on)],
     ['padFails', '按鈕動作失敗', (on) => core.fail(on)],
   ]

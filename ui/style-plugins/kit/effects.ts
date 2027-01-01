@@ -4,7 +4,7 @@ import type { Meter, Preview, StyleOption } from '../api.ts'
 /** 看得出特效差別的狀態；用了 {@link EFFECTS} 時放進 `previews`。 */
 export const ALERTS: Preview = {
   key: 'alerts',
-  name: { en: 'Muted + clipping', 'zh-TW': '靜音與過載', 'zh-CN': '静音与过载', ja: 'ミュートと過大' },
+  name: { en: 'Muted + overload', 'zh-TW': '靜音與過載', 'zh-CN': '静音与过载', ja: 'ミュートとレベルオーバー' },
   fader: { muted: true },
   master: { sound: 3 },
 }
@@ -24,7 +24,7 @@ export const EFFECTS = {
         en: 'Overloaded faders turn red all over, and mute buttons pulse.',
         'zh-TW': '過載時整支泛紅，靜音鈕會明暗變化。',
         'zh-CN': '过载时整支泛红，静音按钮会明暗变化。',
-        ja: '過大入力でフェーダー全体が赤くなり、ミュートボタンが明滅します。',
+        ja: 'レベルオーバーでフェーダー全体が赤くなり、ミュートボタンが明滅します。',
       },
     },
     {
@@ -34,7 +34,7 @@ export const EFFECTS = {
         en: 'Overload shows only a red outline and level. No animation.',
         'zh-TW': '過載時只顯示紅框與紅字，沒有動畫。',
         'zh-CN': '过载时只显示红框与红字，没有动画。',
-        ja: '過大入力は赤い枠と数字だけで示し、動きはありません。',
+        ja: 'レベルオーバーは赤い枠と数字だけで示し、動きはありません。',
       },
     },
     {
@@ -44,7 +44,7 @@ export const EFFECTS = {
         en: 'Only the meter turns red on overload.',
         'zh-TW': '過載時只有音量表變紅。',
         'zh-CN': '过载时只有电平表变红。',
-        ja: '過大入力でもメーターだけが赤くなります。',
+        ja: 'レベルオーバーでもメーターだけが赤くなります。',
       },
     },
   ],

@@ -86,7 +86,7 @@ pub struct Matrix {
     pub names: BTreeMap<String, String>,
     /// 輸出另外設定的延遲 (毫秒)，例如 `ASIO32.OUT`；沒有寫的是 0
     pub delays: BTreeMap<String, f64>,
-    /// 目前的電平，例如 `VAIO1.IN[1]`；沒有寫的是 −100 dB
+    /// 目前的電平，例如 `VAIO1.IN[1]`；沒有寫的是 −100 dBFS
     pub levels: BTreeMap<String, f64>,
     pub version: [u32; 4],
     /// 音訊引擎是否在執行

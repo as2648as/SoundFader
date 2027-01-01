@@ -223,7 +223,7 @@ pub struct Level {
 }
 
 impl Level {
-    /// 只留下目前的項目。最大聲的不在了，就改以剩下的裡面最大聲的為準，各項目自己的值不變。
+    /// 只留下目前的項目。音量最高的不在了，就改以剩下的裡面最高的為準，各項目自己的值不變。
     pub fn keep_only(&mut self, volumes: &[String], mutes: &[String]) {
         self.offsets.retain(|id, _| volumes.contains(id));
         let offset = |id: &String| self.offsets.get(id).copied().unwrap_or(Db(0.0));
@@ -233,7 +233,7 @@ impl Level {
             self.db = self.db.map(|db| add(db, loudest));
             self.offsets.retain(|_, offset| {
                 *offset = Db(offset.0 - loudest.0);
-                // 最大聲的是 0；全部沒聲音時看不出差距
+                // 音量最高的是 0；全部沒聲音時看不出差距
                 offset.0 < 0.0
             });
         }

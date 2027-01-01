@@ -378,7 +378,7 @@ fn choices(state: &Json, ability: &str, texts: &Texts) -> Json {
         .collect()
 }
 
-/// 量測後有聲音的來源與推桿，由大聲到小聲。
+/// 量測後有聲音的來源與推桿，峰值由高到低。
 pub fn active(state: &Json, texts: &Texts, heard: &BTreeMap<String, Heard>) -> Json {
     let mut heard: Vec<_> = heard.iter().collect();
     heard.sort_by(|(_, a), (_, b)| b.peak.total_cmp(&a.peak));
@@ -410,6 +410,7 @@ pub fn active(state: &Json, texts: &Texts, heard: &BTreeMap<String, Heard>) -> J
 /// 一個項目在量測期間的結果。
 #[derive(Clone, Copy, Debug)]
 pub struct Heard {
+    /// 單位 dBFS
     pub peak: f64,
     pub loud: usize,
     pub total: usize,

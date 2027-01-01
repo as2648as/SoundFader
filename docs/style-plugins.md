@@ -197,7 +197,7 @@
 
 ```ts
 previews: [
-  { key: 'loud', name: { en: 'Clipping', 'zh-TW': '過載' }, master: { sound: 3 } },
+  { key: 'loud', name: { en: 'Overload', 'zh-TW': '過載' }, master: { sound: 3 } },
 ],
 options: [
   { id: 'glow', name: { en: 'Glow' }, type: 'switch', default: true, preview: 'loud' },
@@ -205,8 +205,8 @@ options: [
 ```
 
 - `fader` 與 `master` 只寫要改變的部分：`muted`、`soloed`、`disabled`、`idle`、`absent`、`db` 與 `sound`。沒寫 `muted` 與 `soloed` 時是關閉，其他照選到的推桿。
-- `db` 是推桿的位置，`sound` 是音量表的高度，單位都是 dB。
-- `sound` 是 0 以上就是過載，沒寫時沒有聲音。「正常」用即時的音量。
+- `db` 是推桿的音量，單位 dB；`sound` 是音量表的電平，單位 dBFS。
+- `sound` 大於 0 就是過載，剛好 0 不算；沒寫時沒有聲音。「正常」用即時的電平。
 - 每個狀態都要有 `key` 與至少有英文的 `name`。`key` 只能用小寫英數與連字號，最多 32 個字，在同一種樣式裡不重複。
 - 選項的 `preview` 是改變它時要切換到哪個狀態，內容是 `previews` 的 `key`，一定要找得到。
 - 預覽不會改變真的音量。
@@ -219,7 +219,7 @@ options: [
 |---|---|
 | `channel` | 目前的狀態：名稱、顏色、位置、刻度、已格式化的 dB，以及靜音、獨奏、過載、停用等。只能讀取，改變時元件自動更新 |
 | `controls` | 操作：`title`、`level`、`fader`、`mute`、`solo`，用 `{@attach controls.fader}` 放到元素上 |
-| `meter` | 即時的音量 |
+| `meter` | 即時的電平 |
 | `options` | 目前的選項，已經補上預設值 |
 
 ### 操作
@@ -230,16 +230,17 @@ options: [
 - 編輯版面時，除了 `title` 以外的操作都沒有作用，主程式會處理；`channel.disabled` 不變，音量也照常更新，所以外觀維持平常的樣子。
 - `mute`、`solo`：用 `<button>`。依 `channel.hasMute` 與 `channel.hasSolo` 決定要不要畫。
 
-### 音量
+### 音量表
 
-音量每秒最多更新 30 次，直接改元素，不經過 Svelte：
+電平每秒最多更新 30 次，直接改元素，不經過 Svelte：
 
 - `meter.cover`：蓋住沒有聲音的部分。先把整條音量表畫好，再用蓋滿它的元素遮住，主程式會縮放遮住的元素。
 - `meter.peak`：移到最高點的峰值線。
 - `meter.watch((level, element) => …)`：自己決定要改什麼，`level` 是 0 到 1。
 - `meter.animate((time, element) => …)`：持續變化的效果。收到 `null` 時恢復原狀。
-- `meter.of({ lane, scale })`：單一聲道的音量。`channel.lanes` 是要分開畫的聲道。
-  - `scale` 沒寫時和推桿的位置相同，內建的音量表都用這種刻度，同一個聲音的比例才會一致。寫 `linear` 是 -60 到 0 dB 平均分配。
+- `meter.of({ lane, scale })`：單一聲道的電平。`channel.lanes` 是要分開畫的聲道。
+  - `scale` 沒寫時用推桿的刻度，-6 dBFS 的電平和設在 -6 dB 的推桿一樣高。內建的音量表都用這種刻度，同一個聲音的比例才會一致。
+  - 寫 `linear` 是 -60 到 0 dBFS 平均分配。
 
 ## 放在哪裡
 
@@ -266,10 +267,13 @@ options: [
 | `--channel` | 這支推桿的顏色 |
 | `--panel`、`--raise`、`--groove`、`--line` | 外框底色、較亮的底色、凹槽與框線 |
 | `--text`、`--dim` | 文字與次要文字 |
-| `--meter-colors` | 音量表由小到大的漸層顏色，-10 dB 以下綠色、-6 到 -1 dB 黃色、0 dB 以上紅色，例如 `linear-gradient(0deg, var(--meter-colors))`。只適用和推桿相同的刻度 |
+| `--meter-colors` | 音量表由小到大的漸層顏色，例如 `linear-gradient(0deg, var(--meter-colors))`。只適用和推桿相同的刻度 |
 | `--live`、`--hot`、`--solo` | 輔助色、過載與靜音、獨奏 |
 | `--title-column` | 橫向時各列共用的名稱寬度 |
 | `--fader-min`、`--fader-height`、`--fader-flex` | 直向時操作區的最小高度、使用者固定的高度，以及能不能拉高 |
+
+`--meter-colors` 在 -10 dBFS 以下是綠色、-6 到 -1 dBFS 黃色、0 dBFS 以上紅色。
+顏色只表示離滿刻度多近，有沒有過載要看 `channel.overload`：剛好 0 dBFS 是紅色，但不是過載。
 
 ## 大小
 

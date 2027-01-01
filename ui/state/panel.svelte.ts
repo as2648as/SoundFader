@@ -280,7 +280,7 @@ export class Panel {
 
   async #subscribeMeters() {
     if (!this.#visible) return
-    // 分頁要顯示其他輸出的音量與過載，所以訂閱所有看得到的推桿，不只目前的分頁
+    // 分頁要顯示其他輸出的電平與過載，所以訂閱所有看得到的推桿，不只目前的分頁
     const faders = this.#visibleGroups.flatMap((group) => this.#visibleFaders(group).map((fader) => fader.id))
     const sources = [...this.editor.sources]
     const wanted = [...faders, '', ...sources].join('\n')

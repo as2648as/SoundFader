@@ -53,7 +53,7 @@ function update(level: Level, db: number, now: number) {
 const looksSame = (level: number, shown: number) =>
   Math.abs(level - shown) <= VISIBLE_CHANGE && (level === shown || (level !== 0 && level !== 1))
 
-/** 即時音量直接改元素的 transform，不經過 Svelte 狀態，避免每秒 30 次重新計算畫面。 */
+/** 即時電平直接改元素的 transform，不經過 Svelte 狀態，避免每秒 30 次重新計算畫面。 */
 export class MeterBoard {
   #levels = new Map<string, Level>()
   #sources: Source[] = []

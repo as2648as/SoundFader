@@ -726,17 +726,17 @@ impl Api {
         self.meters.update(plugin, meter);
     }
 
-    /// 正在訂閱即時音量的連線；沒有人訂閱時主程式不必計時。
+    /// 正在訂閱即時電平的連線；沒有人訂閱時主程式不必計時。
     pub fn meter_subscribers(&self) -> impl Iterator<Item = (ConnectionId, MeterFormat)> {
         self.meters.subscribers()
     }
 
-    /// 二進位格式的一筆即時音量，寫進可以重複使用的 `frame`。沒有訂閱時回傳 false。
+    /// 二進位格式的一筆即時電平，寫進可以重複使用的 `frame`。沒有訂閱時回傳 false。
     pub fn meter_frame(&self, connection: ConnectionId, frame: &mut Vec<u8>) -> bool {
         self.meters.binary(connection, frame)
     }
 
-    /// JSON 格式的一筆即時音量。
+    /// JSON 格式的一筆即時電平。
     pub fn meter_json(&self, connection: ConnectionId) -> Option<Output> {
         let (version, levels) = self.meters.levels(connection)?;
         Some(Output::Notify {

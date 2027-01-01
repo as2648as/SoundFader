@@ -34,7 +34,7 @@ export class FakeLevels {
     }
   }
 
-  /** 每支推桿各聲道的 dB。`boost` 用來模擬過載。 */
+  /** 每支推桿各聲道的電平 (dBFS)。`boost` 用來模擬過載。 */
   read(snapshot: Snapshot, boost: number): Map<string, number[]> {
     const result = new Map<string, number[]>()
     for (const group of Object.values(snapshot.groups)) {

@@ -153,7 +153,7 @@ export class StyleChecks {
     await judged()
   }
 
-  /** 更新一次音量；`change` 是和平常差多少 dB。 */
+  /** 更新一次電平；`change` 是和平常差多少 dB。 */
   move(change: number) {
     this.#now += FRAME_MS
     const frame = new DataView(new ArrayBuffer(4 + this.scenes.length * 4))

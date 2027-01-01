@@ -173,7 +173,7 @@ pub trait Audio {
     fn set_session_volume(&mut self, session: SessionId, volume: f32) -> Result<(), String>;
     fn set_session_mute(&mut self, session: SessionId, muted: bool) -> Result<(), String>;
 
-    /// 每個聲道的峰值，0 到 1。
+    /// 每個聲道的取樣峰值，0 到 1；1 是 0 dBFS，Windows 不會提供更高的值。
     fn device_peaks(&self, device: &str) -> Vec<f32>;
     /// 還沒套用這條連線的音量與靜音。
     fn session_peaks(&self, session: SessionId) -> Vec<f32>;

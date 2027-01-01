@@ -127,7 +127,7 @@ const DOCUMENTS: [(&str, &str, &str, &str); 12] = [
     ),
 ];
 
-/// 比這個大聲才算有聲音，避開麥克風的底噪。
+/// 電平高於這個 dBFS 才算有聲音，避開麥克風的底噪。
 const LOUD_DB: f64 = -50.0;
 const LISTEN_SECONDS: u64 = 5;
 const MAX_LISTEN_SECONDS: u64 = 30;
@@ -209,7 +209,8 @@ fn tools() -> Vec<Tool> {
             "find_active_sources",
             "聽幾秒，列出目前有聲音的項目。先請使用者播放想找的聲音。\
              faders 是推桿；sources 只有可以新增到輸出的來源，和 get_state 的 sources 相同，\
-             其他的來源 (例如不能新增的程式) 只會出現在 faders，所以 sources 是空的不代表沒有聲音。",
+             其他的來源 (例如不能新增的程式) 只會出現在 faders，所以 sources 是空的不代表沒有聲音。\
+             peak_db 是聲音的取樣峰值 (dBFS)，不是推桿的音量。",
             true,
             json!({ "seconds": {
                 "type": "integer", "minimum": 1, "maximum": MAX_LISTEN_SECONDS,
@@ -521,7 +522,7 @@ impl Server {
     }
 }
 
-/// 加入一筆電平；同一個項目的各聲道取最大聲的。
+/// 加入一筆電平；同一個項目的各聲道取最高的。
 fn listen(table: &Json, levels: &Json, heard: &mut BTreeMap<String, Heard>) {
     let mut loudest: BTreeMap<&str, f64> = BTreeMap::new();
     let columns = table["columns"].as_array().into_iter().flatten();

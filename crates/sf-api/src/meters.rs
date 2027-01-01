@@ -1,4 +1,4 @@
-//! 即時音量：不經過狀態快照，另外送一排數字，順序由對照表決定。
+//! 即時電平：不經過狀態快照，另外送一排數字，順序由對照表決定。
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

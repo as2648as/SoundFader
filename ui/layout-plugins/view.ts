@@ -190,7 +190,7 @@ export interface FaderState {
   readonly soloed: boolean
   /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */
   readonly silent: boolean
-  /** 任一個聲道過載。 */
+  /** 任一個聲道過載，也就是取樣峰值大於 0 dBFS；不代表已經削波。 */
   readonly overload: boolean
   /** 目前不能操作。 */
   readonly disabled: boolean
@@ -278,7 +278,7 @@ export interface Host extends HostState {
 
   /** 推桿的位置 (0 到 1) 換成 dB，和內建的推桿用同一條曲線。 */
   dbAt(position: number): number
-  /** 即時的音量，用法和推桿樣式相同：直接改元素，每秒最多 30 次。 */
+  /** 即時的電平，用法和推桿樣式相同：直接改元素，每秒最多 30 次。 */
   meter(id: string, direction?: Direction): Meter
 
   readonly parts: Parts

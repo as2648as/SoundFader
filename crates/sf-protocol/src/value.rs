@@ -6,7 +6,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const SILENCE: &str = "-inf";
 
-/// 音量或電平，單位是 dB。JSON 沒有負無限大，所以寫成 `"-inf"`。
+/// 音量或電平。音量是增益，單位 dB，0 是原樣通過；電平是取樣峰值，單位 dBFS，0 是數位滿刻度。
+/// JSON 沒有負無限大，所以寫成 `"-inf"`。
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub struct Db(pub f64);
 
@@ -106,7 +107,7 @@ impl schemars::JsonSchema for Db {
 
     fn json_schema(_: &mut schemars::r#gen::SchemaGenerator) -> schemars::schema::Schema {
         serde_json::from_value(serde_json::json!({
-            "description": "音量或電平，單位是 dB；負無限大寫成 \"-inf\"",
+            "description": "音量是增益，單位 dB，0 是原樣通過；電平是取樣峰值，單位 dBFS，0 是數位滿刻度。負無限大寫成 \"-inf\"",
             "anyOf": [{ "type": "number" }, { "const": SILENCE }],
         }))
         .expect("固定的 schema 一定能解析")

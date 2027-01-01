@@ -67,9 +67,9 @@ export interface PreviewState {
   disabled?: boolean
   idle?: boolean
   absent?: boolean
-  /** 推桿設在幾 dB。 */
+  /** 推桿的音量，單位 dB。 */
   db?: number
-  /** 音量表固定在幾 dB，超過 0 就是過載；沒寫時沒有聲音。 */
+  /** 音量表固定的電平，單位 dBFS，大於 0 就是過載；沒寫時沒有聲音。 */
   sound?: number
 }
 
@@ -148,6 +148,7 @@ export interface Channel {
   soloed: boolean
   /** 實際沒有聲音：自己靜音、總靜音，或被獨奏排除。 */
   silent: boolean
+  /** 取樣峰值大於 0 dBFS；不代表已經削波。 */
   overload: boolean
   /** 目前不能操作。 */
   disabled: boolean
@@ -173,13 +174,13 @@ export interface Channel {
  */
 export type Controls = Record<'title' | 'level' | 'fader' | 'mute' | 'solo', Attachment<HTMLElement>>
 
-/** 音量的更新每秒最多 30 次，直接改元素，不經過 Svelte。 */
+/** 電平的更新每秒最多 30 次，直接改元素，不經過 Svelte。 */
 export interface Meter {
   /** 蓋住沒有聲音的部分。元素要蓋滿整條音量表，主程式依方向縮放它。 */
   cover: Attachment<HTMLElement>
   /** 移到最高點的峰值線。元素要和音量表一樣長，線畫在上緣 (橫向是右緣)。 */
   peak: Attachment<HTMLElement>
-  /** 自己決定音量改變時要做什麼；`level` 是 0 到 1，放上時先呼叫一次。只能改不影響版面的樣式，例如 transform 與 opacity。 */
+  /** 自己決定電平改變時要做什麼；`level` 是 0 到 1，放上時先呼叫一次。只能改不影響版面的樣式，例如 transform 與 opacity。 */
   watch: <E extends Element>(change: (level: number, element: E) => void) => Attachment<E>
   /**
    * 持續變化的效果，例如靜音鈕的明暗；`time` 是毫秒。不可用 CSS 的無限動畫，會多用好幾倍的 CPU。
@@ -187,7 +188,7 @@ export interface Meter {
    */
   animate: <E extends Element>(change: (time: number | null, element: E) => void) => Attachment<E>
   /**
-   * 單一聲道的音量，或換一把尺。`fader` (預設) 和推桿的位置相同，`linear` 是 -60 到 0 dB 平均分配，和內建的音量表不同。
+   * 單一聲道的電平，或換一把尺。`fader` (預設) 和推桿的刻度相同，`linear` 是 -60 到 0 dBFS 平均分配，和內建的音量表不同。
    */
   of: (part: { lane?: number; scale?: 'fader' | 'linear' }) => Meter
 }

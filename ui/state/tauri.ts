@@ -17,7 +17,7 @@ type Notification =
   | { method: 'state.changed'; params: Changed }
   | { method: 'meters.table'; params: MeterTable }
   | { method: 'shortcut.run'; params: ShortcutRun }
-/** 回覆與通知是 JSON，即時音量是二進位；全部走同一條通道，順序和核心送出的相同。 */
+/** 回覆與通知是 JSON，即時電平是二進位；全部走同一條通道，順序和核心送出的相同。 */
 type Incoming = Reply | Notification | ArrayBuffer
 
 interface Waiting {

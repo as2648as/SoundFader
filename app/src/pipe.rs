@@ -178,7 +178,7 @@ async fn receive(
     }
 }
 
-/// 二進位的即時音量沒有換行，會打亂每行一則的格式。
+/// 二進位的即時電平沒有換行，會打亂每行一則的格式。
 fn is_binary(request: &Request) -> bool {
     let format = request
         .params

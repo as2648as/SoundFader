@@ -16,7 +16,7 @@ use support::*;
 /// 假的 Matrix 預設有 2 組左右聲道的路由。
 const ROUTES: usize = 2;
 const DAC: &str = "Studio DAC ASIO";
-/// 約 1 秒的即時音量，足夠讓插件重新查詢裝置與推桿好幾次。
+/// 約 1 秒的即時電平，足夠讓插件重新查詢裝置與推桿好幾次。
 const IDLE_FRAMES: usize = 30;
 
 /// 等畫面準備好，再像平常一樣放著顯示音量表。

@@ -423,7 +423,7 @@
           "const": "-inf"
         }
       ],
-      "description": "音量或電平，單位是 dB；負無限大寫成 \"-inf\""
+      "description": "音量是增益，單位 dB，0 是原樣通過；電平是取樣峰值，單位 dBFS，0 是數位滿刻度。負無限大寫成 \"-inf\""
     },
     "DisplaySet": {
       "description": "多個選項共用的顯示設定。這些選項裡代號相同的項目視為同一項。",

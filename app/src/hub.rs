@@ -79,7 +79,7 @@ pub struct Config {
 pub trait Port: Send + 'static {
     fn reply(&self, id: u64, result: Result<Json, ApiError>);
     fn notify(&self, method: &str, params: Json);
-    /// 二進位格式的即時音量。
+    /// 二進位格式的即時電平。
     fn meters(&self, frame: &[u8]);
 }
 

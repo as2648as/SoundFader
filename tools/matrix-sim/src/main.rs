@@ -13,7 +13,7 @@ const USAGE: &str = "\
   limit、unlimit           開啟或關閉「Limit Remote Gain to 0dBfs」
   gain <輸入> <輸出> <dB>  在 Matrix 改音量，例如 gain VAIO1.IN[1] ASIO32.OUT[1] -12
   mute <輸入> <輸出>       切換靜音
-  level <聲道> <dB>        改變電平，例如 level VAIO1.IN[1] -20
+  level <聲道> <dBFS>      改變電平，例如 level VAIO1.IN[1] -20
   lose <數量>              每幾個回覆遺失一個，0 是不遺失
   delay <毫秒>             多久才回覆，真的 Matrix 約 14 毫秒
   received                 列出收到的設定與指令，並清掉紀錄

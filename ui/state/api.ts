@@ -2,7 +2,7 @@
 import type { Json, Option as LayoutOption, OptionValue, Text } from '../layout-plugins/api.ts'
 import type { SizeName } from '../layout/sizes.ts'
 
-/** 單位 dB；JSON 沒有負無限大，所以寫成文字。 */
+/** 音量，單位 dB；JSON 沒有負無限大，所以寫成文字。 */
 export type Db = number | '-inf'
 
 /** 要顯示的文字：原文，或代號與參數。有 `plugin` 時用該插件的語言檔。 */

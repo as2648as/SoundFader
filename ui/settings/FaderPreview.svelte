@@ -92,7 +92,7 @@
     }
     return [{ ...changed(fader, shown?.fader), aiMark }, changed(master, shown?.master)]
   })
-  /** 每個聲道要畫幾 dB；內容相同時不重新開始。 */
+  /** 每個聲道要畫的電平 (dBFS)；內容相同時不重新開始。 */
   const sounds = $derived(
     JSON.stringify(
       channels.flatMap(({ id, lanes }, index) => {
@@ -102,7 +102,7 @@
     ),
   )
 
-  /** 宣告的音量是固定的，不影響實際的音量表。 */
+  /** 宣告的電平是固定的，不影響實際的音量表。 */
   const demo = new MeterBoard()
   $effect(() => demo.setScale(panel.scale))
   $effect(() => {

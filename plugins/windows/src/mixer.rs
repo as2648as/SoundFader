@@ -1430,7 +1430,7 @@ impl<A: Audio> Mixer<A> {
         })
     }
 
-    /// 有多條連線時，以最大聲的那一條為準。
+    /// 有多條連線時，以音量最高的那一條為準。
     fn program_volume(&self, place: &Place) -> Option<f32> {
         let volumes = self.visible(place).map(|state| state.status.volume);
         volumes.reduce(f32::max)
