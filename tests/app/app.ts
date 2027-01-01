@@ -274,13 +274,14 @@ const END_SESSION: Message = { code: 0x16, type: 'Tao Thread Event Target' }
 
 const quoted = (text?: string) => (text ? `'${text}'` : '[NullString]::Value')
 
-/** 找到這個程序的視窗，收到一行輸入後只對它送出訊息。 */
+/** 找到這個程序的視窗，收到一行輸入後只對它送出訊息。工具視窗不出現在工作列，所以不算；小面板的標題和主視窗相同。 */
 const postScript = (pid: number, { code, type, title }: Message) => `
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class Win {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+  [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr window, int index);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);
 }
 '@
@@ -289,7 +290,7 @@ do {
   $window = [Win]::FindWindowEx([IntPtr]::Zero, $window, ${quoted(type)}, ${quoted(title)})
   $owner = 0
   [void][Win]::GetWindowThreadProcessId($window, [ref]$owner)
-} while ($window -ne [IntPtr]::Zero -and $owner -ne ${pid})
+} while ($window -ne [IntPtr]::Zero -and ($owner -ne ${pid} -or (${title ? '$true' : '$false'} -and [Win]::GetWindowLongW($window, -20) -band 0x80)))
 if ($window -eq [IntPtr]::Zero) { throw '找不到 SoundFader 的視窗' }
 'ready'
 [void][Console]::In.ReadLine()
